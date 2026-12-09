@@ -8,6 +8,6 @@ import { createMcpServer } from "../mcp/server";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set");
-const pool = new pg.Pool({ connectionString: databaseUrl });
+const pool = new pg.Pool({ connectionString: databaseUrl, allowExitOnIdle: true });
 await createMcpServer({ db: createDb(pool), log: logToStderr }).connect(new StdioServerTransport());
 logToStderr("mcp_stdio.started", {});

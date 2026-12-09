@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
 # The plugin's MCP server, started by Claude Code over stdio. In a Claude Code cloud
 # session on the Rulark repository it brings up PostgreSQL and the web app
-# (scripts/cloud-up.sh), then serves the MCP tools over stdio. Claude Code waits for
-# this process, which a SessionStart hook would not give: Claude Code connects MCP
-# servers while SessionStart hooks still run.
+# (scripts/cloud-up.sh), then serves the MCP tools over stdio.
 # stdout belongs to MCP, so everything else goes to stderr.
 set -euo pipefail
 
@@ -29,5 +27,6 @@ fi
 
 "$repo/scripts/cloud-up.sh" >&2
 cd "$repo"
-DATABASE_URL="${DATABASE_URL:-postgres://postgres:postgres@127.0.0.1:5432/rulark}" \
+# The database scripts/cloud-up.sh migrates and the web app uses.
+DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/rulark" \
   exec node_modules/.bin/tsx src/entry/node-stdio-main.ts
