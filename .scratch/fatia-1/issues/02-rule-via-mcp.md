@@ -10,7 +10,7 @@ Servidor local com PostgreSQL e servidor MCP com as ferramentas: criar Rule (Are
 - [ ] Reiniciar o servidor não perde dados.
 - [ ] Servidor escuta só em localhost.
 - [ ] Núcleo de domínio separado dos adaptadores (ADR 0002).
-- [ ] Fitness functions no CI: versão aprovada imutável no banco, núcleo não importa adaptadores, servidor só em localhost.
+- [ ] Fitness functions no CI: versão aprovada imutável no banco, núcleo não importa adaptadores, servidor só em localhost, build para Workers (`wrangler deploy --dry-run`) passa.
 
 ## Validação
 Testes no limite das ferramentas MCP (chamar a ferramenta, checar a resposta). Demo: no Claude Code, "crie a regra X na Area Y" e depois "leia RULE-001".

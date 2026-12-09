@@ -33,10 +33,20 @@ Um único usuário local. Costura: todo acesso ao banco passa por um único mód
 O núcleo de domínio (Rule, versão, aprovar, Delta) não conhece HTTP nem MCP. O servidor MCP e a web são adaptadores finos que chamam o mesmo núcleo. Isso aplica o princípio "duas portas de escrita, mesmo peso" (Plano, seção 3) e é a costura para o editor web rico e para o CLI em Rust, via API.
 
 ### 5. Fitness functions (testes no CI desde o ticket 02)
+(Mais uma, de portabilidade, na seção 6.)
 - Uma versão aprovada não pode ser alterada, e o próprio banco garante isso, não só o código.
 - Nenhuma ferramenta MCP aprova.
 - O núcleo não importa nada dos adaptadores.
 - O servidor só aceita conexões de localhost.
+
+### 6. Portabilidade: roda local hoje, Workers ou Kubernetes depois
+Na fatia 1, o ambiente é um processo Node local e o PostgreSQL via docker compose. O alvo do Cloud fica para quando o Cloud chegar. Para que trocar de alvo não exija reescrita:
+- O app Hono usa só APIs web padrão (Request/Response). Cada alvo tem um ponto de entrada fino: hoje o de Node (escuta em localhost); depois o de Workers ou uma imagem para Kubernetes.
+- O MCP usa o `WebStandardStreamableHTTPServerTransport` do SDK oficial, em modo sem sessão (stateless). Ele roda em Node, Workers, Deno e Bun (https://ts.sdk.modelcontextprotocol.io/v2/classes/_modelcontextprotocol_server.server_streamableHttp.WebStandardStreamableHTTPServerTransport.html).
+- O banco é acessado pelo Drizzle com o driver `pg` (node-postgres), que é o caminho documentado para Workers via Hyperdrive com `nodejs_compat` (https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/drizzle-orm). Postgres.js fica de fora, porque não é suportado nessa combinação.
+- Sem sistema de arquivos, sem estado em memória entre requisições, configuração injetada no app e migrações como comando separado.
+
+Fitness function: o CI gera também o pacote para Workers (`wrangler deploy --dry-run`), e uma importação só de Node quebra o build.
 
 ## Consequências
 
