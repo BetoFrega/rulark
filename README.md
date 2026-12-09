@@ -10,7 +10,6 @@ Requirements: Node 22 and PostgreSQL 16 (or Docker).
 
 ```sh
 docker compose up -d            # PostgreSQL on 127.0.0.1:5432
-cp .env.example .env
 npm install
 export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/rulark
 npm run db:migrate
@@ -31,7 +30,7 @@ The server listens on 127.0.0.1 only, because slice 1 has no login.
 npm run check   # lint, typecheck, tests on Node and inside the Workers runtime, Workers build
 ```
 
-Tests need two databases: `rulark_test_node` and `rulark_test_workers` (override with `TEST_DATABASE_URL` and `TEST_WORKERS_DATABASE_URL`).
+Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.jsonc`).
 
 Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-1/issues](.scratch/slice-1/issues).
 

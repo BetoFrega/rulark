@@ -22,8 +22,7 @@ export default defineConfig({
         resolve: { alias: testEnv("env.workers.ts") },
         test: {
           name: "workers",
-          include: ["test/**/*.test.ts"],
-          fileParallelism: false,
+          include: ["test/workers.entry.ts"],
         },
       },
     ],

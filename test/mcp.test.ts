@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import pg from "pg";
 import { createApp } from "../src/app";
-import type { Db } from "../src/db/client";
+import { createDb, type Db } from "../src/db/client";
+import type { Log } from "../src/log";
+import { clientConfig } from "#test-env";
 import { withTestDb } from "./db";
 
 let db: Db;
@@ -16,14 +19,18 @@ afterEach(async () => {
 
 // Each call goes to a brand-new app instance, so any state kept in memory between
 // requests breaks these tests (ADR 0002, portability fitness function).
-async function connect(): Promise<Client> {
+async function connect({ app = { db, log: failOnLog } }: { app?: { db: Db; log: Log } } = {}): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL("http://rulark.test/mcp"), {
-    fetch: async (input, init) => createApp({ db }).fetch(new Request(input, init)),
+    fetch: async (input, init) => createApp(app).fetch(new Request(input, init)),
   });
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(transport);
   return client;
 }
+
+const failOnLog: Log = (event, fields) => {
+  throw new Error(`unexpected log ${event}: ${JSON.stringify(fields)}`);
+};
 
 function data(result: Awaited<ReturnType<Client["callTool"]>>) {
   return result.structuredContent as Record<string, unknown>;
@@ -79,5 +86,22 @@ describe("MCP", () => {
     const unknown = await client.callTool({ name: "get_rule", arguments: { id: "RULE-999999" } });
     expect(unknown.isError).toBe(true);
     expect(JSON.stringify(unknown.content)).toMatch(/RULE-999999 does not exist/);
+  });
+
+  it("reports an unexpected fault to the caller as an error and logs it once (OBSERVABILITY.md §6)", async () => {
+    const closed = new pg.Client(clientConfig());
+    await closed.connect();
+    await closed.end();
+    const logs: { event: string; fields: Record<string, unknown> }[] = [];
+    const client = await connect({ app: { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) } });
+
+    const result = await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Private wording." } });
+
+    expect(result.isError).toBe(true);
+    expect(JSON.stringify(result.content)).toMatch(/create_rule failed because of a server error/);
+    expect(logs).toEqual([
+      { event: "mcp.tool_failed", fields: { tool: "create_rule", ruleId: undefined, error: expect.objectContaining({ stack: expect.any(String) }) } },
+    ]);
+    expect(JSON.stringify(logs)).not.toMatch(/Private wording/);
   });
 });

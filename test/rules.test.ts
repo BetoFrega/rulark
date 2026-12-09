@@ -34,7 +34,7 @@ describe("creating a rule", () => {
     });
   });
 
-  it("never reuses an id", async () => {
+  it("gives each rule its own id", async () => {
     const first = await createRule(db, { area: "A", sentence: "One." });
     const second = await createRule(db, { area: "A", sentence: "Two." });
     expect(second.id).not.toBe(first.id);
@@ -56,9 +56,13 @@ describe("reading rules", () => {
     expect(await getRule(db, created.id.toLowerCase())).toEqual(created);
   });
 
-  it("fails clearly for an unknown or malformed id", async () => {
+  it("reports an unknown id as not found, even past the database's integer range", async () => {
     await expect(getRule(db, "RULE-999999")).rejects.toBeInstanceOf(RuleNotFound);
-    await expect(getRule(db, "nope")).rejects.toBeInstanceOf(RuleNotFound);
+    await expect(getRule(db, "RULE-99999999999")).rejects.toBeInstanceOf(RuleNotFound);
+  });
+
+  it("rejects a malformed id", async () => {
+    await expect(getRule(db, "nope")).rejects.toBeInstanceOf(InvalidRule);
   });
 
   it("lists areas and rules, optionally by area", async () => {

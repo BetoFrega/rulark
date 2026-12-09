@@ -3,13 +3,13 @@ import tseslint from "typescript-eslint";
 
 const nodeOnly = {
   paths: [
-    ...["fs", "net", "tls", "child_process", "path", "os"].map((name) => ({
+    ...["fs", "net", "tls", "http", "https", "child_process", "path", "os", "buffer", "crypto", "@hono/node-server"].map((name) => ({
       name,
-      message: "Node-only module: keep src portable to Workers (ADR 0002). Use it only in src/entry/node.ts.",
+      message: "Node-only module: keep src portable to Workers (ADR 0002). Use it only in src/entry/node*.ts.",
     })),
   ],
   patterns: [
-    { group: ["node:*"], message: "Node-only module: keep src portable to Workers (ADR 0002). Use it only in src/entry/node.ts." },
+    { group: ["node:*", "fs/*"], message: "Node-only module: keep src portable to Workers (ADR 0002). Use it only in src/entry/node*.ts." },
   ],
 };
 
@@ -20,7 +20,7 @@ export default tseslint.config(
   {
     // Portability fitness function (ADR 0002): app code runs on Node, Workers and Kubernetes.
     files: ["src/**/*.ts"],
-    ignores: ["src/entry/node.ts"],
+    ignores: ["src/entry/node.ts", "src/entry/node-main.ts"],
     rules: {
       "no-restricted-imports": ["error", nodeOnly],
       "no-restricted-properties": [

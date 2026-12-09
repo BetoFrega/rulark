@@ -4,7 +4,7 @@
 Local server with PostgreSQL and an MCP server with these tools: create a Rule (Area, sentence, optional examples and reason), list Areas, list Rules, read a Rule. A Rule gets a sequential RULE-ID that is never reused. Every new Rule starts as a pending version. No web app and no approval in this ticket.
 
 ## Expected output and done criteria
-- [x] Claude Code, configured with the local MCP server, creates a Rule and gets its RULE-ID.
+- [ ] Claude Code, configured with the local MCP server, creates a Rule and gets its RULE-ID. (The MCP SDK client in `test/mcp.test.ts` does this; the Claude Code demo is still to run.)
 - [x] Reading the Rule returns its text and the pending status.
 - [x] Blank sentence, blank Area, blank example and unknown RULE-ID return a clear error.
 - [x] Restarting the server loses no data (PostgreSQL).
@@ -22,4 +22,4 @@ Slice 1, acceptance 1 (MCP part), 6 and 7. ADRs 0001 and 0002.
 01 (stack decided): satisfied.
 
 ## Readiness
-Done.
+Ready. Only the Claude Code demo remains.

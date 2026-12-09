@@ -2,7 +2,8 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { rules, ruleVersions } from "../db/schema";
 
-export type RuleStatus = "pending" | "approved";
+export const ruleStatuses = ["pending", "approved"] as const;
+export type RuleStatus = (typeof ruleStatuses)[number];
 
 export interface RuleVersion {
   number: number;
@@ -45,9 +46,15 @@ export function formatRuleId(n: number): string {
   return `RULE-${String(n).padStart(3, "0")}`;
 }
 
-function parseRuleId(id: string): number | null {
+// Rule numbers are PostgreSQL integer keys; a larger number cannot name a Rule.
+const MAX_RULE_NUMBER = 2_147_483_647;
+
+function parseRuleId(id: string): number {
   const match = /^RULE-(\d+)$/i.exec(id.trim());
-  return match ? Number(match[1]) : null;
+  if (!match) throw new InvalidRule(`${id} is not a Rule id. Rule ids look like RULE-001; list_rules shows existing ids.`);
+  const n = Number(match[1]);
+  if (n > MAX_RULE_NUMBER) throw new RuleNotFound(id);
+  return n;
 }
 
 function required(value: string, field: string): string {
@@ -72,7 +79,6 @@ export async function createRule(db: Db, input: NewRule): Promise<Rule> {
 
 export async function getRule(db: Db, id: string): Promise<Rule> {
   const ruleNumber = parseRuleId(id);
-  if (ruleNumber === null) throw new RuleNotFound(id);
   const [rule] = await db.select().from(rules).where(eq(rules.id, ruleNumber));
   if (!rule) throw new RuleNotFound(id);
 

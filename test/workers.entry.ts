@@ -1,0 +1,5 @@
+// The Workers project loads the suite through this one file, so the runtime and
+// module setup are paid once instead of once per test file (ADR 0002, section 6).
+// Add each new *.test.ts file here; test/workers-entry.node-test.ts fails if one is missing.
+import "./rules.test";
+import "./mcp.test";

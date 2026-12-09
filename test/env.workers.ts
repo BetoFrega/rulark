@@ -12,7 +12,8 @@ export function databaseUrl(): string {
 
 // pg-cloudflare 1.4.1 keeps reading after pg closes the socket, and that read rejects
 // with "This socket has been closed." Only that rejection is dropped; any other read
-// error still fails the test run.
+// error still fails the test run. Remove this class when deleting it no longer makes
+// the workers project report that rejection.
 class TestSocket extends CloudflareSocket {
   async _listen(): Promise<void> {
     try {
@@ -25,6 +26,7 @@ class TestSocket extends CloudflareSocket {
 
 // pg picks its Workers socket through a require() that Vitest resolves without the
 // "workerd" export condition (wrangler's bundler applies it). Hand pg the socket directly.
+// Remove the stream option when the workers project passes without it.
 export function clientConfig(): ClientConfig {
   return { connectionString: databaseUrl(), stream: () => new TestSocket(false) as never };
 }

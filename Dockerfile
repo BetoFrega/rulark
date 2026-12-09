@@ -4,9 +4,9 @@
 FROM node:22-slim
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
-RUN npm ci
+RUN npm ci --omit=dev
 COPY tsconfig.json ./
 COPY src ./src
 COPY drizzle ./drizzle
 COPY scripts ./scripts
-CMD ["npx", "tsx", "src/entry/node.ts"]
+CMD ["node_modules/.bin/tsx", "src/entry/node-main.ts"]

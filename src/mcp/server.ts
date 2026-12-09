@@ -1,7 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createRule, getRule, InvalidRule, listAreas, listRules, RuleNotFound } from "../core/rules";
+import { createRule, getRule, InvalidRule, listAreas, listRules, RuleNotFound, ruleStatuses } from "../core/rules";
 import type { Db } from "../db/client";
+import { describeError, type Log } from "../log";
 
 const versionShape = z
   .object({
@@ -16,7 +17,7 @@ const versionShape = z
 const ruleShape = z.object({
   id: z.string(),
   area: z.string(),
-  status: z.enum(["pending", "approved"]),
+  status: z.enum(ruleStatuses),
   approved: versionShape,
   pending: versionShape,
 });
@@ -25,26 +26,33 @@ const summaryShape = z.object({
   id: z.string(),
   area: z.string(),
   sentence: z.string(),
-  status: z.enum(["pending", "approved"]),
+  status: z.enum(ruleStatuses),
 });
 
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
-async function respond(run: () => Promise<Record<string, unknown>>): Promise<ToolResult> {
-  try {
-    // JSON round-trip turns dates into ISO strings, matching the declared output schemas.
-    const output = JSON.parse(JSON.stringify(await run())) as Record<string, unknown>;
-    return { content: [{ type: "text", text: JSON.stringify(output) }], structuredContent: output };
-  } catch (error) {
-    if (error instanceof InvalidRule || error instanceof RuleNotFound) {
-      return { content: [{ type: "text", text: error.message }], isError: true };
-    }
-    throw error;
-  }
-}
-
-export function createMcpServer(db: Db): McpServer {
+export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
   const server = new McpServer({ name: "rulark", version: "0.0.0" });
+
+  // Domain errors go back to the caller as is; any other fault is logged once here and reaches the caller as a
+  // generic error, so database messages (which can quote Rule text) stay in the log.
+  async function respond(
+    tool: string,
+    ruleId: string | undefined,
+    run: () => Promise<object>,
+  ): Promise<ToolResult> {
+    try {
+      // JSON round-trip turns dates into ISO strings, matching the declared output schemas.
+      const text = JSON.stringify(await run());
+      return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
+    } catch (error) {
+      if (error instanceof InvalidRule || error instanceof RuleNotFound) {
+        return { content: [{ type: "text", text: error.message }], isError: true };
+      }
+      log("mcp.tool_failed", { tool, ruleId, error: describeError(error) });
+      return { content: [{ type: "text", text: `${tool} failed because of a server error. The server log has the details.` }], isError: true };
+    }
+  }
 
   server.registerTool(
     "create_rule",
@@ -63,7 +71,7 @@ export function createMcpServer(db: Db): McpServer {
       }),
       outputSchema: ruleShape,
     },
-    (input) => respond(() => createRule(db, input) as unknown as Promise<Record<string, unknown>>),
+    (input) => respond("create_rule", undefined, () => createRule(db, input)),
   );
 
   server.registerTool(
@@ -74,7 +82,7 @@ export function createMcpServer(db: Db): McpServer {
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
     },
-    ({ id }) => respond(() => getRule(db, id) as unknown as Promise<Record<string, unknown>>),
+    ({ id }) => respond("get_rule", id, () => getRule(db, id)),
   );
 
   server.registerTool(
@@ -84,7 +92,7 @@ export function createMcpServer(db: Db): McpServer {
       inputSchema: z.object({}),
       outputSchema: z.object({ areas: z.array(z.string()) }),
     },
-    () => respond(async () => ({ areas: await listAreas(db) })),
+    () => respond("list_areas", undefined, async () => ({ areas: await listAreas(db) })),
   );
 
   server.registerTool(
@@ -94,7 +102,7 @@ export function createMcpServer(db: Db): McpServer {
       inputSchema: z.object({ area: z.string().optional() }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
-    ({ area }) => respond(async () => ({ rules: await listRules(db, { area }) })),
+    ({ area }) => respond("list_rules", undefined, async () => ({ rules: await listRules(db, { area }) })),
   );
 
   return server;
