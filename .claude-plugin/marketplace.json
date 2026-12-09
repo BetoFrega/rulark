@@ -1,0 +1,11 @@
+{
+  "name": "rulark",
+  "owner": { "name": "Beto Frega" },
+  "plugins": [
+    {
+      "name": "rulark",
+      "source": "./plugin",
+      "description": "Connects Claude Code to the Rulark MCP server on 127.0.0.1:8787, and starts it in Claude Code cloud sessions on this repository."
+    }
+  ]
+}

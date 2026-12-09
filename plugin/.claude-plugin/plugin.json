@@ -1,0 +1,8 @@
+{
+  "name": "rulark",
+  "version": "0.1.0",
+  "description": "Connects Claude Code to the Rulark MCP server on 127.0.0.1:8787, and starts it in Claude Code cloud sessions on this repository.",
+  "homepage": "https://github.com/BetoFrega/rulark",
+  "repository": "https://github.com/BetoFrega/rulark",
+  "license": "Apache-2.0"
+}
