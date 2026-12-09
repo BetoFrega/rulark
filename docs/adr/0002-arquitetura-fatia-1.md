@@ -46,7 +46,11 @@ Na fatia 1, o ambiente é um processo Node local e o PostgreSQL via docker compo
 - O banco é acessado pelo Drizzle com o driver `pg` (node-postgres), que é o caminho documentado para Workers via Hyperdrive com `nodejs_compat` (https://developers.cloudflare.com/hyperdrive/examples/connect-to-postgres/postgres-drivers-and-libraries/drizzle-orm). Postgres.js fica de fora, porque não é suportado nessa combinação.
 - Sem sistema de arquivos, sem estado em memória entre requisições, configuração injetada no app e migrações como comando separado.
 
-Fitness function: o CI gera também o pacote para Workers (`wrangler deploy --dry-run`), e uma importação só de Node quebra o build.
+Fitness functions de portabilidade (no CI desde o ticket 02):
+- A suíte de testes roda duas vezes: no Node e dentro do runtime do Workers (`@cloudflare/vitest-pool-workers`), com o PostgreSQL local via Hyperdrive. Um arquivo de entrada único importa todos os testes, para pagar a preparação do runtime uma vez só.
+- O CI gera o pacote para Workers (`wrangler deploy --dry-run`) e a imagem para Kubernetes (`docker build`).
+- Uma regra de lint proíbe `node:*`, `fs` e `process.env` fora dos arquivos de entrada.
+- Um teste faz cada requisição numa instância nova do app, o que pega estado em memória entre requisições.
 
 ## Consequências
 
