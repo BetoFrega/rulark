@@ -17,7 +17,7 @@ Testes no limite das ferramentas MCP (chamar a ferramenta, checar a resposta). D
 Fatia 1 (docs/fatias/fatia-1.md), aceite 1 (parte MCP), 6 e 7. Plano seção 4 (Rule, Area) e seção 6.
 
 ## Pré-requisitos
-01 (stack decidida).
+01 (stack decidida): satisfeito, ver docs/adr/0001-stack.md.
 
 ## Prontidão
-Bloqueado por 01.
+Pronto.
