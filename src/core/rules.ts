@@ -43,8 +43,8 @@ export class RuleNotFound extends Error {
   }
 }
 export class NothingToApprove extends Error {
-  constructor(id: string) {
-    super(`${id} has no pending version to approve`);
+  constructor(readonly ruleId: string) {
+    super(`${ruleId} has no pending version to approve`);
   }
 }
 

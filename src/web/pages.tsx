@@ -2,7 +2,7 @@ import type { Child } from "hono/jsx";
 import type { Rule, RuleSummary, RuleVersion } from "../core/rules";
 
 const css = `
-body { font: 16px/1.5 system-ui, sans-serif; color: #1a1a1a; background: #fff; margin: 0 auto; max-width: 48rem; padding: 1rem; }
+body { font: 16px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; color: #1a1a1a; background: #fff; margin: 0 auto; max-width: 48rem; padding: 1rem; }
 a { color: #0b4fb3; }
 :focus-visible { outline: 3px solid #0b4fb3; outline-offset: 2px; }
 table { border-collapse: collapse; width: 100%; }
@@ -41,9 +41,10 @@ export function RuleListPage({ rules }: { rules: RuleSummary[] }) {
       {rules.length === 0 ? (
         <p>No Rules yet. Ask your agent to create one through Rulark's MCP server.</p>
       ) : (
-        areas.map((area) => (
-          <section aria-labelledby={`area-${area}`}>
-            <h2 id={`area-${area}`}>{area}</h2>
+        // Area is free text, so element ids use the Area's position, not its name.
+        areas.map((area, i) => (
+          <section aria-labelledby={`area-${i}`}>
+            <h2 id={`area-${i}`}>{area}</h2>
             <table>
               <thead>
                 <tr>
@@ -101,18 +102,23 @@ export type ApproveResult = "approved" | "nothing-to-approve";
 
 export function RulePage({ rule, result }: { rule: Rule; result?: ApproveResult }) {
   const { pending, approved } = rule;
+  // The result comes from the URL, so it is shown only while the Rule's state still matches it.
+  const message =
+    result && approved && !pending
+      ? result === "approved"
+        ? `${rule.id} v${approved.number} is approved. Agents reading ${rule.id} through MCP now get this version.`
+        : `${rule.id} has no pending version, so nothing changed. The approved version below is current.`
+      : undefined;
   return (
     <Layout title={rule.id}>
       <h1>{rule.id}</h1>
       <p>
         Area: {rule.area} · Status: <span class="status">{statusText[rule.status]}</span>
       </p>
-      {result && (
+      {message && (
         // Focus moves here after Approve, so the outcome is read out and the next step is in reach.
         <div class="message" role="status" tabindex={-1} autofocus>
-          {result === "approved"
-            ? `${rule.id} v${approved?.number} is approved. Agents reading ${rule.id} through MCP now get this version.`
-            : `${rule.id} has no pending version, so nothing changed. The approved version below is current.`}
+          {message}
         </div>
       )}
       {pending ? (

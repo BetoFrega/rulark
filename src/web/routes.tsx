@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { approveRule, getRule, InvalidRule, listRules, NothingToApprove, RuleNotFound } from "../core/rules";
@@ -22,15 +22,16 @@ export function createWebApp({ db, log }: { db: Db; log: Log }): Hono {
   });
 
   web.post("/rules/:id/approve", async (c) => {
-    const id = c.req.param("id");
+    let ruleId: string;
     let result: ApproveResult = "approved";
     try {
-      await approveRule(db, id, LOCAL_APPROVER);
+      ruleId = (await approveRule(db, c.req.param("id"), LOCAL_APPROVER)).id;
     } catch (error) {
       if (!(error instanceof NothingToApprove)) throw error;
+      ruleId = error.ruleId;
       result = "nothing-to-approve";
     }
-    return c.redirect(`/rules/${encodeURIComponent(id.trim().toUpperCase())}?result=${result}`, 303);
+    return c.redirect(`/rules/${ruleId}?result=${result}`, 303);
   });
 
   web.onError((error, c) => {
@@ -43,6 +44,11 @@ export function createWebApp({ db, log }: { db: Db; log: Log }): Hono {
   });
 
   return web;
+}
+
+// For the whole app: a sub-app's notFound handler does not apply once it is mounted.
+export function notFoundPage(c: Context) {
+  return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);
 }
 
 function isApproveResult(value: string | undefined): value is ApproveResult {

@@ -37,9 +37,9 @@ afterEach(async () => {
   await close();
 });
 
-async function expectAccessible(path: string) {
-  await page.goto(base + path);
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+async function expectAccessible(path: string, origin = base) {
+  await page.goto(origin + path);
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 
@@ -48,6 +48,8 @@ describe("web app accessibility", () => {
     await expectAccessible("/");
     await createRule(db, { area: "Rules", sentence: "Only a person approves a Rule." });
     await approveRule(db, (await createRule(db, { area: "Checkout", sentence: "Totals include tax." })).id, "Beto");
+    // Area names are free text; one with a space must not share an accessible name with another.
+    await createRule(db, { area: "Checkout flow", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px" });
     await expectAccessible("/");
   });
 
@@ -63,6 +65,23 @@ describe("web app accessibility", () => {
     await expectAccessible(`/rules/${rule.id}?result=approved`);
     await expectAccessible(`/rules/${rule.id}?result=nothing-to-approve`);
     await expectAccessible("/rules/RULE-999");
+    await expectAccessible("/nope");
+  });
+
+  it("has no axe violations on the error page", async () => {
+    const broken = start({ databaseUrl: "postgres://postgres:postgres@127.0.0.1:1/none", port: 0 });
+    await new Promise((resolve) => broken.server.once("listening", resolve));
+    await expectAccessible("/", `http://127.0.0.1:${(broken.server.address() as AddressInfo).port}`);
+    await broken.stop();
+  });
+
+  it("reflows at 320 px without horizontal scrolling", async () => {
+    const rule = await createRule(db, { area: "Rules", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px/without/scrolling" });
+    await page.setViewportSize({ width: 320, height: 640 });
+    for (const path of ["/", `/rules/${rule.id}`]) {
+      await page.goto(base + path);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    }
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {
@@ -70,7 +89,9 @@ describe("web app accessibility", () => {
     await page.goto(`${base}/rules/${rule.id}`);
 
     const button = page.getByRole("button", { name: `Approve ${rule.id} v1` });
-    for (let i = 0; i < 5 && !(await button.evaluate((b) => b === document.activeElement)); i++) await page.keyboard.press("Tab");
+    const focused = () => button.evaluate((b) => b === document.activeElement);
+    for (let i = 0; i < 5 && !(await focused()); i++) await page.keyboard.press("Tab");
+    expect(await focused()).toBe(true);
     await page.keyboard.press("Enter");
     await page.waitForURL(`**/rules/${rule.id}?result=approved`);
 

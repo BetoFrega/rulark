@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { Client } from "@modelcontextprotocol/client";
 import pg from "pg";
-import { createApp } from "../src/app";
 import { createDb, type Db } from "../src/db/client";
 import type { Log } from "../src/log";
 import { clientConfig } from "#test-env";
 import { withTestDb } from "./db";
+import { connectMcp, failOnLog } from "./mcp-client";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -17,20 +17,9 @@ afterEach(async () => {
   await close();
 });
 
-// Each call goes to a brand-new app instance, so any state kept in memory between
-// requests breaks these tests (ADR 0002, portability fitness function).
-async function connect({ app = { db, log: failOnLog } }: { app?: { db: Db; log: Log } } = {}): Promise<Client> {
-  const transport = new StreamableHTTPClientTransport(new URL("http://rulark.test/mcp"), {
-    fetch: async (input, init) => createApp(app).fetch(new Request(input, init)),
-  });
-  const client = new Client({ name: "test", version: "0.0.0" });
-  await client.connect(transport);
-  return client;
+function connect({ app = { db, log: failOnLog } }: { app?: { db: Db; log: Log } } = {}): Promise<Client> {
+  return connectMcp(app);
 }
-
-const failOnLog: Log = (event, fields) => {
-  throw new Error(`unexpected log ${event}: ${JSON.stringify(fields)}`);
-};
 
 function data(result: Awaited<ReturnType<Client["callTool"]>>) {
   return result.structuredContent as Record<string, unknown>;

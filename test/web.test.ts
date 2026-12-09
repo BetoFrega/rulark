@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import type { Client } from "@modelcontextprotocol/client";
 import pg from "pg";
 import { createApp } from "../src/app";
 import { createDb, type Db } from "../src/db/client";
 import type { Log } from "../src/log";
 import { clientConfig } from "#test-env";
 import { withTestDb } from "./db";
+import { connectMcp, failOnLog } from "./mcp-client";
 
 let db: Db;
 let close: () => Promise<void>;
@@ -18,10 +19,6 @@ afterEach(async () => {
 });
 
 const origin = "http://rulark.test";
-const failOnLog: Log = (event, fields) => {
-  throw new Error(`unexpected log ${event}: ${JSON.stringify(fields)}`);
-};
-
 // Each request goes to a new app instance (ADR 0002, portability fitness function).
 function request(path: string, init: RequestInit = {}, app: { db: Db; log: Log } = { db, log: failOnLog }) {
   return createApp(app).fetch(new Request(origin + path, { redirect: "manual", ...init }));
@@ -35,13 +32,8 @@ function approve(id: string, headers: Record<string, string> = { origin }) {
   });
 }
 
-async function mcp(): Promise<Client> {
-  const transport = new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
-    fetch: async (input, init) => createApp({ db, log: failOnLog }).fetch(new Request(input, init)),
-  });
-  const client = new Client({ name: "test", version: "0.0.0" });
-  await client.connect(transport);
-  return client;
+function mcp(): Promise<Client> {
+  return connectMcp({ db, log: failOnLog });
 }
 
 async function callTool(client: Client, name: string, args: Record<string, unknown>) {
@@ -51,15 +43,24 @@ async function callTool(client: Client, name: string, args: Record<string, unkno
 describe("web app", () => {
   it("approves a Rule created through MCP, and MCP then reads the approved version", async () => {
     const agent = await mcp();
-    const created = await callTool(agent, "create_rule", { area: "Rules", sentence: "Only a person approves a Rule." });
+    const created = await callTool(agent, "create_rule", {
+      area: "Rules",
+      sentence: "Only a person approves a Rule.",
+      examples: ["Given a pending Rule, when the agent lists MCP tools, then none approves."],
+      reason: "Approval is the PO's decision.",
+    });
     const id = created.id as string;
 
     const list = await (await request("/")).text();
-    expect(list).toContain('<h2 id="area-Rules">Rules</h2>');
+    expect(list).toContain('<h2 id="area-0">Rules</h2>');
     expect(list).toMatch(new RegExp(`<a href="/rules/${id}">${id}</a></td><td>Only a person approves a Rule.</td><td class="status">Pending</td>`));
 
     const page = await (await request(`/rules/${id}`)).text();
+    expect(page).toContain("<p>Only a person approves a Rule.</p>");
+    expect(page).toContain("<li>Given a pending Rule, when the agent lists MCP tools, then none approves.</li>");
+    expect(page).toContain("<p>Approval is the PO&#39;s decision.</p>");
     expect(page).toContain(`Approve ${id} v1</button>`);
+    expect(await (await request(`/rules/${id}?result=approved`)).text()).not.toContain('role="status"');
 
     const approved = await approve(id);
     expect(approved.status).toBe(303);
@@ -93,11 +94,14 @@ describe("web app", () => {
     expect(await callTool(await mcp(), "get_rule", { id })).toMatchObject({ status: "pending" });
   });
 
-  it("answers an unknown or malformed Rule id with a not-found page", async () => {
+  it("answers an unknown or malformed Rule id, or an unknown page, with a not-found page", async () => {
     for (const id of ["RULE-999", "nope"]) {
       expect((await request(`/rules/${id}`)).status).toBe(404);
       expect((await approve(id)).status).toBe(404);
     }
+    const unknown = await request("/nope");
+    expect(unknown.status).toBe(404);
+    expect(await unknown.text()).toContain("Rulark has no page at /nope.");
   });
 
   it("logs an unexpected fault once and shows an error page (OBSERVABILITY.md §3)", async () => {
