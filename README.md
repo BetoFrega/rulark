@@ -1,5 +1,39 @@
 # Rulark
 
-O Rulark guarda as regras do seu produto e mostra, para cada uma, se já virou ticket, se está no código, se foi para produção e se está testada.
+Rulark stores your product's rules and shows, for each one, whether it is in a ticket, in the code, in production, and tested.
 
-Em construção.
+Status: early. Slice 1 ([docs/slices/slice-1.md](docs/slices/slice-1.md)) runs locally for one person: Rules are written through MCP and approved in a web app.
+
+## Run it locally
+
+Requirements: Node 22 and PostgreSQL 16 (or Docker).
+
+```sh
+docker compose up -d            # PostgreSQL on 127.0.0.1:5432
+npm install
+export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/rulark
+npm run db:migrate
+npm start                        # http://127.0.0.1:8787, MCP at /mcp
+```
+
+Connect Claude Code:
+
+```sh
+claude mcp add --transport http rulark http://127.0.0.1:8787/mcp
+```
+
+The server listens on 127.0.0.1 only, because slice 1 has no login.
+
+## Develop
+
+```sh
+npm run check   # lint, typecheck, tests on Node and inside the Workers runtime, Workers build
+```
+
+Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.jsonc`).
+
+Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-1/issues](.scratch/slice-1/issues).
+
+## License
+
+Server and web app: AGPL-3.0. CLI, GitHub Action, SDK, MCP client and export format: Apache-2.0 (when they exist).

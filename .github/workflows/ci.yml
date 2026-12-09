@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Create test databases
+        run: |
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_node;"
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_workers;"
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Tests on Node and inside the Workers runtime
+        run: npm test
+      - name: Workers bundle builds
+        run: npm run build:worker
+      - name: Node image builds
+        run: docker build -t rulark .

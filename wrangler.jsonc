@@ -1,0 +1,15 @@
+{
+  // Rulark has no Cloud yet. This config only proves that the app builds and runs
+  // on Cloudflare Workers (ADR 0002, portability fitness functions).
+  "name": "rulark",
+  "main": "src/entry/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      "id": "00000000000000000000000000000000",
+      "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_workers"
+    }
+  ]
+}
