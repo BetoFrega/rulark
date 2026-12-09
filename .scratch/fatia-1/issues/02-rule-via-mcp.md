@@ -1,0 +1,23 @@
+# 02: O Claude cria e lê uma Rule via MCP
+
+## Ação e escopo
+Servidor local com PostgreSQL e servidor MCP com as ferramentas: criar Rule (Area + texto), listar Areas, listar Rules, ler Rule. Rule ganha RULE-ID sequencial que nunca se reutiliza. Toda Rule nova nasce como versão pendente. Sem web e sem aprovação neste ticket.
+
+## Saída e critério de pronto
+- [ ] Claude Code, configurado com o MCP local, cria uma Rule e recebe o RULE-ID.
+- [ ] Ler a Rule devolve o texto e o status Pendente.
+- [ ] Texto vazio, Area vazia e RULE-ID inexistente retornam erro claro.
+- [ ] Reiniciar o servidor não perde dados.
+- [ ] Servidor escuta só em localhost.
+
+## Validação
+Testes no limite das ferramentas MCP (chamar a ferramenta, checar a resposta). Demo: no Claude Code, "crie a regra X na Area Y" e depois "leia RULE-001".
+
+## Referências
+Fatia 1 (docs/fatias/fatia-1.md), aceite 1 (parte MCP), 6 e 7. Plano seção 4 (Rule, Area) e seção 6.
+
+## Pré-requisitos
+01 (stack decidida).
+
+## Prontidão
+Bloqueado por 01.
