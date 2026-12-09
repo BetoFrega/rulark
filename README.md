@@ -26,13 +26,13 @@ The server listens on 127.0.0.1 only, because slice 1 has no login.
 
 ## Claude Code plugin
 
-The `rulark` plugin in this repository connects Claude Code to the MCP server at `http://127.0.0.1:8787/mcp`:
+The `rulark` plugin in this repository gives Claude Code cloud sessions the Rulark MCP tools:
 
 ```
 /plugin install rulark --marketplace BetoFrega/rulark
 ```
 
-In a Claude Code cloud session on this repository, the plugin's SessionStart hook runs [scripts/cloud-up.sh](scripts/cloud-up.sh), which starts PostgreSQL and the server. The cloud container is ephemeral, so its database starts empty in each new container. On your own machine the hook does nothing; start the server as above.
+In a Claude Code cloud session on this repository (opened in the repository or in a folder that holds it), Claude Code starts the plugin's MCP server, [plugin/bin/rulark-mcp](plugin/bin/rulark-mcp). It runs [scripts/cloud-up.sh](scripts/cloud-up.sh), which starts PostgreSQL and the server on `127.0.0.1:8787`, and then serves the MCP tools over stdio. The cloud container is ephemeral, so its database starts empty in each new container. On your own machine the plugin's server exits; connect with `claude mcp add` as above.
 
 ## Develop
 

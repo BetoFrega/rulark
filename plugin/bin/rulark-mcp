@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# The plugin's MCP server, started by Claude Code over stdio. In a Claude Code cloud
+# session on the Rulark repository it brings up PostgreSQL and the web app
+# (scripts/cloud-up.sh), then serves the MCP tools over stdio. Claude Code waits for
+# this process, which a SessionStart hook would not give: Claude Code connects MCP
+# servers while SessionStart hooks still run.
+# stdout belongs to MCP, so everything else goes to stderr.
+set -euo pipefail
+
+if [ "${CLAUDE_CODE_REMOTE:-}" != "true" ]; then
+  echo "rulark plugin: starts Rulark only in Claude Code cloud sessions; on your own machine see the README (claude mcp add)." >&2
+  exit 1
+fi
+
+# A cloud session opens either in the repository or in a folder that holds it.
+base="${CLAUDE_PROJECT_DIR:-$PWD}"
+repo=""
+for dir in "$base" "$base"/*/; do
+  dir="${dir%/}"
+  if [ -f "$dir/scripts/cloud-up.sh" ] && grep -q '"name": "rulark"' "$dir/package.json" 2>/dev/null; then
+    repo="$dir"
+    break
+  fi
+done
+if [ -z "$repo" ]; then
+  echo "rulark plugin: no Rulark repository in $base or its subfolders" >&2
+  exit 1
+fi
+
+"$repo/scripts/cloud-up.sh" >&2
+cd "$repo"
+DATABASE_URL="${DATABASE_URL:-postgres://postgres:postgres@127.0.0.1:5432/rulark}" \
+  exec node_modules/.bin/tsx src/entry/node-stdio-main.ts

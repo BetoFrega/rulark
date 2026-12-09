@@ -5,7 +5,7 @@
     {
       "name": "rulark",
       "source": "./plugin",
-      "description": "Connects Claude Code to the Rulark MCP server on 127.0.0.1:8787, and starts it in Claude Code cloud sessions on this repository."
+      "description": "Gives Claude Code cloud sessions on the Rulark repository the Rulark MCP tools: it starts PostgreSQL and the server, then serves the tools over stdio."
     }
   ]
 }
