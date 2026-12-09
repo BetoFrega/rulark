@@ -6,7 +6,7 @@ Status: proposta (rascunho) · Decisões: tomadas com o Beto em 2026-12-09 (fati
 Beto (PO) usa o Rulark local para guardar as regras do próprio Rulark. O Claude dele cria e altera Rules via MCP; Beto revê o diff e aprova na web; agentes de código leem a versão aprovada via MCP enquanto constroem as próximas fatias.
 
 ## Escopo
-- Rule com ID estável (RULE-001…, nunca reutilizado), Area e histórico de versões.
+- Rule com ID estável (RULE-001…, nunca reutilizado), Area e histórico de versões. Cada versão tem frase (obrigatória), exemplos Dado/Quando/Então e motivo (opcionais); ver docs/adr/0002-arquitetura-fatia-1.md.
 - Versão aprovada é imutável. Alterar uma Rule aprovada cria uma versão pendente.
 - Aprovar uma versão grava o Delta em relação à aprovada anterior.
 - MCP (leitura e escrita): criar Rule, alterar Rule, listar Areas e Rules, ler Rule (aprovada e pendente). Sem ferramenta de aprovação.

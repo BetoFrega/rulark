@@ -1,7 +1,7 @@
 # 04: Alterar uma Rule aprovada sem perder a versão vigente
 
 ## Ação e escopo
-Ferramenta MCP para alterar Rule. Em Rule aprovada, a alteração cria versão pendente e a aprovada continua valendo para quem lê. A web mostra o diff pendente × aprovada. Aprovar grava o Delta entre as duas versões aprovadas. A página da Rule mostra o histórico de versões aprovadas e os Deltas.
+Ferramenta MCP para alterar Rule. Em Rule aprovada, a alteração cria versão pendente e a aprovada continua valendo para quem lê. A web mostra o diff pendente × aprovada (frase, exemplos e motivo). Aprovar grava o Delta entre as duas versões aprovadas. A página da Rule mostra o histórico de versões aprovadas e os Deltas.
 
 ## Saída e critério de pronto
 - [ ] Alterar RULE-001 aprovada via MCP: ler via MCP ainda devolve a aprovada, com aviso de que há versão pendente.
