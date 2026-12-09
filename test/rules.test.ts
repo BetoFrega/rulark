@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { createRule, getRule, InvalidRule, listAreas, listRules, RuleNotFound } from "../src/core/rules";
+import { approveRule, createRule, getRule, InvalidRule, listAreas, listRules, NothingToApprove, RuleNotFound } from "../src/core/rules";
 import type { Db } from "../src/db/client";
 import { withTestDb } from "./db";
 
@@ -79,11 +79,40 @@ describe("reading rules", () => {
   });
 });
 
+describe("approving a rule", () => {
+  it("approves the pending version and records who and when", async () => {
+    const rule = await createRule(db, { area: "Rules", sentence: "Only a person approves a Rule." });
+    const before = Date.now();
+
+    const approved = await approveRule(db, rule.id, "Beto");
+
+    expect(approved).toMatchObject({ id: rule.id, status: "approved", pending: null });
+    expect(approved.approved).toMatchObject({ number: 1, sentence: "Only a person approves a Rule.", approvedBy: "Beto" });
+    expect(approved.approved!.approvedAt!.getTime()).toBeGreaterThanOrEqual(before - 1000);
+    expect(await getRule(db, rule.id)).toEqual(approved);
+  });
+
+  it("changes nothing and says so when there is no pending version", async () => {
+    const rule = await createRule(db, { area: "Rules", sentence: "Once." });
+    const approved = await approveRule(db, rule.id, "Beto");
+
+    const second = approveRule(db, rule.id, "Someone else");
+    await expect(second).rejects.toBeInstanceOf(NothingToApprove);
+    await expect(second).rejects.toThrow(`${rule.id} has no pending version to approve`);
+    expect(await getRule(db, rule.id)).toEqual(approved);
+  });
+
+  it("reports an unknown id as not found and needs an approver", async () => {
+    await expect(approveRule(db, "RULE-999", "Beto")).rejects.toBeInstanceOf(RuleNotFound);
+    const rule = await createRule(db, { area: "A", sentence: "Something." });
+    await expect(approveRule(db, rule.id, " ")).rejects.toBeInstanceOf(InvalidRule);
+  });
+});
+
 describe("approved versions (fitness function)", () => {
   it("the database refuses to change or delete an approved version", async () => {
     const rule = await createRule(db, { area: "A", sentence: "Original." });
-    await db.execute(sql`update rule_versions set approved_at = now() where approved_at is null`);
-    expect((await getRule(db, rule.id)).status).toBe("approved");
+    await approveRule(db, rule.id, "Beto");
 
     const refused = { cause: expect.objectContaining({ message: expect.stringMatching(/cannot be changed/) }) };
     await expect(db.execute(sql`update rule_versions set sentence = 'Changed.'`)).rejects.toMatchObject(refused);

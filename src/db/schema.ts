@@ -17,11 +17,14 @@ export const ruleVersions = pgTable(
     examples: jsonb("examples").$type<string[]>().notNull().default([]),
     reason: text("reason"),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
+    approvedBy: text("approved_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("rule_versions_rule_number").on(t.ruleId, t.number),
     uniqueIndex("rule_versions_one_pending").on(t.ruleId).where(sql`${t.approvedAt} is null`),
     check("rule_versions_sentence_not_blank", sql`btrim(${t.sentence}) <> ''`),
+    // Who approved and when are recorded together (ADR 0002).
+    check("rule_versions_approval_complete", sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
   ],
 );

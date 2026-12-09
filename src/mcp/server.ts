@@ -11,6 +11,7 @@ const versionShape = z
     examples: z.array(z.string()),
     reason: z.string().nullable(),
     approvedAt: z.string().nullable(),
+    approvedBy: z.string().nullable(),
   })
   .nullable();
 

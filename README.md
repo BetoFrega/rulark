@@ -2,7 +2,7 @@
 
 Rulark stores your product's rules and shows, for each one, whether it is in a ticket, in the code, in production, and tested.
 
-Status: early. Slice 1 ([docs/slices/slice-1.md](docs/slices/slice-1.md)) runs locally for one person: Rules are written through MCP and approved in a web app.
+Status: early. Slice 1 ([docs/slices/slice-1.md](docs/slices/slice-1.md)) runs locally for one person: Rules are written through MCP and approved in a web app at http://127.0.0.1:8787.
 
 ## Run it locally
 
@@ -40,7 +40,7 @@ In a Claude Code cloud session on this repository (opened in the repository or i
 npm run check   # lint, typecheck, tests on Node and inside the Workers runtime, Workers build
 ```
 
-Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.jsonc`).
+The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.jsonc`).
 
 Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-1/issues](.scratch/slice-1/issues).
 

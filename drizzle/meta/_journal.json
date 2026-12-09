@@ -15,6 +15,13 @@
       "when": 1796854148432,
       "tag": "0001_approved_versions_immutable",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796859478665,
+      "tag": "0002_approved_by",
+      "breakpoints": true
     }
   ]
 }

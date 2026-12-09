@@ -24,6 +24,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Chromium for the accessibility tests
+        run: npx playwright install --with-deps chromium
       - name: Create test databases
         run: |
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_node;"

@@ -1,0 +1,117 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import pg from "pg";
+import { createApp } from "../src/app";
+import { createDb, type Db } from "../src/db/client";
+import type { Log } from "../src/log";
+import { clientConfig } from "#test-env";
+import { withTestDb } from "./db";
+
+let db: Db;
+let close: () => Promise<void>;
+
+beforeEach(async () => {
+  ({ db, close } = await withTestDb());
+});
+afterEach(async () => {
+  await close();
+});
+
+const origin = "http://rulark.test";
+const failOnLog: Log = (event, fields) => {
+  throw new Error(`unexpected log ${event}: ${JSON.stringify(fields)}`);
+};
+
+// Each request goes to a new app instance (ADR 0002, portability fitness function).
+function request(path: string, init: RequestInit = {}, app: { db: Db; log: Log } = { db, log: failOnLog }) {
+  return createApp(app).fetch(new Request(origin + path, { redirect: "manual", ...init }));
+}
+
+function approve(id: string, headers: Record<string, string> = { origin }) {
+  return request(`/rules/${id}/approve`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
+    body: "",
+  });
+}
+
+async function mcp(): Promise<Client> {
+  const transport = new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
+    fetch: async (input, init) => createApp({ db, log: failOnLog }).fetch(new Request(input, init)),
+  });
+  const client = new Client({ name: "test", version: "0.0.0" });
+  await client.connect(transport);
+  return client;
+}
+
+async function callTool(client: Client, name: string, args: Record<string, unknown>) {
+  return (await client.callTool({ name, arguments: args })).structuredContent as Record<string, unknown>;
+}
+
+describe("web app", () => {
+  it("approves a Rule created through MCP, and MCP then reads the approved version", async () => {
+    const agent = await mcp();
+    const created = await callTool(agent, "create_rule", { area: "Rules", sentence: "Only a person approves a Rule." });
+    const id = created.id as string;
+
+    const list = await (await request("/")).text();
+    expect(list).toContain('<h2 id="area-Rules">Rules</h2>');
+    expect(list).toMatch(new RegExp(`<a href="/rules/${id}">${id}</a></td><td>Only a person approves a Rule.</td><td class="status">Pending</td>`));
+
+    const page = await (await request(`/rules/${id}`)).text();
+    expect(page).toContain(`Approve ${id} v1</button>`);
+
+    const approved = await approve(id);
+    expect(approved.status).toBe(303);
+    expect(approved.headers.get("location")).toBe(`/rules/${id}?result=approved`);
+
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({
+      status: "approved",
+      pending: null,
+      approved: { number: 1, sentence: "Only a person approves a Rule.", approvedBy: "local user", approvedAt: expect.any(String) },
+    });
+    const after = await (await request(`/rules/${id}?result=approved`)).text();
+    expect(after).toContain(`role="status"`);
+    expect(after).toContain(`${id} v1 is approved.`);
+    expect(after).not.toContain("<button");
+  });
+
+  it("changes nothing and says so when the Rule has no pending version", async () => {
+    const id = (await callTool(await mcp(), "create_rule", { area: "Rules", sentence: "Once." })).id as string;
+    await approve(id);
+
+    const again = await approve(id.toLowerCase());
+    expect(again.headers.get("location")).toBe(`/rules/${id}?result=nothing-to-approve`);
+    expect(await (await request(`/rules/${id}?result=nothing-to-approve`)).text()).toContain(`${id} has no pending version, so nothing changed.`);
+  });
+
+  it("refuses an Approve submitted from another site", async () => {
+    const id = (await callTool(await mcp(), "create_rule", { area: "Rules", sentence: "Pending." })).id as string;
+
+    const crossSite = await approve(id, { origin: "https://evil.example" });
+    expect(crossSite.status).toBe(403);
+    expect(await callTool(await mcp(), "get_rule", { id })).toMatchObject({ status: "pending" });
+  });
+
+  it("answers an unknown or malformed Rule id with a not-found page", async () => {
+    for (const id of ["RULE-999", "nope"]) {
+      expect((await request(`/rules/${id}`)).status).toBe(404);
+      expect((await approve(id)).status).toBe(404);
+    }
+  });
+
+  it("logs an unexpected fault once and shows an error page (OBSERVABILITY.md §3)", async () => {
+    const closed = new pg.Client(clientConfig());
+    await closed.connect();
+    await closed.end();
+    const logs: { event: string; fields: Record<string, unknown> }[] = [];
+
+    const response = await request("/rules/RULE-001", {}, { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) });
+
+    expect(response.status).toBe(500);
+    expect(await response.text()).toContain("Something went wrong");
+    expect(logs).toEqual([
+      { event: "web.request_failed", fields: { method: "GET", path: "/rules/RULE-001", ruleId: "RULE-001", error: expect.objectContaining({ stack: expect.any(String) }) } },
+    ]);
+  });
+});

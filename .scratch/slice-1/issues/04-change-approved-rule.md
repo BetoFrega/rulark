@@ -19,4 +19,4 @@ Slice 1, acceptance 3, 4 and 5. ADR 0002.
 03.
 
 ## Readiness
-Blocked by 03.
+Ready.

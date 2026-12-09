@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { rules, ruleVersions } from "../db/schema";
 
@@ -11,6 +11,7 @@ export interface RuleVersion {
   examples: string[];
   reason: string | null;
   approvedAt: Date | null;
+  approvedBy: string | null;
 }
 
 export interface Rule {
@@ -39,6 +40,11 @@ export class InvalidRule extends Error {}
 export class RuleNotFound extends Error {
   constructor(id: string) {
     super(`${id} does not exist`);
+  }
+}
+export class NothingToApprove extends Error {
+  constructor(id: string) {
+    super(`${id} has no pending version to approve`);
   }
 }
 
@@ -93,6 +99,7 @@ export async function getRule(db: Db, id: string): Promise<Rule> {
     examples: v.examples,
     reason: v.reason,
     approvedAt: v.approvedAt,
+    approvedBy: v.approvedBy,
   });
   const pending = versions.find((v) => v.approvedAt === null);
   const approved = versions.filter((v) => v.approvedAt !== null).at(-1);
@@ -104,6 +111,20 @@ export async function getRule(db: Db, id: string): Promise<Rule> {
     approved: approved ? toVersion(approved) : null,
     pending: pending ? toVersion(pending) : null,
   };
+}
+
+// Approves the Rule's pending version. Approval happens only in the web app (slice 1); no MCP tool calls this.
+export async function approveRule(db: Db, id: string, approvedBy: string): Promise<Rule> {
+  const ruleNumber = parseRuleId(id);
+  const by = required(approvedBy, "approver");
+  const approved = await db
+    .update(ruleVersions)
+    .set({ approvedAt: sql`now()`, approvedBy: by })
+    .where(and(eq(ruleVersions.ruleId, ruleNumber), isNull(ruleVersions.approvedAt)))
+    .returning({ id: ruleVersions.id });
+  const rule = await getRule(db, id);
+  if (approved.length === 0) throw new NothingToApprove(rule.id);
+  return rule;
 }
 
 export async function listAreas(db: Db): Promise<string[]> {
