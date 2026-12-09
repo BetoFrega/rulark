@@ -1,6 +1,6 @@
 # Slice 1: Rulark's rules live in Rulark
 
-Status: proposed (draft) · Decisions: made with Beto on 2026-12-09 (slice = core only; approval only in the web app; tickets in Markdown in this repository) · Architecture: [ADR 0001](../adr/0001-stack.md), [ADR 0002](../adr/0002-architecture-slice-1.md)
+Status: accepted (Beto Frega, 2026-12-09) · Decisions: made with Beto on 2026-12-09 (slice = core only; approval only in the web app; tickets in Markdown in this repository) · Architecture: [ADR 0001](../adr/0001-stack.md), [ADR 0002](../adr/0002-architecture-slice-1.md)
 
 ## Usable result
 The PO uses a local Rulark to store the rules of Rulark itself. The PO's agent creates and changes Rules through MCP; the PO reviews the diff and approves in the web app; coding agents read the approved version through MCP while they build the next slices.
