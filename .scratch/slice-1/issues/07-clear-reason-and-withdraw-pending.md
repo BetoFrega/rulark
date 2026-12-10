@@ -1,7 +1,7 @@
 # 07: Clear the reason with null, and withdraw a pending change through MCP
 
 ## Action and scope
-`change_rule` clears the reason only when it receives `reason: null`; an empty or blank reason is refused as blank text, like the sentence and each example. A new MCP tool withdraws the pending version of an approved Rule: readers stop getting the note that a pending version exists, and the withdrawn version stays in the history marked as withdrawn, because versions are never deleted (ADR 0002). Withdrawing is a write, not an approval, so it belongs to MCP; a Discard button in the web app waits for web editing in a later slice.
+`change_rule` clears the reason only when it receives `reason: null`; an empty or blank reason is refused as blank text, like the sentence and each example. A new MCP tool withdraws the pending version of an approved Rule: readers stop getting the note that a pending version exists, and the withdrawn version stays in the history marked as withdrawn, like an approved version (ADR 0002, amendment of 2026-12-10). Withdrawing is a write, not an approval, so it belongs to MCP; a Discard button in the web app waits for web editing in a later slice.
 
 ## Expected output and done criteria
 - [x] `change_rule` with `reason: null` clears the reason; `reason: ""` or only spaces returns a clear blank-text error, and `create_rule` refuses a blank reason the same way.

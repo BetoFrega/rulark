@@ -97,9 +97,9 @@ function parseRuleId(id: string): number {
   return n;
 }
 
-function required(value: string, field: string): string {
+function required(value: string, field: string, hint = ""): string {
   const trimmed = value.trim();
-  if (!trimmed) throw new InvalidRule(`${field} must not be blank`);
+  if (!trimmed) throw new InvalidRule(`${field} must not be blank${hint}`);
   return trimmed;
 }
 
@@ -173,6 +173,9 @@ function isPending(version: RuleVersion): boolean {
   return version.approvedAt === null && version.withdrawnAt === null;
 }
 
+// isPending in SQL, on a rule_versions row aliased v.
+const pendingRow = sql`v.approved_at is null and v.withdrawn_at is null`;
+
 // Reads a Rule and all its versions. With lock, the Rule's row stays locked until the transaction ends, so
 // changes and approvals of one Rule run one at a time.
 async function load(q: Db | Tx, id: string, { lock = false } = {}): Promise<{ rule: Rule; versions: RuleVersion[] }> {
@@ -233,7 +236,7 @@ export async function changeRule(db: Db, id: string, change: RuleChange): Promis
     const next = {
       sentence: change.sentence === undefined ? current.sentence : required(change.sentence, "sentence"),
       examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
-      reason: change.reason === undefined ? current.reason : change.reason === null ? null : required(change.reason, "reason"),
+      reason: change.reason === undefined ? current.reason : change.reason === null ? null : required(change.reason, "reason", "; pass null to remove it"),
     };
     if (rule.approved && sameContent(rule.approved, next)) {
       throw new InvalidRule(
@@ -316,8 +319,8 @@ export async function listRules(db: Db, filter: { area?: string } = {}): Promise
       area: rules.area,
       sentence: sql<string>`coalesce(
         (select v.sentence from ${ruleVersions} v where v.rule_id = "rules"."id" and v.approved_at is not null order by v.number desc limit 1),
-        (select v.sentence from ${ruleVersions} v where v.rule_id = "rules"."id" and v.approved_at is null and v.withdrawn_at is null))`,
-      pending: sql<boolean>`exists (select 1 from ${ruleVersions} v where v.rule_id = "rules"."id" and v.approved_at is null and v.withdrawn_at is null)`,
+        (select v.sentence from ${ruleVersions} v where v.rule_id = "rules"."id" and ${pendingRow}))`,
+      pending: sql<boolean>`exists (select 1 from ${ruleVersions} v where v.rule_id = "rules"."id" and ${pendingRow})`,
     })
     .from(rules)
     .where(filter.area ? eq(rules.area, filter.area) : undefined)

@@ -239,7 +239,7 @@ describe("changing a rule", () => {
 
   it("refuses a blank reason, so clearing it takes null", async () => {
     const rule = await approvedRule();
-    await expect(changeRule(db, rule.id, { reason: " " })).rejects.toThrow("reason must not be blank");
+    await expect(changeRule(db, rule.id, { reason: " " })).rejects.toThrow("reason must not be blank; pass null to remove it");
     await expect(createRule(db, { area: "A", sentence: "S.", reason: "" })).rejects.toThrow("reason must not be blank");
   });
 
@@ -366,6 +366,16 @@ describe("withdrawing a pending change", () => {
     expect(history[0]!.version).toMatchObject({ sentence: "Wanted change.", approvedBy: "Beto" });
   });
 
+  it("lets a new change be replaced as usual, and frees the withdrawn sentence for other Rules", async () => {
+    const rule = await ruleWithPendingChange();
+    await withdrawPending(db, rule.id);
+    await changeRule(db, rule.id, { sentence: "First new change." });
+    expect((await changeRule(db, rule.id, { sentence: "Second new change." })).pending).toMatchObject({ number: 3, sentence: "Second new change." });
+
+    const other = await createRule(db, { area: "Rules", sentence: "Change nobody wants." });
+    expect(other.pending).toMatchObject({ sentence: "Change nobody wants." });
+  });
+
   it("refuses when nothing is pending, on a Rule never approved, and on unknown ids", async () => {
     const rule = await ruleWithPendingChange();
     await withdrawPending(db, rule.id);
@@ -396,6 +406,9 @@ describe("withdrawing a pending change", () => {
         approveRule(db, rule.id, { by: "Beto", reviewed: rule.pending! }),
       ]);
       expect([withdrawal.status, approval.status].sort()).toEqual(["fulfilled", "rejected"]);
+      // The loser sees the winner's result and gets a domain error, not a database one.
+      const loser = withdrawal.status === "rejected" ? withdrawal.reason : (approval as PromiseRejectedResult).reason;
+      expect(loser).toBeInstanceOf(withdrawal.status === "rejected" ? InvalidRule : NothingToApprove);
       const after = await getRule(db, rule.id);
       expect(after.pending).toBeNull();
       expect(after.approved!.number).toBe(approval.status === "fulfilled" ? 2 : 1);

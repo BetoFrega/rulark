@@ -9,6 +9,7 @@ Deploy the Workers entry to the maintainer's Cloudflare account, with PostgreSQL
 - [ ] A fresh Claude Code cloud session reads Rules through the claude.ai connector.
 - [ ] Data survives a redeploy.
 - [ ] The README says how Rulark's own Rulark is deployed and reached.
+- [ ] OBSERVABILITY.md covers the deployed Worker: where its logs go and for how long (Workers Logs), and whether sign-in refusals are logged (OBSERVABILITY.md §1 asks for this revisit once a shared deployment exists).
 
 ## Validation
 The PO signs in and approves a Rule; a new cloud session reads it through MCP.
