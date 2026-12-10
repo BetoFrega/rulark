@@ -4,9 +4,9 @@
 Local web app: list of Rules grouped by Area with status (pending / approved); Rule page with the pending sentence, examples and reason, and an Approve button. Approving makes the version immutable and records who approved and when. No MCP tool approves.
 
 ## Expected output and done criteria
-- [ ] A Rule created through MCP shows in the list as pending.
-- [ ] Clicking Approve makes it approved; reading through MCP returns the approved version.
-- [ ] Approving a Rule with no pending version changes nothing and says so.
+- [x] A Rule created through MCP shows in the list as pending.
+- [x] Clicking Approve makes it approved; reading through MCP returns the approved version.
+- [x] Approving a Rule with no pending version changes nothing and says so.
 - [x] Fitness function in CI: the MCP tool list has no tool that approves (done in 02).
 
 ## Validation
@@ -19,4 +19,4 @@ Slice 1, acceptance 1 and 2. Decision: approval only in the web app.
 02.
 
 ## Readiness
-Ready.
+Done.

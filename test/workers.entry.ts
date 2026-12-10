@@ -3,3 +3,4 @@
 // Add each new *.test.ts file here; test/workers-entry.node-test.ts fails if one is missing.
 import "./rules.test";
 import "./mcp.test";
+import "./web.test";
