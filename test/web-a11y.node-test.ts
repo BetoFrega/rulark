@@ -67,6 +67,8 @@ describe("web app accessibility", () => {
     await changeRule(db, rule.id, { sentence: "Only a person approves a Rule, in the web app.", examples: ["Given X, when Y, then Z."], reason: "" });
     await expectAccessible(`/rules/${rule.id}`);
     await expectAccessible(`/rules/${rule.id}?result=pending-changed`);
+    await changeRule(db, rule.id, { examples: ["Given Z, when Y, then X.", "Given X, when Y, then Z."] });
+    await expectAccessible(`/rules/${rule.id}`);
     await approvePending(db, rule.id, "Beto");
     await expectAccessible(`/rules/${rule.id}?result=approved`);
     await expectAccessible("/rules/RULE-999");

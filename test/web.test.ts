@@ -28,7 +28,11 @@ function request(path: string, init: RequestInit = {}, app: { db: Db; log: Log }
 async function approve(id: string, headers: Record<string, string> = { origin }) {
   const page = await (await request(`/rules/${id}`)).text();
   const reviewed = /name="reviewed" value="([^"]*)"/.exec(page)?.[1] ?? "";
-  return postApprove(id, reviewed.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&"), headers);
+  return postApprove(id, unescapeHtml(reviewed), headers);
+}
+
+function unescapeHtml(text: string): string {
+  return text.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 }
 
 function postApprove(id: string, reviewed: string, headers: Record<string, string> = { origin }) {
@@ -117,17 +121,35 @@ describe("web app", () => {
     expect(await (await request(`/rules/${id}?result=nothing-to-approve`)).text()).toContain(`${id} has no pending version, so nothing changed.`);
   });
 
+  it("shows the new order of examples when additions and removals do not explain it", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "S.", examples: ["a <b>", "b"] })).id as string;
+    await approve(id);
+
+    await callTool(agent, "change_rule", { id, examples: ["a <b>", "b", "a <b>"] });
+    let page = await (await request(`/rules/${id}`)).text();
+    expect(page).toContain("<ins><span>Added: </span>a &lt;b&gt;</ins>");
+    expect(page).not.toContain("New order:");
+
+    await callTool(agent, "change_rule", { id, examples: ["b", "a <b>", "c"] });
+    page = await (await request(`/rules/${id}`)).text();
+    expect(page).toContain("<ins><span>Added: </span>c</ins>");
+    expect(page).toContain("New order:<ol><li>b</li><li>a &lt;b&gt;</li><li>c</li></ol>");
+
+    expect((await approve(id)).headers.get("location")).toBe(`/rules/${id}?result=approved`);
+  });
+
   it("refuses to approve a pending change replaced after the page was opened", async () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Seen by the PO." })).id as string;
     const page = await (await request(`/rules/${id}`)).text();
     await callTool(agent, "change_rule", { id, sentence: "Replaced after." });
 
-    const reviewed = /name="reviewed" value="([^"]*)"/.exec(page)![1]!.replaceAll("&quot;", '"');
+    const reviewed = unescapeHtml(/name="reviewed" value="([^"]*)"/.exec(page)![1]!);
     const stale = await postApprove(id, reviewed);
     expect(stale.headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
     expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending", pending: { sentence: "Replaced after." } });
-    expect(await (await request(`/rules/${id}?result=pending-changed`)).text()).toContain("was replaced after you opened the page, so nothing was approved");
+    expect(await (await request(`/rules/${id}?result=pending-changed`)).text()).toContain(`Nothing was approved, because Rulark could not confirm that the pending change to ${id} is the one you reviewed.`);
 
     expect((await postApprove(id, "not json")).headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
   });

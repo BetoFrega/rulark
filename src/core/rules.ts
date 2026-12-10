@@ -149,13 +149,12 @@ export async function getRuleWithHistory(db: Db, id: string): Promise<{ rule: Ru
   return { rule, history: history.reverse() };
 }
 
+export function sameList(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((e, i) => e === b[i]);
+}
+
 function sameContent(a: VersionContent, b: VersionContent): boolean {
-  return (
-    a.sentence === b.sentence &&
-    a.reason === b.reason &&
-    a.examples.length === b.examples.length &&
-    a.examples.every((e, i) => e === b.examples[i])
-  );
+  return a.sentence === b.sentence && a.reason === b.reason && sameList(a.examples, b.examples);
 }
 
 // Fields left out keep their current value; empty examples or reason clear them. On an approved Rule this
@@ -193,9 +192,7 @@ export async function changeRule(db: Db, id: string, change: RuleChange): Promis
 export function delta(from: VersionContent, to: VersionContent): Delta {
   return {
     sentence: from.sentence === to.sentence ? null : { from: from.sentence, to: to.sentence },
-    examples: sameContent({ ...from, examples: from.examples }, { ...from, examples: to.examples })
-      ? null
-      : { from: from.examples, to: to.examples },
+    examples: sameList(from.examples, to.examples) ? null : { from: from.examples, to: to.examples },
     reason: from.reason === to.reason ? null : { from: from.reason, to: to.reason },
   };
 }
@@ -223,6 +220,7 @@ export async function listAreas(db: Db): Promise<string[]> {
 
 export async function listRules(db: Db, filter: { area?: string } = {}): Promise<RuleSummary[]> {
   // Readers get the rule in effect: the latest approved sentence, or the pending one for a Rule never approved.
+  // "rules"."id" is written out: Drizzle renders ${rules.id} as a bare "id" here, which would bind to v.id.
   const rows = await db
     .select({
       id: rules.id,

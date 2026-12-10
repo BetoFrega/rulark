@@ -1,5 +1,5 @@
 import type { Child } from "hono/jsx";
-import { type ApprovedVersion, type Delta, delta, type Rule, type RuleSummary, type RuleVersion } from "../core/rules";
+import { type ApprovedVersion, type Delta, delta, type Rule, type RuleSummary, type RuleVersion, sameList } from "../core/rules";
 
 const css = `
 body { font: 16px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; color: #1a1a1a; background: #fff; margin: 0 auto; max-width: 48rem; padding: 1rem; }
@@ -106,17 +106,25 @@ function Version({ version, level }: { version: RuleVersion; level: 3 | 4 }) {
 
 export type ApproveResult = "approved" | "nothing-to-approve" | "pending-changed";
 
+// The result comes from the URL, so a message shows only while the Rule's state still matches it.
+function approveMessage({ id, pending, approved }: Rule, result: ApproveResult | undefined): string | undefined {
+  switch (result) {
+    case "pending-changed":
+      return pending
+        ? `Nothing was approved, because Rulark could not confirm that the pending change to ${id} is the one you reviewed. It may have been replaced after you opened the page. Review the change below, then approve it.`
+        : undefined;
+    case "approved":
+      return approved && !pending ? `${id} v${approved.number} is approved. Agents reading ${id} through MCP now get this version.` : undefined;
+    case "nothing-to-approve":
+      return approved && !pending ? `${id} has no pending version, so nothing changed. The approved version below is current.` : undefined;
+    default:
+      return undefined;
+  }
+}
+
 export function RulePage({ rule, history, result }: { rule: Rule; history: ApprovedVersion[]; result?: ApproveResult }) {
   const { pending, approved } = rule;
-  // The result comes from the URL, so it is shown only while the Rule's state still matches it.
-  const message =
-    result === "pending-changed" && pending
-      ? `The pending change to ${rule.id} was replaced after you opened the page, so nothing was approved. Review the change below, then approve it.`
-      : result && result !== "pending-changed" && approved && !pending
-        ? result === "approved"
-          ? `${rule.id} v${approved.number} is approved. Agents reading ${rule.id} through MCP now get this version.`
-          : `${rule.id} has no pending version, so nothing changed. The approved version below is current.`
-        : undefined;
+  const message = approveMessage(rule, result);
   return (
     <Layout title={rule.id}>
       <h1>{rule.id}</h1>
@@ -175,13 +183,35 @@ export function RulePage({ rule, history, result }: { rule: Rule; history: Appro
   );
 }
 
-// Examples added or removed show one by one; a reorder of the same examples shows the new order.
+// Items of a that are not in b, counting duplicates; the last copies count as the extra ones.
+function minus(a: string[], b: string[]): string[] {
+  const extra = [...a];
+  for (const e of b) {
+    const i = extra.lastIndexOf(e);
+    if (i >= 0) extra.splice(i, 1);
+  }
+  return extra;
+}
+
+// Examples added or removed show one by one. When that does not explain the new list (a reorder), the new
+// order follows in full, since the order is part of the version (ADR 0002).
 function exampleChanges(examples: Delta["examples"], removed: (t: string) => Child, added: (t: string) => Child): Child[] {
   if (!examples) return [];
-  const gone = examples.from.filter((e) => !examples.to.includes(e));
-  const fresh = examples.to.filter((e) => !examples.from.includes(e));
-  if (gone.length > 0 || fresh.length > 0) return [...gone.map(removed), ...fresh.map(added)];
-  return [<li>Order changed. New order: {examples.to.map((e, i) => `${i + 1}. ${e}`).join(" ")}</li>];
+  const gone = minus(examples.from, examples.to);
+  const fresh = minus(examples.to, examples.from);
+  const items = [...gone.map(removed), ...fresh.map(added)];
+  if (sameList(minus(examples.from, gone), minus(examples.to, fresh))) return items;
+  return [
+    ...items,
+    <li>
+      New order:
+      <ol>
+        {examples.to.map((e) => (
+          <li>{e}</li>
+        ))}
+      </ol>
+    </li>,
+  ];
 }
 
 // Removals and additions are marked with text as well as color (ACCESSIBILITY.md §4).
