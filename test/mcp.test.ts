@@ -30,7 +30,7 @@ describe("MCP", () => {
   it("offers no tool that approves a rule (fitness function)", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["change_rule", "create_rule", "get_rule", "list_areas", "list_rules"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["change_rule", "create_rule", "get_rule", "list_areas", "list_rules", "withdraw_pending_change"]);
     for (const tool of tools) {
       expect(tool.name).not.toMatch(/approv/i);
       expect(Object.keys(tool.inputSchema.properties ?? {}).join(" ")).not.toMatch(/approv|status/i);
@@ -82,6 +82,28 @@ describe("MCP", () => {
     const unknown = await client.callTool({ name: "change_rule", arguments: { id: "RULE-999", sentence: "X." } });
     expect(unknown.isError).toBe(true);
     expect(JSON.stringify(unknown.content)).toMatch(/RULE-999 does not exist/);
+  });
+
+  it("clears the reason with null and withdraws a pending change", async () => {
+    const client = await connect();
+    const { id } = data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Old.", reason: "Why." } })) as { id: string };
+    await approvePending(db, id, "Beto");
+
+    const cleared = data(await client.callTool({ name: "change_rule", arguments: { id, reason: null } }));
+    expect(cleared).toMatchObject({ approved: { reason: "Why." }, pending: { number: 2, reason: null } });
+
+    const withdrawn = data(await client.callTool({ name: "withdraw_pending_change", arguments: { id } }));
+    expect(withdrawn).toEqual({
+      id,
+      area: "Rules",
+      status: "approved",
+      approved: expect.objectContaining({ number: 1, reason: "Why." }),
+      pending: null,
+    });
+
+    const again = await client.callTool({ name: "withdraw_pending_change", arguments: { id } });
+    expect(again.isError).toBe(true);
+    expect(JSON.stringify(again.content)).toContain(`${id} has no pending change to withdraw.`);
   });
 
   it("returns the same Rule when create_rule is retried with the same idempotency key", async () => {

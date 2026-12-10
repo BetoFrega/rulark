@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import { approveRule, changeRule, createRule, delta, getRule, getRuleWithHistory, InvalidRule, listAreas, listRules, NothingToApprove, PendingChanged, RuleNotFound } from "../src/core/rules";
+import { approveRule, changeRule, createRule, delta, getRule, getRuleWithHistory, InvalidRule, listAreas, listRules, NothingToApprove, PendingChanged, RuleNotFound, withdrawPending } from "../src/core/rules";
 import { createDb } from "../src/db/client";
 import { clientConfig } from "#test-env";
 import type { Db } from "../src/db/client";
@@ -231,10 +231,16 @@ describe("changing a rule", () => {
     });
   });
 
-  it("keeps omitted fields, and clears examples or reason when given empty", async () => {
+  it("keeps omitted fields, clears examples with an empty list and the reason with null", async () => {
     const rule = await approvedRule();
-    const changed = await changeRule(db, rule.id, { examples: [], reason: " " });
+    const changed = await changeRule(db, rule.id, { examples: [], reason: null });
     expect(changed.pending).toMatchObject({ sentence: "Only a person approves a Rule.", examples: [], reason: null });
+  });
+
+  it("refuses a blank reason, so clearing it takes null", async () => {
+    const rule = await approvedRule();
+    await expect(changeRule(db, rule.id, { reason: " " })).rejects.toThrow("reason must not be blank");
+    await expect(createRule(db, { area: "A", sentence: "S.", reason: "" })).rejects.toThrow("reason must not be blank");
   });
 
   it("replaces the pending version instead of queueing another", async () => {
@@ -317,7 +323,7 @@ describe("changing a rule", () => {
 
     const { history } = await getRuleWithHistory(db, rule.id);
 
-    expect(history.map((h) => h.version.number)).toEqual([2, 1]);
+    expect(history.map((h) => [h.version.number, h.comparedWith])).toEqual([[2, 1], [1, null]]);
     expect(history[0]!.delta).toEqual({
       sentence: { from: "Only a person approves a Rule.", to: "New wording." },
       examples: { from: ["Given a pending Rule, when the agent lists tools, then none approves."], to: ["Given X, when Y, then Z."] },
@@ -327,9 +333,81 @@ describe("changing a rule", () => {
   });
 });
 
+describe("withdrawing a pending change", () => {
+  async function ruleWithPendingChange() {
+    const rule = await createRule(db, { area: "Rules", sentence: "Approved wording.", reason: "Why." });
+    await approvePending(db, rule.id);
+    return changeRule(db, rule.id, { sentence: "Change nobody wants." });
+  }
+
+  it("leaves the approved version in effect with nothing pending", async () => {
+    const rule = await ruleWithPendingChange();
+
+    const after = await withdrawPending(db, rule.id);
+
+    expect(after).toMatchObject({ status: "approved", pending: null, approved: { number: 1, sentence: "Approved wording." } });
+    expect(await listRules(db)).toEqual([{ id: rule.id, area: "Rules", sentence: "Approved wording.", status: "approved" }]);
+  });
+
+  it("keeps the withdrawn version in the history, compared with the approved version it would have replaced", async () => {
+    const rule = await ruleWithPendingChange();
+    await withdrawPending(db, rule.id);
+    await changeRule(db, rule.id, { sentence: "Wanted change." });
+    await approvePending(db, rule.id);
+
+    const { history } = await getRuleWithHistory(db, rule.id);
+
+    expect(history.map((h) => [h.version.number, h.version.withdrawnAt !== null, h.comparedWith])).toEqual([
+      [3, false, 1],
+      [2, true, 1],
+      [1, false, null],
+    ]);
+    expect(history[1]!.delta).toEqual({ sentence: { from: "Approved wording.", to: "Change nobody wants." }, examples: null, reason: null });
+    expect(history[0]!.version).toMatchObject({ sentence: "Wanted change.", approvedBy: "Beto" });
+  });
+
+  it("refuses when nothing is pending, on a Rule never approved, and on unknown ids", async () => {
+    const rule = await ruleWithPendingChange();
+    await withdrawPending(db, rule.id);
+    await expect(withdrawPending(db, rule.id)).rejects.toThrow(`${rule.id} has no pending change to withdraw`);
+
+    const draft = await createRule(db, { area: "A", sentence: "Draft." });
+    await expect(withdrawPending(db, draft.id)).rejects.toThrow(`${draft.id} was never approved`);
+    expect(await getRule(db, draft.id)).toEqual(draft);
+
+    await expect(withdrawPending(db, "RULE-999")).rejects.toBeInstanceOf(RuleNotFound);
+  });
+
+  it("the database refuses to change a withdrawn version (fitness function)", async () => {
+    const rule = await ruleWithPendingChange();
+    await withdrawPending(db, rule.id);
+    await expect(db.execute(sql`update rule_versions set sentence = 'Changed.' where number = 2`)).rejects.toMatchObject({
+      cause: expect.objectContaining({ message: expect.stringMatching(/cannot be changed/) }),
+    });
+  });
+
+  it("runs a withdrawal and an approval of the same pending version one at a time", async () => {
+    const rule = await ruleWithPendingChange();
+    const other = new pg.Client(clientConfig());
+    await other.connect();
+    try {
+      const [withdrawal, approval] = await Promise.allSettled([
+        withdrawPending(createDb(other), rule.id),
+        approveRule(db, rule.id, { by: "Beto", reviewed: rule.pending! }),
+      ]);
+      expect([withdrawal.status, approval.status].sort()).toEqual(["fulfilled", "rejected"]);
+      const after = await getRule(db, rule.id);
+      expect(after.pending).toBeNull();
+      expect(after.approved!.number).toBe(approval.status === "fulfilled" ? 2 : 1);
+    } finally {
+      await other.end();
+    }
+  });
+});
+
 describe("delta", () => {
   const v = (sentence: string, examples: string[], reason: string | null) =>
-    ({ number: 1, sentence, examples, reason, approvedAt: null, approvedBy: null });
+    ({ number: 1, sentence, examples, reason, approvedAt: null, approvedBy: null, withdrawnAt: null });
 
   it("is empty between equal versions and reports each changed field, including a reorder of examples", () => {
     expect(delta(v("S.", ["a"], null), v("S.", ["a"], null))).toEqual({ sentence: null, examples: null, reason: null });

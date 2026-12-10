@@ -1,5 +1,5 @@
 import type { Child } from "hono/jsx";
-import { type ApprovedVersion, type Delta, delta, type Rule, type RuleSummary, type RuleVersion, sameList } from "../core/rules";
+import { type Delta, delta, type HistoryEntry, type Rule, type RuleSummary, type RuleVersion, sameList } from "../core/rules";
 
 const css = `
 body { font: 16px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; color: #1a1a1a; background: #fff; margin: 0 auto; max-width: 48rem; padding: 1rem; }
@@ -122,7 +122,7 @@ function approveMessage({ id, pending, approved }: Rule, result: ApproveResult |
   }
 }
 
-export function RulePage({ rule, history, result }: { rule: Rule; history: ApprovedVersion[]; result?: ApproveResult }) {
+export function RulePage({ rule, history, result }: { rule: Rule; history: HistoryEntry[]; result?: ApproveResult }) {
   const { pending, approved } = rule;
   const message = approveMessage(rule, result);
   return (
@@ -159,19 +159,27 @@ export function RulePage({ rule, history, result }: { rule: Rule; history: Appro
         <p>No pending version.</p>
       )}
       {history.length > 0 && (
-        <section aria-labelledby="approved">
-          <h2 id="approved">Approved versions</h2>
-          {history.map(({ version, delta: changes }) => (
+        <section aria-labelledby="history">
+          <h2 id="history">History</h2>
+          {history.map(({ version, comparedWith, delta: changes }) => (
             <article aria-labelledby={`v${version.number}`}>
-              <h3 id={`v${version.number}`}>v{version.number}</h3>
-              <p>
-                Approved by {version.approvedBy ?? "unknown"} on{" "}
-                <time datetime={version.approvedAt?.toISOString()}>{version.approvedAt?.toISOString().slice(0, 16).replace("T", " ")} UTC</time>
-              </p>
+              <h3 id={`v${version.number}`}>
+                v{version.number}
+                {version.withdrawnAt && " (withdrawn)"}
+              </h3>
+              {version.withdrawnAt ? (
+                <p>
+                  Withdrawn on <Time at={version.withdrawnAt} />; it never took effect.
+                </p>
+              ) : (
+                <p>
+                  Approved by {version.approvedBy ?? "unknown"} on <Time at={version.approvedAt} />
+                </p>
+              )}
               <Version version={version} level={4} />
               {changes && (
                 <>
-                  <h4>Changes from v{version.number - 1}</h4>
+                  <h4>Changes from v{comparedWith}</h4>
                   <DeltaView delta={changes} />
                 </>
               )}
@@ -181,6 +189,10 @@ export function RulePage({ rule, history, result }: { rule: Rule; history: Appro
       )}
     </Layout>
   );
+}
+
+function Time({ at }: { at: Date | null }) {
+  return <time datetime={at?.toISOString()}>{at?.toISOString().slice(0, 16).replace("T", " ")} UTC</time>;
 }
 
 // Items of a that are not in b, counting duplicates; the last copies count as the extra ones.
