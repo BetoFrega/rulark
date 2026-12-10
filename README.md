@@ -34,6 +34,8 @@ The `rulark` plugin in this repository gives Claude Code cloud sessions the Rula
 
 In a Claude Code cloud session on this repository (opened in the repository or in a folder that holds it), Claude Code starts the plugin's MCP server, [plugin/bin/rulark-mcp](plugin/bin/rulark-mcp). It runs [scripts/cloud-up.sh](scripts/cloud-up.sh), which starts PostgreSQL and the server on `127.0.0.1:8787`, and then serves the MCP tools over stdio. The cloud container is ephemeral, so its database starts empty in each new container. On your own machine the plugin's server exits; connect with `claude mcp add` as above.
 
+Cloud sessions get the plugin through the claude.ai account it was added to ([Customize > Plugins](https://claude.ai/customize/plugins)), as a copy taken when the account last pulled this repository. After a change to `plugin/`, bump `version` in [plugin/.claude-plugin/plugin.json](plugin/.claude-plugin/plugin.json); Claude Code uses the version to detect an update ([plugin versions](https://code.claude.com/docs/en/plugins/loading#versions-and-updates)). Then pull it on claude.ai with **Check for updates** on the marketplace, or turn on **Sync automatically** there ([managing plugins](https://claude.com/docs/plugins/overview#manage-installed-plugins)). MCP servers load at session start, so the new copy reaches the next new session.
+
 ## Develop
 
 ```sh
