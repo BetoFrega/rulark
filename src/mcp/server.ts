@@ -70,7 +70,8 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
     {
       description:
         "Create a Rule: one sentence about how the product behaves, checkable as 'the product does this or not'. " +
-        "The first version is pending until a person reviews it in the Rulark web app.",
+        "The first version is pending until a person reviews it in the Rulark web app. " +
+        "A sentence that another Rule in the same Area already has is refused, with that Rule's id.",
       inputSchema: z.object({
         area: z.string().describe("Part of the product the rule belongs to, e.g. 'Checkout'."),
         sentence: z.string().describe("The behavior, in one sentence."),
@@ -79,6 +80,10 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
           .optional()
           .describe("Optional examples in free text, written as Given / When / Then."),
         reason: z.string().optional().describe("Optional: why the rule exists."),
+        idempotencyKey: z
+          .string()
+          .optional()
+          .describe("Optional: a unique string for this creation. Retrying with the same key returns the Rule already created."),
       }),
       outputSchema: ruleShape,
     },

@@ -52,6 +52,56 @@ describe("creating a rule", () => {
   });
 });
 
+describe("creating a rule twice", () => {
+  it("returns the same Rule when the idempotency key repeats with the same content", async () => {
+    const input = { area: "Rules", sentence: "Ids are never reused.", idempotencyKey: "k-1" };
+    const first = await createRule(db, input);
+    expect(await createRule(db, input)).toEqual(first);
+    expect(await listRules(db)).toHaveLength(1);
+  });
+
+  it("refuses a repeated idempotency key with different content", async () => {
+    const first = await createRule(db, { area: "Rules", sentence: "One.", idempotencyKey: "k-1" });
+    await expect(createRule(db, { area: "Rules", sentence: "Two.", idempotencyKey: "k-1" })).rejects.toThrow(
+      `The idempotency key k-1 already created ${first.id} with different content`,
+    );
+  });
+
+  it("refuses a sentence that another Rule in the same Area already has, and names that Rule", async () => {
+    const first = await createRule(db, { area: "Rules", sentence: "Ids are never reused." });
+    await expect(createRule(db, { area: "Rules", sentence: " Ids are never reused. " })).rejects.toThrow(
+      `${first.id} in Area Rules already has this sentence`,
+    );
+    await expect(createRule(db, { area: "Other", sentence: "Ids are never reused." })).resolves.toMatchObject({ area: "Other" });
+  });
+
+  it("compares with the pending sentence too", async () => {
+    const first = await createRule(db, { area: "Rules", sentence: "Old." });
+    await approvePending(db, first.id);
+    await changeRule(db, first.id, { sentence: "New." });
+    await expect(createRule(db, { area: "Rules", sentence: "New." })).rejects.toThrow(`${first.id} in Area Rules already has this sentence`);
+    await expect(createRule(db, { area: "Rules", sentence: "Old." })).rejects.toThrow(`${first.id} in Area Rules already has this sentence`);
+
+    await approvePending(db, first.id);
+    await expect(createRule(db, { area: "Rules", sentence: "Old." })).resolves.toMatchObject({ status: "pending" });
+  });
+
+  it("creates one Rule when the same sentence arrives twice at once", async () => {
+    const other = new pg.Client(clientConfig());
+    await other.connect();
+    try {
+      const results = await Promise.allSettled([
+        createRule(db, { area: "Rules", sentence: "Twice at once." }),
+        createRule(createDb(other), { area: "Rules", sentence: "Twice at once." }),
+      ]);
+      expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(await listRules(db)).toHaveLength(1);
+    } finally {
+      await other.end();
+    }
+  });
+});
+
 describe("reading rules", () => {
   it("reads a rule back by id, case-insensitively", async () => {
     const created = await createRule(db, { area: "Checkout", sentence: "Totals include tax." });

@@ -34,9 +34,11 @@ export interface NewRule {
   sentence: string;
   examples?: string[];
   reason?: string;
+  // A caller that retries passes the same key and gets the Rule the first call created.
+  idempotencyKey?: string;
 }
 
-export type RuleChange = Partial<Omit<NewRule, "area">>;
+export type RuleChange = Partial<Omit<NewRule, "area" | "idempotencyKey">>;
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
 
@@ -98,13 +100,48 @@ function requiredExamples(examples: string[]): string[] {
 
 export async function createRule(db: Db, input: NewRule): Promise<Rule> {
   const area = required(input.area, "area");
-  const sentence = required(input.sentence, "sentence");
-  const examples = requiredExamples(input.examples ?? []);
-  const reason = input.reason?.trim() || null;
+  const content = {
+    sentence: required(input.sentence, "sentence"),
+    examples: requiredExamples(input.examples ?? []),
+    reason: input.reason?.trim() || null,
+  };
+  const key = input.idempotencyKey === undefined ? null : required(input.idempotencyKey, "idempotency key");
 
   const ruleNumber = await db.transaction(async (tx) => {
-    const [rule] = await tx.insert(rules).values({ area }).returning({ id: rules.id });
-    await tx.insert(ruleVersions).values({ ruleId: rule!.id, number: 1, sentence, examples, reason });
+    // Creations with the same key, or in the same Area, run one at a time, so the checks below see each other.
+    if (key) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"key:" + key}))`);
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"area:" + area}))`);
+
+    if (key) {
+      const [existing] = await tx.select({ id: rules.id }).from(rules).where(eq(rules.idempotencyKey, key));
+      if (existing) {
+        const { rule, versions } = await load(tx, formatRuleId(existing.id));
+        if (rule.area === area && sameContent(versions[0]!, content)) return existing.id;
+        throw new InvalidRule(`The idempotency key ${key} already created ${rule.id} with different content. Use a new key for a new Rule.`);
+      }
+    }
+
+    // Compared with each Rule's sentence in effect and its pending one, not with superseded versions.
+    const [duplicate] = await tx
+      .select({ id: rules.id })
+      .from(rules)
+      .innerJoin(ruleVersions, eq(ruleVersions.ruleId, rules.id))
+      .where(
+        and(
+          eq(rules.area, area),
+          eq(ruleVersions.sentence, content.sentence),
+          sql`(${ruleVersions.approvedAt} is null or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
+        ),
+      )
+      .limit(1);
+    if (duplicate) {
+      throw new InvalidRule(
+        `${formatRuleId(duplicate.id)} in Area ${area} already has this sentence. Change that Rule with change_rule, or write a different sentence.`,
+      );
+    }
+
+    const [rule] = await tx.insert(rules).values({ area, idempotencyKey: key }).returning({ id: rules.id });
+    await tx.insert(ruleVersions).values({ ruleId: rule!.id, number: 1, ...content });
     return rule!.id;
   });
   return getRule(db, formatRuleId(ruleNumber));

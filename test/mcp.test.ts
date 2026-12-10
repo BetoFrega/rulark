@@ -84,6 +84,17 @@ describe("MCP", () => {
     expect(JSON.stringify(unknown.content)).toMatch(/RULE-999 does not exist/);
   });
 
+  it("returns the same Rule when create_rule is retried with the same idempotency key", async () => {
+    const client = await connect();
+    const args = { area: "Rules", sentence: "Retries create one Rule.", idempotencyKey: "retry-1" };
+    const first = data(await client.callTool({ name: "create_rule", arguments: args }));
+    expect(data(await client.callTool({ name: "create_rule", arguments: args }))).toEqual(first);
+
+    const duplicate = await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Retries create one Rule." } });
+    expect(duplicate.isError).toBe(true);
+    expect(JSON.stringify(duplicate.content)).toContain(`${first.id} in Area Rules already has this sentence`);
+  });
+
   it("returns clear errors for blank input and unknown ids", async () => {
     const client = await connect();
     const blank = await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: " " } });
