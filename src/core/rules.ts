@@ -36,6 +36,26 @@ export interface NewRule {
   reason?: string;
 }
 
+export interface RuleChange {
+  sentence?: string;
+  examples?: string[];
+  reason?: string;
+}
+
+// What changed from one version to another. Examples compare as text: an example
+// whose wording changed shows as one removed and one added.
+export interface Delta {
+  sentence: { from: string; to: string } | null;
+  examples: { removed: string[]; added: string[] };
+  reason: { from: string | null; to: string | null } | null;
+}
+
+export interface ApprovedVersion {
+  version: RuleVersion;
+  // From the approved version before it; null for the first.
+  delta: Delta | null;
+}
+
 export class InvalidRule extends Error {}
 export class RuleNotFound extends Error {
   constructor(id: string) {
@@ -69,10 +89,14 @@ function required(value: string, field: string): string {
   return trimmed;
 }
 
+function requiredExamples(examples: string[]): string[] {
+  return examples.map((e, i) => required(e, `example ${i + 1}`));
+}
+
 export async function createRule(db: Db, input: NewRule): Promise<Rule> {
   const area = required(input.area, "area");
   const sentence = required(input.sentence, "sentence");
-  const examples = (input.examples ?? []).map((e, i) => required(e, `example ${i + 1}`));
+  const examples = requiredExamples(input.examples ?? []);
   const reason = input.reason?.trim() || null;
 
   const ruleNumber = await db.transaction(async (tx) => {
@@ -88,29 +112,74 @@ export async function getRule(db: Db, id: string): Promise<Rule> {
   const [rule] = await db.select().from(rules).where(eq(rules.id, ruleNumber));
   if (!rule) throw new RuleNotFound(id);
 
-  const versions = await db
-    .select()
+  const versions = await versionsOf(db, ruleNumber);
+  const pending = versions.find((v) => v.approvedAt === null) ?? null;
+  const approved = versions.filter((v) => v.approvedAt !== null).at(-1) ?? null;
+  return { id: formatRuleId(rule.id), area: rule.area, status: pending ? "pending" : "approved", approved, pending };
+}
+
+// Oldest first.
+async function versionsOf(db: Db, ruleNumber: number): Promise<RuleVersion[]> {
+  return db
+    .select({
+      number: ruleVersions.number,
+      sentence: ruleVersions.sentence,
+      examples: ruleVersions.examples,
+      reason: ruleVersions.reason,
+      approvedAt: ruleVersions.approvedAt,
+      approvedBy: ruleVersions.approvedBy,
+    })
     .from(ruleVersions)
     .where(eq(ruleVersions.ruleId, ruleNumber))
     .orderBy(asc(ruleVersions.number));
-  const toVersion = (v: (typeof versions)[number]): RuleVersion => ({
-    number: v.number,
-    sentence: v.sentence,
-    examples: v.examples,
-    reason: v.reason,
-    approvedAt: v.approvedAt,
-    approvedBy: v.approvedBy,
-  });
-  const pending = versions.find((v) => v.approvedAt === null);
-  const approved = versions.filter((v) => v.approvedAt !== null).at(-1);
+}
 
-  return {
-    id: formatRuleId(rule.id),
-    area: rule.area,
-    status: pending ? "pending" : "approved",
-    approved: approved ? toVersion(approved) : null,
-    pending: pending ? toVersion(pending) : null,
+// Fields left out keep their current value; empty examples or reason clear them. On an approved Rule this
+// creates a pending version and readers keep the approved one; an existing pending version is replaced.
+export async function changeRule(db: Db, id: string, change: RuleChange): Promise<Rule> {
+  const rule = await getRule(db, id);
+  const current = (rule.pending ?? rule.approved)!;
+  const next = {
+    sentence: change.sentence === undefined ? current.sentence : required(change.sentence, "sentence"),
+    examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
+    reason: change.reason === undefined ? current.reason : change.reason.trim() || null,
   };
+  if (rule.approved && isEmpty(delta(rule.approved, { ...rule.approved, ...next }))) {
+    throw new InvalidRule(`This change matches the approved version of ${rule.id}, so there is nothing to change.`);
+  }
+
+  const ruleNumber = parseRuleId(rule.id);
+  if (rule.pending) {
+    await db
+      .update(ruleVersions)
+      .set(next)
+      .where(and(eq(ruleVersions.ruleId, ruleNumber), isNull(ruleVersions.approvedAt)));
+  } else {
+    await db.insert(ruleVersions).values({ ruleId: ruleNumber, number: rule.approved!.number + 1, ...next });
+  }
+  return getRule(db, rule.id);
+}
+
+export function delta(from: RuleVersion, to: RuleVersion): Delta {
+  return {
+    sentence: from.sentence === to.sentence ? null : { from: from.sentence, to: to.sentence },
+    examples: {
+      removed: from.examples.filter((e) => !to.examples.includes(e)),
+      added: to.examples.filter((e) => !from.examples.includes(e)),
+    },
+    reason: from.reason === to.reason ? null : { from: from.reason, to: to.reason },
+  };
+}
+
+function isEmpty(d: Delta): boolean {
+  return !d.sentence && !d.reason && d.examples.removed.length === 0 && d.examples.added.length === 0;
+}
+
+// Newest first.
+export async function approvedHistory(db: Db, id: string): Promise<ApprovedVersion[]> {
+  const rule = await getRule(db, id);
+  const approved = (await versionsOf(db, parseRuleId(rule.id))).filter((v) => v.approvedAt !== null);
+  return approved.map((version, i) => ({ version, delta: i === 0 ? null : delta(approved[i - 1]!, version) })).reverse();
 }
 
 // Approval happens only in the web app (slice 1); no MCP tool calls this.

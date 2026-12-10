@@ -1,7 +1,7 @@
 import { type Context, Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
-import { approveRule, getRule, InvalidRule, listRules, NothingToApprove, RuleNotFound } from "../core/rules";
+import { approvedHistory, approveRule, getRule, InvalidRule, listRules, NothingToApprove, RuleNotFound } from "../core/rules";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 import { type ApproveResult, MessagePage, RuleListPage, RulePage } from "./pages";
@@ -18,7 +18,9 @@ export function createWebApp({ db, log }: { db: Db; log: Log }): Hono {
 
   web.get("/rules/:id", async (c) => {
     const result = c.req.query("result");
-    return c.html(<RulePage rule={await getRule(db, c.req.param("id"))} result={isApproveResult(result) ? result : undefined} />);
+    const id = c.req.param("id");
+    const [rule, history] = await Promise.all([getRule(db, id), approvedHistory(db, id)]);
+    return c.html(<RulePage rule={rule} history={history} result={isApproveResult(result) ? result : undefined} />);
   });
 
   web.post("/rules/:id/approve", async (c) => {

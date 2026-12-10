@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createRule, getRule, InvalidRule, listAreas, listRules, RuleNotFound, ruleStatuses } from "../core/rules";
+import { changeRule, createRule, getRule, InvalidRule, listAreas, listRules, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 
@@ -21,7 +21,17 @@ const ruleShape = z.object({
   status: z.enum(ruleStatuses),
   approved: versionShape,
   pending: versionShape,
+  note: z.string().optional().describe("Present when an approved version is in effect and a pending one waits for approval."),
 });
+
+// Agents must not mistake a pending version for the rule in effect.
+function withNote(rule: Rule): Rule & { note?: string } {
+  if (!rule.approved || !rule.pending) return rule;
+  return {
+    ...rule,
+    note: `v${rule.approved.number} is approved and in effect. v${rule.pending.number} is pending until a person approves it in the Rulark web app.`,
+  };
+}
 
 const summaryShape = z.object({
   id: z.string(),
@@ -76,6 +86,24 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
   );
 
   server.registerTool(
+    "change_rule",
+    {
+      description:
+        "Change a Rule's sentence, examples or reason. Fields left out keep their current value. " +
+        "On an approved Rule this creates a pending version; readers keep the approved version until a person " +
+        "approves the change in the Rulark web app. Changing a Rule that already has a pending version replaces it.",
+      inputSchema: z.object({
+        id: z.string().describe("The Rule id, e.g. RULE-042."),
+        sentence: z.string().optional().describe("The new sentence."),
+        examples: z.array(z.string()).optional().describe("The full new list of examples; an empty list removes them all."),
+        reason: z.string().optional().describe("The new reason; an empty string removes it."),
+      }),
+      outputSchema: ruleShape,
+    },
+    ({ id, ...change }) => respond("change_rule", id, async () => withNote(await changeRule(db, id, change))),
+  );
+
+  server.registerTool(
     "get_rule",
     {
       description:
@@ -83,7 +111,7 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
     },
-    ({ id }) => respond("get_rule", id, () => getRule(db, id)),
+    ({ id }) => respond("get_rule", id, async () => withNote(await getRule(db, id))),
   );
 
   server.registerTool(

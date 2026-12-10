@@ -77,6 +77,30 @@ describe("web app", () => {
     expect(after).not.toContain("<button");
   });
 
+  it("shows the pending change as a diff, then the history with the Delta once approved", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Old wording.", examples: ["Kept.", "Dropped."], reason: "Why." })).id as string;
+    await approve(id);
+    await callTool(agent, "change_rule", { id, sentence: "New wording.", examples: ["Kept.", "Added."] });
+
+    const page = await (await request(`/rules/${id}`)).text();
+    expect(page).toContain('<h2 id="pending">Pending change (v2)</h2>');
+    expect(page).toContain("<del><span>Removed: </span>Old wording.</del>");
+    expect(page).toContain("<ins><span>Added: </span>New wording.</ins>");
+    expect(page).toContain("<del><span>Removed: </span>Dropped.</del>");
+    expect(page).toContain("<ins><span>Added: </span>Added.</ins>");
+    expect(page).toContain("Reason: unchanged.");
+    expect(page).toContain(`Approve ${id} v2</button>`);
+    expect(page).toContain('<h3 id="v1">v1</h3>');
+
+    await approve(id);
+    const history = await (await request(`/rules/${id}?result=approved`)).text();
+    expect(history).toContain(`${id} v2 is approved.`);
+    expect(history.indexOf('<h3 id="v2">v2</h3>')).toBeLessThan(history.indexOf('<h3 id="v1">v1</h3>'));
+    expect(history).toContain("<h4>Changes from v1</h4>");
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "approved", approved: { number: 2, sentence: "New wording." } });
+  });
+
   it("changes nothing and says so when the Rule has no pending version", async () => {
     const id = (await callTool(await mcp(), "create_rule", { area: "Rules", sentence: "Once." })).id as string;
     await approve(id);

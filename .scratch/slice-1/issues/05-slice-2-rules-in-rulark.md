@@ -18,4 +18,4 @@ Slice 1, acceptance 8. Open question: does Ticketed stay a required rung of the 
 04. The question about the role of tickets must be answered during this ticket.
 
 ## Readiness
-Blocked by 04.
+Ready.
