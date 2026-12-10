@@ -1,5 +1,5 @@
 import type { Child } from "hono/jsx";
-import type { Rule, RuleSummary, RuleVersion } from "../core/rules";
+import { type ApprovedVersion, type Delta, delta, type Rule, type RuleSummary, type RuleVersion, sameList } from "../core/rules";
 
 const css = `
 body { font: 16px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; color: #1a1a1a; background: #fff; margin: 0 auto; max-width: 48rem; padding: 1rem; }
@@ -9,6 +9,10 @@ table { border-collapse: collapse; width: 100%; }
 th, td { text-align: left; vertical-align: top; padding: 0.5rem; border-bottom: 1px solid #c4c4c4; }
 .status { font-weight: 600; white-space: nowrap; }
 .message { border: 2px solid #1a1a1a; padding: 0.75rem; margin: 1rem 0; }
+del, ins { text-decoration: none; color: #1a1a1a; padding: 0 0.25rem; }
+del { background: #fde2e2; }
+ins { background: #d9f2df; }
+del span, ins span { font-weight: 600; }
 button { font: inherit; padding: 0.5rem 1rem; border: 2px solid #0b4fb3; background: #0b4fb3; color: #fff; border-radius: 4px; cursor: pointer; }
 `;
 
@@ -74,13 +78,15 @@ export function RuleListPage({ rules }: { rules: RuleSummary[] }) {
   );
 }
 
-function Version({ version }: { version: RuleVersion }) {
+// level is the heading level of Examples and Reason, one below the heading the version sits under.
+function Version({ version, level }: { version: RuleVersion; level: 3 | 4 }) {
+  const H = level === 3 ? "h3" : "h4";
   return (
     <>
       <p>{version.sentence}</p>
       {version.examples.length > 0 && (
         <>
-          <h3>Examples</h3>
+          <H>Examples</H>
           <ul>
             {version.examples.map((e) => (
               <li>{e}</li>
@@ -90,7 +96,7 @@ function Version({ version }: { version: RuleVersion }) {
       )}
       {version.reason && (
         <>
-          <h3>Reason</h3>
+          <H>Reason</H>
           <p>{version.reason}</p>
         </>
       )}
@@ -98,17 +104,27 @@ function Version({ version }: { version: RuleVersion }) {
   );
 }
 
-export type ApproveResult = "approved" | "nothing-to-approve";
+export type ApproveResult = "approved" | "nothing-to-approve" | "pending-changed";
 
-export function RulePage({ rule, result }: { rule: Rule; result?: ApproveResult }) {
+// The result comes from the URL, so a message shows only while the Rule's state still matches it.
+function approveMessage({ id, pending, approved }: Rule, result: ApproveResult | undefined): string | undefined {
+  switch (result) {
+    case "pending-changed":
+      return pending
+        ? `Nothing was approved, because Rulark could not confirm that the pending change to ${id} is the one you reviewed. It may have been replaced after you opened the page. Review the change below, then approve it.`
+        : undefined;
+    case "approved":
+      return approved && !pending ? `${id} v${approved.number} is approved. Agents reading ${id} through MCP now get this version.` : undefined;
+    case "nothing-to-approve":
+      return approved && !pending ? `${id} has no pending version, so nothing changed. The approved version below is current.` : undefined;
+    default:
+      return undefined;
+  }
+}
+
+export function RulePage({ rule, history, result }: { rule: Rule; history: ApprovedVersion[]; result?: ApproveResult }) {
   const { pending, approved } = rule;
-  // The result comes from the URL, so it is shown only while the Rule's state still matches it.
-  const message =
-    result && approved && !pending
-      ? result === "approved"
-        ? `${rule.id} v${approved.number} is approved. Agents reading ${rule.id} through MCP now get this version.`
-        : `${rule.id} has no pending version, so nothing changed. The approved version below is current.`
-      : undefined;
+  const message = approveMessage(rule, result);
   return (
     <Layout title={rule.id}>
       <h1>{rule.id}</h1>
@@ -123,9 +139,17 @@ export function RulePage({ rule, result }: { rule: Rule; result?: ApproveResult 
       )}
       {pending ? (
         <section aria-labelledby="pending">
-          <h2 id="pending">Pending version (v{pending.number})</h2>
-          <Version version={pending} />
+          <h2 id="pending">{approved ? `Pending change (v${pending.number})` : `Pending version (v${pending.number})`}</h2>
+          {approved ? (
+            <>
+              <p>Compared with the approved v{approved.number}, which stays in effect until this change is approved:</p>
+              <DeltaView delta={delta(approved, pending)} />
+            </>
+          ) : (
+            <Version version={pending} level={3} />
+          )}
           <form method="post" action={`/rules/${rule.id}/approve`}>
+            <input type="hidden" name="reviewed" value={JSON.stringify({ sentence: pending.sentence, examples: pending.examples, reason: pending.reason })} />
             <button type="submit">
               Approve {rule.id} v{pending.number}
             </button>
@@ -134,17 +158,95 @@ export function RulePage({ rule, result }: { rule: Rule; result?: ApproveResult 
       ) : (
         <p>No pending version.</p>
       )}
-      {approved && (
+      {history.length > 0 && (
         <section aria-labelledby="approved">
-          <h2 id="approved">Approved version (v{approved.number})</h2>
-          <p>
-            Approved by {approved.approvedBy ?? "unknown"} on{" "}
-            <time datetime={approved.approvedAt?.toISOString()}>{approved.approvedAt?.toISOString().slice(0, 16).replace("T", " ")} UTC</time>
-          </p>
-          <Version version={approved} />
+          <h2 id="approved">Approved versions</h2>
+          {history.map(({ version, delta: changes }) => (
+            <article aria-labelledby={`v${version.number}`}>
+              <h3 id={`v${version.number}`}>v{version.number}</h3>
+              <p>
+                Approved by {version.approvedBy ?? "unknown"} on{" "}
+                <time datetime={version.approvedAt?.toISOString()}>{version.approvedAt?.toISOString().slice(0, 16).replace("T", " ")} UTC</time>
+              </p>
+              <Version version={version} level={4} />
+              {changes && (
+                <>
+                  <h4>Changes from v{version.number - 1}</h4>
+                  <DeltaView delta={changes} />
+                </>
+              )}
+            </article>
+          ))}
         </section>
       )}
     </Layout>
+  );
+}
+
+// Items of a that are not in b, counting duplicates; the last copies count as the extra ones.
+function minus(a: string[], b: string[]): string[] {
+  const extra = [...a];
+  for (const e of b) {
+    const i = extra.lastIndexOf(e);
+    if (i >= 0) extra.splice(i, 1);
+  }
+  return extra;
+}
+
+// Examples added or removed show one by one. When that does not explain the new list (a reorder), the new
+// order follows in full, since the order is part of the version (ADR 0002).
+function exampleChanges(examples: Delta["examples"], removed: (t: string) => Child, added: (t: string) => Child): Child[] {
+  if (!examples) return [];
+  const gone = minus(examples.from, examples.to);
+  const fresh = minus(examples.to, examples.from);
+  const items = [...gone.map(removed), ...fresh.map(added)];
+  if (sameList(minus(examples.from, gone), minus(examples.to, fresh))) return items;
+  return [
+    ...items,
+    <li>
+      New order:
+      <ol>
+        {examples.to.map((e) => (
+          <li>{e}</li>
+        ))}
+      </ol>
+    </li>,
+  ];
+}
+
+// Removals and additions are marked with text as well as color (ACCESSIBILITY.md §4).
+function DeltaView({ delta }: { delta: Delta }) {
+  const removed = (text: string) => (
+    <li>
+      <del>
+        <span>Removed: </span>
+        {text}
+      </del>
+    </li>
+  );
+  const added = (text: string) => (
+    <li>
+      <ins>
+        <span>Added: </span>
+        {text}
+      </ins>
+    </li>
+  );
+  const field = (label: string, items: Child[]) =>
+    items.length === 0 ? (
+      <p>{label}: unchanged.</p>
+    ) : (
+      <>
+        <p>{label}:</p>
+        <ul>{items}</ul>
+      </>
+    );
+  return (
+    <>
+      {field("Sentence", delta.sentence ? [removed(delta.sentence.from), added(delta.sentence.to)] : [])}
+      {field("Examples", exampleChanges(delta.examples, removed, added))}
+      {field("Reason", delta.reason ? [delta.reason.from && removed(delta.reason.from), delta.reason.to && added(delta.reason.to)].filter(Boolean) : [])}
+    </>
   );
 }
 

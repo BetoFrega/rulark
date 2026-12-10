@@ -1,7 +1,8 @@
 import { type Context, Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
-import { approveRule, getRule, InvalidRule, listRules, NothingToApprove, RuleNotFound } from "../core/rules";
+import { z } from "zod";
+import { approveRule, getRuleWithHistory, InvalidRule, listRules, NothingToApprove, PendingChanged, RuleNotFound } from "../core/rules";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 import { type ApproveResult, MessagePage, RuleListPage, RulePage } from "./pages";
@@ -18,18 +19,23 @@ export function createWebApp({ db, log }: { db: Db; log: Log }): Hono {
 
   web.get("/rules/:id", async (c) => {
     const result = c.req.query("result");
-    return c.html(<RulePage rule={await getRule(db, c.req.param("id"))} result={isApproveResult(result) ? result : undefined} />);
+    const { rule, history } = await getRuleWithHistory(db, c.req.param("id"));
+    return c.html(<RulePage rule={rule} history={history} result={isApproveResult(result) ? result : undefined} />);
   });
 
   web.post("/rules/:id/approve", async (c) => {
+    const form = await c.req.parseBody();
+    // A form that does not say what was reviewed approves nothing; the page then shows the change to review.
+    const reviewed = reviewedShape.safeParse(typeof form.reviewed === "string" ? safeJson(form.reviewed) : undefined).data;
     let ruleId: string;
     let result: ApproveResult = "approved";
     try {
-      ruleId = (await approveRule(db, c.req.param("id"), LOCAL_APPROVER)).id;
+      ruleId = (await approveRule(db, c.req.param("id"), { by: LOCAL_APPROVER, reviewed })).id;
     } catch (error) {
-      if (!(error instanceof NothingToApprove)) throw error;
+      if (error instanceof NothingToApprove) result = "nothing-to-approve";
+      else if (error instanceof PendingChanged) result = "pending-changed";
+      else throw error;
       ruleId = error.ruleId;
-      result = "nothing-to-approve";
     }
     return c.redirect(`/rules/${ruleId}?result=${result}`, 303);
   });
@@ -51,6 +57,17 @@ export function notFoundPage(c: Context) {
   return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);
 }
 
+// The Approve form carries the content the PO reviewed (see approveRule).
+const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable() });
+
+function safeJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+}
+
 function isApproveResult(value: string | undefined): value is ApproveResult {
-  return value === "approved" || value === "nothing-to-approve";
+  return value === "approved" || value === "nothing-to-approve" || value === "pending-changed";
 }

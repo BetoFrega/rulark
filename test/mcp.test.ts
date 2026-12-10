@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import pg from "pg";
 import { createDb, type Db } from "../src/db/client";
-import type { Log } from "../src/log";
+import { describeError, type Log } from "../src/log";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { clientConfig } from "#test-env";
-import { withTestDb } from "./db";
+import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
 let db: Db;
@@ -29,7 +30,7 @@ describe("MCP", () => {
   it("offers no tool that approves a rule (fitness function)", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["create_rule", "get_rule", "list_areas", "list_rules"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["change_rule", "create_rule", "get_rule", "list_areas", "list_rules"]);
     for (const tool of tools) {
       expect(tool.name).not.toMatch(/approv/i);
       expect(Object.keys(tool.inputSchema.properties ?? {}).join(" ")).not.toMatch(/approv|status/i);
@@ -66,6 +67,23 @@ describe("MCP", () => {
     });
   });
 
+  it("changes an approved rule; readers keep the approved version and are told a pending one exists", async () => {
+    const client = await connect();
+    const { id } = data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Old." } })) as { id: string };
+    await approvePending(db, id, "Beto");
+
+    const changed = data(await client.callTool({ name: "change_rule", arguments: { id, sentence: "New." } }));
+    expect(changed).toMatchObject({ status: "pending", approved: { number: 1, sentence: "Old." }, pending: { number: 2, sentence: "New." } });
+
+    const read = data(await client.callTool({ name: "get_rule", arguments: { id } }));
+    expect(read).toMatchObject({ approved: { sentence: "Old." }, pending: { sentence: "New." } });
+    expect(read.note).toBe(`v1 is approved and in effect. v2 is pending until a person approves it in the Rulark web app.`);
+
+    const unknown = await client.callTool({ name: "change_rule", arguments: { id: "RULE-999", sentence: "X." } });
+    expect(unknown.isError).toBe(true);
+    expect(JSON.stringify(unknown.content)).toMatch(/RULE-999 does not exist/);
+  });
+
   it("returns clear errors for blank input and unknown ids", async () => {
     const client = await connect();
     const blank = await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: " " } });
@@ -92,5 +110,10 @@ describe("MCP", () => {
       { event: "mcp.tool_failed", fields: { tool: "create_rule", ruleId: undefined, error: expect.objectContaining({ stack: expect.any(String) }) } },
     ]);
     expect(JSON.stringify(logs)).not.toMatch(/Private wording/);
+  });
+
+  it("keeps a failed query's parameters, which can be Rule text, out of the log (OBSERVABILITY.md §4)", () => {
+    const error = new DrizzleQueryError("insert into rule_versions values ($1)", ["Private wording."], new Error("duplicate key"));
+    expect(describeError(error)).toEqual({ message: "duplicate key", stack: expect.not.stringMatching(/Private wording/) });
   });
 });

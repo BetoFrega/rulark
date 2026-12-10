@@ -2,11 +2,11 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { approveRule, createRule } from "../src/core/rules";
+import { changeRule, createRule } from "../src/core/rules";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
 import { databaseUrl } from "#test-env";
-import { withTestDb } from "./db";
+import { approvePending, withTestDb } from "./db";
 
 // ACCESSIBILITY.md §5: an axe check for each web page in each state, in a real browser so that
 // contrast and focus are checked too. Node only: the browser cannot run inside the Workers runtime.
@@ -47,7 +47,7 @@ describe("web app accessibility", () => {
   it("has no axe violations on the list, empty and with Rules", async () => {
     await expectAccessible("/");
     await createRule(db, { area: "Rules", sentence: "Only a person approves a Rule." });
-    await approveRule(db, (await createRule(db, { area: "Checkout", sentence: "Totals include tax." })).id, "Beto");
+    await approvePending(db, (await createRule(db, { area: "Checkout", sentence: "Totals include tax." })).id);
     // Area names are free text; one with a space must not share an accessible name with another.
     await createRule(db, { area: "Checkout flow", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px" });
     await expectAccessible("/");
@@ -61,9 +61,16 @@ describe("web app accessibility", () => {
       reason: "Approval is the PO's decision.",
     });
     await expectAccessible(`/rules/${rule.id}`);
-    await approveRule(db, rule.id, "Beto");
+    await approvePending(db, rule.id, "Beto");
     await expectAccessible(`/rules/${rule.id}?result=approved`);
     await expectAccessible(`/rules/${rule.id}?result=nothing-to-approve`);
+    await changeRule(db, rule.id, { sentence: "Only a person approves a Rule, in the web app.", examples: ["Given X, when Y, then Z."], reason: "" });
+    await expectAccessible(`/rules/${rule.id}`);
+    await expectAccessible(`/rules/${rule.id}?result=pending-changed`);
+    await changeRule(db, rule.id, { examples: ["Given Z, when Y, then X.", "Given X, when Y, then Z."] });
+    await expectAccessible(`/rules/${rule.id}`);
+    await approvePending(db, rule.id, "Beto");
+    await expectAccessible(`/rules/${rule.id}?result=approved`);
     await expectAccessible("/rules/RULE-999");
     await expectAccessible("/nope");
   });

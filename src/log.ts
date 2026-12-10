@@ -1,6 +1,8 @@
 // Logging follows OBSERVABILITY.md: one JSON object per line on stderr, a constant
 // event name, variable data in fields. console.error writes to stderr on Node and
 // to the Workers log stream on Cloudflare.
+import { DrizzleQueryError } from "drizzle-orm/errors";
+
 export type Log = (event: string, fields: Record<string, unknown>) => void;
 
 export const logToStderr: Log = (event, fields) => {
@@ -8,5 +10,8 @@ export const logToStderr: Log = (event, fields) => {
 };
 
 export function describeError(error: unknown): { message: string; stack?: string } {
+  // A Drizzle query error quotes the query's parameters, which can be Rule text (OBSERVABILITY.md §4);
+  // the driver error it wraps names the failure without them.
+  if (error instanceof DrizzleQueryError && error.cause) return describeError(error.cause);
   return error instanceof Error ? { message: error.message, stack: error.stack } : { message: String(error) };
 }
