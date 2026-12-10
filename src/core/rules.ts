@@ -113,7 +113,7 @@ export async function getRule(db: Db, id: string): Promise<Rule> {
   };
 }
 
-// Approves the Rule's pending version. Approval happens only in the web app (slice 1); no MCP tool calls this.
+// Approval happens only in the web app (slice 1); no MCP tool calls this.
 export async function approveRule(db: Db, id: string, approvedBy: string): Promise<Rule> {
   const ruleNumber = parseRuleId(id);
   const by = required(approvedBy, "approver");
