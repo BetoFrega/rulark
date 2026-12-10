@@ -20,3 +20,7 @@ Slice 1, acceptance 3, 4 and 5. ADR 0002.
 
 ## Readiness
 Done.
+
+## Comments
+
+- 2026-12-09: `change_rule` updates partially: fields left out keep their value, an empty examples list or empty reason clears it (follows Google AIP-134 and RFC 7396; the owner's choice on clearing with empty values vs `null` is pending). Approving posts the content the PO reviewed; if the pending version was replaced meanwhile, nothing is approved. An agent cannot withdraw a pending change through MCP; only approving it ends it (open question for a later ticket).

@@ -24,11 +24,18 @@ function request(path: string, init: RequestInit = {}, app: { db: Db; log: Log }
   return createApp(app).fetch(new Request(origin + path, { redirect: "manual", ...init }));
 }
 
-function approve(id: string, headers: Record<string, string> = { origin }) {
+// Posts the Approve form as the Rule page renders it, so the reviewed content is what the page showed.
+async function approve(id: string, headers: Record<string, string> = { origin }) {
+  const page = await (await request(`/rules/${id}`)).text();
+  const reviewed = /name="reviewed" value="([^"]*)"/.exec(page)?.[1] ?? "";
+  return postApprove(id, reviewed.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&amp;", "&"), headers);
+}
+
+function postApprove(id: string, reviewed: string, headers: Record<string, string> = { origin }) {
   return request(`/rules/${id}/approve`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
-    body: "",
+    body: new URLSearchParams({ reviewed }).toString(),
   });
 }
 
@@ -108,6 +115,21 @@ describe("web app", () => {
     const again = await approve(id.toLowerCase());
     expect(again.headers.get("location")).toBe(`/rules/${id}?result=nothing-to-approve`);
     expect(await (await request(`/rules/${id}?result=nothing-to-approve`)).text()).toContain(`${id} has no pending version, so nothing changed.`);
+  });
+
+  it("refuses to approve a pending change replaced after the page was opened", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Seen by the PO." })).id as string;
+    const page = await (await request(`/rules/${id}`)).text();
+    await callTool(agent, "change_rule", { id, sentence: "Replaced after." });
+
+    const reviewed = /name="reviewed" value="([^"]*)"/.exec(page)![1]!.replaceAll("&quot;", '"');
+    const stale = await postApprove(id, reviewed);
+    expect(stale.headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending", pending: { sentence: "Replaced after." } });
+    expect(await (await request(`/rules/${id}?result=pending-changed`)).text()).toContain("was replaced after you opened the page, so nothing was approved");
+
+    expect((await postApprove(id, "not json")).headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
   });
 
   it("refuses an Approve submitted from another site", async () => {

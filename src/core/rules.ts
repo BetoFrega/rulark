@@ -36,17 +36,15 @@ export interface NewRule {
   reason?: string;
 }
 
-export interface RuleChange {
-  sentence?: string;
-  examples?: string[];
-  reason?: string;
-}
+export type RuleChange = Partial<Omit<NewRule, "area">>;
 
-// What changed from one version to another. Examples compare as text: an example
-// whose wording changed shows as one removed and one added.
+export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
+
+// What changed from one version to another; null where a field is unchanged. Examples are an
+// ordered list (ADR 0002), so a reorder is a change too.
 export interface Delta {
   sentence: { from: string; to: string } | null;
-  examples: { removed: string[]; added: string[] };
+  examples: { from: string[]; to: string[] } | null;
   reason: { from: string | null; to: string | null } | null;
 }
 
@@ -60,6 +58,11 @@ export class InvalidRule extends Error {}
 export class RuleNotFound extends Error {
   constructor(id: string) {
     super(`${id} does not exist`);
+  }
+}
+export class PendingChanged extends Error {
+  constructor(readonly ruleId: string) {
+    super(`The pending version of ${ruleId} changed after it was reviewed`);
   }
 }
 export class NothingToApprove extends Error {
@@ -107,20 +110,17 @@ export async function createRule(db: Db, input: NewRule): Promise<Rule> {
   return getRule(db, formatRuleId(ruleNumber));
 }
 
-export async function getRule(db: Db, id: string): Promise<Rule> {
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+// Reads a Rule and all its versions. With lock, the Rule's row stays locked until the transaction ends, so
+// changes and approvals of one Rule run one at a time.
+async function load(q: Db | Tx, id: string, { lock = false } = {}): Promise<{ rule: Rule; versions: RuleVersion[] }> {
   const ruleNumber = parseRuleId(id);
-  const [rule] = await db.select().from(rules).where(eq(rules.id, ruleNumber));
-  if (!rule) throw new RuleNotFound(id);
+  const query = q.select().from(rules).where(eq(rules.id, ruleNumber));
+  const [row] = lock ? await query.for("update") : await query;
+  if (!row) throw new RuleNotFound(id);
 
-  const versions = await versionsOf(db, ruleNumber);
-  const pending = versions.find((v) => v.approvedAt === null) ?? null;
-  const approved = versions.filter((v) => v.approvedAt !== null).at(-1) ?? null;
-  return { id: formatRuleId(rule.id), area: rule.area, status: pending ? "pending" : "approved", approved, pending };
-}
-
-// Oldest first.
-async function versionsOf(db: Db, ruleNumber: number): Promise<RuleVersion[]> {
-  return db
+  const versions = await q
     .select({
       number: ruleVersions.number,
       sentence: ruleVersions.sentence,
@@ -132,68 +132,88 @@ async function versionsOf(db: Db, ruleNumber: number): Promise<RuleVersion[]> {
     .from(ruleVersions)
     .where(eq(ruleVersions.ruleId, ruleNumber))
     .orderBy(asc(ruleVersions.number));
+  const pending = versions.find((v) => v.approvedAt === null) ?? null;
+  const approved = versions.filter((v) => v.approvedAt !== null).at(-1) ?? null;
+  return { rule: { id: formatRuleId(row.id), area: row.area, status: pending ? "pending" : "approved", approved, pending }, versions };
+}
+
+export async function getRule(db: Db, id: string): Promise<Rule> {
+  return (await load(db, id)).rule;
+}
+
+// The history lists approved versions newest first.
+export async function getRuleWithHistory(db: Db, id: string): Promise<{ rule: Rule; history: ApprovedVersion[] }> {
+  const { rule, versions } = await load(db, id);
+  const approved = versions.filter((v) => v.approvedAt !== null);
+  const history = approved.map((version, i) => ({ version, delta: i === 0 ? null : delta(approved[i - 1]!, version) }));
+  return { rule, history: history.reverse() };
+}
+
+function sameContent(a: VersionContent, b: VersionContent): boolean {
+  return (
+    a.sentence === b.sentence &&
+    a.reason === b.reason &&
+    a.examples.length === b.examples.length &&
+    a.examples.every((e, i) => e === b.examples[i])
+  );
 }
 
 // Fields left out keep their current value; empty examples or reason clear them. On an approved Rule this
 // creates a pending version and readers keep the approved one; an existing pending version is replaced.
 export async function changeRule(db: Db, id: string, change: RuleChange): Promise<Rule> {
-  const rule = await getRule(db, id);
-  const current = (rule.pending ?? rule.approved)!;
-  const next = {
-    sentence: change.sentence === undefined ? current.sentence : required(change.sentence, "sentence"),
-    examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
-    reason: change.reason === undefined ? current.reason : change.reason.trim() || null,
-  };
-  if (rule.approved && isEmpty(delta(rule.approved, { ...rule.approved, ...next }))) {
-    throw new InvalidRule(`This change matches the approved version of ${rule.id}, so there is nothing to change.`);
-  }
+  return db.transaction(async (tx) => {
+    const { rule } = await load(tx, id, { lock: true });
+    const current = (rule.pending ?? rule.approved)!;
+    const next = {
+      sentence: change.sentence === undefined ? current.sentence : required(change.sentence, "sentence"),
+      examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
+      reason: change.reason === undefined ? current.reason : change.reason.trim() || null,
+    };
+    if (rule.approved && sameContent(rule.approved, next)) {
+      throw new InvalidRule(
+        rule.pending
+          ? `This change matches the approved version of ${rule.id}. The pending v${rule.pending.number} stays until a person approves it in the Rulark web app; change it again to replace it.`
+          : `This change matches the approved version of ${rule.id}, so there is nothing to change.`,
+      );
+    }
 
-  const ruleNumber = parseRuleId(rule.id);
-  if (rule.pending) {
-    await db
-      .update(ruleVersions)
-      .set(next)
-      .where(and(eq(ruleVersions.ruleId, ruleNumber), isNull(ruleVersions.approvedAt)));
-  } else {
-    await db.insert(ruleVersions).values({ ruleId: ruleNumber, number: rule.approved!.number + 1, ...next });
-  }
-  return getRule(db, rule.id);
+    const ruleNumber = parseRuleId(rule.id);
+    if (rule.pending) {
+      await tx
+        .update(ruleVersions)
+        .set(next)
+        .where(and(eq(ruleVersions.ruleId, ruleNumber), isNull(ruleVersions.approvedAt)));
+    } else {
+      await tx.insert(ruleVersions).values({ ruleId: ruleNumber, number: rule.approved!.number + 1, ...next });
+    }
+    return (await load(tx, rule.id)).rule;
+  });
 }
 
-export function delta(from: RuleVersion, to: RuleVersion): Delta {
+export function delta(from: VersionContent, to: VersionContent): Delta {
   return {
     sentence: from.sentence === to.sentence ? null : { from: from.sentence, to: to.sentence },
-    examples: {
-      removed: from.examples.filter((e) => !to.examples.includes(e)),
-      added: to.examples.filter((e) => !from.examples.includes(e)),
-    },
+    examples: sameContent({ ...from, examples: from.examples }, { ...from, examples: to.examples })
+      ? null
+      : { from: from.examples, to: to.examples },
     reason: from.reason === to.reason ? null : { from: from.reason, to: to.reason },
   };
 }
 
-function isEmpty(d: Delta): boolean {
-  return !d.sentence && !d.reason && d.examples.removed.length === 0 && d.examples.added.length === 0;
-}
-
-// Newest first.
-export async function approvedHistory(db: Db, id: string): Promise<ApprovedVersion[]> {
-  const rule = await getRule(db, id);
-  const approved = (await versionsOf(db, parseRuleId(rule.id))).filter((v) => v.approvedAt !== null);
-  return approved.map((version, i) => ({ version, delta: i === 0 ? null : delta(approved[i - 1]!, version) })).reverse();
-}
-
-// Approval happens only in the web app (slice 1); no MCP tool calls this.
-export async function approveRule(db: Db, id: string, approvedBy: string): Promise<Rule> {
-  const ruleNumber = parseRuleId(id);
-  const by = required(approvedBy, "approver");
-  const approved = await db
-    .update(ruleVersions)
-    .set({ approvedAt: sql`now()`, approvedBy: by })
-    .where(and(eq(ruleVersions.ruleId, ruleNumber), isNull(ruleVersions.approvedAt)))
-    .returning({ id: ruleVersions.id });
-  const rule = await getRule(db, id);
-  if (approved.length === 0) throw new NothingToApprove(rule.id);
-  return rule;
+// Approval happens only in the web app (slice 1); no MCP tool calls this. The approver passes the content
+// they reviewed, so a pending version replaced after they opened it is not approved in their name.
+export async function approveRule(db: Db, id: string, { by, reviewed }: { by: string; reviewed: VersionContent | undefined }): Promise<Rule> {
+  const approver = required(by, "approver");
+  return db.transaction(async (tx) => {
+    const { rule } = await load(tx, id, { lock: true });
+    if (!rule.pending) throw new NothingToApprove(rule.id);
+    if (!reviewed || !sameContent(rule.pending, reviewed)) throw new PendingChanged(rule.id);
+    await tx
+      .update(ruleVersions)
+      .set({ approvedAt: sql`now()`, approvedBy: approver })
+      .where(and(eq(ruleVersions.ruleId, parseRuleId(rule.id)), isNull(ruleVersions.approvedAt)));
+    return (await load(tx, rule.id)).rule;
+  });
 }
 
 export async function listAreas(db: Db): Promise<string[]> {
@@ -202,25 +222,17 @@ export async function listAreas(db: Db): Promise<string[]> {
 }
 
 export async function listRules(db: Db, filter: { area?: string } = {}): Promise<RuleSummary[]> {
-  // The sentence shown is the pending one when it exists, otherwise the latest approved one.
+  // Readers get the rule in effect: the latest approved sentence, or the pending one for a Rule never approved.
   const rows = await db
     .select({
       id: rules.id,
       area: rules.area,
-      sentence: ruleVersions.sentence,
-      pending: sql<boolean>`${ruleVersions.approvedAt} is null`,
+      sentence: sql<string>`coalesce(
+        (select v.sentence from ${ruleVersions} v where v.rule_id = "rules"."id" and v.approved_at is not null order by v.number desc limit 1),
+        (select v.sentence from ${ruleVersions} v where v.rule_id = "rules"."id" and v.approved_at is null))`,
+      pending: sql<boolean>`exists (select 1 from ${ruleVersions} v where v.rule_id = "rules"."id" and v.approved_at is null)`,
     })
     .from(rules)
-    .innerJoin(
-      ruleVersions,
-      and(
-        eq(ruleVersions.ruleId, rules.id),
-        eq(
-          ruleVersions.number,
-          sql`(select max(v.number) from ${ruleVersions} v where v.rule_id = ${rules.id})`,
-        ),
-      ),
-    )
     .where(filter.area ? eq(rules.area, filter.area) : undefined)
     .orderBy(asc(rules.id));
   return rows.map((r) => ({
@@ -230,4 +242,3 @@ export async function listRules(db: Db, filter: { area?: string } = {}): Promise
     status: r.pending ? "pending" : "approved",
   }));
 }
-

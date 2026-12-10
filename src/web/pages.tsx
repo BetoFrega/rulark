@@ -78,13 +78,15 @@ export function RuleListPage({ rules }: { rules: RuleSummary[] }) {
   );
 }
 
-function Version({ version }: { version: RuleVersion }) {
+// level is the heading level of Examples and Reason, one below the heading the version sits under.
+function Version({ version, level }: { version: RuleVersion; level: 3 | 4 }) {
+  const H = level === 3 ? "h3" : "h4";
   return (
     <>
       <p>{version.sentence}</p>
       {version.examples.length > 0 && (
         <>
-          <h3>Examples</h3>
+          <H>Examples</H>
           <ul>
             {version.examples.map((e) => (
               <li>{e}</li>
@@ -94,7 +96,7 @@ function Version({ version }: { version: RuleVersion }) {
       )}
       {version.reason && (
         <>
-          <h3>Reason</h3>
+          <H>Reason</H>
           <p>{version.reason}</p>
         </>
       )}
@@ -102,17 +104,19 @@ function Version({ version }: { version: RuleVersion }) {
   );
 }
 
-export type ApproveResult = "approved" | "nothing-to-approve";
+export type ApproveResult = "approved" | "nothing-to-approve" | "pending-changed";
 
 export function RulePage({ rule, history, result }: { rule: Rule; history: ApprovedVersion[]; result?: ApproveResult }) {
   const { pending, approved } = rule;
   // The result comes from the URL, so it is shown only while the Rule's state still matches it.
   const message =
-    result && approved && !pending
-      ? result === "approved"
-        ? `${rule.id} v${approved.number} is approved. Agents reading ${rule.id} through MCP now get this version.`
-        : `${rule.id} has no pending version, so nothing changed. The approved version below is current.`
-      : undefined;
+    result === "pending-changed" && pending
+      ? `The pending change to ${rule.id} was replaced after you opened the page, so nothing was approved. Review the change below, then approve it.`
+      : result && result !== "pending-changed" && approved && !pending
+        ? result === "approved"
+          ? `${rule.id} v${approved.number} is approved. Agents reading ${rule.id} through MCP now get this version.`
+          : `${rule.id} has no pending version, so nothing changed. The approved version below is current.`
+        : undefined;
   return (
     <Layout title={rule.id}>
       <h1>{rule.id}</h1>
@@ -134,9 +138,10 @@ export function RulePage({ rule, history, result }: { rule: Rule; history: Appro
               <DeltaView delta={delta(approved, pending)} />
             </>
           ) : (
-            <Version version={pending} />
+            <Version version={pending} level={3} />
           )}
           <form method="post" action={`/rules/${rule.id}/approve`}>
+            <input type="hidden" name="reviewed" value={JSON.stringify({ sentence: pending.sentence, examples: pending.examples, reason: pending.reason })} />
             <button type="submit">
               Approve {rule.id} v{pending.number}
             </button>
@@ -148,18 +153,18 @@ export function RulePage({ rule, history, result }: { rule: Rule; history: Appro
       {history.length > 0 && (
         <section aria-labelledby="approved">
           <h2 id="approved">Approved versions</h2>
-          {history.map(({ version, delta }) => (
+          {history.map(({ version, delta: changes }) => (
             <article aria-labelledby={`v${version.number}`}>
               <h3 id={`v${version.number}`}>v{version.number}</h3>
               <p>
                 Approved by {version.approvedBy ?? "unknown"} on{" "}
                 <time datetime={version.approvedAt?.toISOString()}>{version.approvedAt?.toISOString().slice(0, 16).replace("T", " ")} UTC</time>
               </p>
-              <Version version={version} />
-              {delta && (
+              <Version version={version} level={4} />
+              {changes && (
                 <>
                   <h4>Changes from v{version.number - 1}</h4>
-                  <DeltaView delta={delta} />
+                  <DeltaView delta={changes} />
                 </>
               )}
             </article>
@@ -168,6 +173,15 @@ export function RulePage({ rule, history, result }: { rule: Rule; history: Appro
       )}
     </Layout>
   );
+}
+
+// Examples added or removed show one by one; a reorder of the same examples shows the new order.
+function exampleChanges(examples: Delta["examples"], removed: (t: string) => Child, added: (t: string) => Child): Child[] {
+  if (!examples) return [];
+  const gone = examples.from.filter((e) => !examples.to.includes(e));
+  const fresh = examples.to.filter((e) => !examples.from.includes(e));
+  if (gone.length > 0 || fresh.length > 0) return [...gone.map(removed), ...fresh.map(added)];
+  return [<li>Order changed. New order: {examples.to.map((e, i) => `${i + 1}. ${e}`).join(" ")}</li>];
 }
 
 // Removals and additions are marked with text as well as color (ACCESSIBILITY.md §4).
@@ -200,7 +214,7 @@ function DeltaView({ delta }: { delta: Delta }) {
   return (
     <>
       {field("Sentence", delta.sentence ? [removed(delta.sentence.from), added(delta.sentence.to)] : [])}
-      {field("Examples", [...delta.examples.removed.map(removed), ...delta.examples.added.map(added)])}
+      {field("Examples", exampleChanges(delta.examples, removed, added))}
       {field("Reason", delta.reason ? [delta.reason.from && removed(delta.reason.from), delta.reason.to && added(delta.reason.to)].filter(Boolean) : [])}
     </>
   );

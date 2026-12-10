@@ -46,7 +46,7 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
   const server = new McpServer({ name: "rulark", version: "0.0.0" });
 
   // Domain errors go back to the caller as is; any other fault is logged once here and reaches the caller as a
-  // generic error, so database messages (which can quote Rule text) stay in the log.
+  // generic error, so database details reach only the log.
   async function respond(
     tool: string,
     ruleId: string | undefined,
@@ -127,7 +127,7 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
   server.registerTool(
     "list_rules",
     {
-      description: "List Rules with their current sentence and status, optionally only one Area.",
+      description: "List Rules with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, optionally only one Area.",
       inputSchema: z.object({ area: z.string().optional() }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },

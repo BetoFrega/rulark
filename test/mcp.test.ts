@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Client } from "@modelcontextprotocol/client";
 import pg from "pg";
 import { createDb, type Db } from "../src/db/client";
-import type { Log } from "../src/log";
+import { describeError, type Log } from "../src/log";
+import { DrizzleQueryError } from "drizzle-orm/errors";
 import { clientConfig } from "#test-env";
-import { approveRule } from "../src/core/rules";
-import { withTestDb } from "./db";
+import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
 let db: Db;
@@ -70,7 +70,7 @@ describe("MCP", () => {
   it("changes an approved rule; readers keep the approved version and are told a pending one exists", async () => {
     const client = await connect();
     const { id } = data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Old." } })) as { id: string };
-    await approveRule(db, id, "Beto");
+    await approvePending(db, id, "Beto");
 
     const changed = data(await client.callTool({ name: "change_rule", arguments: { id, sentence: "New." } }));
     expect(changed).toMatchObject({ status: "pending", approved: { number: 1, sentence: "Old." }, pending: { number: 2, sentence: "New." } });
@@ -110,5 +110,10 @@ describe("MCP", () => {
       { event: "mcp.tool_failed", fields: { tool: "create_rule", ruleId: undefined, error: expect.objectContaining({ stack: expect.any(String) }) } },
     ]);
     expect(JSON.stringify(logs)).not.toMatch(/Private wording/);
+  });
+
+  it("keeps a failed query's parameters, which can be Rule text, out of the log (OBSERVABILITY.md §4)", () => {
+    const error = new DrizzleQueryError("insert into rule_versions values ($1)", ["Private wording."], new Error("duplicate key"));
+    expect(describeError(error)).toEqual({ message: "duplicate key", stack: expect.not.stringMatching(/Private wording/) });
   });
 });
