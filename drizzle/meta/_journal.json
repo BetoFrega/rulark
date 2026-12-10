@@ -22,6 +22,13 @@
       "when": 1796859478665,
       "tag": "0002_approved_by",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796905869137,
+      "tag": "0003_idempotency_key",
+      "breakpoints": true
     }
   ]
 }
