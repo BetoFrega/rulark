@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { rules, ruleVersions } from "../db/schema";
 
@@ -108,37 +108,25 @@ export async function createRule(db: Db, input: NewRule): Promise<Rule> {
   const key = input.idempotencyKey === undefined ? null : required(input.idempotencyKey, "idempotency key");
 
   const ruleNumber = await db.transaction(async (tx) => {
-    // Creations with the same key, or in the same Area, run one at a time, so the checks below see each other.
-    if (key) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"key:" + key}))`);
-    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"area:" + area}))`);
+    // Creations with the same key, and creations and changes in the same Area, run one at a time, so the
+    // checks below see each other. The key's lock comes first in every caller.
+    await tx.execute(
+      key
+        ? sql`select pg_advisory_xact_lock(hashtext(${"key:" + key})), pg_advisory_xact_lock(hashtext(${"area:" + area}))`
+        : sql`select pg_advisory_xact_lock(hashtext(${"area:" + area}))`,
+    );
 
     if (key) {
       const [existing] = await tx.select({ id: rules.id }).from(rules).where(eq(rules.idempotencyKey, key));
       if (existing) {
         const { rule, versions } = await load(tx, formatRuleId(existing.id));
         if (rule.area === area && sameContent(versions[0]!, content)) return existing.id;
-        throw new InvalidRule(`The idempotency key ${key} already created ${rule.id} with different content. Use a new key for a new Rule.`);
+        throw new InvalidRule(
+          `The idempotency key ${key} already created ${rule.id}, in another Area or with different content. Use a new key for a new Rule.`,
+        );
       }
     }
-
-    // Compared with each Rule's sentence in effect and its pending one, not with superseded versions.
-    const [duplicate] = await tx
-      .select({ id: rules.id })
-      .from(rules)
-      .innerJoin(ruleVersions, eq(ruleVersions.ruleId, rules.id))
-      .where(
-        and(
-          eq(rules.area, area),
-          eq(ruleVersions.sentence, content.sentence),
-          sql`(${ruleVersions.approvedAt} is null or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
-        ),
-      )
-      .limit(1);
-    if (duplicate) {
-      throw new InvalidRule(
-        `${formatRuleId(duplicate.id)} in Area ${area} already has this sentence. Change that Rule with change_rule, or write a different sentence.`,
-      );
-    }
+    await refuseDuplicate(tx, area, content.sentence);
 
     const [rule] = await tx.insert(rules).values({ area, idempotencyKey: key }).returning({ id: rules.id });
     await tx.insert(ruleVersions).values({ ruleId: rule!.id, number: 1, ...content });
@@ -148,6 +136,29 @@ export async function createRule(db: Db, input: NewRule): Promise<Rule> {
 }
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+// Two Rules in one Area must not say the same thing. Compares with each other Rule's sentence in effect and its
+// pending one, not with superseded versions. Callers hold the Area's advisory lock.
+async function refuseDuplicate(tx: Tx, area: string, sentence: string, except?: number): Promise<void> {
+  const [duplicate] = await tx
+    .select({ id: rules.id })
+    .from(rules)
+    .innerJoin(ruleVersions, eq(ruleVersions.ruleId, rules.id))
+    .where(
+      and(
+        eq(rules.area, area),
+        eq(ruleVersions.sentence, sentence),
+        except === undefined ? undefined : ne(rules.id, except),
+        sql`(${ruleVersions.approvedAt} is null or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
+      ),
+    )
+    .limit(1);
+  if (duplicate) {
+    throw new InvalidRule(
+      `${formatRuleId(duplicate.id)} in Area ${area} already has this sentence. Change that Rule with change_rule, or write a different sentence.`,
+    );
+  }
+}
 
 // Reads a Rule and all its versions. With lock, the Rule's row stays locked until the transaction ends, so
 // changes and approvals of one Rule run one at a time.
@@ -214,6 +225,10 @@ export async function changeRule(db: Db, id: string, change: RuleChange): Promis
     }
 
     const ruleNumber = parseRuleId(rule.id);
+    if (next.sentence !== current.sentence) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"area:" + rule.area}))`);
+      await refuseDuplicate(tx, rule.area, next.sentence, ruleNumber);
+    }
     if (rule.pending) {
       await tx
         .update(ruleVersions)

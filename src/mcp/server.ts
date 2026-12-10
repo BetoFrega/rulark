@@ -83,7 +83,7 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
         idempotencyKey: z
           .string()
           .optional()
-          .describe("Optional: a unique string for this creation. Retrying with the same key returns the Rule already created."),
+          .describe("Optional: a unique string for this creation. Retrying with the same key and content returns the Rule already created; reusing it for other content is refused."),
       }),
       outputSchema: ruleShape,
     },

@@ -63,7 +63,7 @@ describe("creating a rule twice", () => {
   it("refuses a repeated idempotency key with different content", async () => {
     const first = await createRule(db, { area: "Rules", sentence: "One.", idempotencyKey: "k-1" });
     await expect(createRule(db, { area: "Rules", sentence: "Two.", idempotencyKey: "k-1" })).rejects.toThrow(
-      `The idempotency key k-1 already created ${first.id} with different content`,
+      `The idempotency key k-1 already created ${first.id}, in another Area or with different content`,
     );
   });
 
@@ -86,19 +86,61 @@ describe("creating a rule twice", () => {
     await expect(createRule(db, { area: "Rules", sentence: "Old." })).resolves.toMatchObject({ status: "pending" });
   });
 
-  it("creates one Rule when the same sentence arrives twice at once", async () => {
-    const other = new pg.Client(clientConfig());
-    await other.connect();
-    try {
-      const results = await Promise.allSettled([
+  it("refuses a sentence in effect on one Rule while another Rule in the Area has more versions", async () => {
+    const first = await createRule(db, { area: "Rules", sentence: "First." });
+    await approvePending(db, first.id);
+    const second = await createRule(db, { area: "Rules", sentence: "Second v1." });
+    await approvePending(db, second.id);
+    await changeRule(db, second.id, { sentence: "Second v2." });
+    await approvePending(db, second.id);
+
+    await expect(createRule(db, { area: "Rules", sentence: "First." })).rejects.toThrow(`${first.id} in Area Rules already has this sentence`);
+  });
+
+  it("refuses a change that would give a Rule another Rule's sentence in the same Area", async () => {
+    const first = await createRule(db, { area: "Rules", sentence: "Taken." });
+    const second = await createRule(db, { area: "Rules", sentence: "Free." });
+    await expect(changeRule(db, second.id, { sentence: "Taken." })).rejects.toThrow(`${first.id} in Area Rules already has this sentence`);
+    await expect(changeRule(db, first.id, { examples: ["Given X, when Y, then Z."] })).resolves.toMatchObject({ id: first.id });
+  });
+
+  describe("at the same moment", () => {
+    let other: pg.Client;
+    beforeEach(async () => {
+      other = new pg.Client(clientConfig());
+      await other.connect();
+    });
+    afterEach(async () => {
+      await other.end();
+    });
+
+    it("creates one Rule from two identical calls, and the other call names it", async () => {
+      const [a, b] = await Promise.allSettled([
         createRule(db, { area: "Rules", sentence: "Twice at once." }),
         createRule(createDb(other), { area: "Rules", sentence: "Twice at once." }),
       ]);
-      expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      const created = [a, b].find((r) => r.status === "fulfilled")!.value;
+      const refused = [a, b].find((r) => r.status === "rejected")!.reason as Error;
+      expect(refused).toBeInstanceOf(InvalidRule);
+      expect(refused.message).toContain(`${created.id} in Area Rules already has this sentence`);
       expect(await listRules(db)).toHaveLength(1);
-    } finally {
-      await other.end();
-    }
+    });
+
+    it("returns the same Rule to two calls with the same key", async () => {
+      const input = { area: "Rules", sentence: "Keyed at once.", idempotencyKey: "same" };
+      const [a, b] = await Promise.all([createRule(db, input), createRule(createDb(other), input)]);
+      expect(b.id).toBe(a.id);
+    });
+
+    it("refuses the second of two calls with the same key in different Areas", async () => {
+      const results = await Promise.allSettled([
+        createRule(db, { area: "A", sentence: "Keyed.", idempotencyKey: "same" }),
+        createRule(createDb(other), { area: "B", sentence: "Keyed.", idempotencyKey: "same" }),
+      ]);
+      const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+      expect(refused.reason).toBeInstanceOf(InvalidRule);
+      expect(await listRules(db)).toHaveLength(1);
+    });
   });
 });
 

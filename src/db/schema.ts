@@ -4,7 +4,6 @@ import { check, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } 
 export const rules = pgTable("rules", {
   id: serial("id").primaryKey(),
   area: text("area").notNull(),
-  // Set by create_rule's caller so that a repeated call returns this Rule instead of creating another.
   idempotencyKey: text("idempotency_key").unique(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
