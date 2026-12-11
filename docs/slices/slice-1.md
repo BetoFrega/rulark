@@ -13,7 +13,7 @@ The PO uses a local Rulark to store the rules of Rulark itself. The PO's agent c
 - Web: list by Area with status (pending / approved); Rule page with the pending × approved diff, an Approve button and the history of approved and withdrawn versions.
 - Locally: one user, no login, listening on localhost only. Data survives restarts (PostgreSQL).
 - MCP: withdraw the pending version of an approved Rule; the withdrawn version stays in the history. Clearing the reason takes `null`.
-- Rulark's own Rulark runs on Cloudflare Workers with PostgreSQL on Neon through Hyperdrive. Sign-in with GitHub (OAuth inside Rulark, allowlist of logins) protects the web app and MCP there; an approval records the approver's GitHub login.
+- Rulark's own Rulark runs on Cloudflare Workers with PostgreSQL on Neon through Hyperdrive. Sign-in with GitHub through Better Auth (allowlist of logins) protects the web app and MCP there; an approval records the approver's GitHub login.
 
 ## Out of this slice
 Deltas without a tracker (slice 2); a tracker such as Jira or GitHub Issues (a later slice); GitHub/CI and Merged/Deployed/Tested (slice 3); Outdated; creating or editing Rules in the web app, including discarding a pending change there; Notion importer; Cloud for other people, workspaces; archiving Rules; public self-host packaging.

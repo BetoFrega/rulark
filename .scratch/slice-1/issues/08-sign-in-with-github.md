@@ -1,7 +1,7 @@
 # 08: Sign in with GitHub before using Rulark on the Workers entry
 
 ## Action and scope
-On the Workers entry, Rulark requires sign-in, as [ADR 0003](../../../docs/adr/0003-hosted-rulark-for-rulark.md) decides: an OAuth authorization server built with the Workers OAuth Provider library, with GitHub as the identity provider and an allowlist of GitHub logins. MCP clients get a token through the MCP authorization flow; the web app uses the same GitHub sign-in. An approval records the approver's GitHub login. The Node entries keep working on localhost without login.
+On the Workers entry, Rulark requires sign-in, as [ADR 0003](../../../docs/adr/0003-hosted-rulark-for-rulark.md) decides: Better Auth with GitHub sign-in and an allowlist of GitHub logins; its `mcp` plugin is the OAuth server MCP clients get their token from, and the web app uses Better Auth's session cookie. Better Auth's tables join Rulark's Drizzle migrations. An approval records the approver's GitHub login. The Node entries keep working on localhost without login.
 
 ## Expected output and done criteria
 - [ ] Without a valid token or session, every route of the Workers entry (web pages, the Approve form, MCP) refuses the request; MCP answers 401 with the discovery metadata MCP clients need.
@@ -14,7 +14,7 @@ On the Workers entry, Rulark requires sign-in, as [ADR 0003](../../../docs/adr/0
 Tests inside the Workers runtime with GitHub replaced by a stub identity provider. The real GitHub sign-in is checked in ticket 09, on the deployed Worker.
 
 ## References
-ADR 0003. Decision: Beto, 2026-12-10 (OAuth inside Rulark, GitHub login). https://developers.cloudflare.com/agents/model-context-protocol/protocol/authorization/
+ADR 0003. Decisions: Beto, 2026-12-10 (OAuth inside Rulark, GitHub login; Better Auth). https://better-auth.com/docs/plugins/mcp
 
 ## Prerequisites
 04.
