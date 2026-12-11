@@ -13,17 +13,18 @@ export interface SignInConfig {
   baseUrl: string;
   secret: string;
   github: { clientId: string; clientSecret: string };
-  // GitHub logins in lower case; GitHub treats logins case-insensitively.
-  allowedLogins: ReadonlySet<string>;
+  // GitHub's numeric account ids, as strings. A login can pass to another account after a rename; an id cannot.
+  allowedGithubIds: ReadonlySet<string>;
 }
 
 export const AUTH_BASE_PATH = "/api/auth";
 export const LOGIN_NOT_ALLOWED = "LOGIN_NOT_ALLOWED";
 
-// The user's GitHub login when it is on the allowlist.
+// The user's GitHub login, which approvals record, when the user's GitHub account id is on the allowlist.
 export function allowedLogin(config: SignInConfig, user: object | null | undefined): string | undefined {
+  const id = user && "githubId" in user ? user.githubId : undefined;
   const login = user && "githubLogin" in user ? user.githubLogin : undefined;
-  return typeof login === "string" && config.allowedLogins.has(login.toLowerCase()) ? login : undefined;
+  return typeof id === "string" && config.allowedGithubIds.has(id) && typeof login === "string" ? login : undefined;
 }
 
 export function mcpResource(config: SignInConfig): string {
@@ -65,23 +66,28 @@ export function createAuth(db: Db, config: SignInConfig, log: Log) {
     // The JWT plugin's /token would hand out browser-session JWTs signed with the access-token key.
     disabledPaths: ["/token"],
     // input: true lets mapProfileToUser set it; no HTTP route that takes user input is exposed (src/app.ts).
-    user: { additionalFields: { githubLogin: { type: "string", required: false, input: true } } },
+    user: {
+      additionalFields: {
+        githubId: { type: "string", required: false, input: true },
+        githubLogin: { type: "string", required: false, input: true },
+      },
+    },
     socialProviders: {
       github: {
         clientId: config.github.clientId,
         clientSecret: config.github.clientSecret,
         // Keeps githubLogin current when the person renames their GitHub account.
         overrideUserInfoOnSignIn: true,
-        mapProfileToUser: (profile) => ({ githubLogin: profile.login }),
+        mapProfileToUser: (profile) => ({ githubId: String(profile.id), githubLogin: profile.login }),
       },
     },
-    // A login off the allowlist is refused before Rulark stores anything about it. Every request checks the
-    // allowlist again (src/app.ts), so taking a login off it also locks out its existing session and tokens.
+    // An account off the allowlist is refused before Rulark stores anything about it. Every request checks the
+    // allowlist again (src/app.ts), so taking an id off it also locks out its existing session and tokens.
     databaseHooks: {
       user: {
         create: {
           before: async (user) => {
-            if (!allowedLogin(config, user)) throw new APIError("FORBIDDEN", { code: LOGIN_NOT_ALLOWED, message: "This GitHub login is not on Rulark's allowlist." });
+            if (!allowedLogin(config, user)) throw new APIError("FORBIDDEN", { code: LOGIN_NOT_ALLOWED, message: "This GitHub account is not on Rulark's allowlist." });
           },
         },
       },

@@ -169,6 +169,7 @@ CREATE TABLE "users" (
 	"image" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"github_id" text,
 	"github_login" text,
 	CONSTRAINT "users_email_unique" UNIQUE("email")
 );

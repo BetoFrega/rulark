@@ -18,6 +18,7 @@ The PO signs in and approves a Rule; a new cloud session reads it through MCP.
 ## Human steps (the maintainer)
 - Create the Neon project and give its connection string to Hyperdrive.
 - Create the GitHub OAuth App and store its secret in the Worker.
+- Confirm the GitHub account ids for `ALLOWED_GITHUB_IDS` (an agent can read them from `https://api.github.com/users/<login>`).
 - Add the Rulark connector in claude.ai.
 
 ## References

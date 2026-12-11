@@ -37,7 +37,7 @@ export function createApp({ db, log, signIn }: { db: Db; log: Log; signIn?: Sign
       auth,
       async (request, claims) => {
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
-        if (!allowedLogin(signIn, user)) return new Response("This GitHub login is not on Rulark's allowlist.", { status: 403 });
+        if (!allowedLogin(signIn, user)) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
         return mcp.fetch(request);
       },
       { resource: mcpResource(signIn) },

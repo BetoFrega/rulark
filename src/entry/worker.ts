@@ -12,21 +12,21 @@ export interface Env {
   BETTER_AUTH_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
-  // Comma-separated GitHub logins that may sign in.
-  ALLOWED_GITHUB_LOGINS: string;
+  // Comma-separated numeric ids of the GitHub accounts that may sign in (https://api.github.com/users/<login> shows one).
+  ALLOWED_GITHUB_IDS: string;
 }
 
 export function signInConfig(env: Env): SignInConfig {
-  const names = ["BETTER_AUTH_URL", "BETTER_AUTH_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "ALLOWED_GITHUB_LOGINS"] as const;
+  const names = ["BETTER_AUTH_URL", "BETTER_AUTH_SECRET", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "ALLOWED_GITHUB_IDS"] as const;
   const missing = names.filter((name) => !env[name]?.trim());
   if (missing.length) throw new Error(`Rulark's sign-in is not configured: ${missing.join(", ")} not set`);
   return {
     baseUrl: env.BETTER_AUTH_URL.trim().replace(/\/+$/, ""),
     secret: env.BETTER_AUTH_SECRET,
     github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET },
-    allowedLogins: new Set(
-      env.ALLOWED_GITHUB_LOGINS.split(",")
-        .map((login) => login.trim().toLowerCase())
+    allowedGithubIds: new Set(
+      env.ALLOWED_GITHUB_IDS.split(",")
+        .map((id) => id.trim())
         .filter(Boolean),
     ),
   };

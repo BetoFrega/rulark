@@ -1,5 +1,5 @@
 {
-  "id": "ff26f54a-9f9c-4cb2-9504-2e62d1ee4adf",
+  "id": "b0f6fea8-7aca-4b09-bd79-fde2eb6e72b2",
   "prevId": "bc783b9a-b591-4186-bb83-cf57d599e678",
   "version": "7",
   "dialect": "postgresql",
@@ -1641,6 +1641,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "github_id": {
+          "name": "github_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "github_login": {
           "name": "github_login",

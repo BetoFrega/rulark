@@ -299,8 +299,8 @@ export function NotAllowedPage() {
     <Layout title="Not allowed">
       <h1>This GitHub account cannot use this Rulark</h1>
       <p>
-        Your GitHub login is not on this Rulark's allowlist, so Rulark did not let you in. Ask its maintainer to add your login, then sign in
-        again.
+        Your GitHub account is not on this Rulark's allowlist, so Rulark did not let you in. Ask its maintainer to add your account, then sign
+        in again.
       </p>
       <p>
         <a href="/sign-in">Go to sign-in</a>

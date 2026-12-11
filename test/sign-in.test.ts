@@ -17,19 +17,20 @@ const config: SignInConfig = {
   baseUrl: origin,
   secret: "test-secret-not-for-production-0123456789abcdef",
   github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
-  allowedLogins: new Set(),
+  allowedGithubIds: new Set(),
 };
 
 let db: Db;
 let close: () => Promise<void>;
+// The GitHub account the stub signs in as.
 let githubLogin: string;
-// GitHub's numeric account ids, which Better Auth links accounts by.
-const githubIds: Record<string, number> = { Beto: 1, stranger: 2 };
+let githubId: number;
 
 beforeEach(async () => {
   ({ db, close } = await withTestDb());
   githubLogin = "Beto";
-  config.allowedLogins = new Set(["beto"]);
+  githubId = 1;
+  config.allowedGithubIds = new Set(["1"]);
   vi.stubGlobal("fetch", stubGitHub(globalThis.fetch));
 });
 afterEach(async () => {
@@ -37,13 +38,13 @@ afterEach(async () => {
   await close();
 });
 
-// Answers Better Auth's calls to GitHub as GitHub would for the account named githubLogin.
+// Answers Better Auth's calls to GitHub as GitHub would for the account githubId, named githubLogin.
 function stubGitHub(realFetch: typeof fetch): typeof fetch {
   return async (input, init) => {
     const url = new Request(input, init).url;
     const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
     if (url === "https://github.com/login/oauth/access_token") return json({ access_token: "gho_test", token_type: "bearer", scope: "read:user,user:email" });
-    if (url === "https://api.github.com/user") return json({ id: githubIds[githubLogin], login: githubLogin, name: githubLogin, email: `${githubLogin}@example.com`, avatar_url: "" });
+    if (url === "https://api.github.com/user") return json({ id: githubId, login: githubLogin, name: githubLogin, email: `${githubLogin}@example.com`, avatar_url: "" });
     if (url === "https://api.github.com/user/emails") return json([{ email: `${githubLogin}@example.com`, primary: true, verified: true }]);
     if (["github.com", "api.github.com"].includes(new URL(url).hostname)) throw new Error(`unexpected GitHub call ${url}`);
     return realFetch(input, init);
@@ -106,9 +107,10 @@ function unescapeHtml(text: string): string {
   return text.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 }
 
-// Signs in through GitHub as login, from the sign-in page.
-async function signedIn(login: string): Promise<Browser> {
+// Signs in through GitHub as the account id named login, from the sign-in page.
+async function signedIn(login: string, id = 1): Promise<Browser> {
   githubLogin = login;
+  githubId = id;
   const browser = new Browser();
   await browser.submit(await browser.open("/sign-in"));
   return browser;
@@ -258,29 +260,41 @@ describe("sign-in on the Workers entry", () => {
     expect(logs.filter((event) => event === "web.request_failed")).toHaveLength(1);
   });
 
-  it("refuses a GitHub login off the allowlist with a clear page, and keeps no account for it", async () => {
-    githubLogin = "stranger";
-    const browser = new Browser();
-    const refused = await browser.submit(await browser.open("/sign-in"));
+  it("refuses a GitHub account off the allowlist with a clear page, and keeps no account for it, even when it now holds an allowed account's old login", async () => {
+    for (const [login, id] of [["stranger", 2], ["Beto", 3]] as const) {
+      githubLogin = login;
+      githubId = id;
+      const browser = new Browser();
+      const refused = await browser.submit(await browser.open("/sign-in"));
 
-    expect(refused.status).toBe(403);
-    expect(await refused.text()).toContain("Your GitHub login is not on this Rulark&#39;s allowlist, so Rulark did not let you in.");
-    expect(await db.select({ login: users.githubLogin }).from(users)).toEqual([]);
-    expect((await browser.open("/")).status).toBe(200);
-    expect(new URL(browser.url).pathname).toBe("/sign-in");
+      expect(refused.status).toBe(403);
+      expect(await refused.text()).toContain("Your GitHub account is not on this Rulark&#39;s allowlist, so Rulark did not let you in.");
+      expect(await db.select({ login: users.githubLogin }).from(users)).toEqual([]);
+      expect((await browser.open("/")).status).toBe(200);
+      expect(new URL(browser.url).pathname).toBe("/sign-in");
+    }
   });
 
-  it("refuses a login taken off the allowlist after it signed in, on the web and through MCP", async () => {
+  it("keeps an allowed account in after it renames its GitHub login, under the new login", async () => {
+    await signedIn("Beto");
+    const renamed = await signedIn("Beto-renamed");
+
+    const page = await renamed.open("/");
+    expect(page.status).toBe(200);
+    expect(await db.select({ login: users.githubLogin }).from(users)).toEqual([{ login: "Beto-renamed" }]);
+  });
+
+  it("refuses an account taken off the allowlist after it signed in, on the web and through MCP", async () => {
     const browser = await signedIn("Beto");
     const provider = new TestOAuthClient();
     const { page: consent, transport } = await startAuthorization(browser, provider);
     const agent = await allow(browser, consent, provider, transport);
 
-    config.allowedLogins = new Set(["someone-else"]);
+    config.allowedGithubIds = new Set(["99"]);
     const page = await browser.open("/");
     expect(page.status).toBe(403);
-    expect(await page.text()).toContain("Your GitHub login is not on this Rulark&#39;s allowlist");
-    await expect(agent.listTools()).rejects.toThrow("This GitHub login is not on Rulark's allowlist.");
+    expect(await page.text()).toContain("Your GitHub account is not on this Rulark&#39;s allowlist");
+    await expect(agent.listTools()).rejects.toThrow("This GitHub account is not on Rulark's allowlist.");
   });
 });
 
@@ -291,21 +305,21 @@ describe("Workers entry configuration", () => {
     BETTER_AUTH_SECRET: "test-secret",
     GITHUB_CLIENT_ID: "test-github-client-id",
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
-    ALLOWED_GITHUB_LOGINS: " BetoFrega, ada-l ,",
+    ALLOWED_GITHUB_IDS: " 1234, 5678 ,",
   };
 
-  it("reads the allowlist as lower-case logins and the URL without its trailing slash", () => {
+  it("reads the allowlist of account ids and the URL without its trailing slash", () => {
     expect(signInConfig(env)).toEqual({
       baseUrl: "https://rulark.test",
       secret: "test-secret",
       github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
-      allowedLogins: new Set(["betofrega", "ada-l"]),
+      allowedGithubIds: new Set(["1234", "5678"]),
     });
   });
 
   it("refuses a configuration that lacks a sign-in setting", () => {
-    expect(() => signInConfig({ ...env, BETTER_AUTH_SECRET: "", ALLOWED_GITHUB_LOGINS: " " })).toThrow(
-      "Rulark's sign-in is not configured: BETTER_AUTH_SECRET, ALLOWED_GITHUB_LOGINS not set",
+    expect(() => signInConfig({ ...env, BETTER_AUTH_SECRET: "", ALLOWED_GITHUB_IDS: " " })).toThrow(
+      "Rulark's sign-in is not configured: BETTER_AUTH_SECRET, ALLOWED_GITHUB_IDS not set",
     );
   });
 });
