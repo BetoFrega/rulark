@@ -45,7 +45,7 @@ function stubGitHub(realFetch: typeof fetch): typeof fetch {
     if (url === "https://github.com/login/oauth/access_token") return json({ access_token: "gho_test", token_type: "bearer", scope: "read:user,user:email" });
     if (url === "https://api.github.com/user") return json({ id: githubIds[githubLogin], login: githubLogin, name: githubLogin, email: `${githubLogin}@example.com`, avatar_url: "" });
     if (url === "https://api.github.com/user/emails") return json([{ email: `${githubLogin}@example.com`, primary: true, verified: true }]);
-    if (url.startsWith("https://github.com") || url.startsWith("https://api.github.com")) throw new Error(`unexpected GitHub call ${url}`);
+    if (["github.com", "api.github.com"].includes(new URL(url).hostname)) throw new Error(`unexpected GitHub call ${url}`);
     return realFetch(input, init);
   };
 }
@@ -179,7 +179,7 @@ describe("sign-in on the Workers entry", () => {
     for (const route of routes.filter((r) => !open.includes(r))) {
       const [method, path] = route.split(" ") as [string, string];
       for (const m of method === "ALL" ? ["GET", "POST"] : [method]) {
-        const response = await hosted(new Request(origin + path.replace(":id", id).replace("*", "anything"), { method: m, headers: { origin }, redirect: "manual" }));
+        const response = await hosted(new Request(origin + path.replace(":id", id).replaceAll("*", "anything"), { method: m, headers: { origin }, redirect: "manual" }));
         const refusal = { route: `${m} ${path}`, status: response.status, location: response.headers.get("location"), challenge: response.headers.get("www-authenticate") };
         if (path === "/mcp") {
           expect(refusal).toEqual({ ...refusal, status: 401, challenge: `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` });
