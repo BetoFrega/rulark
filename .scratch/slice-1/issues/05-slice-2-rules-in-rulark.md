@@ -1,21 +1,21 @@
 # 05: Write the rules of slice 2 inside Rulark
 
 ## Action and scope
-Use slice 1 to store the Rules of slice 2 (delta to a tracker and the role of tickets). The PO's agent writes them through MCP; the PO approves in the web app. Add an instruction to the repository (CLAUDE.md) so coding agents read approved Rules through MCP before implementing.
+Use Rulark's own Rulark (deployed in ticket 09) to store the Rules of slice 2: the path without a tracker, where an agent lists through MCP the Deltas nobody took and records the one it took, and the web app shows who took it. Also store the slice 1 Rules decided on 2026-12-10 (clearing the reason with `null`, withdrawing a pending change). The PO's agent writes them through MCP; the PO approves in the web app. Add an instruction to the repository (CLAUDE.md) so coding agents read approved Rules through MCP before implementing.
 
 ## Expected output and done criteria
-- [ ] The Rules of slice 2 are approved in the local Rulark.
-- [ ] The repository's CLAUDE.md points to Rulark's MCP server.
+- [ ] The Rules of slice 2 are approved in the deployed Rulark for Rulark.
+- [ ] The repository's CLAUDE.md points to Rulark's MCP server (the claude.ai connector).
 - [ ] Problems found while using it become new Rules or notes on slice 2.
 
 ## Validation
 The PO opens the web list and sees slice 2's Rules as approved. A fresh agent, with only CLAUDE.md, can read those Rules.
 
 ## References
-Slice 1, acceptance 8. Open question: does Ticketed stay a required rung of the status ladder?
+Slice 1, acceptance 8. Decisions: Beto, 2026-12-10: Ticketed is optional and appears only when a tracker is connected; slice 2 builds only the path without a tracker; who took a Delta is information on the Delta, not a rung; the first tracker (Jira or GitHub Issues) comes in a later slice.
 
 ## Prerequisites
-04. The question about the role of tickets must be answered during this ticket.
+09.
 
 ## Readiness
-Ready.
+Blocked by 09.

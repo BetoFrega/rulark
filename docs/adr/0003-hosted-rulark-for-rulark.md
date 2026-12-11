@@ -1,0 +1,41 @@
+# ADR 0003: Rulark's own Rulark runs on Cloudflare Workers with GitHub login
+
+Status: accepted · Date: 2026-12-10 · Decided by: Beto Frega · Revised 2026-12-10 by Beto Frega, before implementation: Better Auth replaces the Workers OAuth Provider
+
+## Context
+
+Ticket 05 of slice 1 needs two things at once: the PO approves Rules in the web app, and any coding agent reads the approved Rules through MCP. Slice 1 runs on localhost, and neither place where it runs today serves both:
+
+- A Claude Code cloud session starts PostgreSQL inside its container ([scripts/cloud-up.sh](../../scripts/cloud-up.sh)), so the database starts empty in each new session, and the PO cannot reach that container's web app.
+- The PO's laptop is not reachable from cloud sessions, so agents there could not read the Rules through MCP.
+
+Facts considered:
+- The app already builds and its test suite already passes inside the Workers runtime, with PostgreSQL through Hyperdrive ([ADR 0002](0002-architecture-slice-1.md), decision 6).
+- Hyperdrive is included in the Workers Free plan, with 100,000 queries a day (https://developers.cloudflare.com/hyperdrive/platform/pricing/).
+- Neon Free gives 1 GB per project; its compute suspends after 5 minutes idle and wakes on the next query, and its plan page does not pause idle projects (https://neon.com/docs/introduction/free-plan). Supabase Free pauses a project after 7 days of low activity until someone resumes it in the dashboard (https://supabase.com/docs/guides/platform/free-plan-pausing).
+- Better Auth (stable 1.7) signs users in with GitHub, keeps web sessions, and with its `mcp` plugin is the OAuth server MCP clients use (https://better-auth.com/docs/plugins/mcp). It stores its state in our PostgreSQL through its Drizzle adapter (https://better-auth.com/docs/adapters/drizzle), and Hono keeps an example of it on Cloudflare Workers (https://hono.dev/examples/better-auth-on-cloudflare).
+- Cloudflare's Workers OAuth Provider covers only the MCP side and keeps its state in Workers KV (https://github.com/cloudflare/workers-oauth-provider).
+
+## Decision
+
+1. **Hosting:** Rulark's own Rulark runs on Cloudflare Workers through the existing Workers entry (`src/entry/worker.ts`).
+2. **Database:** PostgreSQL on Neon Free, reached through Hyperdrive.
+3. **Login:** Rulark has its own login, built with Better Auth: GitHub sign-in, a session cookie for the web app, and the `mcp` plugin as the OAuth server for MCP clients (the claude.ai connector, Claude Code). Its tables live in Rulark's PostgreSQL. Only GitHub logins on an allowlist get in.
+4. **Approver:** an approval records the GitHub login of the person who clicked Approve. Approvals made before login keep "local user" (ADR 0002, amendment of ticket 03).
+
+## Alternatives considered
+
+- Cloudflare Access in front of the Worker, with Access Managed OAuth for MCP clients: no login code in Rulark, but Rulark would not know who approved. Beto chose login inside Rulark.
+- An Access service token in a cloud environment secret: machine identity only, and the same unknown approver.
+- Rulark on the PO's laptop through a Remote Control session: cloud agents could not read through MCP, so ticket 05 would need a new export feature.
+- Workers OAuth Provider (chosen first, replaced on 2026-12-10 before any code): it covers only MCP, so the web session would be code of our own, and its KV storage ties login to Workers, against ADR 0002's portability.
+- Supabase Free instead of Neon Free: a week without use pauses the project and takes the MCP endpoint down until the PO resumes it.
+
+## Consequences
+
+- ADR 0002 decision 5 says the server only accepts connections from localhost. That stays true for the Node entries. The Workers entry is public on the internet, so its guarantee becomes: every route answers only a signed-in, allowlisted user. A fitness function proves it by requesting each route without a token and expecting a refusal.
+- Login is no longer out of slice 1. Workspaces stay out: there is still one set of Rules.
+- Moving off Neon is a `pg_dump` and a new Hyperdrive origin.
+- Login state is in PostgreSQL, so the Node entry could use the same login later; today it stays on localhost without login.
+- On Workers, registering a client by URL (Client ID Metadata Documents) needs a fetch transport we provide; dynamic client registration does not. Which one the claude.ai connector uses is checked in the deploy ticket.
+- Open for the deploy ticket: where migrations run against Neon (the cloud container's network may not reach it), and how the GitHub OAuth App secret and the allowlist reach the Worker.

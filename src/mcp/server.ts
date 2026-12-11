@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { changeRule, createRule, getRule, InvalidRule, listAreas, listRules, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
+import { changeRule, createRule, getRule, InvalidRule, listAreas, listRules, type Rule, RuleNotFound, ruleStatuses, withdrawPending } from "../core/rules";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 
@@ -12,6 +12,7 @@ const versionShape = z
     reason: z.string().nullable(),
     approvedAt: z.string().nullable(),
     approvedBy: z.string().nullable(),
+    withdrawnAt: z.string().nullable(),
   })
   .nullable();
 
@@ -101,11 +102,24 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
         id: z.string().describe("The Rule id, e.g. RULE-042."),
         sentence: z.string().optional().describe("The new sentence."),
         examples: z.array(z.string()).optional().describe("The full new list of examples; an empty list removes them all."),
-        reason: z.string().optional().describe("The new reason; an empty string removes it."),
+        reason: z.string().nullable().optional().describe("The new reason; null removes it."),
       }),
       outputSchema: ruleShape,
     },
     ({ id, ...change }) => respond("change_rule", id, async () => withNote(await changeRule(db, id, change))),
+  );
+
+  server.registerTool(
+    "withdraw_pending_change",
+    {
+      description:
+        "Withdraw the pending change of an approved Rule, for example when the person no longer wants it. " +
+        "The approved version stays in effect, and the withdrawn version stays in the Rule's history. " +
+        "A Rule that was never approved cannot be withdrawn; change it with change_rule instead.",
+      inputSchema: z.object({ id: z.string().describe("The Rule id, e.g. RULE-042.") }),
+      outputSchema: ruleShape,
+    },
+    ({ id }) => respond("withdraw_pending_change", id, () => withdrawPending(db, id)),
   );
 
   server.registerTool(

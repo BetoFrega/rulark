@@ -112,6 +112,21 @@ describe("web app", () => {
     expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "approved", approved: { number: 2, sentence: "New wording." } });
   });
 
+  it("shows a withdrawn change in the history, compared with the approved version it would have replaced", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Kept wording." })).id as string;
+    await approve(id);
+    await callTool(agent, "change_rule", { id, sentence: "Unwanted wording." });
+    await callTool(agent, "withdraw_pending_change", { id });
+
+    const page = await (await request(`/rules/${id}`)).text();
+    expect(page).toContain("No pending version.");
+    expect(page).toContain('<h3 id="v2">v2 (withdrawn)</h3>');
+    expect(page).toMatch(/Withdrawn on <time datetime="[^"]+">[^<]+ UTC<\/time>; it never took effect\./);
+    expect(page).toContain("<h4>Changes from v1</h4>");
+    expect(page).toContain("<ins><span>Added: </span>Unwanted wording.</ins>");
+  });
+
   it("changes nothing and says so when the Rule has no pending version", async () => {
     const id = (await callTool(await mcp(), "create_rule", { area: "Rules", sentence: "Once." })).id as string;
     await approve(id);
