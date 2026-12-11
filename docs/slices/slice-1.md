@@ -29,7 +29,7 @@ Deltas without a tracker (slice 2); a tracker such as Jira or GitHub Issues (a l
 8. Closing: the Rules of slice 2 were written through MCP and approved in Rulark itself.
 
 ## Exposure
-No flag. Locally it runs only on the PO's machine. The deployed Rulark for Rulark admits only allowlisted GitHub logins, today only the PO.
+No flag. Locally it runs only on the PO's machine. The deployed Rulark for Rulark admits only allowlisted GitHub accounts, today only the PO.
 
 ## Work
 Tickets in [.scratch/slice-1/issues](../../.scratch/slice-1/issues), in dependency order.

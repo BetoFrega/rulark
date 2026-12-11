@@ -1,4 +1,4 @@
-import { type Context, Hono } from "hono";
+import { type Context, type ErrorHandler, Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -7,11 +7,14 @@ import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 import { type ApproveResult, MessagePage, RuleListPage, RulePage } from "./pages";
 
-// Slice 1 has one local user and no login, so every approval is recorded under this name.
+// The Node entries have no login, so every approval made there is recorded under this name (ADR 0002, ticket 03).
 export const LOCAL_APPROVER = "local user";
 
-export function createWebApp({ db, log }: { db: Db; log: Log }): Hono {
-  const web = new Hono();
+// approver: who signs an approval, set by app.ts for every request that reaches the web app.
+export type WebEnv = { Variables: { approver: string } };
+
+export function createWebApp({ db, log }: { db: Db; log: Log }): Hono<WebEnv> {
+  const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit the Approve form to this server.
   web.use(csrf());
 
@@ -30,7 +33,7 @@ export function createWebApp({ db, log }: { db: Db; log: Log }): Hono {
     let ruleId: string;
     let result: ApproveResult = "approved";
     try {
-      ruleId = (await approveRule(db, c.req.param("id"), { by: LOCAL_APPROVER, reviewed })).id;
+      ruleId = (await approveRule(db, c.req.param("id"), { by: c.get("approver"), reviewed })).id;
     } catch (error) {
       if (error instanceof NothingToApprove) result = "nothing-to-approve";
       else if (error instanceof PendingChanged) result = "pending-changed";
@@ -40,16 +43,21 @@ export function createWebApp({ db, log }: { db: Db; log: Log }): Hono {
     return c.redirect(`/rules/${ruleId}?result=${result}`, 303);
   });
 
-  web.onError((error, c) => {
+  web.onError(errorPage(log));
+
+  return web;
+}
+
+// For every web page, the sign-in pages included: a sub-app's onError applies only to its own routes.
+export function errorPage(log: Log): ErrorHandler {
+  return (error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
     if (error instanceof RuleNotFound || error instanceof InvalidRule) {
       return c.html(<MessagePage title="Rule not found" message={`There is no Rule with the id ${c.req.param("id")}.`} />, 404);
     }
     log("web.request_failed", { method: c.req.method, path: c.req.path, ruleId: c.req.param("id"), error: describeError(error) });
     return c.html(<MessagePage title="Something went wrong" message="The server could not complete this request, and its log has the details. Try again." />, 500);
-  });
-
-  return web;
+  };
 }
 
 // For the whole app: a sub-app's notFound handler does not apply once it is mounted.

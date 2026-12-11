@@ -31,3 +31,5 @@ export const ruleVersions = pgTable(
     check("rule_versions_approved_or_withdrawn", sql`${t.approvedAt} is null or ${t.withdrawnAt} is null`),
   ],
 );
+
+export * from "./auth-schema";

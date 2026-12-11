@@ -4,3 +4,4 @@
 import "./rules.test";
 import "./mcp.test";
 import "./web.test";
+import "./sign-in.test";

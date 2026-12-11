@@ -1,6 +1,6 @@
 # ADR 0003: Rulark's own Rulark runs on Cloudflare Workers with GitHub login
 
-Status: accepted · Date: 2026-12-10 · Decided by: Beto Frega · Revised 2026-12-10 by Beto Frega, before implementation: Better Auth replaces the Workers OAuth Provider
+Status: accepted · Date: 2026-12-10 · Decided by: Beto Frega · Revised 2026-12-10 by Beto Frega, before implementation: Better Auth replaces the Workers OAuth Provider · Revised 2026-12-11 by Beto Frega: the allowlist lists GitHub account ids instead of logins
 
 ## Context
 
@@ -20,7 +20,7 @@ Facts considered:
 
 1. **Hosting:** Rulark's own Rulark runs on Cloudflare Workers through the existing Workers entry (`src/entry/worker.ts`).
 2. **Database:** PostgreSQL on Neon Free, reached through Hyperdrive.
-3. **Login:** Rulark has its own login, built with Better Auth: GitHub sign-in, a session cookie for the web app, and the `mcp` plugin as the OAuth server for MCP clients (the claude.ai connector, Claude Code). Its tables live in Rulark's PostgreSQL. Only GitHub logins on an allowlist get in.
+3. **Login:** Rulark has its own login, built with Better Auth: GitHub sign-in, a session cookie for the web app, and the `mcp` plugin as the OAuth server for MCP clients (the claude.ai connector, Claude Code). Its tables live in Rulark's PostgreSQL. Only GitHub accounts on an allowlist get in. The allowlist lists numeric GitHub account ids: after a rename, GitHub lets anyone claim the old login (https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-personal-account-settings/changing-your-github-username), and an allowlist of logins would let that person in.
 4. **Approver:** an approval records the GitHub login of the person who clicked Approve. Approvals made before login keep "local user" (ADR 0002, amendment of ticket 03).
 
 ## Alternatives considered
@@ -29,6 +29,7 @@ Facts considered:
 - An Access service token in a cloud environment secret: machine identity only, and the same unknown approver.
 - Rulark on the PO's laptop through a Remote Control session: cloud agents could not read through MCP, so ticket 05 would need a new export feature.
 - Workers OAuth Provider (chosen first, replaced on 2026-12-10 before any code): it covers only MCP, so the web session would be code of our own, and its KV storage ties login to Workers, against ADR 0002's portability.
+- An allowlist of GitHub logins (chosen first, replaced on 2026-12-11 before deploy): readable in the configuration, but open to whoever claims an allowed login after its owner renames. A unique login column would block that too, and was not chosen.
 - Supabase Free instead of Neon Free: a week without use pauses the project and takes the MCP endpoint down until the PO resumes it.
 
 ## Consequences

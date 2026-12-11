@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { changeRule, createRule, withdrawPending } from "../src/core/rules";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
+import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/pages";
 import { databaseUrl } from "#test-env";
 import { approvePending, withTestDb } from "./db";
 
@@ -39,6 +40,10 @@ afterEach(async () => {
 
 async function expectAccessible(path: string, origin = base) {
   await page.goto(origin + path);
+  await expectNoViolations();
+}
+
+async function expectNoViolations() {
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
@@ -83,6 +88,19 @@ describe("web app accessibility", () => {
     await new Promise((resolve) => broken.server.once("listening", resolve));
     await expectAccessible("/", `http://127.0.0.1:${(broken.server.address() as AddressInfo).port}`);
     await broken.stop();
+  });
+
+  it("has no axe violations on the sign-in pages of the Workers entry", async () => {
+    // The Node server has no sign-in, so these pages are rendered on their own.
+    for (const html of [
+      SignInPage({ oauthQuery: undefined, failed: false }),
+      SignInPage({ oauthQuery: "sig=x", failed: true }),
+      NotAllowedPage(),
+      ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x" }),
+    ]) {
+      await page.setContent(String(html));
+      await expectNoViolations();
+    }
   });
 
   it("reflows at 320 px without horizontal scrolling", async () => {

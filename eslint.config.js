@@ -19,7 +19,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     // Portability fitness function (ADR 0002): app code runs on Node, Workers and Kubernetes.
-    files: ["src/**/*.ts"],
+    files: ["src/**/*.{ts,tsx}"],
     ignores: ["src/entry/node*.ts"],
     rules: {
       "no-restricted-imports": ["error", nodeOnly],

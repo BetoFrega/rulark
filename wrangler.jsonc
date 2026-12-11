@@ -1,6 +1,6 @@
 {
-  // Rulark has no Cloud yet. This config only proves that the app builds and runs
-  // on Cloudflare Workers (ADR 0002, portability fitness functions).
+  // The Workers entry, which serves Rulark's own Rulark (ADR 0003). Its sign-in
+  // variables and secrets are listed in the README, "Sign-in on the Workers entry".
   "name": "rulark",
   "main": "src/entry/worker.ts",
   "compatibility_date": "2026-12-01",
