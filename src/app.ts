@@ -10,7 +10,7 @@ import { createConsentApp, createSignInApp, requireSignIn } from "./web/sign-in"
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
 // the authorization server, register and get a token. Rulark's own pages call the others in-process.
-export const AUTH_ROUTES = [
+const AUTH_ROUTES = [
   ["GET", "/.well-known/oauth-protected-resource/mcp"],
   ["GET", `/.well-known/oauth-authorization-server${AUTH_BASE_PATH}`],
   ["GET", `${AUTH_BASE_PATH}/callback/github`],

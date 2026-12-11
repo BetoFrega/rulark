@@ -21,6 +21,8 @@ const config: SignInConfig = {
 let db: Db;
 let close: () => Promise<void>;
 let githubLogin: string;
+// GitHub's numeric account ids, which Better Auth links accounts by.
+const githubIds: Record<string, number> = { Beto: 1, stranger: 2 };
 
 beforeEach(async () => {
   ({ db, close } = await withTestDb());
@@ -39,7 +41,7 @@ function stubGitHub(realFetch: typeof fetch): typeof fetch {
     const url = new Request(input, init).url;
     const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
     if (url === "https://github.com/login/oauth/access_token") return json({ access_token: "gho_test", token_type: "bearer", scope: "read:user,user:email" });
-    if (url === "https://api.github.com/user") return json({ id: githubLogin.length, login: githubLogin, name: githubLogin, email: `${githubLogin}@example.com`, avatar_url: "" });
+    if (url === "https://api.github.com/user") return json({ id: githubIds[githubLogin], login: githubLogin, name: githubLogin, email: `${githubLogin}@example.com`, avatar_url: "" });
     if (url === "https://api.github.com/user/emails") return json([{ email: `${githubLogin}@example.com`, primary: true, verified: true }]);
     if (url.startsWith("https://github.com") || url.startsWith("https://api.github.com")) throw new Error(`unexpected GitHub call ${url}`);
     return realFetch(input, init);
@@ -63,9 +65,8 @@ class Browser {
     for (let hops = 0; hops < 10 && response.status >= 300 && response.status < 400; hops++) {
       const next = new URL(response.headers.get("location")!, origin);
       if (next.origin === "https://github.com") {
-        next.pathname = "/api/auth/callback/github";
-        next.search = new URLSearchParams({ code: "test-code", state: new URL(response.headers.get("location")!).searchParams.get("state")! }).toString();
-        response = await this.send(new URL(next.pathname + next.search, origin), {});
+        const callback = new URLSearchParams({ code: "test-code", state: next.searchParams.get("state")! });
+        response = await this.send(new URL(`/api/auth/callback/github?${callback}`, origin), {});
       } else if (next.origin === origin) response = await this.send(next, {});
       else return response;
     }
@@ -111,7 +112,7 @@ async function signedIn(login: string): Promise<Browser> {
   return browser;
 }
 
-// An MCP client that keeps what the SDK's OAuth flow gives it, as Claude Code does.
+// An MCP client using the MCP SDK's OAuth flow; it keeps what the flow gives it in memory.
 class TestOAuthClient implements OAuthClientProvider {
   redirectUrl = "http://127.0.0.1:33418/callback";
   clientMetadata = { client_name: "Test Agent", redirect_uris: [this.redirectUrl], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" };
@@ -160,6 +161,7 @@ describe("sign-in on the Workers entry", () => {
   it("refuses every route to a request without a session or token, except the sign-in routes (fitness function)", async () => {
     const { id } = await createRule(db, { area: "Rules", sentence: "Pending." });
     const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config }).routes.map((r) => `${r.method} ${r.path}`))];
+    // Every other route, including any added later, must refuse. A route that may answer anyone joins this list.
     const open = [
       "GET /sign-in",
       "POST /sign-in/github",
@@ -170,7 +172,6 @@ describe("sign-in on the Workers entry", () => {
       "POST /api/auth/oauth2/register",
       "POST /api/auth/oauth2/token",
     ];
-    // A new route is refused here unless it joins the list above, which says why it may answer anyone.
     expect(routes).toEqual(expect.arrayContaining(open));
 
     for (const route of routes.filter((r) => !open.includes(r))) {
@@ -231,10 +232,10 @@ describe("sign-in on the Workers entry", () => {
   });
 
   it("refuses a GitHub login off the allowlist with a clear page, and keeps no account for it", async () => {
-    const browser = await signedIn("stranger");
+    githubLogin = "stranger";
+    const browser = new Browser();
+    const refused = await browser.submit(await browser.open("/sign-in"));
 
-    expect(new URL(browser.url).pathname).toBe("/sign-in");
-    const refused = await browser.open(browser.url);
     expect(refused.status).toBe(403);
     expect(await refused.text()).toContain("Your GitHub login is not on this Rulark&#39;s allowlist, so Rulark did not let you in.");
     expect(await db.select({ login: users.githubLogin }).from(users)).toEqual([]);
@@ -275,7 +276,7 @@ describe("Workers entry configuration", () => {
     });
   });
 
-  it("refuses to start without every sign-in setting", () => {
+  it("refuses a configuration that lacks a sign-in setting", () => {
     expect(() => signInConfig({ ...env, BETTER_AUTH_SECRET: "", ALLOWED_GITHUB_LOGINS: " " })).toThrow(
       "Rulark's sign-in is not configured: BETTER_AUTH_SECRET, ALLOWED_GITHUB_LOGINS not set",
     );
