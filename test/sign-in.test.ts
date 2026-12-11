@@ -1,0 +1,283 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
+import { createApp } from "../src/app";
+import type { SignInConfig } from "../src/auth";
+import { createRule, getRule } from "../src/core/rules";
+import type { Db } from "../src/db/client";
+import { users } from "../src/db/schema";
+import { type Env, signInConfig } from "../src/entry/worker";
+import { withTestDb } from "./db";
+import { failOnLog } from "./mcp-client";
+
+// The Workers entry's app (ADR 0003), with GitHub replaced by a stub at the network boundary.
+const origin = "https://rulark.test";
+const config: SignInConfig = {
+  baseUrl: origin,
+  secret: "test-secret-not-for-production-0123456789abcdef",
+  github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
+  allowedLogins: new Set(),
+};
+
+let db: Db;
+let close: () => Promise<void>;
+let githubLogin: string;
+
+beforeEach(async () => {
+  ({ db, close } = await withTestDb());
+  githubLogin = "Beto";
+  config.allowedLogins = new Set(["beto"]);
+  vi.stubGlobal("fetch", stubGitHub(globalThis.fetch));
+});
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  await close();
+});
+
+// Answers Better Auth's calls to GitHub as GitHub would for the account named githubLogin.
+function stubGitHub(realFetch: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = new Request(input, init).url;
+    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+    if (url === "https://github.com/login/oauth/access_token") return json({ access_token: "gho_test", token_type: "bearer", scope: "read:user,user:email" });
+    if (url === "https://api.github.com/user") return json({ id: githubLogin.length, login: githubLogin, name: githubLogin, email: `${githubLogin}@example.com`, avatar_url: "" });
+    if (url === "https://api.github.com/user/emails") return json([{ email: `${githubLogin}@example.com`, primary: true, verified: true }]);
+    if (url.startsWith("https://github.com") || url.startsWith("https://api.github.com")) throw new Error(`unexpected GitHub call ${url}`);
+    return realFetch(input, init);
+  };
+}
+
+// Each request goes to a new app instance (ADR 0002, portability fitness function).
+function hosted(request: Request): Promise<Response> {
+  return Promise.resolve(createApp({ db, log: failOnLog, signIn: config }).fetch(request));
+}
+
+// A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
+// as githubLogin and comes back through the callback; it stops at any other site and returns that response.
+class Browser {
+  cookies = new Map<string, string>();
+  // The address of the page the browser shows.
+  url = "";
+
+  async open(path: string, init: RequestInit = {}): Promise<Response> {
+    let response = await this.send(new URL(path, origin), init);
+    for (let hops = 0; hops < 10 && response.status >= 300 && response.status < 400; hops++) {
+      const next = new URL(response.headers.get("location")!, origin);
+      if (next.origin === "https://github.com") {
+        next.pathname = "/api/auth/callback/github";
+        next.search = new URLSearchParams({ code: "test-code", state: new URL(response.headers.get("location")!).searchParams.get("state")! }).toString();
+        response = await this.send(new URL(next.pathname + next.search, origin), {});
+      } else if (next.origin === origin) response = await this.send(next, {});
+      else return response;
+    }
+    return response;
+  }
+
+  // Submits the first form on the page with this button, as a browser would.
+  async submit(page: Response, button?: { name: string; value: string }): Promise<Response> {
+    const html = await page.text();
+    const form = /<form method="post" action="([^"]+)">([\s\S]*?)<\/form>/.exec(html);
+    if (!form) throw new Error(`no form on the page: ${html}`);
+    const fields = new URLSearchParams([...form[2]!.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1]!, unescapeHtml(m[2]!)]));
+    if (button) fields.set(button.name, button.value);
+    return this.open(form[1]!, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: fields.toString() });
+  }
+
+  private async send(url: URL, init: RequestInit): Promise<Response> {
+    const headers = new Headers(init.headers);
+    headers.set("accept", "text/html");
+    headers.set("sec-fetch-mode", "navigate");
+    if (this.cookies.size) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
+    const response = await hosted(new Request(url, { ...init, headers, redirect: "manual" }));
+    this.url = url.toString();
+    for (const cookie of response.headers.getSetCookie()) {
+      const [pair] = cookie.split(";");
+      const [name, value] = [pair!.slice(0, pair!.indexOf("=")), pair!.slice(pair!.indexOf("=") + 1)];
+      if (value) this.cookies.set(name, value);
+      else this.cookies.delete(name);
+    }
+    return response;
+  }
+}
+
+function unescapeHtml(text: string): string {
+  return text.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+}
+
+// Signs in through GitHub as login, from the sign-in page.
+async function signedIn(login: string): Promise<Browser> {
+  githubLogin = login;
+  const browser = new Browser();
+  await browser.submit(await browser.open("/sign-in"));
+  return browser;
+}
+
+// An MCP client that keeps what the SDK's OAuth flow gives it, as Claude Code does.
+class TestOAuthClient implements OAuthClientProvider {
+  redirectUrl = "http://127.0.0.1:33418/callback";
+  clientMetadata = { client_name: "Test Agent", redirect_uris: [this.redirectUrl], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" };
+  authorizationUrl?: URL;
+  private info?: Awaited<ReturnType<OAuthClientProvider["clientInformation"]>>;
+  private saved?: Awaited<ReturnType<OAuthClientProvider["tokens"]>>;
+  private verifier = "";
+  private discovery?: OAuthDiscoveryState;
+  clientInformation = () => this.info;
+  saveClientInformation = (info: typeof this.info) => void (this.info = info);
+  tokens = () => this.saved;
+  saveTokens = (tokens: typeof this.saved) => void (this.saved = tokens);
+  redirectToAuthorization = (url: URL) => void (this.authorizationUrl = url);
+  saveCodeVerifier = (verifier: string) => void (this.verifier = verifier);
+  codeVerifier = () => this.verifier;
+  saveDiscoveryState = (state: OAuthDiscoveryState) => void (this.discovery = state);
+  discoveryState = () => this.discovery;
+}
+
+function mcpTransport(provider: OAuthClientProvider) {
+  return new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { authProvider: provider, fetch: async (input, init) => hosted(new Request(input, init)) });
+}
+
+// Starts the MCP client's authorization as an MCP client does: the 401 names the protected resource metadata, which
+// leads to the authorization server; the client registers itself and sends the person's browser to authorize.
+async function startAuthorization(browser: Browser, provider: TestOAuthClient): Promise<{ page: Response; transport: StreamableHTTPClientTransport }> {
+  const transport = mcpTransport(provider);
+  await expect(new Client({ name: "test", version: "0.0.0" }).connect(transport)).rejects.toThrow(UnauthorizedError);
+  return { page: await browser.open(provider.authorizationUrl!.pathname + provider.authorizationUrl!.search), transport };
+}
+
+// Allows the client on the consent page, hands the code back to the client, and connects with its token.
+async function allow(browser: Browser, consent: Response, provider: TestOAuthClient, transport: StreamableHTTPClientTransport): Promise<Client> {
+  const back = await browser.submit(consent, { name: "accept", value: "true" });
+  await transport.finishAuth(new URL(back.headers.get("location")!).searchParams);
+  const client = new Client({ name: "test", version: "0.0.0" });
+  await client.connect(mcpTransport(provider));
+  return client;
+}
+
+async function tool(client: Client, name: string, args: Record<string, unknown>) {
+  return (await client.callTool({ name, arguments: args })).structuredContent as Record<string, unknown>;
+}
+
+describe("sign-in on the Workers entry", () => {
+  it("refuses every route to a request without a session or token, except the sign-in routes (fitness function)", async () => {
+    const { id } = await createRule(db, { area: "Rules", sentence: "Pending." });
+    const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config }).routes.map((r) => `${r.method} ${r.path}`))];
+    const open = [
+      "GET /sign-in",
+      "POST /sign-in/github",
+      "GET /.well-known/oauth-protected-resource/mcp",
+      "GET /.well-known/oauth-authorization-server/api/auth",
+      "GET /api/auth/callback/github",
+      "GET /api/auth/oauth2/authorize",
+      "POST /api/auth/oauth2/register",
+      "POST /api/auth/oauth2/token",
+    ];
+    // A new route is refused here unless it joins the list above, which says why it may answer anyone.
+    expect(routes).toEqual(expect.arrayContaining(open));
+
+    for (const route of routes.filter((r) => !open.includes(r))) {
+      const [method, path] = route.split(" ") as [string, string];
+      for (const m of method === "ALL" ? ["GET", "POST"] : [method]) {
+        const response = await hosted(new Request(origin + path.replace(":id", id).replace("*", "anything"), { method: m, headers: { origin }, redirect: "manual" }));
+        const refusal = { route: `${m} ${path}`, status: response.status, location: response.headers.get("location"), challenge: response.headers.get("www-authenticate") };
+        if (path === "/mcp") {
+          expect(refusal).toEqual({ ...refusal, status: 401, challenge: `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` });
+        } else {
+          expect(refusal).toEqual({ ...refusal, status: 303, location: "/sign-in", challenge: null });
+        }
+      }
+    }
+    expect((await getRule(db, id)).status).toBe("pending");
+  });
+
+  it("signs the PO in with GitHub on an MCP client's request; the client then calls tools, and approvals record the GitHub login", async () => {
+    const browser = new Browser();
+    const provider = new TestOAuthClient();
+    const { page: signIn, transport } = await startAuthorization(browser, provider);
+    expect(new URL(browser.url).pathname).toBe("/sign-in");
+
+    const consent = await browser.submit(signIn);
+    const consentPage = await consent.clone().text();
+    expect(consentPage).toContain("<h1>Allow Test Agent to use Rulark?</h1>");
+    expect(consentPage).toContain("Test Agent asks to use Rulark&#39;s MCP tools as Beto");
+    expect(consentPage).toContain("After you answer, Rulark sends you back to 127.0.0.1:33418.");
+
+    const agent = await allow(browser, consent, provider, transport);
+    const { id } = await tool(agent, "create_rule", { area: "Rules", sentence: "Only a person approves a Rule." });
+    const approved = await browser.submit(await browser.open(`/rules/${id}`));
+    expect(await approved.text()).toContain(`${id} v1 is approved.`);
+    expect(await tool(agent, "get_rule", { id })).toMatchObject({ approved: { number: 1, approvedBy: "Beto" } });
+  });
+
+  it("sends the MCP client back with access_denied when the PO denies it", async () => {
+    const browser = await signedIn("Beto");
+    const { page: consent } = await startAuthorization(browser, new TestOAuthClient());
+
+    const back = await browser.submit(consent, { name: "accept", value: "false" });
+    const callback = new URL(back.headers.get("location")!);
+    expect(`${callback.origin}${callback.pathname}`).toBe("http://127.0.0.1:33418/callback");
+    expect(callback.searchParams.get("error")).toBe("access_denied");
+    expect(callback.searchParams.get("code")).toBe(null);
+  });
+
+  it("says so when Better Auth refuses the authorization request on the consent page", async () => {
+    const browser = await signedIn("Beto");
+    const refused = await browser.open("/consent", {
+      method: "POST",
+      headers: { origin, "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ accept: "true", oauth_query: "client_id=x&ba_param=client_id&ba_param=ba_param&sig=forged" }).toString(),
+    });
+
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain("Rulark could not continue this request; it may have expired. Start again from the app that sent you here.");
+  });
+
+  it("refuses a GitHub login off the allowlist with a clear page, and keeps no account for it", async () => {
+    const browser = await signedIn("stranger");
+
+    expect(new URL(browser.url).pathname).toBe("/sign-in");
+    const refused = await browser.open(browser.url);
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain("Your GitHub login is not on this Rulark&#39;s allowlist, so Rulark did not let you in.");
+    expect(await db.select({ login: users.githubLogin }).from(users)).toEqual([]);
+    expect((await browser.open("/")).status).toBe(200);
+    expect(new URL(browser.url).pathname).toBe("/sign-in");
+  });
+
+  it("refuses a login taken off the allowlist after it signed in, on the web and through MCP", async () => {
+    const browser = await signedIn("Beto");
+    const provider = new TestOAuthClient();
+    const { page: consent, transport } = await startAuthorization(browser, provider);
+    const agent = await allow(browser, consent, provider, transport);
+
+    config.allowedLogins = new Set(["someone-else"]);
+    const page = await browser.open("/");
+    expect(page.status).toBe(403);
+    expect(await page.text()).toContain("Your GitHub login is not on this Rulark&#39;s allowlist");
+    await expect(agent.listTools()).rejects.toThrow("This GitHub login is not on Rulark's allowlist.");
+  });
+});
+
+describe("Workers entry configuration", () => {
+  const env: Env = {
+    HYPERDRIVE: { connectionString: "postgres://unused" },
+    BETTER_AUTH_URL: "https://rulark.test/",
+    BETTER_AUTH_SECRET: "test-secret",
+    GITHUB_CLIENT_ID: "test-github-client-id",
+    GITHUB_CLIENT_SECRET: "test-github-client-secret",
+    ALLOWED_GITHUB_LOGINS: " BetoFrega, ada-l ,",
+  };
+
+  it("reads the allowlist as lower-case logins and the URL without its trailing slash", () => {
+    expect(signInConfig(env)).toEqual({
+      baseUrl: "https://rulark.test",
+      secret: "test-secret",
+      github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
+      allowedLogins: new Set(["betofrega", "ada-l"]),
+    });
+  });
+
+  it("refuses to start without every sign-in setting", () => {
+    expect(() => signInConfig({ ...env, BETTER_AUTH_SECRET: "", ALLOWED_GITHUB_LOGINS: " " })).toThrow(
+      "Rulark's sign-in is not configured: BETTER_AUTH_SECRET, ALLOWED_GITHUB_LOGINS not set",
+    );
+  });
+});

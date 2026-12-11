@@ -14,6 +14,7 @@ del { background: #fde2e2; }
 ins { background: #d9f2df; }
 del span, ins span { font-weight: 600; }
 button { font: inherit; padding: 0.5rem 1rem; border: 2px solid #0b4fb3; background: #0b4fb3; color: #fff; border-radius: 4px; cursor: pointer; }
+button.secondary { background: #fff; color: #0b4fb3; }
 `;
 
 function Layout({ title, children }: { title: string; children: Child }) {
@@ -270,6 +271,61 @@ export function MessagePage({ title, message }: { title: string; message: string
       <p>
         <a href="/">Go to the list of all Rules</a>
       </p>
+    </Layout>
+  );
+}
+
+// oauthQuery is the signed authorization request an MCP client started, carried through sign-in (ADR 0003).
+export function SignInPage({ oauthQuery, failed }: { oauthQuery: string | undefined; failed: boolean }) {
+  return (
+    <Layout title="Sign in">
+      <h1>Sign in to Rulark</h1>
+      {failed && (
+        <div class="message" role="alert">
+          Sign-in with GitHub did not complete. Try again.
+        </div>
+      )}
+      <p>This Rulark lets in only the GitHub accounts on its allowlist.</p>
+      <form method="post" action="/sign-in/github">
+        {oauthQuery && <input type="hidden" name="oauth_query" value={oauthQuery} />}
+        <button type="submit">Sign in with GitHub</button>
+      </form>
+    </Layout>
+  );
+}
+
+export function NotAllowedPage() {
+  return (
+    <Layout title="Not allowed">
+      <h1>This GitHub account cannot use this Rulark</h1>
+      <p>
+        Your GitHub login is not on this Rulark's allowlist, so Rulark did not let you in. Ask its maintainer to add your login, then sign in
+        again.
+      </p>
+      <p>
+        <a href="/sign-in">Go to sign-in</a>
+      </p>
+    </Layout>
+  );
+}
+
+export function ConsentPage({ clientName, redirectHost, login, oauthQuery }: { clientName: string; redirectHost: string; login: string; oauthQuery: string }) {
+  return (
+    <Layout title="Allow access">
+      <h1>Allow {clientName} to use Rulark?</h1>
+      <p>
+        {clientName} asks to use Rulark's MCP tools as {login}: read Rules, create them, and propose or withdraw changes. It cannot approve a Rule.
+      </p>
+      <p>After you answer, Rulark sends you back to {redirectHost}.</p>
+      <form method="post" action="/consent">
+        <input type="hidden" name="oauth_query" value={oauthQuery} />
+        <button type="submit" name="accept" value="true">
+          Allow {clientName}
+        </button>{" "}
+        <button type="submit" name="accept" value="false" class="secondary">
+          Deny
+        </button>
+      </form>
     </Layout>
   );
 }

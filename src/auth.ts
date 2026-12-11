@@ -1,0 +1,106 @@
+import { mcp } from "@better-auth/mcp";
+import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { APIError } from "better-auth/api";
+import { betterAuth } from "better-auth/minimal";
+import { jwt } from "better-auth/plugins";
+import type { Db } from "./db/client";
+import { describeError, type Log } from "./log";
+import * as schema from "./db/auth-schema";
+
+// Sign-in for the Workers entry (ADR 0003). The Node entries pass no SignInConfig and stay on localhost without login.
+export interface SignInConfig {
+  // Public URL of this Rulark, without a trailing slash, for example https://rulark.example.com.
+  baseUrl: string;
+  secret: string;
+  github: { clientId: string; clientSecret: string };
+  // GitHub logins in lower case; GitHub treats logins case-insensitively.
+  allowedLogins: ReadonlySet<string>;
+}
+
+export const AUTH_BASE_PATH = "/api/auth";
+export const LOGIN_NOT_ALLOWED = "LOGIN_NOT_ALLOWED";
+
+// The user's GitHub login when it is on the allowlist.
+export function allowedLogin(config: SignInConfig, user: object | null | undefined): string | undefined {
+  const login = user && "githubLogin" in user ? user.githubLogin : undefined;
+  return typeof login === "string" && config.allowedLogins.has(login.toLowerCase()) ? login : undefined;
+}
+
+export function mcpResource(config: SignInConfig): string {
+  return `${config.baseUrl}/mcp`;
+}
+
+export function createAuth(db: Db, config: SignInConfig, log: Log) {
+  return betterAuth({
+    baseURL: config.baseUrl,
+    basePath: AUTH_BASE_PATH,
+    secret: config.secret,
+    logger: {
+      // One JSON line per message (OBSERVABILITY.md §3). Of the extra arguments only an error's message and stack are
+      // kept: the others, and a database error's query parameters, can hold tokens (§4).
+      log: (level, message, ...args) => {
+        const error = args.find((arg) => arg instanceof Error);
+        log("auth.message", { level, message, ...(error && { error: describeError(error) }) });
+      },
+    },
+    database: drizzleAdapter(db, {
+      provider: "pg",
+      schema: {
+        user: schema.users,
+        session: schema.sessions,
+        account: schema.accounts,
+        verification: schema.verifications,
+        jwks: schema.jwks,
+        oauthClient: schema.oauthClients,
+        oauthResource: schema.oauthResources,
+        oauthClientResource: schema.oauthClientResources,
+        oauthRefreshToken: schema.oauthRefreshTokens,
+        oauthAccessToken: schema.oauthAccessTokens,
+        oauthConsent: schema.oauthConsents,
+        oauthClientAssertion: schema.oauthClientAssertions,
+      },
+    }),
+    // Rulark never calls GitHub after sign-in; the GitHub tokens Better Auth keeps are encrypted with the secret.
+    account: { encryptOAuthTokens: true },
+    // The JWT plugin's /token would hand out browser-session JWTs signed with the access-token key.
+    disabledPaths: ["/token"],
+    // input: true lets mapProfileToUser set it; no HTTP route that takes user input is exposed (src/app.ts).
+    user: { additionalFields: { githubLogin: { type: "string", required: false, input: true } } },
+    socialProviders: {
+      github: {
+        clientId: config.github.clientId,
+        clientSecret: config.github.clientSecret,
+        // Keeps githubLogin current when the person renames their GitHub account.
+        overrideUserInfoOnSignIn: true,
+        mapProfileToUser: (profile) => ({ githubLogin: profile.login }),
+      },
+    },
+    // A login off the allowlist is refused before Rulark stores anything about it. Every request checks the
+    // allowlist again (src/app.ts), so taking a login off it also locks out its existing session and tokens.
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user) => {
+            if (!allowedLogin(config, user)) throw new APIError("FORBIDDEN", { code: LOGIN_NOT_ALLOWED, message: "This GitHub login is not on Rulark's allowlist." });
+          },
+        },
+      },
+    },
+    plugins: [
+      jwt({ disableSettingJwtHeader: true }),
+      mcp({
+        loginPage: "/sign-in",
+        consentPage: "/consent",
+        resource: mcpResource(config),
+        // Tokens only reach Rulark's MCP tools; offline_access lets a connector refresh without a new sign-in.
+        scopes: ["offline_access"],
+        allowDynamicClientRegistration: true,
+        allowUnauthenticatedClientRegistration: true,
+        clientRegistrationDefaultApplicationType: "infer",
+        clientRegistrationDefaultScopes: ["offline_access"],
+      }),
+    ],
+  });
+}
+
+export type Auth = ReturnType<typeof createAuth>;

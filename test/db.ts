@@ -8,7 +8,7 @@ export async function withTestDb(): Promise<{ db: Db; close: () => Promise<void>
   const client = new pg.Client(clientConfig());
   await client.connect();
   const db = createDb(client);
-  await db.execute(sql`truncate rule_versions, rules cascade`);
+  await db.execute(sql`truncate rule_versions, rules, users, verifications, oauth_clients cascade`);
   return { db, close: () => client.end() };
 }
 
