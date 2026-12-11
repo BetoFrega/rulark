@@ -22,7 +22,7 @@ Connect Claude Code:
 claude mcp add --transport http rulark http://127.0.0.1:8787/mcp
 ```
 
-The server listens on 127.0.0.1 only, because slice 1 has no login.
+The server listens on 127.0.0.1 only, because the Node entries have no login.
 
 ## Sign-in on the Workers entry
 

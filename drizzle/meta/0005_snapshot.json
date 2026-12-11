@@ -1,5 +1,5 @@
 {
-  "id": "e0413276-e140-4731-928e-bbe1aeb8f3fe",
+  "id": "ff26f54a-9f9c-4cb2-9504-2e62d1ee4adf",
   "prevId": "bc783b9a-b591-4186-bb83-cf57d599e678",
   "version": "7",
   "dialect": "postgresql",
@@ -275,8 +275,8 @@
         }
       },
       "indexes": {
-        "accounts_userId_idx": {
-          "name": "accounts_userId_idx",
+        "accounts_user_id_idx": {
+          "name": "accounts_user_id_idx",
           "columns": [
             {
               "expression": "user_id",
@@ -463,8 +463,8 @@
         }
       },
       "indexes": {
-        "oauthAccessTokens_clientId_idx": {
-          "name": "oauthAccessTokens_clientId_idx",
+        "oauth_access_tokens_client_id_idx": {
+          "name": "oauth_access_tokens_client_id_idx",
           "columns": [
             {
               "expression": "client_id",
@@ -478,8 +478,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthAccessTokens_sessionId_idx": {
-          "name": "oauthAccessTokens_sessionId_idx",
+        "oauth_access_tokens_session_id_idx": {
+          "name": "oauth_access_tokens_session_id_idx",
           "columns": [
             {
               "expression": "session_id",
@@ -493,8 +493,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthAccessTokens_userId_idx": {
-          "name": "oauthAccessTokens_userId_idx",
+        "oauth_access_tokens_user_id_idx": {
+          "name": "oauth_access_tokens_user_id_idx",
           "columns": [
             {
               "expression": "user_id",
@@ -508,8 +508,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthAccessTokens_authorizationCodeId_idx": {
-          "name": "oauthAccessTokens_authorizationCodeId_idx",
+        "oauth_access_tokens_authorization_code_id_idx": {
+          "name": "oauth_access_tokens_authorization_code_id_idx",
           "columns": [
             {
               "expression": "authorization_code_id",
@@ -523,8 +523,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthAccessTokens_refreshId_idx": {
-          "name": "oauthAccessTokens_refreshId_idx",
+        "oauth_access_tokens_refresh_id_idx": {
+          "name": "oauth_access_tokens_refresh_id_idx",
           "columns": [
             {
               "expression": "refresh_id",
@@ -689,8 +689,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthClientResources_clientId_idx": {
-          "name": "oauthClientResources_clientId_idx",
+        "oauth_client_resources_client_id_idx": {
+          "name": "oauth_client_resources_client_id_idx",
           "columns": [
             {
               "expression": "client_id",
@@ -704,8 +704,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthClientResources_resourceId_idx": {
-          "name": "oauthClientResources_resourceId_idx",
+        "oauth_client_resources_resource_id_idx": {
+          "name": "oauth_client_resources_resource_id_idx",
           "columns": [
             {
               "expression": "resource_id",
@@ -979,8 +979,8 @@
         }
       },
       "indexes": {
-        "oauthClients_userId_idx": {
-          "name": "oauthClients_userId_idx",
+        "oauth_clients_user_id_idx": {
+          "name": "oauth_clients_user_id_idx",
           "columns": [
             {
               "expression": "user_id",
@@ -1084,8 +1084,8 @@
         }
       },
       "indexes": {
-        "oauthConsents_clientId_idx": {
-          "name": "oauthConsents_clientId_idx",
+        "oauth_consents_client_id_idx": {
+          "name": "oauth_consents_client_id_idx",
           "columns": [
             {
               "expression": "client_id",
@@ -1099,8 +1099,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthConsents_userId_idx": {
-          "name": "oauthConsents_userId_idx",
+        "oauth_consents_user_id_idx": {
+          "name": "oauth_consents_user_id_idx",
           "columns": [
             {
               "expression": "user_id",
@@ -1263,8 +1263,8 @@
         }
       },
       "indexes": {
-        "oauthRefreshTokens_clientId_idx": {
-          "name": "oauthRefreshTokens_clientId_idx",
+        "oauth_refresh_tokens_client_id_idx": {
+          "name": "oauth_refresh_tokens_client_id_idx",
           "columns": [
             {
               "expression": "client_id",
@@ -1278,8 +1278,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthRefreshTokens_sessionId_idx": {
-          "name": "oauthRefreshTokens_sessionId_idx",
+        "oauth_refresh_tokens_session_id_idx": {
+          "name": "oauth_refresh_tokens_session_id_idx",
           "columns": [
             {
               "expression": "session_id",
@@ -1293,8 +1293,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthRefreshTokens_userId_idx": {
-          "name": "oauthRefreshTokens_userId_idx",
+        "oauth_refresh_tokens_user_id_idx": {
+          "name": "oauth_refresh_tokens_user_id_idx",
           "columns": [
             {
               "expression": "user_id",
@@ -1308,8 +1308,8 @@
           "method": "btree",
           "with": {}
         },
-        "oauthRefreshTokens_authorizationCodeId_idx": {
-          "name": "oauthRefreshTokens_authorizationCodeId_idx",
+        "oauth_refresh_tokens_authorization_code_id_idx": {
+          "name": "oauth_refresh_tokens_authorization_code_id_idx",
           "columns": [
             {
               "expression": "authorization_code_id",
@@ -1548,8 +1548,8 @@
         }
       },
       "indexes": {
-        "sessions_userId_idx": {
-          "name": "sessions_userId_idx",
+        "sessions_user_id_idx": {
+          "name": "sessions_user_id_idx",
           "columns": [
             {
               "expression": "user_id",

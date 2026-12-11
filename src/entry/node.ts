@@ -4,7 +4,7 @@ import { createApp } from "../app";
 import { createDb } from "../db/client";
 import { logToStderr } from "../log";
 
-// Slice 1 has no login, so the server only accepts connections from this machine.
+// The Node entries have no login, so the server only accepts connections from this machine.
 export const HOST = "127.0.0.1";
 
 // Listening on localhost is not enough: a site can point its own hostname at 127.0.0.1 (DNS rebinding)

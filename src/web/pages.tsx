@@ -323,7 +323,7 @@ export function ConsentPage({ clientName, redirectHost, login, oauthQuery }: { c
           Allow {clientName}
         </button>{" "}
         <button type="submit" name="accept" value="false" class="secondary">
-          Deny
+          Deny {clientName}
         </button>
       </form>
     </Layout>

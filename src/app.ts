@@ -5,7 +5,7 @@ import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfi
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
-import { createWebApp, LOCAL_APPROVER, notFoundPage, type WebEnv } from "./web/routes";
+import { createWebApp, errorPage, LOCAL_APPROVER, notFoundPage, type WebEnv } from "./web/routes";
 import { createConsentApp, createSignInApp, requireSignIn } from "./web/sign-in";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
@@ -55,5 +55,7 @@ export function createApp({ db, log, signIn }: { db: Db; log: Log; signIn?: Sign
   }
   app.route("/", createWebApp({ db, log }));
   app.notFound(notFoundPage);
+  // For faults in the middleware above, such as the sign-in check reading a database that is down.
+  app.onError(errorPage(log));
   return app;
 }

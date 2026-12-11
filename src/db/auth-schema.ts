@@ -23,7 +23,7 @@ export const sessions = pgTable("sessions", {
   userAgent: text("user_agent"),
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
 }, (table) => [
-  index("sessions_userId_idx").on(table.userId),
+  index("sessions_user_id_idx").on(table.userId),
 ]);
 
 export const accounts = pgTable("accounts", {
@@ -41,7 +41,7 @@ export const accounts = pgTable("accounts", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).$onUpdate(() => new Date()).notNull(),
 }, (table) => [
-  index("accounts_userId_idx").on(table.userId),
+  index("accounts_user_id_idx").on(table.userId),
 ]);
 
 export const verifications = pgTable("verifications", {
@@ -103,7 +103,7 @@ export const oauthClients = pgTable("oauth_clients", {
   referenceId: text("reference_id"),
   metadata: jsonb("metadata"),
 }, (table) => [
-  index("oauthClients_userId_idx").on(table.userId),
+  index("oauth_clients_user_id_idx").on(table.userId),
 ]);
 
 export const oauthResources = pgTable("oauth_resources", {
@@ -132,8 +132,8 @@ export const oauthClientResources = pgTable("oauth_client_resources", {
   createdAt: timestamp("created_at", { withTimezone: true }),
 }, (table) => [
   uniqueIndex("oauthClientResources_clientId_resourceId_uidx").on(table.clientId, table.resourceId),
-  index("oauthClientResources_clientId_idx").on(table.clientId),
-  index("oauthClientResources_resourceId_idx").on(table.resourceId),
+  index("oauth_client_resources_client_id_idx").on(table.clientId),
+  index("oauth_client_resources_resource_id_idx").on(table.resourceId),
 ]);
 
 export const oauthRefreshTokens = pgTable("oauth_refresh_tokens", {
@@ -156,10 +156,10 @@ export const oauthRefreshTokens = pgTable("oauth_refresh_tokens", {
   confirmation: jsonb("confirmation"),
   scopes: text("scopes").array().notNull(),
 }, (table) => [
-  index("oauthRefreshTokens_clientId_idx").on(table.clientId),
-  index("oauthRefreshTokens_sessionId_idx").on(table.sessionId),
-  index("oauthRefreshTokens_userId_idx").on(table.userId),
-  index("oauthRefreshTokens_authorizationCodeId_idx").on(table.authorizationCodeId),
+  index("oauth_refresh_tokens_client_id_idx").on(table.clientId),
+  index("oauth_refresh_tokens_session_id_idx").on(table.sessionId),
+  index("oauth_refresh_tokens_user_id_idx").on(table.userId),
+  index("oauth_refresh_tokens_authorization_code_id_idx").on(table.authorizationCodeId),
 ]);
 
 export const oauthAccessTokens = pgTable("oauth_access_tokens", {
@@ -179,11 +179,11 @@ export const oauthAccessTokens = pgTable("oauth_access_tokens", {
   confirmation: jsonb("confirmation"),
   scopes: text("scopes").array().notNull(),
 }, (table) => [
-  index("oauthAccessTokens_clientId_idx").on(table.clientId),
-  index("oauthAccessTokens_sessionId_idx").on(table.sessionId),
-  index("oauthAccessTokens_userId_idx").on(table.userId),
-  index("oauthAccessTokens_authorizationCodeId_idx").on(table.authorizationCodeId),
-  index("oauthAccessTokens_refreshId_idx").on(table.refreshId),
+  index("oauth_access_tokens_client_id_idx").on(table.clientId),
+  index("oauth_access_tokens_session_id_idx").on(table.sessionId),
+  index("oauth_access_tokens_user_id_idx").on(table.userId),
+  index("oauth_access_tokens_authorization_code_id_idx").on(table.authorizationCodeId),
+  index("oauth_access_tokens_refresh_id_idx").on(table.refreshId),
 ]);
 
 export const oauthConsents = pgTable("oauth_consents", {
@@ -197,8 +197,8 @@ export const oauthConsents = pgTable("oauth_consents", {
   createdAt: timestamp("created_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }),
 }, (table) => [
-  index("oauthConsents_clientId_idx").on(table.clientId),
-  index("oauthConsents_userId_idx").on(table.userId),
+  index("oauth_consents_client_id_idx").on(table.clientId),
+  index("oauth_consents_user_id_idx").on(table.userId),
 ]);
 
 export const oauthClientAssertions = pgTable("oauth_client_assertions", {

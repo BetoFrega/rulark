@@ -45,7 +45,14 @@ export function createConsentApp(auth: Auth, log: Log): Hono<WebEnv> {
     const clientId = c.req.query("client_id");
     const redirectUri = c.req.query("redirect_uri");
     if (!oauthQuery || !clientId || !redirectUri) return c.redirect("/", 303);
-    const client = await auth.api.getOAuthClientPublic({ query: { client_id: clientId }, headers: c.req.raw.headers });
+    if (!URL.canParse(redirectUri)) return notContinued(400);
+    let client;
+    try {
+      client = await auth.api.getOAuthClientPublic({ query: { client_id: clientId }, headers: c.req.raw.headers });
+    } catch (error) {
+      if (!(error instanceof APIError)) throw error;
+      return notContinued(error.statusCode);
+    }
     return c.html(<ConsentPage clientName={client.client_name ?? clientId} redirectHost={new URL(redirectUri).host} login={c.get("approver")} oauthQuery={oauthQuery} />);
   });
 

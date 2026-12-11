@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
 import type { SignInConfig } from "../src/auth";
+import pg from "pg";
+import { clientConfig } from "#test-env";
 import { createRule, getRule } from "../src/core/rules";
-import type { Db } from "../src/db/client";
+import { createDb, type Db } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { type Env, signInConfig } from "../src/entry/worker";
 import { withTestDb } from "./db";
@@ -229,6 +231,31 @@ describe("sign-in on the Workers entry", () => {
 
     expect(refused.status).toBe(400);
     expect(await refused.text()).toContain("Rulark could not continue this request; it may have expired. Start again from the app that sent you here.");
+
+    // A consent link naming an unknown client or a malformed return address is refused the same way, not logged as a fault.
+    for (const [clientId, redirectUri] of [["unknown", "http://127.0.0.1/cb"], ["unknown", "not a url"]]) {
+      const link = new URLSearchParams({ client_id: clientId!, redirect_uri: redirectUri!, ba_param: "client_id", sig: "forged" });
+      const page = await browser.open(`/consent?${link}`);
+      expect(page.status).toBeGreaterThanOrEqual(400);
+      expect(page.status).toBeLessThan(500);
+      expect(await page.text()).toContain("Rulark could not continue this request");
+    }
+  });
+
+  it("logs a database fault in the sign-in check once and shows the error page (OBSERVABILITY.md §3)", async () => {
+    const browser = await signedIn("Beto");
+    const closed = new pg.Client(clientConfig());
+    await closed.connect();
+    await closed.end();
+    const logs: string[] = [];
+    const app = createApp({ db: createDb(closed), log: (event) => logs.push(event), signIn: config });
+
+    const cookie = [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    const response = await app.fetch(new Request(`${origin}/`, { headers: { cookie, accept: "text/html" } }));
+
+    expect(response.status).toBe(500);
+    expect(await response.text()).toContain("Something went wrong");
+    expect(logs.filter((event) => event === "web.request_failed")).toHaveLength(1);
   });
 
   it("refuses a GitHub login off the allowlist with a clear page, and keeps no account for it", async () => {
