@@ -6,7 +6,7 @@ Deploy the Workers entry to the maintainer's Cloudflare account, with PostgreSQL
 ## Expected output and done criteria
 - [x] The Worker is deployed and its database is migrated; a later deploy runs pending migrations the same way. Workers Builds runs `npm run deploy` (migrate, then `wrangler deploy`); build c9acbab5 applied the migrations and deployed version f2bf22d7 (2026-12-12).
 - [ ] The PO signs in with GitHub on the deployed web app and sees the Rule list.
-- [ ] A fresh Claude Code cloud session reads Rules through the plugin.
+- [x] A fresh Claude Code cloud session reads Rules through the plugin.
 - [ ] Data survives a redeploy.
 - [ ] The README says how Rulark's own Rulark is deployed and reached.
 - [x] OBSERVABILITY.md covers the deployed Worker (§1 asks for this revisit once a shared deployment exists): where its logs go and for how long (Workers Logs); which security refusals are signals (refused logins, allowlist refusals on MCP, client registrations); a route or operation field on `auth.message`; and whether a correlation id crosses the GitHub sign-in (§3).
