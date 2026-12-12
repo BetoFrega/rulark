@@ -23,7 +23,7 @@ A recommendation rests on product consequences. When an option only spares imple
 
 ## Record
 
-As soon as the person decides, update the pending Rule with `change_rule`, or create the new Rule, and put the why of the decision in the Rule's reason. The Rule is the record of the decision. Confirm in one line with the link, then ask the next question.
+As soon as the person decides, update the pending Rule with `change_rule`, or create the new Rule. The Rule is the record of the decision: update its reason when the decision changes why the Rule exists. Confirm in one line with the link, then ask the next question.
 
 ## Finish
 

@@ -51,7 +51,6 @@ describe("MCP", () => {
       }),
     );
     expect(created).toMatchObject({ id: expect.stringMatching(/^RULE-\d{3,}$/), status: "pending" });
-    // Agents link every Rule they mention to its page in the web app of the Rulark they called.
     expect(created.url).toBe(`http://rulark.test/rules/${created.id}`);
 
     const read = data(await client.callTool({ name: "get_rule", arguments: { id: created.id } }));

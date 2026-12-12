@@ -19,7 +19,7 @@ Every time you name a Rule to a person, link its id to the `url` that the Rulark
 
 ## Changing
 
-- Read the Rule with `get_rule` first. On an approved Rule, `change_rule` creates a pending version and the approved one stays in effect. If a pending version exists, `change_rule` replaces it, so check that you are not discarding someone else's change.
+- Read the Rule with `get_rule` first. On an approved Rule, `change_rule` creates a pending version and the approved one stays in effect. If a pending version exists, `change_rule` replaces it: unless the person asked for exactly that change, show them the pending version you would replace and get their go-ahead.
 - `examples` replaces the whole list: send every example to keep. `reason: null` removes the reason.
 - When the person no longer wants a pending change on an approved Rule, call `withdraw_pending_change`. A Rule never approved cannot be withdrawn; change it instead.
 
