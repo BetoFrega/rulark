@@ -42,17 +42,17 @@ Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings
 
 ### Deploying Rulark's own Rulark
 
-Rulark's own Rulark will be at https://rulark.frega.workers.dev once ticket 09's setup is done. Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then runs `wrangler deploy`. A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude reaches its MCP tools through a claude.ai custom connector pointing at `https://rulark.frega.workers.dev/mcp`.
+Rulark's own Rulark is at https://rulark.frega.workers.dev. Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then runs `wrangler deploy`. A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
 
 ## Claude Code plugin
 
-The `rulark` plugin in this repository gives Claude Code cloud sessions the Rulark MCP tools:
+The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.workers.dev/mcp`:
 
 ```
 /plugin install rulark --marketplace BetoFrega/rulark
 ```
 
-In a Claude Code cloud session on this repository (opened in the repository or in a folder that holds it), Claude Code starts the plugin's MCP server, [plugin/bin/rulark-mcp](plugin/bin/rulark-mcp). It runs [scripts/cloud-up.sh](scripts/cloud-up.sh), which starts PostgreSQL and the server on `127.0.0.1:8787`, and then serves the MCP tools over stdio. The cloud container is ephemeral, so its database starts empty in each new container. On your own machine the plugin's server exits; connect with `claude mcp add` as above.
+The first time, sign in through `/mcp` in Claude Code: Rulark asks for GitHub sign-in and consent, and only allowlisted GitHub accounts get in (see "Sign-in on the Workers entry"). A cloud session also needs `rulark.frega.workers.dev` among its environment's allowed hosts.
 
 Cloud sessions get the plugin through the claude.ai account it was added to ([Customize > Plugins](https://claude.ai/customize/plugins)), as a copy taken when the account last pulled this repository. After a change to `plugin/`, bump `version` in [plugin/.claude-plugin/plugin.json](plugin/.claude-plugin/plugin.json); Claude Code uses the version to detect an update ([plugin versions](https://code.claude.com/docs/en/plugins/loading#versions-and-updates)). Then pull it on claude.ai with **Check for updates** on the marketplace, or turn on **Sync automatically** there ([managing plugins](https://claude.com/docs/plugins/overview#manage-installed-plugins)). MCP servers load at session start, so the new copy reaches the next new session.
 

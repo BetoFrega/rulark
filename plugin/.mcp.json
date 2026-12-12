@@ -1,8 +1,8 @@
 {
   "mcpServers": {
     "rulark": {
-      "type": "stdio",
-      "command": "${CLAUDE_PLUGIN_ROOT}/bin/rulark-mcp"
+      "type": "http",
+      "url": "https://rulark.frega.workers.dev/mcp"
     }
   }
 }
