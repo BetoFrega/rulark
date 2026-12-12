@@ -7,13 +7,19 @@
   "compatibility_flags": ["nodejs_compat"],
   // Workers Logs keeps the JSON lines Rulark writes (OBSERVABILITY.md).
   "observability": { "enabled": true },
-  // 30 requests a minute per IP and Cloudflare location on the routes anyone can call (src/app.ts). The
+  // 30 requests a minute per IP (per /64 for IPv6) and Cloudflare location on the routes anyone can call (src/app.ts). The
   // namespace_id is any integer unique to the account.
   "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
+  // Sign-in settings that are not secrets (README, "Sign-in on the Workers entry"). 637874 is BetoFrega's GitHub account.
+  "vars": {
+    "BETTER_AUTH_URL": "https://rulark.frega.workers.dev",
+    "GITHUB_CLIENT_ID": "Ov23limZNsULOBRuHqd5",
+    "ALLOWED_GITHUB_IDS": "637874"
+  },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "00000000000000000000000000000000",
+      "id": "eeb81ff08b784b65b07f1b73d44e462a",
       "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_workers"
     }
   ]

@@ -34,12 +34,23 @@ export function signInConfig(env: Env): SignInConfig {
   };
 }
 
+// One client's key: its IPv4 address, or the /64 prefix of its IPv6 address, since one network gets a whole /64.
+export function rateLimitKey(ip: string | null): string {
+  if (!ip) return "unknown";
+  if (!ip.includes(":")) return ip;
+  const [head = "", tail = ""] = ip.toLowerCase().split("::");
+  const left = head.split(":").filter(Boolean);
+  const right = tail.split(":").filter(Boolean);
+  const groups = [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right];
+  return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     const signIn = signInConfig(env);
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
-    const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: r.headers.get("cf-connecting-ip") ?? "unknown" })).success;
+    const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
     const response = await createApp({ db: createDb(client), log: logToStderr, signIn, limitOpenRoutes }).fetch(request);
     ctx.waitUntil(client.end());
     return response;

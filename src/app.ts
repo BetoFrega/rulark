@@ -5,7 +5,7 @@ import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfi
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
-import { createWebApp, errorPage, LOCAL_APPROVER, notFoundPage, type WebEnv } from "./web/routes";
+import { createWebApp, errorPage, LOCAL_APPROVER, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
 import { createConsentApp, createSignInApp, requireSignIn } from "./web/sign-in";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
@@ -31,15 +31,6 @@ export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: L
   const mcp = createMcpHandler(() => createMcpServer({ db, log }));
   const app = new Hono<WebEnv>();
   if (signIn) {
-    // Before Better Auth's routes, so a refused request writes nothing.
-    if (limitOpenRoutes) {
-      for (const pattern of OPEN_ROUTE_PATTERNS) {
-        app.use(pattern, async (c, next) => {
-          if (!(await limitOpenRoutes(c.req.raw))) return c.text("Too many requests. Try again in a minute.", 429, { "retry-after": "60" });
-          await next();
-        });
-      }
-    }
     const auth = createAuth(db, signIn, log);
     // Better Auth starts reading the database as soon as it is created. Every request waits for that, so it never
     // outlives the request's database connection.
@@ -47,6 +38,15 @@ export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: L
       await auth.$context;
       await next();
     });
+    // Before Better Auth's routes, so a refused request writes nothing.
+    if (limitOpenRoutes) {
+      for (const pattern of OPEN_ROUTE_PATTERNS) {
+        app.use(pattern, async (c, next) => {
+          if (await limitOpenRoutes(c.req.raw)) return next();
+          return c.req.path === "/sign-in/github" ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
+        });
+      }
+    }
     for (const [method, path] of AUTH_ROUTES) app.on(method, path, (c) => auth.handler(c.req.raw));
     const protectedMcp = requireMcpAuth(
       auth,

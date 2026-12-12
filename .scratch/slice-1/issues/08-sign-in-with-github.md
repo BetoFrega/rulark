@@ -20,4 +20,4 @@ ADR 0003. Decisions: Beto, 2026-12-10 (OAuth inside Rulark, GitHub login; Better
 04.
 
 ## Readiness
-Ready.
+Done (PR 15).
