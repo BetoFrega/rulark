@@ -5,7 +5,7 @@
     {
       "name": "rulark",
       "source": "./plugin",
-      "description": "Gives Claude Code the MCP tools of Rulark's own Rulark at https://rulark.frega.workers.dev; it signs in with GitHub on first use."
+      "description": "Gives Claude Code the MCP tools of Rulark's own Rulark at https://rulark.frega.workers.dev (GitHub sign-in on first use) and skills to write, refine, and build from Rules."
     }
   ]
 }

@@ -51,11 +51,14 @@ describe("MCP", () => {
       }),
     );
     expect(created).toMatchObject({ id: expect.stringMatching(/^RULE-\d{3,}$/), status: "pending" });
+    // Agents link every Rule they mention to its page in the web app of the Rulark they called.
+    expect(created.url).toBe(`http://rulark.test/rules/${created.id}`);
 
     const read = data(await client.callTool({ name: "get_rule", arguments: { id: created.id } }));
     expect(read).toMatchObject({
       id: created.id,
       area: "Rules",
+      url: created.url,
       status: "pending",
       approved: null,
       pending: { number: 1, sentence: "An approved rule version never changes." },
@@ -63,7 +66,7 @@ describe("MCP", () => {
 
     expect(data(await client.callTool({ name: "list_areas", arguments: {} }))).toEqual({ areas: ["Rules"] });
     expect(data(await client.callTool({ name: "list_rules", arguments: { area: "Rules" } }))).toEqual({
-      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending" }],
+      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", url: created.url }],
     });
   });
 
@@ -96,6 +99,7 @@ describe("MCP", () => {
     expect(withdrawn).toEqual({
       id,
       area: "Rules",
+      url: `http://rulark.test/rules/${id}`,
       status: "approved",
       approved: expect.objectContaining({ number: 1, reason: "Why." }),
       pending: null,
