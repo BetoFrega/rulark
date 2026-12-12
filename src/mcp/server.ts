@@ -16,9 +16,12 @@ const versionShape = z
   })
   .nullable();
 
+const urlField = z.string().describe("The Rule's page in the Rulark web app, where a person reviews and approves it.");
+
 const ruleShape = z.object({
   id: z.string(),
   area: z.string(),
+  url: urlField,
   status: z.enum(ruleStatuses),
   approved: versionShape,
   pending: versionShape,
@@ -39,12 +42,15 @@ const summaryShape = z.object({
   area: z.string(),
   sentence: z.string(),
   status: z.enum(ruleStatuses),
+  url: urlField,
 });
 
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
-export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
+// webOrigin: the origin of the Rulark the agent called, so each url opens that Rulark's web app.
+export function createMcpServer({ db, log, webOrigin }: { db: Db; log: Log; webOrigin: string }): McpServer {
   const server = new McpServer({ name: "rulark", version: "0.0.0" });
+  const withUrl = <T extends { id: string }>(rule: T): T & { url: string } => ({ ...rule, url: `${webOrigin}/rules/${rule.id}` });
 
   // Domain errors go back to the caller as is; any other fault is logged once here and reaches the caller as a
   // generic error, so database details reach only the log.
@@ -88,7 +94,7 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
       }),
       outputSchema: ruleShape,
     },
-    (input) => respond("create_rule", undefined, () => createRule(db, input)),
+    (input) => respond("create_rule", undefined, async () => withUrl(await createRule(db, input))),
   );
 
   server.registerTool(
@@ -106,7 +112,7 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
       }),
       outputSchema: ruleShape,
     },
-    ({ id, ...change }) => respond("change_rule", id, async () => withNote(await changeRule(db, id, change))),
+    ({ id, ...change }) => respond("change_rule", id, async () => withUrl(withNote(await changeRule(db, id, change)))),
   );
 
   server.registerTool(
@@ -119,7 +125,7 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
       inputSchema: z.object({ id: z.string().describe("The Rule id, e.g. RULE-042.") }),
       outputSchema: ruleShape,
     },
-    ({ id }) => respond("withdraw_pending_change", id, () => withdrawPending(db, id)),
+    ({ id }) => respond("withdraw_pending_change", id, async () => withUrl(await withdrawPending(db, id))),
   );
 
   server.registerTool(
@@ -130,7 +136,7 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
     },
-    ({ id }) => respond("get_rule", id, async () => withNote(await getRule(db, id))),
+    ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await getRule(db, id)))),
   );
 
   server.registerTool(
@@ -150,7 +156,7 @@ export function createMcpServer({ db, log }: { db: Db; log: Log }): McpServer {
       inputSchema: z.object({ area: z.string().optional() }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
-    ({ area }) => respond("list_rules", undefined, async () => ({ rules: await listRules(db, { area }) })),
+    ({ area }) => respond("list_rules", undefined, async () => ({ rules: (await listRules(db, { area })).map(withUrl) })),
   );
 
   return server;

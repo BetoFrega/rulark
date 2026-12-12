@@ -1,0 +1,30 @@
+---
+name: refine-rules
+description: Use when a person wants to refine, review, or grill Rules in Rulark before approving them, going Rule by Rule in a refinement session.
+---
+
+# Refine Rules in Rulark
+
+Goal: each Rule in the session reaches a wording the person will approve as written. Write each decision through the [write-rules](../write-rules/SKILL.md) skill, which also says how to link every Rule you mention.
+
+## Prepare
+
+Read the Rules in scope with `list_rules` and `get_rule`, and the code and records they touch. List the gaps: a sentence a person could read two ways, two behaviors in one Rule, an edge case no Rule covers, Rules that contradict each other, a reason that only restates the sentence. Show the person the list of topics and how many questions it takes, and take their own points first.
+
+## Ask
+
+Ask one question per message, about one Rule, with its link. Give what the person needs to answer without opening anything:
+
+- the Rule's current sentence and the gap;
+- a concrete scenario, with Rule ids and versions, that shows where the options differ;
+- each viable option with its real consequence, and your recommendation with the reason.
+
+A recommendation rests on product consequences. When an option only spares implementation work, say so plainly; the person will ask why, and "it was easier to build" is not a product reason.
+
+## Record
+
+As soon as the person decides, update the pending Rule with `change_rule`, or create the new Rule. The Rule is the record of the decision: update its reason when the decision changes why the Rule exists. Confirm in one line with the link, then ask the next question.
+
+## Finish
+
+The session ends when every topic is decided or set aside by the person. List the Rules ready for approval, each linked, and the topics set aside.

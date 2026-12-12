@@ -66,7 +66,8 @@ describe("web app", () => {
     expect(list).toContain('<h2 id="area-0">Rules</h2>');
     expect(list).toMatch(new RegExp(`<a href="/rules/${id}">${id}</a></td><td>Only a person approves a Rule.</td><td class="status">Pending</td>`));
 
-    const page = await (await request(`/rules/${id}`)).text();
+    // The url MCP gives agents opens this Rule's page.
+    const page = await (await createApp({ db, log: failOnLog }).fetch(new Request(created.url as string))).text();
     expect(page).toContain("<p>Only a person approves a Rule.</p>");
     expect(page).toContain("<li>Given a pending Rule, when the agent lists MCP tools, then none approves.</li>");
     expect(page).toContain("<p>Approval is the PO&#39;s decision.</p>");

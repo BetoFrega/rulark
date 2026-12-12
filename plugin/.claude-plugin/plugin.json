@@ -1,7 +1,7 @@
 {
   "name": "rulark",
-  "version": "0.3.0",
-  "description": "Gives Claude Code the MCP tools of Rulark's own Rulark at https://rulark.frega.workers.dev; it signs in with GitHub on first use.",
+  "version": "0.4.0",
+  "description": "Gives Claude Code the MCP tools of Rulark's own Rulark at https://rulark.frega.workers.dev (GitHub sign-in on first use) and skills to write, refine, and build from Rules.",
   "homepage": "https://github.com/BetoFrega/rulark",
   "repository": "https://github.com/BetoFrega/rulark",
   "license": "Apache-2.0"

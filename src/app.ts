@@ -28,7 +28,11 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in, allowlisted GitHub login, except the sign-in pages and Better Auth's endpoints (ADR 0003).
 export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: Log; signIn?: SignInConfig; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
-  const mcp = createMcpHandler(() => createMcpServer({ db, log }));
+  const mcp = createMcpHandler(({ requestInfo }) => {
+    // The HTTP handler always passes the request; only the stdio entry, which Rulark does not use, leaves it out.
+    if (!requestInfo) throw new Error("The MCP handler did not pass the HTTP request.");
+    return createMcpServer({ db, log, webOrigin: new URL(requestInfo.url).origin });
+  });
   const app = new Hono<WebEnv>();
   if (signIn) {
     const auth = createAuth(db, signIn, log);
