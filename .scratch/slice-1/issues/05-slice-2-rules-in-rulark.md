@@ -5,7 +5,7 @@ Use Rulark's own Rulark (deployed in ticket 09) to store the Rules of slice 2: t
 
 ## Expected output and done criteria
 - [ ] The Rules of slice 2 are approved in the deployed Rulark for Rulark.
-- [ ] The repository's CLAUDE.md points to Rulark's MCP server (the repository's plugin).
+- [x] The repository's CLAUDE.md points to Rulark's MCP server (the repository's plugin).
 - [ ] Problems found while using it become new Rules or notes on slice 2.
 
 ## Validation
@@ -19,3 +19,6 @@ Slice 1, acceptance 8. Decisions: Beto, 2026-12-10: Ticketed is optional and app
 
 ## Readiness
 Blocked by 09.
+
+## Progress
+- 2026-12-12: a fresh Claude Code cloud session listed Rules through the `rulark` plugin (closes ticket 09's last criterion). Written through MCP, pending the PO's approval: Area Deltas, RULE-005 to RULE-008 (slice 2); Area Rules, RULE-001, RULE-002, RULE-004 and Area Access, RULE-003 (slice 1 decisions of 2026-12-10). AGENTS.md, which CLAUDE.md imports, tells coding agents to read approved Rules through that server.
