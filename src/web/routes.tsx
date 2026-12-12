@@ -60,6 +60,13 @@ export function errorPage(log: Log): ErrorHandler {
   };
 }
 
+export const TOO_MANY_REQUESTS = "Too many requests. Try again in a minute.";
+
+// For a browser over the rate limit on the routes anyone can call (src/app.ts).
+export function tooManyRequestsPage(c: Context) {
+  return c.html(<MessagePage title="Too many requests" message={TOO_MANY_REQUESTS} />, 429, { "retry-after": "60" });
+}
+
 // For the whole app: a sub-app's notFound handler does not apply once it is mounted.
 export function notFoundPage(c: Context) {
   return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);

@@ -28,4 +28,4 @@ ADR 0003. Decisions: Beto, 2026-12-10 (Cloudflare, Neon Free, OAuth inside Rular
 08.
 
 ## Readiness
-Blocked by 08.
+Ready: 08 is merged. The deploy waits on the maintainer's setup steps.

@@ -7,7 +7,7 @@ import { clientConfig } from "#test-env";
 import { createRule, getRule } from "../src/core/rules";
 import { createDb, type Db } from "../src/db/client";
 import { users } from "../src/db/schema";
-import { type Env, signInConfig } from "../src/entry/worker";
+import { type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -208,11 +208,26 @@ describe("sign-in on the Workers entry", () => {
       const response = await app.fetch(new Request(origin + path!, { method, headers: { origin } }));
       expect({ path, status: response.status }).toEqual({ path, status: 429 });
       expect(response.headers.get("retry-after")).toBe("60");
+      if (path === "/sign-in/github") expect(await response.text()).toContain("<title>Too many requests");
     }
     const limited = vi.fn(async () => false);
     const signInPage = await createApp({ db, log: failOnLog, signIn: config, limitOpenRoutes: limited }).fetch(new Request(`${origin}/sign-in`));
     expect(signInPage.status).toBe(200);
     expect(limited).not.toHaveBeenCalled();
+  });
+
+  it("finishes Better Auth's start-up before refusing, so closing the database after a 429 logs nothing", async () => {
+    const client = new pg.Client(clientConfig());
+    await client.connect();
+    const logs: string[] = [];
+    const app = createApp({ db: createDb(client), log: (event) => logs.push(event), signIn: config, limitOpenRoutes: async () => false });
+
+    const response = await app.fetch(new Request(`${origin}/api/auth/oauth2/register`, { method: "POST", headers: { origin } }));
+    await client.end();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(response.status).toBe(429);
+    expect(logs).toEqual([]);
   });
 
   it("signs the PO in with GitHub on an MCP client's request; the client then calls tools, and approvals record the GitHub login", async () => {
@@ -317,6 +332,16 @@ describe("sign-in on the Workers entry", () => {
     expect(page.status).toBe(403);
     expect(await page.text()).toContain("Your GitHub account is not on this Rulark&#39;s allowlist");
     await expect(agent.listTools()).rejects.toThrow("This GitHub account is not on Rulark's allowlist.");
+  });
+});
+
+describe("rate-limit key", () => {
+  it("keeps an IPv4 address whole and groups IPv6 addresses by their /64 network", () => {
+    expect(rateLimitKey("203.0.113.7")).toBe("203.0.113.7");
+    expect(rateLimitKey("2001:0DB8:0000:0001:aaaa:bbbb:cccc:dddd")).toBe("2001:db8:0:1::/64");
+    expect(rateLimitKey("2001:db8:0:1::42")).toBe("2001:db8:0:1::/64");
+    expect(rateLimitKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(rateLimitKey(null)).toBe("unknown");
   });
 });
 
