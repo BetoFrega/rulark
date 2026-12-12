@@ -6,7 +6,7 @@ Status: accepted · Date: 2026-12-10 · Decided by: Beto Frega · Revised 2026-1
 
 Ticket 05 of slice 1 needs two things at once: the PO approves Rules in the web app, and any coding agent reads the approved Rules through MCP. Slice 1 runs on localhost, and neither place where it runs today serves both:
 
-- A Claude Code cloud session starts PostgreSQL inside its container ([scripts/cloud-up.sh](../../scripts/cloud-up.sh)), so the database starts empty in each new session, and the PO cannot reach that container's web app.
+- A Claude Code cloud session starts PostgreSQL inside its container (through the plugin's start-up script, removed on 2026-12-12), so the database starts empty in each new session, and the PO cannot reach that container's web app.
 - The PO's laptop is not reachable from cloud sessions, so agents there could not read the Rules through MCP.
 
 Facts considered:
@@ -20,7 +20,7 @@ Facts considered:
 
 1. **Hosting:** Rulark's own Rulark runs on Cloudflare Workers through the existing Workers entry (`src/entry/worker.ts`).
 2. **Database:** PostgreSQL on Neon Free, reached through Hyperdrive.
-3. **Login:** Rulark has its own login, built with Better Auth: GitHub sign-in, a session cookie for the web app, and the `mcp` plugin as the OAuth server for MCP clients (the claude.ai connector, Claude Code). Its tables live in Rulark's PostgreSQL. Only GitHub accounts on an allowlist get in. The allowlist lists numeric GitHub account ids: after a rename, GitHub lets anyone claim the old login (https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-personal-account-settings/changing-your-github-username), and an allowlist of logins would let that person in.
+3. **Login:** Rulark has its own login, built with Better Auth: GitHub sign-in, a session cookie for the web app, and the `mcp` plugin as the OAuth server for MCP clients (Claude Code, through the repository's plugin). Its tables live in Rulark's PostgreSQL. Only GitHub accounts on an allowlist get in. The allowlist lists numeric GitHub account ids: after a rename, GitHub lets anyone claim the old login (https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-personal-account-settings/changing-your-github-username), and an allowlist of logins would let that person in.
 4. **Approver:** an approval records the GitHub login of the person who clicked Approve. Approvals made before login keep "local user" (ADR 0002, amendment of ticket 03).
 
 ## Alternatives considered
@@ -38,6 +38,6 @@ Facts considered:
 - Login is no longer out of slice 1. Workspaces stay out: there is still one set of Rules.
 - Moving off Neon is a `pg_dump` and a new Hyperdrive origin.
 - Login state is in PostgreSQL, so the Node entry could use the same login later; today it stays on localhost without login.
-- On Workers, registering a client by URL (Client ID Metadata Documents) needs a fetch transport we provide; dynamic client registration does not. Which one the claude.ai connector uses is checked in the deploy ticket.
+- On Workers, registering a client by URL (Client ID Metadata Documents) needs a fetch transport we provide; dynamic client registration does not. Claude Code registers through dynamic client registration when the server does not offer Client ID Metadata Documents ([Claude Code MCP docs](https://code.claude.com/docs/en/mcp)).
 - Rate limit (Beto, 2026-12-12): the routes anyone can call are limited per IP (per /64 for IPv6), in each Cloudflare location, with the Workers Rate Limiting binding, so refused requests never reach Better Auth's endpoints or write to the database. The binding is a Workers API, so the Worker entry passes the limit into `createApp`; the Node entries, on localhost, have none.
 - Deploy (Beto, 2026-12-12): Workers Builds, connected to the repository, runs `npm run deploy` on each push to `main`. That script applies pending migrations to Neon with a build secret `DATABASE_URL`, then runs `wrangler deploy`, so a failed migration stops the deploy. The deploy does not wait for CI; `main` only receives pull requests whose CI passed. The GitHub OAuth App secret and `BETTER_AUTH_SECRET` are Worker secrets set in the Cloudflare dashboard; the allowlist and the other non-secret settings are `vars` in `wrangler.jsonc`.

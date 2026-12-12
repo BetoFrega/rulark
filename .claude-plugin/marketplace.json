@@ -5,7 +5,7 @@
     {
       "name": "rulark",
       "source": "./plugin",
-      "description": "Gives Claude Code cloud sessions on the Rulark repository the Rulark MCP tools: it starts PostgreSQL and the server, then serves the tools over stdio."
+      "description": "Gives Claude Code the MCP tools of Rulark's own Rulark at https://rulark.frega.workers.dev; it signs in with GitHub on first use."
     }
   ]
 }
