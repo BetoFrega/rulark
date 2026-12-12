@@ -5,7 +5,7 @@ Use Rulark's own Rulark (deployed in ticket 09) to store the Rules of slice 2: t
 
 ## Expected output and done criteria
 - [ ] The Rules of slice 2 are approved in the deployed Rulark for Rulark.
-- [ ] The repository's CLAUDE.md points to Rulark's MCP server (the claude.ai connector).
+- [ ] The repository's CLAUDE.md points to Rulark's MCP server (the repository's plugin).
 - [ ] Problems found while using it become new Rules or notes on slice 2.
 
 ## Validation

@@ -4,7 +4,7 @@
 Deploy the Workers entry to the maintainer's Cloudflare account, with PostgreSQL on Neon Free through Hyperdrive ([ADR 0003](../../../docs/adr/0003-hosted-rulark-for-rulark.md)). Workers Builds runs `npm run deploy`, which migrates Neon and then deploys (ADR 0003, Beto 2026-12-12). The repository's Claude Code plugin connects to the deployed `/mcp`, so cloud sessions get its MCP tools (Beto, 2026-12-12).
 
 ## Expected output and done criteria
-- [ ] The Worker is deployed and its database is migrated; a later deploy runs pending migrations the same way.
+- [x] The Worker is deployed and its database is migrated; a later deploy runs pending migrations the same way. Workers Builds runs `npm run deploy` (migrate, then `wrangler deploy`); build c9acbab5 applied the migrations and deployed version f2bf22d7 (2026-12-12).
 - [ ] The PO signs in with GitHub on the deployed web app and sees the Rule list.
 - [ ] A fresh Claude Code cloud session reads Rules through the plugin.
 - [ ] Data survives a redeploy.
