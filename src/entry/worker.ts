@@ -12,6 +12,8 @@ export interface Env {
   BETTER_AUTH_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
+  // Per-IP limit on the routes anyone can call (wrangler.jsonc, "ratelimits").
+  RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
   // Comma-separated numeric ids of the GitHub accounts that may sign in (https://api.github.com/users/<login> shows one).
   ALLOWED_GITHUB_IDS: string;
 }
@@ -37,7 +39,8 @@ export default {
     const signIn = signInConfig(env);
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
-    const response = await createApp({ db: createDb(client), log: logToStderr, signIn }).fetch(request);
+    const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: r.headers.get("cf-connecting-ip") ?? "unknown" })).success;
+    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, limitOpenRoutes }).fetch(request);
     ctx.waitUntil(client.end());
     return response;
   },

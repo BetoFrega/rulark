@@ -5,6 +5,11 @@
   "main": "src/entry/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Workers Logs keeps the JSON lines Rulark writes (OBSERVABILITY.md).
+  "observability": { "enabled": true },
+  // 30 requests a minute per IP and Cloudflare location on the routes anyone can call (src/app.ts). The
+  // namespace_id is any integer unique to the account.
+  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",

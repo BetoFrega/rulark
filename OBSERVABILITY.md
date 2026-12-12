@@ -2,9 +2,14 @@
 
 ## 1. Scope
 
-Today Rulark runs as one local Node process for one person (slice 1), with PostgreSQL. There is no deployed service, so there are no alerts, dashboards or on-call. This baseline covers what a maintainer needs to diagnose a local failure. Revisit it when the Cloud or any shared deployment exists.
+Rulark runs in two places, both for one maintainer, with no alerts, dashboards or on-call:
 
-In scope: the HTTP server, the MCP endpoint, the web app, database access and migrations.
+- Locally, as a Node process with PostgreSQL (slice 1).
+- As Rulark's own Rulark on Cloudflare Workers, with PostgreSQL on Neon through Hyperdrive and sign-in on every route ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)).
+
+This baseline covers what the maintainer needs to diagnose a failure in either. Revisit it when the Cloud for other teams exists.
+
+In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database access and migrations.
 
 ## 2. Required outcomes
 
@@ -13,20 +18,24 @@ In scope: the HTTP server, the MCP endpoint, the web app, database access and mi
 
 ## 3. Signals and correlation
 
-- Logs only, as one JSON object per line on stderr. Metrics and traces wait for a deployed service.
+- Logs only, as one JSON object per line on stderr. Metrics and traces wait for the Cloud.
+- On Workers, Workers Logs keeps these lines (`observability` in `wrangler.jsonc`), attached to the invocation that wrote them. Each invocation log also records the request's method, path and response status, so the invocation is what ties a fault to its route.
 - Each log has a constant `event` name (for example `mcp.tool_failed`) and puts variable data in fields: `ruleId`, `tool`, `error` (message and stack).
 - An unexpected fault is logged once, at the boundary that turns it into a response (the MCP handler or the web route), not where it is thrown.
-- Correlation: a single process with no downstream services needs no correlation id yet. When a second system joins (tracker, GitHub, CI in slices 2 and 3), carry one id per operation through it and add it here.
+- Security refusals are read from invocation logs, not logged by Rulark: a rate-limited open route answers 429; a GitHub account off the allowlist lands on `GET /sign-in?error=LOGIN_NOT_ALLOWED` with 403 (anyone can open that URL, so it hints rather than proves); a token whose account left the allowlist gets 403 on `/mcp`; a client registration answers 201 on `POST /api/auth/oauth2/register`. Logging them again would add a line per refused request, which an attacker controls.
+- Better Auth's own messages are logged as `auth.message`, with its level, message and error. Its logger gets no request, so the invocation log gives the route.
+- Correlation: GitHub sign-in spans two requests (the sign-in form and GitHub's callback), which Better Auth ties together with its signed state; one maintainer needs no correlation id across them yet. When a tracker, GitHub webhooks or CI join (slices 2 and 3), carry one id per operation through them and add it here.
 
 ## 4. Data safety and cost
 
 - Never log connection strings, credentials or tokens.
 - Rule text is the user's product content: do not log it; log the Rule id.
-- No routine per-request logs.
+- No routine per-request logs from Rulark; Workers Logs records one invocation log per request on its own.
+- Workers Logs on the Free plan keeps 200,000 events a day for 3 days (https://developers.cloudflare.com/workers/observability/logs/workers-logs/#pricing). Cloudflare moved Workers Logs to Cloudflare Observability pricing on 2026-12-01; check the current limits there before relying on them.
 
 ## 5. Alerts and response
 
-None while Rulark runs only locally.
+None. The maintainer opens the Worker's Observability tab in the Cloudflare dashboard when something fails.
 
 ## 6. Verification
 

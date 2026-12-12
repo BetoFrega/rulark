@@ -193,6 +193,28 @@ describe("sign-in on the Workers entry", () => {
     expect((await getRule(db, id)).status).toBe("pending");
   });
 
+  it("rate-limits every route anyone can call, and no other route", async () => {
+    const app = createApp({ db, log: failOnLog, signIn: config, limitOpenRoutes: async () => false });
+    const open = [
+      ["GET", "/.well-known/oauth-protected-resource/mcp"],
+      ["GET", "/.well-known/oauth-authorization-server/api/auth"],
+      ["GET", "/api/auth/callback/github"],
+      ["GET", "/api/auth/oauth2/authorize"],
+      ["POST", "/api/auth/oauth2/register"],
+      ["POST", "/api/auth/oauth2/token"],
+      ["POST", "/sign-in/github"],
+    ];
+    for (const [method, path] of open) {
+      const response = await app.fetch(new Request(origin + path!, { method, headers: { origin } }));
+      expect({ path, status: response.status }).toEqual({ path, status: 429 });
+      expect(response.headers.get("retry-after")).toBe("60");
+    }
+    const limited = vi.fn(async () => false);
+    const signInPage = await createApp({ db, log: failOnLog, signIn: config, limitOpenRoutes: limited }).fetch(new Request(`${origin}/sign-in`));
+    expect(signInPage.status).toBe(200);
+    expect(limited).not.toHaveBeenCalled();
+  });
+
   it("signs the PO in with GitHub on an MCP client's request; the client then calls tools, and approvals record the GitHub login", async () => {
     const browser = new Browser();
     const provider = new TestOAuthClient();
@@ -301,6 +323,7 @@ describe("sign-in on the Workers entry", () => {
 describe("Workers entry configuration", () => {
   const env: Env = {
     HYPERDRIVE: { connectionString: "postgres://unused" },
+    RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
     BETTER_AUTH_URL: "https://rulark.test/",
     BETTER_AUTH_SECRET: "test-secret",
     GITHUB_CLIENT_ID: "test-github-client-id",

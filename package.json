@@ -15,6 +15,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "deploy": "npm run db:migrate && wrangler deploy",
     "build:worker": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run --outdir dist/worker",
     "check": "npm run lint && npm run typecheck && npm test && npm run build:worker"
   },

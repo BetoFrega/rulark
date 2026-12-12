@@ -1,7 +1,7 @@
 # 09: Deploy Rulark's own Rulark to Cloudflare Workers with Neon
 
 ## Action and scope
-Deploy the Workers entry to the maintainer's Cloudflare account, with PostgreSQL on Neon Free through Hyperdrive ([ADR 0003](../../../docs/adr/0003-hosted-rulark-for-rulark.md)). Decide and document where migrations run against Neon and how secrets (GitHub OAuth App, allowlist) reach the Worker. Connect Rulark to claude.ai as a connector so cloud sessions get its MCP tools.
+Deploy the Workers entry to the maintainer's Cloudflare account, with PostgreSQL on Neon Free through Hyperdrive ([ADR 0003](../../../docs/adr/0003-hosted-rulark-for-rulark.md)). Workers Builds runs `npm run deploy`, which migrates Neon and then deploys (ADR 0003, Beto 2026-12-12). Connect Rulark to claude.ai as a connector so cloud sessions get its MCP tools.
 
 ## Expected output and done criteria
 - [ ] The Worker is deployed and its database is migrated; a later deploy runs pending migrations the same way.
@@ -9,8 +9,8 @@ Deploy the Workers entry to the maintainer's Cloudflare account, with PostgreSQL
 - [ ] A fresh Claude Code cloud session reads Rules through the claude.ai connector.
 - [ ] Data survives a redeploy.
 - [ ] The README says how Rulark's own Rulark is deployed and reached.
-- [ ] OBSERVABILITY.md covers the deployed Worker (§1 asks for this revisit once a shared deployment exists): where its logs go and for how long (Workers Logs); which security refusals are signals (refused logins, allowlist refusals on MCP, client registrations); a route or operation field on `auth.message`; and whether a correlation id crosses the GitHub sign-in (§3).
-- [ ] The public auth endpoints are rate-limited, so anonymous dynamic client registration (`POST /api/auth/oauth2/register`) cannot fill the Neon Free database: a Cloudflare rate-limiting rule on `/api/auth/*`, or Better Auth's database-backed rate limit. Better Auth's built-in limit is off on the Worker today (it turns on only with `NODE_ENV=production`, and its memory store does not outlive a request).
+- [x] OBSERVABILITY.md covers the deployed Worker (§1 asks for this revisit once a shared deployment exists): where its logs go and for how long (Workers Logs); which security refusals are signals (refused logins, allowlist refusals on MCP, client registrations); a route or operation field on `auth.message`; and whether a correlation id crosses the GitHub sign-in (§3).
+- [x] The public auth endpoints are rate-limited, so anonymous dynamic client registration (`POST /api/auth/oauth2/register`) cannot fill the Neon Free database: the Workers Rate Limiting binding, 30 requests a minute per IP on every open route (Beto, 2026-12-12). Better Auth's built-in limit is off on the Worker today (it turns on only with `NODE_ENV=production`, and its memory store does not outlive a request).
 
 ## Validation
 The PO signs in and approves a Rule; a new cloud session reads it through MCP.
