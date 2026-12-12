@@ -19,12 +19,27 @@ const AUTH_ROUTES = [
   ["POST", `${AUTH_BASE_PATH}/oauth2/token`],
 ] as const;
 
+// The routes anyone can call on the Workers entry; several of them write to the database.
+const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/github"];
+
+// Answers whether this request may go on, for example within a per-IP rate limit; the entry provides it.
+export type RequestLimit = (request: Request) => Promise<boolean>;
+
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in, allowlisted GitHub login, except the sign-in pages and Better Auth's endpoints (ADR 0003).
-export function createApp({ db, log, signIn }: { db: Db; log: Log; signIn?: SignInConfig }): Hono<WebEnv> {
+export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: Log; signIn?: SignInConfig; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
   const mcp = createMcpHandler(() => createMcpServer({ db, log }));
   const app = new Hono<WebEnv>();
   if (signIn) {
+    // Before Better Auth's routes, so a refused request writes nothing.
+    if (limitOpenRoutes) {
+      for (const pattern of OPEN_ROUTE_PATTERNS) {
+        app.use(pattern, async (c, next) => {
+          if (!(await limitOpenRoutes(c.req.raw))) return c.text("Too many requests. Try again in a minute.", 429, { "retry-after": "60" });
+          await next();
+        });
+      }
+    }
     const auth = createAuth(db, signIn, log);
     // Better Auth starts reading the database as soon as it is created. Every request waits for that, so it never
     // outlives the request's database connection.

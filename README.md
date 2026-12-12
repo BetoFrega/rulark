@@ -38,7 +38,11 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
 | `BETTER_AUTH_SECRET` | secret | A random value of at least 32 characters, such as the output of `openssl rand -base64 32` |
 
-Set a secret with `npx wrangler secret put <name>`. While one of these is missing, the Worker answers every request with an error.
+Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one of these is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`) allow 30 requests a minute per IP (`ratelimits` in `wrangler.jsonc`).
+
+### Deploying Rulark's own Rulark
+
+Rulark's own Rulark is at https://rulark.frega.workers.dev. Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then runs `wrangler deploy`. A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude reaches its MCP tools through a claude.ai custom connector pointing at `https://rulark.frega.workers.dev/mcp`.
 
 ## Claude Code plugin
 
