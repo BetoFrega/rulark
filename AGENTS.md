@@ -5,6 +5,7 @@ Rulark stores a product's rules and shows, for each one, whether it is in a tick
 ## Before you change code
 
 - Read the slice you are working on in [docs/slices](docs/slices) and its tickets in `.scratch/<slice>/issues/`.
+- Read the approved Rules of the Areas you are changing in Rulark's own Rulark, with the `list_rules` and `get_rule` tools of the `rulark` MCP server ([README](README.md#claude-code-plugin)). Build the approved version; a pending version is not decided yet. When the server is missing or refuses sign-in, say so instead of guessing the Rules.
 - Read the ADRs in [docs/adr](docs/adr). Surface a conflict with an ADR instead of overriding it.
 - Run `npm run check` before pushing. It runs lint, typecheck, the tests on Node and inside the Workers runtime, and the Workers build.
 
