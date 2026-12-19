@@ -15,6 +15,7 @@ Every time you name a Rule to a person, link its id to the `url` that the Rulark
 
 - Call `list_rules` for the Area first. `create_rule` refuses a sentence that another Rule in the Area already has, but not a reworded duplicate or a Rule that contradicts this one. Bring a near duplicate or a conflict to the person.
 - Write one behavior per Rule. A sentence joined by "and" or "or" that a person could approve one half of is two Rules.
+- In a Rule's examples, name other Rules by role, such as "a new Rule" or "Rule A", not by id: an id like RULE-001 reads as a reference to that real Rule.
 - Pass an `idempotencyKey` so a retry after a timeout returns the Rule already created instead of creating a second one.
 
 ## Changing
@@ -25,4 +26,4 @@ Every time you name a Rule to a person, link its id to the `url` that the Rulark
 
 ## Reporting
 
-A Rule is in effect only when `get_rule` shows the version under `approved`. After writing, tell the person which Rules wait for their approval, each one linked.
+Compare the text in each tool result, which is what Rulark stored, with what you meant: an escaped quote (`\"`) in a parameter can be stored with its backslash. A Rule is in effect only when `get_rule` shows the version under `approved`. After writing, tell the person which Rules wait for their approval, each one linked.

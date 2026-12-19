@@ -13,13 +13,18 @@ Read the Rules in scope with `list_rules` and `get_rule`, and the code and recor
 
 ## Ask
 
-Ask one question per message, about one Rule, with its link. Give what the person needs to answer without opening anything:
+Ask one question per message, about one Rule, with its link. Open with where the session stands: how many Rules and questions remain. Ask a pending question once; if the person asks for it again, restate it in full in one message.
 
-- the Rule's current sentence and the gap;
-- a concrete scenario, with Rule ids and versions, that shows where the options differ;
-- each viable option with its real consequence, and your recommendation with the reason.
+Fit the format to the question:
+
+- **Wording:** quote the current sentence and the proposed sentence verbatim, and ask yes or no.
+- **Tradeoff:** give the gap, a concrete scenario that shows where the options differ (name Rules in it by role, such as "Rule A", not by real ids), each viable option with its real consequence, and your recommendation with the reason. Keep this longer format for real tradeoffs; on a small wording question it buries the choice.
 
 A recommendation rests on product consequences. When an option only spares implementation work, say so plainly; the person will ask why, and "it was easier to build" is not a product reason.
+
+## Keep terms exact
+
+Each verb and state names one thing across all Rules. When the person draws a distinction between two terms, such as two ways to set a Rule aside, write their definition back and get a yes before recording it. When lifecycle states or verbs multiply, offer a state diagram early: it settles in one picture what several questions leave confused.
 
 ## Record
 
