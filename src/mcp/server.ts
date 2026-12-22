@@ -1,20 +1,56 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { changeRule, createRule, getRule, InvalidRule, listAreas, listRules, type Rule, RuleNotFound, ruleStatuses, withdrawPending } from "../core/rules";
+import { listUntakenDeltas, releaseDelta, takeDelta } from "../core/deltas";
+import {
+  answerQuestion,
+  askQuestion,
+  changeRule,
+  createRule,
+  getRule,
+  InvalidRule,
+  listAreas,
+  listRules,
+  type MoveKind,
+  moveRule,
+  places,
+  type Rule,
+  RuleNotFound,
+  ruleStatuses,
+  withdrawPending,
+} from "../core/rules";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 
-const versionShape = z
-  .object({
-    number: z.number(),
-    sentence: z.string(),
-    examples: z.array(z.string()),
-    reason: z.string().nullable(),
-    approvedAt: z.string().nullable(),
-    approvedBy: z.string().nullable(),
-    withdrawnAt: z.string().nullable(),
-  })
-  .nullable();
+const versionShape = z.object({
+  number: z.number(),
+  sentence: z.string(),
+  examples: z.array(z.string()),
+  reason: z.string().nullable(),
+  approvedAt: z.string().nullable(),
+  approvedBy: z.string().nullable(),
+  changeReason: z.string().nullable().describe("Why this version changes the approved one before it."),
+  withdrawnAt: z.string().nullable(),
+  withdrawnBy: z.string().nullable(),
+  withdrawnReason: z.string().nullable(),
+  replacedAt: z.string().nullable(),
+  questions: z
+    .array(
+      z.object({
+        id: z.number(),
+        reason: z.string(),
+        askedBy: z.string(),
+        askedAt: z.string(),
+        answer: z.string().nullable(),
+        answeredBy: z.string().nullable(),
+        answeredAt: z.string().nullable(),
+      }),
+    )
+    .describe("Doubts people recorded about this version; a question with answer null is open."),
+});
+
+const moveShape = z.object({ to: z.enum(places), reason: z.string(), movedBy: z.string(), movedAt: z.string() });
+
+const placeField = z.enum(places).describe("active, or set aside in the icebox or the archive, where a Rule can only be read or moved.");
 
 const urlField = z.string().describe("The Rule's page in the Rulark web app, where a person reviews and approves it.");
 
@@ -23,13 +59,49 @@ const ruleShape = z.object({
   area: z.string(),
   url: urlField,
   status: z.enum(ruleStatuses),
-  approved: versionShape,
-  pending: versionShape,
-  note: z.string().optional().describe("Present when an approved version is in effect and a pending one waits for approval."),
+  place: placeField,
+  approved: versionShape.nullable(),
+  pending: versionShape.nullable(),
+  moves: z.array(moveShape).describe("Every time the Rule was set aside or brought back, oldest first."),
+  takes: z
+    .array(
+      z.object({
+        fromVersion: z.number().nullable(),
+        toVersion: z.number(),
+        takenBy: z.string(),
+        takenAt: z.string(),
+        releasedBy: z.string().nullable(),
+        releasedAt: z.string().nullable(),
+        releaseReason: z.string().nullable(),
+      }),
+    )
+    .describe("Who took each Delta of the Rule, oldest first; releasedBy null means that person still holds it."),
+  note: z.string().optional().describe("Present when the Rule is set aside, or when an approved version is in effect and a pending one waits for approval."),
 });
 
-// Agents must not mistake a pending version for the rule in effect.
+const deltaShape = z.object({
+  ruleId: z.string(),
+  area: z.string(),
+  url: urlField,
+  fromVersion: z.number().nullable().describe("The last version someone took; null when nobody took any, so the whole Rule is new to build."),
+  toVersion: z.number().describe("The latest approved version, the one to build."),
+  target: versionShape.describe("The full text of toVersion."),
+  changes: z
+    .object({
+      sentence: z.object({ from: z.string(), to: z.string() }).nullable(),
+      examples: z.object({ from: z.array(z.string()), to: z.array(z.string()) }).nullable(),
+      reason: z.object({ from: z.string().nullable(), to: z.string().nullable() }).nullable(),
+    })
+    .nullable()
+    .describe("What changed since fromVersion, null where a field did not; null as a whole when the Delta starts from nothing."),
+  changeReasons: z.array(z.object({ version: z.number(), reason: z.string() })).describe("Why the Rule changed, for each version the Delta covers."),
+});
+
+// Agents must not mistake a pending version, or a Rule set aside, for the rule in effect.
 function withNote(rule: Rule): Rule & { note?: string } {
+  if (rule.place !== "active") {
+    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"} and was never approved. Do not build it.` };
+  }
   if (!rule.approved || !rule.pending) return rule;
   return {
     ...rule,
@@ -42,15 +114,24 @@ const summaryShape = z.object({
   area: z.string(),
   sentence: z.string(),
   status: z.enum(ruleStatuses),
+  place: placeField,
+  lastMove: moveShape.nullable().describe("The latest time the Rule was set aside or brought back, with who and why."),
   url: urlField,
 });
+
+const idField = z.string().describe("The Rule id, e.g. RULE-042.");
+
+// A call without the text says what to send, instead of only that a string was expected.
+const requiredText = (error: string) => z.string({ error });
 
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
 // webOrigin: the origin of the Rulark the agent called, so each url opens that Rulark's web app.
-export function createMcpServer({ db, log, webOrigin }: { db: Db; log: Log; webOrigin: string }): McpServer {
+// login: the person signed in to this MCP session, who signs what the agent does.
+export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Log; webOrigin: string; login: string }): McpServer {
   const server = new McpServer({ name: "rulark", version: "0.0.0" });
-  const withUrl = <T extends { id: string }>(rule: T): T & { url: string } => ({ ...rule, url: `${webOrigin}/rules/${rule.id}` });
+  const ruleUrl = (id: string) => `${webOrigin}/rules/${id}`;
+  const withUrl = <T extends { id: string }>(rule: T): T & { url: string } => ({ ...rule, url: ruleUrl(rule.id) });
 
   // Domain errors go back to the caller as is; any other fault is logged once here and reaches the caller as a
   // generic error, so database details reach only the log.
@@ -94,7 +175,7 @@ export function createMcpServer({ db, log, webOrigin }: { db: Db; log: Log; webO
       }),
       outputSchema: ruleShape,
     },
-    (input) => respond("create_rule", undefined, async () => withUrl(await createRule(db, input))),
+    (input) => respond("create_rule", undefined, async () => withUrl(withNote(await createRule(db, input)))),
   );
 
   server.registerTool(
@@ -103,12 +184,17 @@ export function createMcpServer({ db, log, webOrigin }: { db: Db; log: Log; webO
       description:
         "Change a Rule's sentence, examples or reason. Fields left out keep their current value. " +
         "On an approved Rule this creates a pending version; readers keep the approved version until a person " +
-        "approves the change in the Rulark web app. Changing a Rule that already has a pending version replaces it.",
+        "approves the change in the Rulark web app. Changing a Rule that already has a pending version replaces it; " +
+        "a pending version someone questioned stays in the history. A Rule in the icebox or archived cannot be changed.",
       inputSchema: z.object({
-        id: z.string().describe("The Rule id, e.g. RULE-042."),
+        id: idField,
         sentence: z.string().optional().describe("The new sentence."),
         examples: z.array(z.string()).optional().describe("The full new list of examples; an empty list removes them all."),
-        reason: z.string().nullable().optional().describe("The new reason; null removes it."),
+        reason: z.string().nullable().optional().describe("The new reason why the Rule exists; null removes it."),
+        changeReason: z
+          .string()
+          .optional()
+          .describe("The reason for the change: why the behavior changes now. Required on an approved Rule; the person who approves and whoever builds the change read it."),
       }),
       outputSchema: ruleShape,
     },
@@ -121,18 +207,109 @@ export function createMcpServer({ db, log, webOrigin }: { db: Db; log: Log; webO
       description:
         "Withdraw the pending change of an approved Rule, for example when the person no longer wants it. " +
         "The approved version stays in effect, and the withdrawn version stays in the Rule's history. " +
-        "A Rule that was never approved cannot be withdrawn; change it with change_rule instead.",
-      inputSchema: z.object({ id: z.string().describe("The Rule id, e.g. RULE-042.") }),
+        "A Rule that was never approved cannot be withdrawn; change it, archive it or put it in the icebox instead.",
+      inputSchema: z.object({ id: idField, reason: requiredText("reason is missing: say why the change is withdrawn.").describe("Why the change is withdrawn.") }),
       outputSchema: ruleShape,
     },
-    ({ id }) => respond("withdraw_pending_change", id, async () => withUrl(await withdrawPending(db, id))),
+    ({ id, reason }) => respond("withdraw_pending_change", id, async () => withUrl(await withdrawPending(db, id, { by: login, reason }))),
+  );
+
+  server.registerTool(
+    "question_version",
+    {
+      description:
+        "Record a doubt about the pending version of a Rule or its approved one, where the people who approve and build it will see it. " +
+        "The version keeps its status and can hold several questions.",
+      inputSchema: z.object({
+        id: idField,
+        version: z.number().int().describe("The number of the pending or approved version."),
+        reason: requiredText("reason is missing: write the question.").describe("The question, e.g. 'Does this cover partial refunds?'"),
+      }),
+      outputSchema: ruleShape,
+    },
+    ({ id, version, reason }) => respond("question_version", id, async () => withUrl(withNote(await askQuestion(db, id, { version, by: login, reason })))),
+  );
+
+  server.registerTool(
+    "answer_question",
+    {
+      description:
+        "Answer an open question on a version, for example when the person decides to keep the wording. " +
+        "When the answer is a new wording, use change_rule: the questioned version stays in the history.",
+      inputSchema: z.object({
+        id: idField,
+        question: z.number().int().describe("The question's id, from get_rule."),
+        answer: requiredText("answer is missing: write the answer."),
+      }),
+      outputSchema: ruleShape,
+    },
+    ({ id, question, answer }) => respond("answer_question", id, async () => withUrl(withNote(await answerQuestion(db, id, { question, by: login, answer })))),
+  );
+
+  const moveTools: [name: string, kind: MoveKind, description: string][] = [
+    ["archive_rule", "archive", "Archive a Rule that was never approved and is not wanted, from the active Rules or the icebox. It can be unarchived."],
+    ["unarchive_rule", "unarchive", "Bring an archived Rule back to the active Rules, pending, with the same version and questions."],
+    [
+      "put_in_icebox",
+      "put_in_icebox",
+      "Put a Rule that was never approved in the icebox: nobody knows yet if it is worth it, and it is not a priority now. A Rule nobody wants goes to archive_rule.",
+    ],
+    ["take_out_of_icebox", "take_out_of_icebox", "Bring a Rule in the icebox back to the active Rules, pending, with the same version and questions."],
+  ];
+  for (const [name, kind, description] of moveTools) {
+    server.registerTool(
+      name,
+      { description, inputSchema: z.object({ id: idField, reason: requiredText("reason is missing: say why the Rule moves.").describe("Why the Rule moves.") }), outputSchema: ruleShape },
+      ({ id, reason }) => respond(name, id, async () => withUrl(withNote(await moveRule(db, id, kind, { by: login, reason })))),
+    );
+  }
+
+  server.registerTool(
+    "list_deltas",
+    {
+      description:
+        "List the Deltas that nobody has taken: the approved changes that still lack someone to build them. " +
+        "Each Rule has at most one, up to its latest approved version. Take one with take_delta before you build it.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ deltas: z.array(deltaShape) }),
+    },
+    () => respond("list_deltas", undefined, async () => ({ deltas: (await listUntakenDeltas(db)).map((d) => ({ ...d, url: ruleUrl(d.ruleId) })) })),
+  );
+
+  server.registerTool(
+    "take_delta",
+    {
+      description:
+        "Record that you are building a Delta, so nobody else builds it too. It shows the GitHub login you are signed in with. " +
+        "Taking a Delta someone holds is refused, with who took it. The Rule keeps its status.",
+      inputSchema: z.object({ id: idField, version: z.number().int().describe("The Delta's toVersion, from list_deltas.") }),
+      outputSchema: ruleShape,
+    },
+    ({ id, version }) => respond("take_delta", id, async () => withUrl(withNote(await takeDelta(db, id, { version, by: login })))),
+  );
+
+  server.registerTool(
+    "release_delta",
+    {
+      description:
+        "Release a taken Delta that its taker will not finish, whoever took it. It goes back to the Deltas nobody took, " +
+        "and the Rule's page shows who released it and why. Do not release a Delta that is built.",
+      inputSchema: z.object({
+        id: idField,
+        version: z.number().int().describe("The toVersion of the taken Delta, from the takes of get_rule."),
+        reason: requiredText("reason is missing: say why the Delta is released.").describe("Why the Delta is released."),
+      }),
+      outputSchema: ruleShape,
+    },
+    ({ id, version, reason }) => respond("release_delta", id, async () => withUrl(withNote(await releaseDelta(db, id, { version, by: login, reason })))),
   );
 
   server.registerTool(
     "get_rule",
     {
       description:
-        "Read a Rule by id (e.g. RULE-042). Returns the approved version and, when one exists, the pending version.",
+        "Read a Rule by id (e.g. RULE-042). Returns the approved version and, when one exists, the pending version, each with its questions; " +
+        "where the Rule is and how it got there; and who took its Deltas. The Rule's page has the earlier versions and their questions.",
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
     },
@@ -152,11 +329,11 @@ export function createMcpServer({ db, log, webOrigin }: { db: Db; log: Log; webO
   server.registerTool(
     "list_rules",
     {
-      description: "List Rules with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, optionally only one Area.",
-      inputSchema: z.object({ area: z.string().optional() }),
+      description: "List Rules with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, optionally only one Area. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      inputSchema: z.object({ area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
-    ({ area }) => respond("list_rules", undefined, async () => ({ rules: (await listRules(db, { area })).map(withUrl) })),
+    ({ area, place }) => respond("list_rules", undefined, async () => ({ rules: (await listRules(db, { area, place })).map(withUrl) })),
   );
 
   return server;

@@ -5,7 +5,7 @@ import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfi
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
-import { createWebApp, errorPage, LOCAL_APPROVER, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
+import { createWebApp, errorPage, LOCAL_LOGIN, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
 import { createConsentApp, createSignInApp, requireSignIn } from "./web/sign-in";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
@@ -28,11 +28,8 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in, allowlisted GitHub login, except the sign-in pages and Better Auth's endpoints (ADR 0003).
 export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: Log; signIn?: SignInConfig; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
-  const mcp = createMcpHandler(({ requestInfo }) => {
-    // The HTTP handler always passes the request; only the stdio entry, which Rulark does not use, leaves it out.
-    if (!requestInfo) throw new Error("The MCP handler did not pass the HTTP request.");
-    return createMcpServer({ db, log, webOrigin: new URL(requestInfo.url).origin });
-  });
+  const serveMcp = (request: Request, login: string) =>
+    createMcpHandler(() => createMcpServer({ db, log, webOrigin: new URL(request.url).origin, login })).fetch(request);
   const app = new Hono<WebEnv>();
   if (signIn) {
     const auth = createAuth(db, signIn, log);
@@ -56,8 +53,9 @@ export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: L
       auth,
       async (request, claims) => {
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
-        if (!allowedLogin(signIn, user)) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
-        return mcp.fetch(request);
+        const login = allowedLogin(signIn, user);
+        if (!login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
+        return serveMcp(request, login);
       },
       { resource: mcpResource(signIn) },
     );
@@ -66,9 +64,9 @@ export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: L
     app.use(requireSignIn(auth, signIn));
     app.route("/", createConsentApp(auth, log));
   } else {
-    app.all("/mcp", (c) => mcp.fetch(c.req.raw));
+    app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_LOGIN));
     app.use(async (c, next) => {
-      c.set("approver", LOCAL_APPROVER);
+      c.set("login", LOCAL_LOGIN);
       await next();
     });
   }

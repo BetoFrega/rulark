@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const rules = pgTable("rules", {
   id: serial("id").primaryKey(),
@@ -19,16 +19,76 @@ export const ruleVersions = pgTable(
     reason: text("reason"),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     approvedBy: text("approved_by"),
+    changeReason: text("change_reason"),
     withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
+    withdrawnBy: text("withdrawn_by"),
+    withdrawnReason: text("withdrawn_reason"),
+    replacedAt: timestamp("replaced_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("rule_versions_rule_number").on(t.ruleId, t.number),
-    uniqueIndex("rule_versions_one_pending").on(t.ruleId).where(sql`${t.approvedAt} is null and ${t.withdrawnAt} is null`),
+    uniqueIndex("rule_versions_one_pending").on(t.ruleId).where(sql`${t.approvedAt} is null and ${t.withdrawnAt} is null and ${t.replacedAt} is null`),
     check("rule_versions_sentence_not_blank", sql`btrim(${t.sentence}) <> ''`),
     // Who approved and when are recorded together (ADR 0002).
     check("rule_versions_approval_complete", sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
-    check("rule_versions_approved_or_withdrawn", sql`${t.approvedAt} is null or ${t.withdrawnAt} is null`),
+    check("rule_versions_one_outcome", sql`num_nonnulls(${t.approvedAt}, ${t.withdrawnAt}, ${t.replacedAt}) <= 1`),
+    check("rule_versions_withdrawal_complete", sql`num_nonnulls(${t.withdrawnAt}, ${t.withdrawnBy}, ${t.withdrawnReason}) in (0, 3)`),
+  ],
+);
+
+export const versionQuestions = pgTable(
+  "version_questions",
+  {
+    id: serial("id").primaryKey(),
+    versionId: integer("version_id").notNull().references(() => ruleVersions.id),
+    reason: text("reason").notNull(),
+    askedBy: text("asked_by").notNull(),
+    askedAt: timestamp("asked_at", { withTimezone: true }).notNull().defaultNow(),
+    answer: text("answer"),
+    answeredBy: text("answered_by"),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("version_questions_version").on(t.versionId),
+    check("version_questions_answer_complete", sql`num_nonnulls(${t.answer}, ${t.answeredBy}, ${t.answeredAt}) in (0, 3)`),
+  ],
+);
+
+export const places = ["active", "icebox", "archived"] as const;
+
+// Append-only. A Rule is where its latest move put it, and active before any move.
+export const ruleMoves = pgTable(
+  "rule_moves",
+  {
+    id: serial("id").primaryKey(),
+    ruleId: integer("rule_id").notNull().references(() => rules.id),
+    to: text("to", { enum: places }).notNull(),
+    reason: text("reason").notNull(),
+    movedBy: text("moved_by").notNull(),
+    movedAt: timestamp("moved_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("rule_moves_rule").on(t.ruleId)],
+);
+
+// One row each time someone takes a Delta; fromVersion is null for a Delta that starts from nothing.
+export const deltaTakes = pgTable(
+  "delta_takes",
+  {
+    id: serial("id").primaryKey(),
+    ruleId: integer("rule_id").notNull().references(() => rules.id),
+    fromVersion: integer("from_version"),
+    toVersion: integer("to_version").notNull(),
+    takenBy: text("taken_by").notNull(),
+    takenAt: timestamp("taken_at", { withTimezone: true }).notNull().defaultNow(),
+    releasedBy: text("released_by"),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    releaseReason: text("release_reason"),
+  },
+  (t) => [
+    index("delta_takes_rule").on(t.ruleId),
+    uniqueIndex("delta_takes_one_holder").on(t.ruleId, t.toVersion).where(sql`${t.releasedAt} is null`),
+    check("delta_takes_release_complete", sql`num_nonnulls(${t.releasedAt}, ${t.releasedBy}, ${t.releaseReason}) in (0, 3)`),
   ],
 );
 

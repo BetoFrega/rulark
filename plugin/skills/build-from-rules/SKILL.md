@@ -9,5 +9,7 @@ Rulark holds how the product behaves. Build against the version a person approve
 
 1. Find the Rules for the behavior you change: `list_areas`, then `list_rules` for the Area, then `get_rule` for each Rule that applies.
 2. Build against `approved` only. A `pending` version waits for a person's decision and may change or be withdrawn; the `note` field says which version is in effect. A Rule with `approved: null` is not decided yet: do not build it unless the person asks.
-3. When the code, a ticket, or the person's request disagrees with an approved Rule, tell the person, with the Rule's link (its `url`), before you build either side. Do not change the Rule to match the code.
-4. Name the Rules you implement, linked, in the PR description and in your report to the person.
+3. Say what you are building, so nobody else builds it too. `list_deltas` shows the approved changes nobody took, each with what changed and why; `take_delta` records that you took one, under the login of the person signed in. When `take_delta` says the Delta is already taken and you did not take it in this session, tell the person who holds it and do not build it, even when it is their own login: another of their agents may be building it. If you stop before it is built, call `release_delta` with the reason. A Delta you finished stays taken.
+4. An open question on the approved version (`questions` with `answer: null`) is a doubt about its wording. Show it to the person before you build the part it touches.
+5. When the code, a ticket, or the person's request disagrees with an approved Rule, tell the person, with the Rule's link (its `url`), before you build either side. Do not change the Rule to match the code.
+6. Name the Rules you implement, linked, in the PR description and in your report to the person.

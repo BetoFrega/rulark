@@ -24,7 +24,7 @@ In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database acce
 - An unexpected fault is logged once, at the boundary that turns it into a response (the MCP handler or the web route), not where it is thrown.
 - Security refusals are read from invocation logs, not logged by Rulark: a rate-limited open route answers 429; a GitHub account off the allowlist lands on `GET /sign-in?error=LOGIN_NOT_ALLOWED` with 403 (anyone can open that URL, so it hints rather than proves); a token whose account left the allowlist gets 403 on `/mcp`; a client registration answers 201 on `POST /api/auth/oauth2/register`. Logging them again would add a line per refused request, which an attacker controls.
 - Better Auth's own messages are logged as `auth.message`, with its level, message and error. Its logger gets no request, so the invocation log gives the route.
-- Correlation: GitHub sign-in spans two requests (the sign-in form and GitHub's callback), which Better Auth ties together with its signed state; one maintainer needs no correlation id across them yet. When a tracker, GitHub webhooks or CI join (slices 2 and 3), carry one id per operation through them and add it here.
+- Correlation: GitHub sign-in spans two requests (the sign-in form and GitHub's callback), which Better Auth ties together with its signed state; one maintainer needs no correlation id across them yet. When a tracker, GitHub webhooks or CI join (later slices), carry one id per operation through them and add it here.
 
 ## 4. Data safety and cost
 

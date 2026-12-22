@@ -30,7 +30,23 @@ describe("MCP", () => {
   it("offers no tool that approves a rule (fitness function)", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["change_rule", "create_rule", "get_rule", "list_areas", "list_rules", "withdraw_pending_change"]);
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      "answer_question",
+      "archive_rule",
+      "change_rule",
+      "create_rule",
+      "get_rule",
+      "list_areas",
+      "list_deltas",
+      "list_rules",
+      "put_in_icebox",
+      "question_version",
+      "release_delta",
+      "take_delta",
+      "take_out_of_icebox",
+      "unarchive_rule",
+      "withdraw_pending_change",
+    ]);
     for (const tool of tools) {
       expect(tool.name).not.toMatch(/approv/i);
       expect(Object.keys(tool.inputSchema.properties ?? {}).join(" ")).not.toMatch(/approv|status/i);
@@ -65,7 +81,7 @@ describe("MCP", () => {
 
     expect(data(await client.callTool({ name: "list_areas", arguments: {} }))).toEqual({ areas: ["Rules"] });
     expect(data(await client.callTool({ name: "list_rules", arguments: { area: "Rules" } }))).toEqual({
-      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", url: created.url }],
+      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", lastMove: null, url: created.url }],
     });
   });
 
@@ -74,7 +90,7 @@ describe("MCP", () => {
     const { id } = data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Old." } })) as { id: string };
     await approvePending(db, id, "Beto");
 
-    const changed = data(await client.callTool({ name: "change_rule", arguments: { id, sentence: "New." } }));
+    const changed = data(await client.callTool({ name: "change_rule", arguments: { id, changeReason: "Because.", sentence: "New." } }));
     expect(changed).toMatchObject({ status: "pending", approved: { number: 1, sentence: "Old." }, pending: { number: 2, sentence: "New." } });
 
     const read = data(await client.callTool({ name: "get_rule", arguments: { id } }));
@@ -91,22 +107,71 @@ describe("MCP", () => {
     const { id } = data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Old.", reason: "Why." } })) as { id: string };
     await approvePending(db, id, "Beto");
 
-    const cleared = data(await client.callTool({ name: "change_rule", arguments: { id, reason: null } }));
+    const cleared = data(await client.callTool({ name: "change_rule", arguments: { id, changeReason: "Because.", reason: null } }));
     expect(cleared).toMatchObject({ approved: { reason: "Why." }, pending: { number: 2, reason: null } });
 
-    const withdrawn = data(await client.callTool({ name: "withdraw_pending_change", arguments: { id } }));
+    const withdrawn = data(await client.callTool({ name: "withdraw_pending_change", arguments: { id, reason: "Not wanted." } }));
     expect(withdrawn).toEqual({
       id,
       area: "Rules",
       url: `http://rulark.test/rules/${id}`,
       status: "approved",
+      place: "active",
       approved: expect.objectContaining({ number: 1, reason: "Why." }),
       pending: null,
+      moves: [],
+      takes: [],
     });
 
-    const again = await client.callTool({ name: "withdraw_pending_change", arguments: { id } });
+    const again = await client.callTool({ name: "withdraw_pending_change", arguments: { id, reason: "Again." } });
     expect(again.isError).toBe(true);
     expect(JSON.stringify(again.content)).toContain(`${id} has no pending change to withdraw.`);
+  });
+
+  it("questions, answers, sets aside and brings back a Rule", async () => {
+    const client = await connect();
+    const call = async (name: string, args: Record<string, unknown>) => data(await client.callTool({ name, arguments: args }));
+    const { id } = (await call("create_rule", { area: "Rules", sentence: "Gift cards expire." })) as { id: string };
+
+    const asked = (await call("question_version", { id, version: 1, reason: "After how long?" })) as { pending: { questions: { id: number }[] } };
+    const answered = await call("answer_question", { id, question: asked.pending.questions[0]!.id, answer: "One year" });
+    expect(answered).toMatchObject({ pending: { questions: [{ reason: "After how long?", askedBy: "local user", answer: "One year", answeredBy: "local user" }] } });
+
+    expect(await call("put_in_icebox", { id, reason: "Later" })).toMatchObject({ place: "icebox", note: "This Rule is in the icebox and was never approved. Do not build it." });
+    expect(await call("list_rules", {})).toEqual({ rules: [] });
+    expect(await call("list_rules", { place: "icebox" })).toMatchObject({ rules: [{ id, lastMove: { reason: "Later", movedBy: "local user" } }] });
+    expect(await call("take_out_of_icebox", { id, reason: "Now" })).toMatchObject({ place: "active" });
+    expect(await call("archive_rule", { id, reason: "Never" })).toMatchObject({ place: "archived" });
+    expect(await call("unarchive_rule", { id, reason: "Again" })).toMatchObject({ place: "active", moves: [{}, {}, {}, { reason: "Again" }] });
+  });
+
+  it("lists, takes and releases a Delta", async () => {
+    const client = await connect();
+    const call = async (name: string, args: Record<string, unknown>) => data(await client.callTool({ name, arguments: args }));
+    const { id } = (await call("create_rule", { area: "Rules", sentence: "Refunds." })) as { id: string };
+    await approvePending(db, id);
+    const untaken = { deltas: [expect.objectContaining({ ruleId: id, url: `http://rulark.test/rules/${id}`, fromVersion: null, toVersion: 1 })] };
+    expect(await call("list_deltas", {})).toEqual(untaken);
+    expect(await call("take_delta", { id, version: 1 })).toMatchObject({ status: "approved", takes: [{ takenBy: "local user" }] });
+    expect(await call("list_deltas", {})).toEqual({ deltas: [] });
+    await call("release_delta", { id, version: 1, reason: "Later" });
+    expect(await call("list_deltas", {})).toEqual(untaken);
+  });
+
+  it("asks for the reason when a call leaves it out", async () => {
+    const client = await connect();
+    const { id } = data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Refunds." } })) as { id: string };
+    const calls: [string, object][] = [
+      ["withdraw_pending_change", {}],
+      ["question_version", { version: 1 }],
+      ["archive_rule", {}],
+      ["release_delta", { version: 1 }],
+    ];
+    for (const [name, args] of calls) {
+      const refused = await client.callTool({ name, arguments: { id, ...args } });
+      expect(refused.isError).toBe(true);
+      expect(JSON.stringify(refused.content)).toContain("reason is missing: ");
+    }
   });
 
   it("returns the same Rule when create_rule is retried with the same idempotency key", async () => {
