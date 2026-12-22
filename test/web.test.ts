@@ -236,7 +236,7 @@ describe("web app", () => {
     const stale = await postApprove(id, reviewed);
     expect(stale.headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
     expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending", pending: { sentence: "Replaced after." } });
-    expect(await (await request(`/rules/${id}?result=pending-changed`)).text()).toContain(`Nothing was approved or withdrawn, because Rulark could not confirm that the pending change to ${id} is the one you reviewed.`);
+    expect(await (await request(`/rules/${id}?result=pending-changed`)).text()).toContain(`Nothing was approved or withdrawn: the pending change to ${id} may have been replaced`);
 
     expect((await postApprove(id, "not json")).headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
   });

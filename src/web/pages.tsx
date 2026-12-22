@@ -438,7 +438,7 @@ function outcomeMessage(rule: Rule, result: ActionResult): string | undefined {
   switch (result) {
     case "pending-changed":
       return pending
-        ? `Nothing was approved or withdrawn, because Rulark could not confirm that the pending change to ${id} is the one you reviewed. It may have been replaced after you opened the page. Review the change below, then approve or withdraw it.`
+        ? `Nothing was approved or withdrawn: the pending change to ${id} may have been replaced after you opened the page. Review it below, then approve or withdraw it.`
         : undefined;
     case "approved":
       return inEffect ? `${id} v${approved.number} is approved. Agents reading ${id} through MCP now get this version.` : undefined;
