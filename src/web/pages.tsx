@@ -1,14 +1,26 @@
 import type { Child } from "hono/jsx";
-import { type Delta, delta, type HistoryEntry, type Rule, type RuleSummary, type RuleVersion, sameList } from "../core/rules";
+import { type Delta, delta, type HistoryEntry, type Rule, type RuleVersion, sameList } from "../core/rules";
 
 const css = `
 body { font: 16px/1.5 system-ui, sans-serif; overflow-wrap: anywhere; color: #1a1a1a; background: #fff; margin: 0 auto; max-width: 48rem; padding: 1rem; }
 a { color: #0b4fb3; }
 :focus-visible { outline: 3px solid #0b4fb3; outline-offset: 2px; }
-table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; vertical-align: top; padding: 0.5rem; border-bottom: 1px solid #c4c4c4; }
+.wide { max-width: 76rem; }
+nav { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; }
+.card, details { border-top: 1px solid #c4c4c4; padding: 0.75rem 0; }
+h4 { margin: 0; }
+.sentence { font-size: 1.125rem; margin: 0.5rem 0; }
+.label { font-weight: 600; margin: 0; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 0 2rem; }
+.columns ul, .columns p:not(.label) { margin: 0.25rem 0 1rem; }
+.id { white-space: nowrap; }
+summary { cursor: pointer; margin-bottom: 0.25rem; }
 .status { font-weight: 600; white-space: nowrap; }
-.message { border: 2px solid #1a1a1a; padding: 0.75rem; margin: 1rem 0; }
+/* The scroll margin keeps what follows the message in view when the message takes focus. */
+.message { border: 2px solid #1a1a1a; padding: 0.75rem; margin: 1rem 0; scroll-margin-bottom: max(0px, 100vh - 14rem); }
+/* The second click of a double click on Approve must not approve the Rule that takes its place. */
+.just-acted button { animation: arm 0.6s; }
+@keyframes arm { 0%, 99% { pointer-events: none; } }
 del, ins { text-decoration: none; color: #1a1a1a; padding: 0 0.25rem; }
 del { background: #fde2e2; }
 ins { background: #d9f2df; }
@@ -17,7 +29,7 @@ button { font: inherit; padding: 0.5rem 1rem; border: 2px solid #0b4fb3; backgro
 button.secondary { background: #fff; color: #0b4fb3; }
 `;
 
-function Layout({ title, children }: { title: string; children: Child }) {
+function Layout({ title, wide, children }: { title: string; wide?: boolean; children: Child }) {
   return (
     <html lang="en">
       <head>
@@ -26,7 +38,7 @@ function Layout({ title, children }: { title: string; children: Child }) {
         <title>{title} · Rulark</title>
         <style>{css}</style>
       </head>
-      <body>
+      <body class={wide ? "wide" : undefined}>
         <header>
           <a href="/">Rulark: all Rules</a>
         </header>
@@ -38,44 +50,137 @@ function Layout({ title, children }: { title: string; children: Child }) {
 
 const statusText = { pending: "Pending", approved: "Approved" } as const;
 
-export function RuleListPage({ rules }: { rules: RuleSummary[] }) {
-  const areas = [...new Set(rules.map((r) => r.area))].sort();
+// result: the outcome of an Approve sent from this list, for the Rule it names.
+export function RuleListPage({ rules, result }: { rules: Rule[]; result?: { ruleId: string; outcome: ApproveResult } }) {
+  const waiting = rules.filter((r) => r.pending);
+  const inEffect = rules.filter((r) => !r.pending);
+  const acted = rules.findIndex((r) => r.id === result?.ruleId);
+  const message = result && acted >= 0 ? approveMessage(rules[acted]!, result.outcome) : undefined;
+  // The message goes right above the next Rule to review, or the same one when it is still pending.
+  const next = message ? (rules.slice(acted).find((r) => r.pending) ?? waiting[0]) : undefined;
   return (
-    <Layout title="Rules">
+    <Layout title="Rules" wide>
       <h1>Rules</h1>
       {rules.length === 0 ? (
         <p>No Rules yet. Ask your agent to create one through Rulark's MCP server.</p>
       ) : (
-        // Area is free text, so element ids use the Area's position, not its name.
-        areas.map((area, i) => (
-          <section aria-labelledby={`area-${i}`}>
-            <h2 id={`area-${i}`}>{area}</h2>
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">Rule</th>
-                  <th scope="col">Sentence</th>
-                  <th scope="col">Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rules
-                  .filter((r) => r.area === area)
-                  .map((r) => (
-                    <tr>
-                      <td>
-                        <a href={`/rules/${r.id}`}>{r.id}</a>
-                      </td>
-                      <td>{r.sentence}</td>
-                      <td class="status">{statusText[r.status]}</td>
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
+        <>
+          <nav aria-label="Rules by status">
+            <a href="#waiting">Waiting for approval ({waiting.length})</a> <a href="#approved">Approved ({inEffect.length})</a>
+          </nav>
+          {message && !next && <Outcome message={message} />}
+          <section aria-labelledby="waiting" class={message && "just-acted"}>
+            <h2 id="waiting">Waiting for approval ({waiting.length})</h2>
+            {waiting.length === 0 ? <p>No Rule is waiting for approval.</p> : <p>After you approve a version, agents reading the Rule through MCP get it.</p>}
+            <ByArea rules={waiting}>
+              {(r) => (
+                <>
+                  {message && r === next && <Outcome message={message} />}
+                  <PendingCard rule={r} pending={r.pending!} />
+                </>
+              )}
+            </ByArea>
           </section>
-        ))
+          <section aria-labelledby="approved">
+            <h2 id="approved">Approved ({inEffect.length})</h2>
+            {inEffect.length === 0 && <p>No Rule is approved without a pending change.</p>}
+            <ByArea rules={inEffect}>{(r) => <ApprovedRow rule={r} approved={r.approved!} />}</ByArea>
+          </section>
+        </>
       )}
     </Layout>
+  );
+}
+
+function ByArea({ rules, children }: { rules: Rule[]; children: (rule: Rule) => Child }) {
+  return (
+    <>
+      {[...Map.groupBy(rules, (r) => r.area)].map(([area, inArea]) => (
+        <>
+          <h3>Area: {area}</h3>
+          {inArea.map(children)}
+        </>
+      ))}
+    </>
+  );
+}
+
+function PendingCard({ rule, pending }: { rule: Rule; pending: RuleVersion }) {
+  const { approved } = rule;
+  return (
+    <article class="card" aria-labelledby={rule.id}>
+      <h4 id={rule.id}>
+        <a href={`/rules/${rule.id}`}>{rule.id}</a> v{pending.number}, {approved ? `change to the approved v${approved.number}` : "new Rule"}
+      </h4>
+      {approved ? (
+        <DeltaView delta={delta(approved, pending)} to={pending} />
+      ) : (
+        <>
+          <p class="sentence">{pending.sentence}</p>
+          <Details version={pending} />
+        </>
+      )}
+      <ApproveForm rule={rule} pending={pending} from="list" />
+    </article>
+  );
+}
+
+function ApprovedRow({ rule, approved }: { rule: Rule; approved: RuleVersion }) {
+  return (
+    <details>
+      <summary>
+        <strong class="id">{rule.id}</strong> {approved.sentence}
+      </summary>
+      <Details version={approved} />
+      <p>
+        v{approved.number}, approved by {approved.approvedBy ?? "unknown"} on <Time at={approved.approvedAt} />. <a href={`/rules/${rule.id}`}>History of {rule.id}</a>
+      </p>
+    </details>
+  );
+}
+
+function Details({ version }: { version: RuleVersion }) {
+  return (
+    <div class="columns">
+      {version.examples.length > 0 && (
+        <div>
+          <p class="label">Examples</p>
+          <ul>
+            {version.examples.map((e) => (
+              <li>{e}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {version.reason && (
+        <div>
+          <p class="label">Reason</p>
+          <p>{version.reason}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// from="list" brings the PO back to the list after the approval instead of to the Rule page.
+function ApproveForm({ rule, pending, from }: { rule: Rule; pending: RuleVersion; from?: "list" }) {
+  return (
+    <form method="post" action={`/rules/${rule.id}/approve`}>
+      <input type="hidden" name="reviewed" value={JSON.stringify({ sentence: pending.sentence, examples: pending.examples, reason: pending.reason })} />
+      {from && <input type="hidden" name="from" value={from} />}
+      <button type="submit">
+        Approve {rule.id} v{pending.number}
+      </button>
+    </form>
+  );
+}
+
+// Focus moves here after Approve, so the outcome is read out and the next step is in reach.
+function Outcome({ message }: { message: string }) {
+  return (
+    <div class="message" role="status" tabindex={-1} autofocus>
+      {message}
+    </div>
   );
 }
 
@@ -117,7 +222,7 @@ function approveMessage({ id, pending, approved }: Rule, result: ApproveResult |
     case "approved":
       return approved && !pending ? `${id} v${approved.number} is approved. Agents reading ${id} through MCP now get this version.` : undefined;
     case "nothing-to-approve":
-      return approved && !pending ? `${id} has no pending version, so nothing changed. The approved version below is current.` : undefined;
+      return approved && !pending ? `${id} v${approved.number} is already approved, so there was nothing left to approve.` : undefined;
     default:
       return undefined;
   }
@@ -132,29 +237,19 @@ export function RulePage({ rule, history, result }: { rule: Rule; history: Histo
       <p>
         Area: {rule.area} · Status: <span class="status">{statusText[rule.status]}</span>
       </p>
-      {message && (
-        // Focus moves here after Approve, so the outcome is read out and the next step is in reach.
-        <div class="message" role="status" tabindex={-1} autofocus>
-          {message}
-        </div>
-      )}
+      {message && <Outcome message={message} />}
       {pending ? (
         <section aria-labelledby="pending">
           <h2 id="pending">{approved ? `Pending change (v${pending.number})` : `Pending version (v${pending.number})`}</h2>
           {approved ? (
             <>
               <p>Compared with the approved v{approved.number}, which stays in effect until this change is approved:</p>
-              <DeltaView delta={delta(approved, pending)} />
+              <DeltaView delta={delta(approved, pending)} to={pending} />
             </>
           ) : (
             <Version version={pending} level={3} />
           )}
-          <form method="post" action={`/rules/${rule.id}/approve`}>
-            <input type="hidden" name="reviewed" value={JSON.stringify({ sentence: pending.sentence, examples: pending.examples, reason: pending.reason })} />
-            <button type="submit">
-              Approve {rule.id} v{pending.number}
-            </button>
-          </form>
+          <ApproveForm rule={rule} pending={pending} />
         </section>
       ) : (
         <p>No pending version.</p>
@@ -206,14 +301,26 @@ function minus(a: string[], b: string[]): string[] {
   return extra;
 }
 
+// The whole list in its own order. As in minus, the last copies of a repeated example are the added ones.
+function markAdded(list: string[], fresh: string[], added: (t: string) => Child, kept: (t: string) => Child): Child[] {
+  const left = [...fresh];
+  return list.reduceRight<Child[]>((marked, e) => {
+    const i = left.indexOf(e);
+    if (i >= 0) left.splice(i, 1);
+    return [i >= 0 ? added(e) : kept(e), ...marked];
+  }, []);
+}
+
 // Examples added or removed show one by one. When that does not explain the new list (a reorder), the new
 // order follows in full, since the order is part of the version (ADR 0002).
-function exampleChanges(examples: Delta["examples"], removed: (t: string) => Child, added: (t: string) => Child): Child[] {
+function exampleChanges(examples: Delta["examples"], removed: (t: string) => Child, added: (t: string) => Child, kept?: (t: string) => Child): Child[] {
   if (!examples) return [];
   const gone = minus(examples.from, examples.to);
   const fresh = minus(examples.to, examples.from);
   const items = [...gone.map(removed), ...fresh.map(added)];
-  if (sameList(minus(examples.from, gone), minus(examples.to, fresh))) return items;
+  if (sameList(minus(examples.from, gone), minus(examples.to, fresh))) {
+    return kept ? [...gone.map(removed), ...markAdded(examples.to, fresh, added, kept)] : items;
+  }
   return [
     ...items,
     <li>
@@ -228,7 +335,8 @@ function exampleChanges(examples: Delta["examples"], removed: (t: string) => Chi
 }
 
 // Removals and additions are marked with text as well as color (ACCESSIBILITY.md §4).
-function DeltaView({ delta }: { delta: Delta }) {
+// With to, the version the Delta leads to, the text that did not change shows too, so the reviewer reads it whole.
+function DeltaView({ delta, to }: { delta: Delta; to?: RuleVersion }) {
   const removed = (text: string) => (
     <li>
       <del>
@@ -245,9 +353,13 @@ function DeltaView({ delta }: { delta: Delta }) {
       </ins>
     </li>
   );
-  const field = (label: string, items: Child[]) =>
+  const kept = (text: string) => <li>{text}</li>;
+  const field = (label: string, items: Child[], unchanged: string[]) =>
     items.length === 0 ? (
-      <p>{label}: unchanged.</p>
+      <>
+        <p>{label}: unchanged.</p>
+        {unchanged.length > 0 && <ul>{unchanged.map(kept)}</ul>}
+      </>
     ) : (
       <>
         <p>{label}:</p>
@@ -256,9 +368,9 @@ function DeltaView({ delta }: { delta: Delta }) {
     );
   return (
     <>
-      {field("Sentence", delta.sentence ? [removed(delta.sentence.from), added(delta.sentence.to)] : [])}
-      {field("Examples", exampleChanges(delta.examples, removed, added))}
-      {field("Reason", delta.reason ? [delta.reason.from && removed(delta.reason.from), delta.reason.to && added(delta.reason.to)].filter(Boolean) : [])}
+      {field("Sentence", delta.sentence ? [removed(delta.sentence.from), added(delta.sentence.to)] : [], to ? [to.sentence] : [])}
+      {field("Examples", exampleChanges(delta.examples, removed, added, to && kept), to?.examples ?? [])}
+      {field("Reason", delta.reason ? [delta.reason.from && removed(delta.reason.from), delta.reason.to && added(delta.reason.to)].filter(Boolean) : [], to?.reason ? [to.reason] : [])}
     </>
   );
 }

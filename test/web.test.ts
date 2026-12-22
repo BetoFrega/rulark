@@ -31,6 +31,21 @@ async function approve(id: string, headers: Record<string, string> = { origin })
   return postApprove(id, unescapeHtml(reviewed), headers);
 }
 
+// The fields of a Rule's Approve form in the list, as a browser would send them.
+async function listForm(id: string): Promise<Record<string, string>> {
+  const list = await (await request("/")).text();
+  const form = new RegExp(`action="/rules/${id}/approve">(.*?)</form>`).exec(list)![1]!;
+  return Object.fromEntries([...form.matchAll(/name="([^"]*)" value="([^"]*)"/g)].map(([, name, value]) => [name!, unescapeHtml(value!)]));
+}
+
+function postListForm(id: string, fields: Record<string, string>) {
+  return request(`/rules/${id}/approve`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", origin },
+    body: new URLSearchParams(fields).toString(),
+  });
+}
+
 function unescapeHtml(text: string): string {
   return text.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 }
@@ -63,8 +78,7 @@ describe("web app", () => {
     const id = created.id as string;
 
     const list = await (await request("/")).text();
-    expect(list).toContain('<h2 id="area-0">Rules</h2>');
-    expect(list).toMatch(new RegExp(`<a href="/rules/${id}">${id}</a></td><td>Only a person approves a Rule.</td><td class="status">Pending</td>`));
+    expect(list).toContain(`<a href="/rules/${id}">${id}</a>`);
 
     // The url MCP gives agents opens this Rule's page.
     const page = await (await createApp({ db, log: failOnLog }).fetch(new Request(created.url as string))).text();
@@ -101,7 +115,8 @@ describe("web app", () => {
     expect(page).toContain("<ins><span>Added: </span>New wording.</ins>");
     expect(page).toContain("<del><span>Removed: </span>Dropped.</del>");
     expect(page).toContain("<ins><span>Added: </span>Added.</ins>");
-    expect(page).toContain("Reason: unchanged.");
+    expect(page).toContain("Reason: unchanged.</p><ul><li>Why.</li></ul>");
+    expect(page).toContain("<ul><li><del><span>Removed: </span>Dropped.</del></li><li>Kept.</li><li><ins><span>Added: </span>Added.</ins></li></ul>");
     expect(page).toContain(`Approve ${id} v2</button>`);
     expect(page).toContain('<h3 id="v1">v1</h3>');
 
@@ -111,6 +126,58 @@ describe("web app", () => {
     expect(history.indexOf('<h3 id="v2">v2</h3>')).toBeLessThan(history.indexOf('<h3 id="v1">v1</h3>'));
     expect(history).toContain("<h4>Changes from v1</h4>");
     expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "approved", approved: { number: 2, sentence: "New wording." } });
+  });
+
+  it("shows the full text in the list and approves there, with the outcome above the next Rule waiting", async () => {
+    const agent = await mcp();
+    const create = async (area: string, sentence: string) =>
+      (await callTool(agent, "create_rule", { area, sentence, examples: [`Example of ${sentence}`], reason: `Reason of ${sentence}` })).id as string;
+    const second = await create("B area", "Second.");
+    const first = await create("A area", "First.");
+    const third = await create("B area", "Third.");
+
+    const list = await (await request("/")).text();
+    expect(list).toContain("Waiting for approval (3)");
+    expect(list).toContain("Approved (0)");
+    for (const text of ["First.", "Example of First.", "Reason of First.", "Example of Third."]) expect(list).toContain(text);
+    expect(list.indexOf("Area: A area")).toBeLessThan(list.indexOf("Area: B area"));
+
+    const approved = await postListForm(second, await listForm(second));
+    expect(approved.headers.get("location")).toBe(`/?result=approved&rule=${second}`);
+    const after = await (await request(approved.headers.get("location")!)).text();
+    expect(after).toMatch(new RegExp(`role="status"[^>]*>${second} v1 is approved[^<]*</div><article class="card" aria-labelledby="${third}">`));
+    expect(after).toContain("Waiting for approval (2)");
+    expect(after).toMatch(new RegExp(`<summary><strong class="id">${second}</strong> Second.</summary>`));
+
+    // With none after it, the outcome goes above the first Rule still waiting.
+    const last = await postListForm(third, await listForm(third));
+    expect(await (await request(last.headers.get("location")!)).text()).toMatch(
+      new RegExp(`${third} v1 is approved[^<]*</div><article class="card" aria-labelledby="${first}">`),
+    );
+    await postListForm(first, await listForm(first));
+    const none = await (await request(`/?result=approved&rule=${first}`)).text();
+    expect(none).toContain(`${first} v1 is approved.`);
+    expect(none).toContain("No Rule is waiting for approval.");
+  });
+
+  it("shows in the list what a pending change would change, and refuses a version replaced meanwhile", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Old wording.", reason: "Why." })).id as string;
+    await approve(id);
+    await callTool(agent, "change_rule", { id, sentence: "New wording." });
+    const list = await (await request("/")).text();
+    expect(list).toContain("change to the approved v1");
+    expect(list).toContain("<del><span>Removed: </span>Old wording.</del>");
+    expect(list).toContain("<ins><span>Added: </span>New wording.</ins>");
+    expect(list).toContain("Approved (0)");
+
+    const form = await listForm(id);
+    await callTool(agent, "change_rule", { id, sentence: "Replaced after." });
+    const stale = await postListForm(id, form);
+    expect(stale.headers.get("location")).toBe(`/?result=pending-changed&rule=${id}`);
+    const page = await (await request(stale.headers.get("location")!)).text();
+    expect(page).toMatch(new RegExp(`role="status"[^>]*>Nothing was approved[^<]*</div><article class="card" aria-labelledby="${id}">`));
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending", approved: { sentence: "Old wording." } });
   });
 
   it("shows a withdrawn change in the history, compared with the approved version it would have replaced", async () => {
@@ -134,7 +201,7 @@ describe("web app", () => {
 
     const again = await approve(id.toLowerCase());
     expect(again.headers.get("location")).toBe(`/rules/${id}?result=nothing-to-approve`);
-    expect(await (await request(`/rules/${id}?result=nothing-to-approve`)).text()).toContain(`${id} has no pending version, so nothing changed.`);
+    expect(await (await request(`/rules/${id}?result=nothing-to-approve`)).text()).toContain(`${id} v1 is already approved, so there was nothing left to approve.`);
   });
 
   it("shows the new order of examples when additions and removals do not explain it", async () => {
@@ -150,6 +217,10 @@ describe("web app", () => {
     await callTool(agent, "change_rule", { id, examples: ["b", "a <b>", "c"] });
     page = await (await request(`/rules/${id}`)).text();
     expect(page).toContain("<ins><span>Added: </span>c</ins>");
+    await callTool(agent, "change_rule", { id, examples: ["a <b>", "between", "b"] });
+    expect(await (await request(`/rules/${id}`)).text()).toContain("<ul><li>a &lt;b&gt;</li><li><ins><span>Added: </span>between</ins></li><li>b</li></ul>");
+
+    await callTool(agent, "change_rule", { id, examples: ["b", "a <b>", "c"] });
     expect(page).toContain("New order:<ol><li>b</li><li>a &lt;b&gt;</li><li>c</li></ol>");
 
     expect((await approve(id)).headers.get("location")).toBe(`/rules/${id}?result=approved`);

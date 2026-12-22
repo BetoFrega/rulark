@@ -10,7 +10,7 @@ The PO uses a local Rulark to store the rules of Rulark itself. The PO's agent c
 - An approved version never changes. Changing an approved Rule creates a pending version.
 - Approving a version records the Delta from the previous approved version.
 - MCP (read and write): create a Rule, change a Rule, list Areas and Rules, read a Rule (approved and pending). No approval tool.
-- Web: list by Area with status (pending / approved); Rule page with the pending × approved diff, an Approve button and the history of approved and withdrawn versions.
+- Web: list by Area, split into Rules waiting for approval and approved ones, with each Rule's full text, the pending × approved diff and an Approve button per pending version; Rule page with the same diff and Approve button, and the history of approved and withdrawn versions.
 - Locally: one user, no login, listening on localhost only. Data survives restarts (PostgreSQL).
 - MCP: withdraw the pending version of an approved Rule; the withdrawn version stays in the history. Clearing the reason takes `null`.
 - Rulark's own Rulark runs on Cloudflare Workers with PostgreSQL on Neon through Hyperdrive. Sign-in with GitHub through Better Auth (allowlist of logins) protects the web app and MCP there; an approval records the approver's GitHub login.
