@@ -2,7 +2,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { changeRule, createRule, withdrawPending } from "../src/core/rules";
+import { changeRule, createRule, getRule, withdrawPending } from "../src/core/rules";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/pages";
@@ -55,7 +55,12 @@ describe("web app accessibility", () => {
     await approvePending(db, (await createRule(db, { area: "Checkout", sentence: "Totals include tax." })).id);
     // Area names are free text; one with a space must not share an accessible name with another.
     await createRule(db, { area: "Checkout flow", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px" });
+    const change = await createRule(db, { area: "Rules", sentence: "Before.", examples: ["Given X, when Y, then Z."], reason: "Why." });
+    await approvePending(db, change.id);
+    await changeRule(db, change.id, { sentence: "After." });
     await expectAccessible("/");
+    await page.locator("details").evaluateAll((all) => all.forEach((d) => d.setAttribute("open", "")));
+    await expectNoViolations();
   });
 
   it("has no axe violations on the Rule page in each state", async () => {
@@ -103,6 +108,16 @@ describe("web app accessibility", () => {
     }
   });
 
+  it("shows the whole outcome above the next Rule on a small viewport", async () => {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) ids.push((await createRule(db, { area: "Rules", sentence: `Rule number ${i}.`, examples: ["Given X, when Y, then Z."] })).id);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto(`${base}/?result=pending-changed&rule=${ids[1]}`);
+    const box = (await page.getByRole("status").boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(640);
+  });
+
   it("reflows at 320 px without horizontal scrolling", async () => {
     const rule = await createRule(db, { area: "Rules", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px/without/scrolling" });
     await page.setViewportSize({ width: 320, height: 640 });
@@ -110,6 +125,30 @@ describe("web app accessibility", () => {
       await page.goto(base + path);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     }
+  });
+
+  it("approves from the list, shows the next Rule under the outcome, and ignores the second click of a double click", async () => {
+    const examples = Array.from({ length: 6 }, (_, i) => `Given case ${i}, when the PO reads the Rule, then its text is long enough to need scrolling.`);
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) ids.push((await createRule(db, { area: "Rules", sentence: `Rule number ${i}.`, examples, reason: "Why." })).id);
+    await page.goto(base);
+
+    const approve = (id: string) => page.getByRole("button", { name: `Approve ${id} v1` });
+    await approve(ids[2]!).click();
+    await page.waitForURL(`**/?result=approved&rule=${ids[2]}`);
+    expect(await page.getByRole("status").evaluate((el) => el === document.activeElement)).toBe(true);
+    const next = (await approve(ids[3]!).boundingBox())!;
+    expect(next.y).toBeGreaterThan(0);
+    expect(next.y + next.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+
+    // Hold the page at its first moment, when the second click of a double click arrives.
+    await approve(ids[3]!).evaluate((b) => b.getAnimations().forEach((a) => { a.currentTime = 0; a.pause(); }));
+    const clickNext = () => page.mouse.click(next.x + 10, next.y + 10);
+    await clickNext();
+    expect((await getRule(db, ids[3]!)).status).toBe("pending");
+    await approve(ids[3]!).evaluate((b) => b.getAnimations().forEach((a) => a.finish()));
+    await clickNext();
+    await page.waitForURL(`**/?result=approved&rule=${ids[3]}`);
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {

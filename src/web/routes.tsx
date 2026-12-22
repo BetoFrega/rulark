@@ -2,7 +2,7 @@ import { type Context, type ErrorHandler, Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { approveRule, getRuleWithHistory, InvalidRule, listRules, NothingToApprove, PendingChanged, RuleNotFound } from "../core/rules";
+import { approveRule, getRuleWithHistory, InvalidRule, listFullRules, NothingToApprove, PendingChanged, RuleNotFound } from "../core/rules";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 import { type ApproveResult, MessagePage, RuleListPage, RulePage } from "./pages";
@@ -18,7 +18,11 @@ export function createWebApp({ db, log }: { db: Db; log: Log }): Hono<WebEnv> {
   // A page on another site must not be able to submit the Approve form to this server.
   web.use(csrf());
 
-  web.get("/", async (c) => c.html(<RuleListPage rules={await listRules(db)} />));
+  web.get("/", async (c) => {
+    const { result: outcome, rule: ruleId } = c.req.query();
+    const rules = await listFullRules(db);
+    return c.html(<RuleListPage rules={rules} result={ruleId && isApproveResult(outcome) ? { ruleId, outcome } : undefined} />);
+  });
 
   web.get("/rules/:id", async (c) => {
     const result = c.req.query("result");
@@ -40,7 +44,7 @@ export function createWebApp({ db, log }: { db: Db; log: Log }): Hono<WebEnv> {
       else throw error;
       ruleId = error.ruleId;
     }
-    return c.redirect(`/rules/${ruleId}?result=${result}`, 303);
+    return c.redirect(form.from === "list" ? `/?result=${result}&rule=${ruleId}` : `/rules/${ruleId}?result=${result}`, 303);
   });
 
   web.onError(errorPage(log));

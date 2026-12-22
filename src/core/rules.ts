@@ -176,6 +176,16 @@ function isPending(version: RuleVersion): boolean {
 // isPending in SQL, on a rule_versions row aliased v.
 const pendingRow = sql`v.approved_at is null and v.withdrawn_at is null`;
 
+const versionColumns = {
+  number: ruleVersions.number,
+  sentence: ruleVersions.sentence,
+  examples: ruleVersions.examples,
+  reason: ruleVersions.reason,
+  approvedAt: ruleVersions.approvedAt,
+  approvedBy: ruleVersions.approvedBy,
+  withdrawnAt: ruleVersions.withdrawnAt,
+};
+
 // Reads a Rule and all its versions. With lock, the Rule's row stays locked until the transaction ends, so
 // changes and approvals of one Rule run one at a time.
 async function load(q: Db | Tx, id: string, { lock = false } = {}): Promise<{ rule: Rule; versions: RuleVersion[] }> {
@@ -185,21 +195,18 @@ async function load(q: Db | Tx, id: string, { lock = false } = {}): Promise<{ ru
   if (!row) throw new RuleNotFound(id);
 
   const versions = await q
-    .select({
-      number: ruleVersions.number,
-      sentence: ruleVersions.sentence,
-      examples: ruleVersions.examples,
-      reason: ruleVersions.reason,
-      approvedAt: ruleVersions.approvedAt,
-      approvedBy: ruleVersions.approvedBy,
-      withdrawnAt: ruleVersions.withdrawnAt,
-    })
+    .select(versionColumns)
     .from(ruleVersions)
     .where(eq(ruleVersions.ruleId, ruleNumber))
     .orderBy(asc(ruleVersions.number));
+  return { rule: toRule(row, versions), versions };
+}
+
+// versions: all versions of the Rule, oldest first.
+function toRule(row: { id: number; area: string }, versions: RuleVersion[]): Rule {
   const pending = versions.find(isPending) ?? null;
   const approved = versions.filter((v) => v.approvedAt !== null).at(-1) ?? null;
-  return { rule: { id: formatRuleId(row.id), area: row.area, status: pending ? "pending" : "approved", approved, pending }, versions };
+  return { id: formatRuleId(row.id), area: row.area, status: pending ? "pending" : "approved", approved, pending };
 }
 
 export async function getRule(db: Db, id: string): Promise<Rule> {
@@ -308,6 +315,17 @@ export async function withdrawPending(db: Db, id: string): Promise<Rule> {
 export async function listAreas(db: Db): Promise<string[]> {
   const rows = await db.selectDistinct({ area: rules.area }).from(rules).orderBy(asc(rules.area));
   return rows.map((r) => r.area);
+}
+
+// Every Rule with the full text of its approved and pending versions, by Area and then by id.
+export async function listFullRules(db: Db): Promise<Rule[]> {
+  const rows = await db
+    .select({ rule: { id: rules.id, area: rules.area }, version: versionColumns })
+    .from(rules)
+    .innerJoin(ruleVersions, eq(ruleVersions.ruleId, rules.id))
+    .orderBy(asc(rules.area), asc(rules.id), asc(ruleVersions.number));
+  const byRule = Map.groupBy(rows, (r) => r.rule.id);
+  return [...byRule.values()].map((group) => toRule(group[0]!.rule, group.map((r) => r.version)));
 }
 
 export async function listRules(db: Db, filter: { area?: string } = {}): Promise<RuleSummary[]> {
