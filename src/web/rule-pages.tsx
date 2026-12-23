@@ -148,7 +148,12 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
           </span>
         )}
       </span>{" "}
-      <span class="sentence">{(inEffect ? approved! : currentVersions(rule)[0]!).sentence}</span>
+      <span class="sentence">{(inEffect ? approved! : currentVersions(rule)[0]!).sentence}</span>{" "}
+      {rule.place !== "active" && (
+        <span class="moved">
+          {rule.moves.at(-1)!.movedBy}: {rule.moves.at(-1)!.reason}
+        </span>
+      )}
     </a>
   );
 }

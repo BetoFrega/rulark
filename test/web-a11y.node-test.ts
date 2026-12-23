@@ -222,7 +222,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.getByLabel("Your question").fill("When?");
     await page.getByRole("button", { name: "Ask", exact: true }).click();
     await page.getByText(`Your question is on ${rule.id}.`).waitFor();
-    await page.getByRole("button", { name: `Approve ${rule.id} v1` }).click();
+    const approve = page.getByRole("button", { name: `Approve ${rule.id} v1` });
+    // Without scripts, Playwright's click does not notice that the double-click guard ended.
+    await expect.poll(() => approve.evaluate((b) => getComputedStyle(b).pointerEvents)).toBe("auto");
+    await approve.click();
     await page.getByText(`${rule.id} v1 is approved.`).waitFor();
   });
 

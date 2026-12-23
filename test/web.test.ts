@@ -311,11 +311,11 @@ describe("web app", () => {
     expect(iced.rule).toMatch(/In the icebox by local user on .* : Not a priority/);
     expect(iced.rule).toContain("To answer it, take the Rule out of the icebox.");
     expect(iced.rule).not.toContain(`Approve ${id}`);
-    expect(iced.list).toContain("Icebox 1");
+    expect(iced.list).toMatch(/Icebox 1 .* Gift cards expire\. local user: Not a priority/);
 
     const back = await act(path, id, "take_out_of_icebox", "Planning it");
     expect(back.rule).toContain(`${id} waits for approval again`);
-    expect((await act(path, id, "archive", "Not wanted")).list).toContain("Archived 1");
+    expect((await act(path, id, "archive", "Not wanted")).list).toMatch(/Archived 1 .* local user: Not wanted/);
     const { rule } = await act(path, id, "unarchive", "Wanted");
     for (const move of ["Put in the icebox", "Archived", "Brought back"]) expect(rule).toContain(`${move} by local user on`);
     // The address of an earlier outcome, opened after the Rule moved on.
