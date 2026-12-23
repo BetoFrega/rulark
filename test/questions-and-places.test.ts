@@ -24,7 +24,7 @@ async function ruleWithPendingChange(): Promise<Rule> {
   return changeRule(db, (await approvedRule()).id, { sentence: "Refunds take 2 days.", changeReason: "Customers asked for faster refunds" });
 }
 
-describe("the reason for a change (RULE-012)", () => {
+describe("the reason for a change (RULE-012 v1)", () => {
   it("is required on an approved Rule, and nothing is created without it", async () => {
     const rule = await approvedRule();
     for (const changeReason of [undefined, " "]) {
@@ -40,7 +40,7 @@ describe("the reason for a change (RULE-012)", () => {
   });
 });
 
-describe("withdrawing (RULE-002)", () => {
+describe("withdrawing (RULE-002 v1)", () => {
   it("needs a reason and keeps it in the history with the login", async () => {
     const { id } = await ruleWithPendingChange();
     await expect(withdrawPending(db, id, { by, reason: " " })).rejects.toThrow("reason must not be blank");
@@ -55,14 +55,14 @@ describe("withdrawing (RULE-002)", () => {
 });
 
 describe("questions on a version", () => {
-  it("keep the version's status, and a questioned pending version can be approved (RULE-013)", async () => {
+  it("keep the version's status, and a questioned pending version can be approved (RULE-013 v1)", async () => {
     const { id } = await ruleWithPendingChange();
     const asked = await askQuestion(db, id, { version: 2, by, reason: "Does this cover partial refunds?" });
     expect(asked).toMatchObject({ status: "pending", pending: { number: 2, questions: [{ reason: "Does this cover partial refunds?", askedBy: by, answer: null }] } });
     expect((await approvePending(db, id)).approved).toMatchObject({ number: 2, questions: [{ askedBy: by }] });
   });
 
-  it("add up on the approved version, once each (RULE-013)", async () => {
+  it("add up on the approved version, once each (RULE-013 v1)", async () => {
     const { id } = await approvedRule();
     await askQuestion(db, id, { version: 1, by, reason: "First?" });
     await askQuestion(db, id, { version: 1, by, reason: "What about gift cards?" });
@@ -77,7 +77,7 @@ describe("questions on a version", () => {
     await expect(askQuestion(db, id, { version: 3, by, reason: "Why?" })).rejects.toThrow(`v3 of ${id} is neither pending nor in effect. ${id} has approved v1 and pending v2.`);
   });
 
-  it("are answered once, with the answer and the login (RULE-015)", async () => {
+  it("are answered once, with the answer and the login (RULE-015 v1)", async () => {
     const { id } = await approvedRule();
     const question = (await askQuestion(db, id, { version: 1, by: "someone", reason: "What about gift cards?" })).approved!.questions[0]!.id;
     await expect(answerQuestion(db, id, { question, by, answer: " " })).rejects.toThrow("answer must not be blank");
@@ -90,7 +90,7 @@ describe("questions on a version", () => {
     await expect(answerQuestion(db, other.id, { question, by, answer: "Other" })).rejects.toThrow(`${other.id} has no question ${question}`);
   });
 
-  it("stay on their version when a new one is approved (RULE-015)", async () => {
+  it("stay on their version when a new one is approved (RULE-015 v1)", async () => {
     const { id } = await approvedRule();
     await askQuestion(db, id, { version: 1, by, reason: "What about gift cards?" });
     await changeRule(db, id, { sentence: "New.", changeReason: "Because." });
@@ -102,7 +102,7 @@ describe("questions on a version", () => {
     expect(history[1]!.version).toMatchObject({ number: 1, questions: [{ reason: "What about gift cards?" }] });
   });
 
-  it("keep the pending version in the history when the Rule changes (RULE-014)", async () => {
+  it("keep the pending version in the history when the Rule changes (RULE-014 v1)", async () => {
     const { id } = await ruleWithPendingChange();
     await askQuestion(db, id, { version: 2, by, reason: "Does this cover partial refunds?" });
     await expect(changeRule(db, id, { changeReason: "Same text." })).rejects.toThrow("To keep its wording, answer its question instead");
@@ -138,7 +138,7 @@ it("repeating an action with the same text, as a double click does, changes noth
   expect(await moveRule(db, draft.id, "archive", { by, reason: "No" })).toEqual(archived);
 });
 
-describe("the icebox and the archive (RULE-016 to RULE-019)", () => {
+describe("the icebox and the archive (RULE-016 v1, RULE-017 v1, RULE-018 v1, RULE-019 v1)", () => {
   it.each([
     { away: "archive", back: "unarchive", place: "archived" },
     { away: "put_in_icebox", back: "take_out_of_icebox", place: "icebox" },

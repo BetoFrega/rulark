@@ -1,0 +1,261 @@
+import { generateKeyPair } from "jose";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+import { recordPullRequest, releaseDelta, takeDelta } from "../src/core/deltas";
+import { changeRule, createRule, getRule } from "../src/core/rules";
+import type { Db } from "../src/db/client";
+import { merged, other, post, product, report, send, token } from "./ci";
+import { approvePending, withTestDb } from "./db";
+import { connectMcp, failOnLog } from "./mcp-client";
+
+let db: Db;
+let close: () => Promise<void>;
+// A Rule approved at v1.
+let id: string;
+
+async function approvedRule(sentence: string): Promise<string> {
+  return (await approvePending(db, (await createRule(db, { area: "Checkout", sentence })).id)).id;
+}
+async function approveV2() {
+  await changeRule(db, id, { sentence: "Refunds take 2 days.", changeReason: "Faster" });
+  await approvePending(db, id);
+}
+const marks = async (rule = id) => (await getRule(db, rule)).marks;
+const pullRequest = (number: number, repository = product) => `https://github.com/${repository.name}/pull/${number}`;
+const none = { merged: null, deployed: null, tested: null };
+const implementsV1 = () => merged(12, `Implements ${id} v1`);
+const passed = (name: string) => ({ name, passed: true });
+const failed = (name: string) => ({ name, passed: false });
+
+// A block of its own: in the Workers runtime every test file shares one top level, and so its hooks.
+describe("status evidence", () => {
+  beforeEach(async () => {
+    ({ db, close } = await withTestDb());
+    id = await approvedRule("Refunds take 5 days.");
+  });
+  afterEach(() => close());
+
+  describe("Merged, from an Implements line", () => {
+    it("names the version and links the pull request (RULE-020 v2, RULE-025 v1)", async () => {
+      expect(await send(db, { pullRequests: [implementsV1()] })).toEqual([]);
+      expect(await marks()).toEqual({ ...none, merged: { version: 1, url: pullRequest(12), outdated: false } });
+    });
+
+    it("needs the line: a mention is not enough (RULE-020 v2)", async () => {
+      const mentions = [`Fixes a typo near ${id} v1`, `<!-- Implements ${id} v1 -->`, `\`\`\`\nImplements ${id} v1\n\`\`\``];
+      expect(await send(db, { pullRequests: mentions.map((text, i) => merged(i + 1, text)) })).toEqual([]);
+      expect(await marks()).toEqual(none);
+    });
+
+    it("needs the version, and counts once someone adds it (RULE-020 v2)", async () => {
+      expect(await send(db, { pullRequests: [merged(12, `Implements ${id}`)] })).toEqual([`Pull request #12: ${id} has no version, as in ${id} v1.`]);
+      expect(await marks()).toEqual(none);
+      await send(db, { pullRequests: [implementsV1()] });
+      expect((await marks()).merged?.version).toBe(1);
+    });
+
+    it("reads several Rules on a line, linked or not", async () => {
+      const second = await approvedRule("Shipping is free.");
+      await send(db, { pullRequests: [merged(12, `Summary\r\n\r\n- Implements [${id} v1](https://rulark.test/rules/${id}), ${second} v1\r\n`)] });
+      expect([(await marks()).merged?.version, (await marks(second)).merged?.version]).toEqual([1, 1]);
+    });
+
+    it("names each unknown Rule and version for the CI log, and changes nothing for them", async () => {
+      expect(await send(db, { pullRequests: [merged(12, `Implements RULE-99999 v1, ${id} v7`)] })).toEqual([
+        "Pull request #12: RULE-99999 does not exist.",
+        `Pull request #12: ${id} has no v7.`,
+      ]);
+      expect(await marks()).toEqual(none);
+    });
+
+    it("links the first pull request merged, and stays the same when the CI sends the evidence again", async () => {
+      const evidence = { pullRequests: [merged(14, `Implements ${id} v1`, "2026-12-21T10:00:00Z"), implementsV1()] };
+      await send(db, evidence);
+      const before = await marks();
+      await send(db, evidence);
+      expect(before.merged?.url).toBe(pullRequest(12));
+      expect(await marks()).toEqual(before);
+    });
+
+    it("keeps apart the pull requests of two repositories with the same number", async () => {
+      const second = await approvedRule("Mail goes out in 1 minute.");
+      await send(db, { pullRequests: [implementsV1()] });
+      await send(db, { pullRequests: [merged(12, `Implements ${second} v1`)] }, { repository: other });
+      expect([(await marks()).merged?.url, (await marks(second)).merged?.url]).toEqual([pullRequest(12), pullRequest(12, other)]);
+    });
+  });
+
+  describe("Merged, from the pull request an agent recorded (RULE-021 v1)", () => {
+    beforeEach(async () => {
+      await takeDelta(db, id, { version: 1, by: "Beto" });
+    });
+
+    it("shows once GitHub reports the merge, without an Implements line", async () => {
+      await recordPullRequest(db, id, { version: 1, pullRequest: `${pullRequest(12)}/files` });
+      await send(db, {});
+      expect(await marks()).toEqual(none);
+      await send(db, { pullRequests: [merged(12, "Faster refunds")] });
+      expect((await marks()).merged).toEqual({ version: 1, url: pullRequest(12), outdated: false });
+    });
+
+    it("counts only the last pull request recorded for the Delta", async () => {
+      await recordPullRequest(db, id, { version: 1, pullRequest: pullRequest(12) });
+      await recordPullRequest(db, id, { version: 1, pullRequest: pullRequest(13) });
+      await send(db, { pullRequests: [merged(12, "")] });
+      expect(await marks()).toEqual(none);
+      await send(db, { pullRequests: [merged(12, ""), merged(13, "")] });
+      expect((await marks()).merged?.url).toBe(pullRequest(13));
+    });
+
+    it("is refused for a Delta nobody holds, and for an address that is no pull request", async () => {
+      await expect(recordPullRequest(db, id, { version: 2, pullRequest: pullRequest(12) })).rejects.toThrow(`Nobody holds a Delta of ${id} up to v2.`);
+      await expect(recordPullRequest(db, id, { version: 1, pullRequest: "https://example.com/pull/12" })).rejects.toThrow("is not the address of a GitHub pull request");
+      await recordPullRequest(db, id, { version: 1, pullRequest: pullRequest(12) });
+      await send(db, { pullRequests: [merged(12, "")] });
+      await releaseDelta(db, id, { version: 1, by: "Beto", reason: "Not finished" });
+      expect(await marks()).toEqual(none);
+    });
+
+    it("is an MCP tool", async () => {
+      const client = await connectMcp({ db, log: failOnLog });
+      const { structuredContent } = await client.callTool({ name: "record_pull_request", arguments: { id, version: 1, pullRequest: pullRequest(12) } });
+      expect(structuredContent).toMatchObject({ id, takes: [{ toVersion: 1, pullRequest: pullRequest(12) }] });
+    });
+  });
+
+  describe("Deployed (RULE-022 v1)", () => {
+    const deployment = (deploymentId: number, ...pullRequests: number[]) => ({ id: deploymentId, pullRequests });
+
+    it("shows when the latest production deployment has the merged code, and links to it (RULE-025 v1)", async () => {
+      await send(db, { pullRequests: [implementsV1()], deployment: deployment(500, 3) });
+      expect((await marks()).deployed).toBeNull();
+      await send(db, { pullRequests: [implementsV1()], deployment: deployment(501, 3, 12) });
+      expect((await marks()).deployed).toEqual({ version: 1, url: `https://github.com/${product.name}/deployments/production`, outdated: false });
+    });
+
+    it("goes away when older code is deployed again, and late evidence of an earlier deployment does not bring it back", async () => {
+      const pullRequests = [implementsV1()];
+      await send(db, { pullRequests, deployment: deployment(501, 12) });
+      await send(db, { pullRequests, deployment: deployment(502, 3) });
+      expect(await marks()).toMatchObject({ merged: { version: 1 }, deployed: null });
+      await send(db, { pullRequests, deployment: deployment(501, 12) });
+      expect((await marks()).deployed).toBeNull();
+    });
+
+    it("does not depend on the deployments of another repository", async () => {
+      await send(db, { pullRequests: [implementsV1()], deployment: deployment(501, 12) });
+      await send(db, { deployment: deployment(900) }, { repository: other });
+      expect((await marks()).deployed?.version).toBe(1);
+    });
+  });
+
+  describe("Tested (RULE-023 v1)", () => {
+    it("shows when every test that names the version passed, and links the CI run (RULE-025 v1)", async () => {
+      await send(db, { tests: [passed(`refunds are fast (${id} v1)`), passed(`late refunds (${id} v1, RULE-99999 v1)`)] }, { runId: 77 });
+      expect(await marks()).toEqual({ ...none, tested: { version: 1, url: `https://github.com/${product.name}/actions/runs/77`, outdated: false } });
+    });
+
+    it("does not show when one of them did not pass, or when the tests name no version", async () => {
+      await send(db, { tests: [passed(`${id} v1 a`), failed(`${id} v1 b`)] });
+      expect((await marks()).tested).toBeNull();
+      await send(db, { tests: [passed(`${id} is fast`), passed(`${id} v10`)] }, { runId: 2 });
+      expect((await marks()).tested).toBeNull();
+    });
+
+    it("counts only the latest run, also when an earlier one sends its results later", async () => {
+      await send(db, { tests: [passed(`${id} v1`)] }, { runId: 8 });
+      await send(db, { tests: [failed(`${id} v1`)] }, { runId: 9 });
+      await send(db, { tests: [passed(`${id} v1`)] }, { runId: 8 });
+      expect((await marks()).tested).toBeNull();
+      await send(db, { tests: [passed(`${id} v1`)] }, { runId: 9 });
+      expect((await marks()).tested?.version).toBe(1);
+    });
+
+    it("stays when a run without tests sends its evidence, or another repository has no test for the Rule", async () => {
+      await send(db, { tests: [passed(`${id} v1`)] });
+      await send(db, {}, { runId: 2 });
+      await send(db, { tests: [passed("mail goes out")] }, { runId: 3, repository: other });
+      expect((await marks()).tested?.version).toBe(1);
+      await send(db, { tests: [failed(`${id} v1`)] }, { runId: 4, repository: other });
+      expect((await marks()).tested).toBeNull();
+    });
+  });
+
+  describe("Outdated (RULE-026 v1)", () => {
+    const all = () => ({ pullRequests: [implementsV1()], deployment: { id: 501, pullRequests: [12] }, tests: [passed(`${id} v1`)] });
+
+    it("tells that a mark holds for an older version than the approved one, mark by mark", async () => {
+      await send(db, all());
+      await changeRule(db, id, { sentence: "Refunds take 2 days.", changeReason: "Faster" });
+      expect((await marks()).merged?.outdated).toBe(false);
+      await approvePending(db, id);
+      const v1 = { version: 1, outdated: true };
+      expect(await marks()).toMatchObject({ merged: v1, deployed: v1, tested: v1 });
+
+      await send(db, { ...all(), pullRequests: [implementsV1(), merged(13, `Implements ${id} v2`)] });
+      expect(await marks()).toMatchObject({ merged: { version: 2, url: pullRequest(13), outdated: false }, deployed: v1 });
+    });
+  });
+
+  describe("who may send evidence (RULE-027 v2)", () => {
+    it.each([
+      ["a repository that is not connected", { repository: { id: "44", name: product.name } }, 403],
+      ["the branch of an open pull request", { ref: "refs/pull/12/merge" }, 403],
+      ["another issuer", { issuer: "https://evil.example" }, 401],
+      ["a token made for another service", { audience: "https://evil.example" }, 401],
+      ["an expired token", { expires: "-1m" }, 401],
+    ])("refuses %s and stores nothing", async (_who, run, status) => {
+      const response = await post(db, await token(run), report({ pullRequests: [implementsV1()] }));
+      expect(response.status).toBe(status);
+      expect(await marks()).toEqual(none);
+    });
+
+    it("refuses a token GitHub did not sign, and text that is no token", async () => {
+      const { privateKey } = await generateKeyPair("RS256");
+      for (const bearer of [await token({ signedBy: privateKey }), "nonsense", undefined]) {
+        expect((await post(db, bearer, report({ pullRequests: [implementsV1()] }))).status).toBe(401);
+      }
+      expect(await marks()).toEqual(none);
+    });
+
+    it("says what is wrong with a report it cannot read", async () => {
+      const response = await post(db, await token(), { pullRequests: [{ number: "12" }], deployment: null });
+      expect(response.status).toBe(400);
+      expect(await response.text()).toContain("pullRequests[0].number");
+    });
+  });
+
+  describe("the marks a person and an agent read (RULE-024 v1)", () => {
+    const page = async (path: string) => (await createApp({ db, log: failOnLog }).fetch(new Request(`http://rulark.test${path}`))).text();
+    // The text of each mark in the list or on the Rule page, with its link.
+    const shown = (html: string) =>
+      [...html.matchAll(/<p class="marks">(.*?)<\/p>/gs)].map(([, marksHtml]) =>
+        [...marksHtml!.matchAll(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/gs)].map(([, url, text]) => [text!.replace(/<[^>]+>/g, "").trim(), url]),
+      );
+
+    it("are separate, each linked to its proof, in the list, on the Rule page and over MCP (RULE-025 v1)", async () => {
+      await send(db, { pullRequests: [implementsV1()], tests: [passed(`${id} v1`)] }, { runId: 77 });
+      const run = `https://github.com/${product.name}/actions/runs/77`;
+      const expected = [
+        [`Merged v1: pull request for ${id} on GitHub`, pullRequest(12)],
+        [`Tested v1: CI run for ${id} on GitHub`, run],
+      ];
+      const html = await page(`/rules/${id}`);
+      const pane = html.indexOf('<section id="rule"');
+      expect(shown(html.slice(0, pane))).toEqual([expected]);
+      expect(shown(html.slice(pane))).toEqual([expected]);
+
+      const client = await connectMcp({ db, log: failOnLog });
+      const forAgents = { merged: { version: 1, url: pullRequest(12), outdated: false }, deployed: null, tested: { version: 1, url: run, outdated: false } };
+      expect((await client.callTool({ name: "get_rule", arguments: { id } })).structuredContent).toMatchObject({ marks: forAgents });
+      expect((await client.callTool({ name: "list_rules", arguments: {} })).structuredContent).toMatchObject({ rules: [{ id, marks: forAgents }] });
+    });
+
+    it("say Outdated in words, and show nothing for a Rule nobody built (RULE-026 v1)", async () => {
+      expect(shown(await page("/"))).toEqual([]);
+      await send(db, { pullRequests: [implementsV1()] });
+      await approveV2();
+      expect(shown(await page("/"))[0]![0]![0]).toBe(`Merged v1, Outdated: pull request for ${id} on GitHub`);
+    });
+  });
+});

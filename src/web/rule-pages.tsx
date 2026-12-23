@@ -1,5 +1,6 @@
 import type { Child } from "hono/jsx";
 import { untakenRange } from "../core/deltas";
+import { type MarkName, markNames } from "../core/marks";
 import { type Delta, delta, type HistoryEntry, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
@@ -112,8 +113,9 @@ function RuleIndex({ rules, filter, openId, reading }: { rules: Rule[]; filter: 
                 <h3>{area}</h3>
                 <ul>
                   {inArea.map((r) => (
-                    <li>
+                    <li class="item">
                       <Row rule={r} group={group} filter={filter} open={r.id === openId} />
+                      {group.id === "in-effect" && <MarksView rule={r} />}
                     </li>
                   ))}
                 </ul>
@@ -159,6 +161,31 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
   );
 }
 
+const markLabels: Record<MarkName, string> = { merged: "Merged", deployed: "Deployed", tested: "Tested" };
+const markProofs: Record<MarkName, string> = { merged: "pull request", deployed: "deployment", tested: "CI run" };
+
+// Whether the code has the Rule, production runs it and tests cover it, each with a link to the proof on GitHub.
+function MarksView({ rule }: { rule: Rule }) {
+  const shown = markNames.flatMap((name) => (rule.marks[name] ? [{ name, ...rule.marks[name] }] : []));
+  if (shown.length === 0) return null;
+  return (
+    <p class="marks">
+      {shown.map(({ name, version, url, outdated }) => (
+        <>
+          <a href={url} class={outdated ? "outdated" : undefined}>
+            <Icon name={outdated ? "outdated" : "done"} />
+            {markLabels[name]} v{version}
+            {outdated && ", Outdated"}
+            <span class="hidden-text">
+              : {markProofs[name]} for {rule.id} on GitHub
+            </span>
+          </a>{" "}
+        </>
+      ))}
+    </p>
+  );
+}
+
 function stateIcon({ place, pending, approved }: Rule): IconName {
   if (place !== "active") return place;
   if (!pending) return "in-effect";
@@ -201,6 +228,7 @@ function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntr
       <p class="meta">
         <span class="id">{rule.id}</span> <span>{rule.area}</span> <State rule={rule} />
       </p>
+      <MarksView rule={rule} />
       <h1 class="rule">
         <Text text={version.sentence} change={changes?.sentence} />
       </h1>

@@ -4,6 +4,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, moveRule, withdrawPending } from "../src/core/rules";
+import { saveStatusReport } from "../src/core/status-report";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
@@ -115,6 +116,30 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await changeRule(db, rule.id, { changeReason: "Because.", sentence: "A change nobody wants." });
     await withdrawPending(db, rule.id, { by: "Beto", reason: "Not wanted." });
     await expectAccessible(`/rules/${rule.id}`);
+  });
+
+  it("has no axe violations on the list and the Rule page with marks, current and Outdated", async () => {
+    const ids: string[] = [];
+    for (const sentence of ["Refunds take 5 days.", "Totals include tax."]) ids.push((await approvePending(db, (await createRule(db, { area: "Checkout", sentence })).id)).id);
+    await saveStatusReport(
+      db,
+      { repositoryId: 42, repository: "acme/shop", runId: 77 },
+      {
+        pullRequests: [{ number: 12, mergedAt: "2026-12-20T10:00:00Z", description: `Implements ${ids[0]} v1, ${ids[1]} v1` }],
+        deployment: { id: 501, pullRequests: [12] },
+        tests: ids.map((id) => ({ name: `${id} v1`, passed: true })),
+      },
+    );
+    await changeRule(db, ids[0]!, { changeReason: "Faster.", sentence: "Refunds take 2 days." });
+    await approvePending(db, ids[0]!);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      for (const path of ["/", `/rules/${ids[0]}`, `/rules/${ids[1]}`]) {
+        await expectAccessible(path);
+        await expectContrastInDark();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+    }
   });
 
   it("has no axe violations on the Rule page with questions, Deltas and moves, and on the error pages", async () => {

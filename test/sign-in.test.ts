@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
 import type { SignInConfig } from "../src/auth";
+import { createLocalJWKSet } from "jose";
 import pg from "pg";
 import { clientConfig } from "#test-env";
 import { createRule, getRule } from "../src/core/rules";
 import { createDb, type Db } from "../src/db/client";
 import { users } from "../src/db/schema";
-import worker, { type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
+import worker, { connectedRepositories, type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -19,6 +20,8 @@ const config: SignInConfig = {
   github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
   allowedGithubIds: new Set(),
 };
+
+const connected = { ids: new Set(["42"]), keys: createLocalJWKSet({ keys: [] }) };
 
 let db: Db;
 let close: () => Promise<void>;
@@ -53,7 +56,7 @@ function stubGitHub(realFetch: typeof fetch): typeof fetch {
 
 // Each request goes to a new app instance (ADR 0002, portability fitness function).
 function hosted(request: Request): Promise<Response> {
-  return Promise.resolve(createApp({ db, log: failOnLog, signIn: config }).fetch(request));
+  return Promise.resolve(createApp({ db, log: failOnLog, signIn: config, connected }).fetch(request));
 }
 
 // A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
@@ -164,7 +167,7 @@ async function tool(client: Client, name: string, args: Record<string, unknown>)
 describe("sign-in on the Workers entry", () => {
   it("refuses every route to a request without a session or token, except the sign-in routes (fitness function)", async () => {
     const { id } = await createRule(db, { area: "Rules", sentence: "Pending." });
-    const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config }).routes.map((r) => `${r.method} ${r.path}`))];
+    const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config, connected }).routes.map((r) => `${r.method} ${r.path}`))];
     // Every other route, including any added later, must refuse. A route that may answer anyone joins this list.
     const open = [
       "GET /sign-in",
@@ -183,7 +186,9 @@ describe("sign-in on the Workers entry", () => {
       for (const m of method === "ALL" ? ["GET", "POST"] : [method]) {
         const response = await hosted(new Request(origin + path.replace(":id", id).replaceAll("*", "anything"), { method: m, headers: { origin }, redirect: "manual" }));
         const refusal = { route: `${m} ${path}`, status: response.status, location: response.headers.get("location")?.split("?")[0], challenge: response.headers.get("www-authenticate") };
-        if (path === "/mcp") {
+        if (path === "/status-evidence") {
+          expect(refusal).toEqual({ ...refusal, status: 401, location: undefined });
+        } else if (path === "/mcp") {
           expect(refusal).toEqual({ ...refusal, status: 401, challenge: `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` });
         } else {
           expect(refusal).toEqual({ ...refusal, status: 303, location: "/sign-in", challenge: null });
@@ -194,7 +199,7 @@ describe("sign-in on the Workers entry", () => {
   });
 
   it("rate-limits every route anyone can call, and no other route", async () => {
-    const app = createApp({ db, log: failOnLog, signIn: config, limitOpenRoutes: async () => false });
+    const app = createApp({ db, log: failOnLog, signIn: config, connected, limitOpenRoutes: async () => false });
     const open = [
       ["GET", "/.well-known/oauth-protected-resource/mcp"],
       ["GET", "/.well-known/oauth-authorization-server/api/auth"],
@@ -203,6 +208,7 @@ describe("sign-in on the Workers entry", () => {
       ["POST", "/api/auth/oauth2/register"],
       ["POST", "/api/auth/oauth2/token"],
       ["POST", "/sign-in/github"],
+      ["POST", "/status-evidence"],
     ];
     for (const [method, path] of open) {
       const response = await app.fetch(new Request(origin + path!, { method, headers: { origin } }));
@@ -355,7 +361,7 @@ describe("sign-in on the Workers entry", () => {
     expect(logs.filter((event) => event === "web.request_failed")).toHaveLength(1);
   });
 
-  it("refuses a GitHub account off the allowlist with a clear page, and keeps no account for it, even when it now holds an allowed account's old login", async () => {
+  it("refuses a GitHub account off the allowlist with a clear page, and keeps no account for it, even when it now holds an allowed account's old login (RULE-003 v1)", async () => {
     for (const [login, id] of [["stranger", 2], ["Beto", 3]] as const) {
       githubLogin = login;
       githubId = id;
@@ -379,7 +385,7 @@ describe("sign-in on the Workers entry", () => {
     expect(await db.select({ login: users.githubLogin }).from(users)).toEqual([{ login: "Beto-renamed" }]);
   });
 
-  it("refuses an account taken off the allowlist after it signed in, on the web and through MCP", async () => {
+  it("refuses an account taken off the allowlist after it signed in, on the web and through MCP (RULE-003 v1)", async () => {
     const browser = await signedIn("Beto");
     const provider = new TestOAuthClient();
     const { page: consent, transport } = await startAuthorization(browser, provider);
@@ -412,6 +418,7 @@ describe("Workers entry configuration", () => {
     GITHUB_CLIENT_ID: "test-github-client-id",
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
     ALLOWED_GITHUB_IDS: " 1234, 5678 ,",
+    CONNECTED_REPOSITORY_IDS: "42, 43",
   };
 
   it("reads the allowlist of account ids and the URL without its trailing slash", () => {
@@ -421,6 +428,11 @@ describe("Workers entry configuration", () => {
       github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
       allowedGithubIds: new Set(["1234", "5678"]),
     });
+  });
+
+  it("connects the listed repositories, and none without the setting", () => {
+    expect(connectedRepositories(env).ids).toEqual(new Set(["42", "43"]));
+    expect(connectedRepositories({} as Env).ids).toEqual(new Set());
   });
 
   it("refuses a configuration that lacks a sign-in setting", () => {

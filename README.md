@@ -2,7 +2,7 @@
 
 Rulark stores your product's rules and shows, for each one, whether it is in a ticket, in the code, in production, and tested.
 
-Status: early. Agents write Rules through MCP, and a person approves them in the web app ([slice 1](docs/slices/slice-1.md)). Agents then list the approved changes nobody is building, called Deltas, and take one; people and agents question versions, and set drafts aside in an icebox or an archive ([slice 2](docs/slices/slice-2.md)). It runs locally for one person, or on Cloudflare Workers with GitHub sign-in.
+Status: early. Agents write Rules through MCP, and a person approves them in the web app ([slice 1](docs/slices/slice-1.md)). Agents then list the approved changes nobody is building, called Deltas, and take one; people and agents question versions, and set drafts aside in an icebox or an archive ([slice 2](docs/slices/slice-2.md)). Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of the connected repositories sends ([slice 3](docs/slices/slice-3.md)). It runs locally for one person, or on Cloudflare Workers with GitHub sign-in.
 
 ## Run it locally
 
@@ -38,7 +38,17 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
 | `BETTER_AUTH_SECRET` | secret | A random value of at least 32 characters, such as the output of `openssl rand -base64 32` |
 
-Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one of these is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in `wrangler.jsonc`).
+Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one of these is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in `wrangler.jsonc`).
+
+### Connecting a repository
+
+The marks Merged, Deployed and Tested come from the GitHub Actions of each connected repository ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. To connect a repository to a hosted Rulark:
+
+1. Add its numeric id to the `CONNECTED_REPOSITORY_IDS` variable in `wrangler.jsonc`, comma-separated, and deploy. `https://api.github.com/repos/<owner>/<name>` shows it as `id`. Without the variable, Rulark refuses all evidence.
+2. Copy [scripts/send-status.ts](scripts/send-status.ts) and the `send-status` job of [.github/workflows/ci.yml](.github/workflows/ci.yml) to the repository, with `RULARK_URL` set to that Rulark's `BETTER_AUTH_URL`. The job reads Vitest's JSON report.
+3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, and run the script after it. [record-deployment.yml](.github/workflows/record-deployment.yml) does both for Workers Builds.
+
+A mark needs a merged pull request with a line such as `Implements RULE-005 v1, RULE-006 v2` in its description, or one recorded over MCP with `record_pull_request`; for Tested, tests with `RULE-005 v1` in their names. The CI log lists the Implements lines Rulark cannot use.
 
 ### Deploying Rulark's own Rulark
 
@@ -64,7 +74,7 @@ npm run check   # lint, typecheck, tests on Node and inside the Workers runtime,
 
 The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.jsonc`).
 
-Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-2/issues](.scratch/slice-2/issues).
+Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-3/issues](.scratch/slice-3/issues).
 
 ## License
 

@@ -71,6 +71,24 @@ export async function takeDelta(db: Db, id: string, { version, by }: { version: 
   });
 }
 
+// The last pull request recorded for a taken Delta is the one that counts.
+export async function recordPullRequest(db: Db, id: string, input: { version: number; pullRequest: string }): Promise<Rule> {
+  const address = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*(?=$|[/?#])/i.exec(input.pullRequest.trim())?.[0];
+  if (!address) throw new InvalidRule(`${input.pullRequest} is not the address of a GitHub pull request, such as https://github.com/owner/name/pull/12.`);
+  return db.transaction(async (tx) => {
+    const { rule } = await load(tx, id, { lock: true });
+    if (!held(rule).some((t) => t.toVersion === input.version)) {
+      throw new InvalidRule(`Nobody holds a Delta of ${rule.id} up to v${input.version}. Take it with take_delta before you record its pull request.`);
+    }
+    await tx.update(deltaTakes).set({ pullRequest: address }).where(heldTake(rule, input.version));
+    return (await load(tx, rule.id)).rule;
+  });
+}
+
+function heldTake(rule: Rule, toVersion: number) {
+  return and(eq(deltaTakes.ruleId, parseRuleId(rule.id)), eq(deltaTakes.toVersion, toVersion), isNull(deltaTakes.releasedAt));
+}
+
 // Anyone may release a Delta, whoever took it. The latest one goes first: an earlier one alone would leave a gap
 // that the Delta up to the latest approved version cannot cover.
 export async function releaseDelta(db: Db, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
@@ -87,7 +105,7 @@ export async function releaseDelta(db: Db, id: string, input: { version: number;
     await tx
       .update(deltaTakes)
       .set({ releasedAt: sql`now()`, releasedBy: input.by, releaseReason: reason })
-      .where(and(eq(deltaTakes.ruleId, parseRuleId(rule.id)), eq(deltaTakes.toVersion, input.version), isNull(deltaTakes.releasedAt)));
+      .where(heldTake(rule, input.version));
     return (await load(tx, rule.id)).rule;
   });
 }

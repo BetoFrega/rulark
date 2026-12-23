@@ -62,17 +62,25 @@ summary::-webkit-details-marker { display: none; }
 .group > h3 { font: 400 13px/1.4 var(--sans); color: var(--soft); padding: 8px 20px 2px; }
 .group > p, .index > p.soft { font-size: 14px; color: var(--soft); padding: 2px 20px 4px; }
 .group ul { list-style: none; padding: 0; }
-.row { display: block; margin: 0 8px; border-radius: 6px; padding: 8px 12px; position: relative; color: var(--ink); text-decoration: none; }
-.row:hover, .row[aria-current] { background: var(--selected); }
+.item { margin: 0 8px; border-radius: 6px; position: relative; }
+.item:has(> .row:hover), .item:has(> [aria-current]) { background: var(--selected); }
+.row { display: block; padding: 8px 12px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+.item .marks { padding: 0 12px 6px; margin-top: -4px; }
 .row .state { display: flex; gap: 8px; align-items: center; color: var(--soft); font-size: 13px; }
 .row .questions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .row .sentence { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.45; margin-top: 2px; }
 .row .moved { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; }
 .waiting .icon.state-icon { color: var(--link); }
 /* The edge markers of the brand symbol: they bracket the Rule that is open. */
-.row[aria-current]::before, .row[aria-current]::after { content: ""; position: absolute; top: 6px; bottom: 6px; width: 6px; border: 2px solid var(--accent); }
-.row[aria-current]::before { left: 0; border-right: 0; }
-.row[aria-current]::after { right: 0; border-left: 0; }
+.item:has(> [aria-current])::before, .item:has(> [aria-current])::after { content: ""; position: absolute; top: 6px; bottom: 6px; width: 6px; border: 2px solid var(--accent); }
+.item:has(> [aria-current])::before { left: 0; border-right: 0; }
+.item:has(> [aria-current])::after { right: 0; border-left: 0; }
+
+.marks { display: flex; flex-wrap: wrap; gap: 0 14px; font-size: 13px; }
+.marks a { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; color: var(--ink); text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: 3px; }
+.marks a:hover { text-decoration-color: currentColor; }
+.marks a.outdated { color: var(--soft); }
+.meta + .marks { margin-top: 8px; font-size: 14px; }
 
 .pane { display: flex; flex-direction: column; min-height: 0; }
 .read:focus-visible { outline-offset: -2px; }
@@ -155,8 +163,8 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   /* One thing at a time: the list, or the Rule the person opened. */
   .split.listing .pane, .split.reading .index { display: none; }
   .index { overflow: visible; border: 0; }
-  .listing .row[aria-current] { background: none; }
-  .listing .row[aria-current]::before, .listing .row[aria-current]::after { content: none; }
+  .listing .item:has(> [aria-current]) { background: none; }
+  .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }
   .back { display: inline-flex; margin-bottom: 14px; }
   .read { overflow: visible; padding: 16px 16px 28px; }
   .bar { position: sticky; bottom: 0; padding: 10px 16px; }

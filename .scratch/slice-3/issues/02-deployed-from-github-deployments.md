@@ -6,8 +6,8 @@ A workflow records a GitHub deployment to `production` when the `Workers Builds:
 The `check_run` event runs the workflow on the latest commit of `main`, so the deployment uses the commit of the check run itself.
 
 ## Expected output and done criteria
-- [ ] The examples of RULE-022 hold, and those of RULE-024 and RULE-025 for Deployed.
-- [ ] A check run that failed, or that belongs to another branch, records no deployment.
+- [x] The examples of RULE-022 hold, and those of RULE-024 and RULE-025 for Deployed.
+- [x] A check run that failed, or that belongs to another branch, records no deployment.
 - [ ] RULE-001 to RULE-019 show Deployed on https://rulark.frega.workers.dev after the first recorded deployment.
 
 ## Validation
@@ -20,4 +20,4 @@ Core, web and MCP tests. After the merge, compare the deployment on GitHub with 
 01. RULE-022 approved.
 
 ## Readiness
-Blocked by 01. Also waits on Beto Frega to approve RULE-022.
+Built; the criteria about https://rulark.frega.workers.dev wait for the merge.

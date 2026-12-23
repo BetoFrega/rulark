@@ -1,6 +1,6 @@
 # Slice 3: Each Rule shows whether it is merged, deployed and tested
 
-Status: proposed, waiting for Beto Frega to approve RULE-020 to RULE-027 · Architecture: [ADR 0004](../adr/0004-status-evidence-from-ci.md)
+Status: accepted, in progress (2026-12-23) · Decided by: Beto Frega, who approved RULE-020 to RULE-027 · Architecture: [ADR 0004](../adr/0004-status-evidence-from-ci.md)
 
 ## Usable result
 The PO opens the Rule list and sees, for each of Rulark's own Rules, whether it is in the code, in production and tested, each with a link to the proof. After approving a change, the PO sees which version the product still runs.
@@ -26,6 +26,9 @@ The Rules do not cover these cases. Each is easy to change.
 
 - The connected repositories are set in the Worker's configuration, not in the web app. Until Rules are separated by product, a connected repository can send evidence for any Rule. This slice connects only Rulark's own.
 - When several pull requests implement the same version, the first one merged makes it Merged.
+- A merged pull request that is reverted later keeps its versions Merged. To take the mark away, remove its Implements line.
+- An Implements line inside a code block or an HTML comment does not count, so a template or a sample does not mark a Rule.
+- When the CI stops before the tests, no Rule is Tested until the next run on `main` finishes them.
 - An Implements line that names an unknown Rule or version changes nothing, and the CI log lists it.
 
 ## Exposure

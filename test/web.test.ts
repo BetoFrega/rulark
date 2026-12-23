@@ -355,7 +355,7 @@ describe("web app", () => {
     expect(await stale.text()).toContain(`${id} is archived. Unarchive it first.`);
   });
 
-  it("shows who took and released a Delta, and never the status Ticketed (RULE-006, RULE-008, RULE-011)", async () => {
+  it("shows who took and released a Delta, and never the status Ticketed (RULE-006 v1, RULE-008 v1, RULE-011 v1)", async () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Refunds." })).id as string;
     await approve(id);
