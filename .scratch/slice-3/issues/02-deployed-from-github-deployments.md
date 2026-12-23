@@ -1,0 +1,23 @@
+# 02: The Rule list shows which Rules are in production
+
+## Action and scope
+A workflow records a GitHub deployment to `production` when the `Workers Builds: rulark` check run on `main` succeeds, and sends Rulark the latest successful production deployment with the merged pull requests it contains. Rulark shows Deployed with the version and a link to the deployment.
+
+The `check_run` event runs the workflow on the latest commit of `main`, so the deployment uses the commit of the check run itself.
+
+## Expected output and done criteria
+- [ ] The examples of RULE-022 hold, and those of RULE-024 and RULE-025 for Deployed.
+- [ ] A check run that failed, or that belongs to another branch, records no deployment.
+- [ ] RULE-001 to RULE-019 show Deployed on https://rulark.frega.workers.dev after the first recorded deployment.
+
+## Validation
+Core, web and MCP tests. After the merge, compare the deployment on GitHub with the commit of the check run and read the marks back.
+
+## References
+[Slice 3](../../../docs/slices/slice-3.md), [ADR 0004](../../../docs/adr/0004-status-evidence-from-ci.md).
+
+## Prerequisites
+01. RULE-022 approved.
+
+## Readiness
+Blocked by 01. Also waits on Beto Frega to approve RULE-022.
