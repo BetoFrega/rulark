@@ -26,6 +26,7 @@ const versionShape = z.object({
   sentence: z.string(),
   examples: z.array(z.string()),
   reason: z.string().nullable(),
+  createdAt: z.string().describe("When this version was first proposed."),
   approvedAt: z.string().nullable(),
   approvedBy: z.string().nullable(),
   changeReason: z.string().nullable().describe("Why this version changes the approved one before it."),

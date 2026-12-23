@@ -1,10 +1,12 @@
-import { Hono, type MiddlewareHandler } from "hono";
+import { Hono, type HonoRequest, type MiddlewareHandler } from "hono";
 import { csrf } from "hono/csrf";
 import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import type { Log } from "../log";
-import { ConsentPage, MessagePage, NotAllowedPage, SignInPage } from "./pages";
+import { MessagePage } from "./layout";
+import { readFilter, withQuery } from "./rule-index";
 import { errorPage, type WebEnv } from "./routes";
+import { ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
 // Pages anyone may open: they start GitHub sign-in (ADR 0003).
 export function createSignInApp(auth: Auth, log: Log): Hono {
@@ -14,17 +16,27 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
 
   app.get("/sign-in", (c) => {
     const error = c.req.query("error");
-    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage />, 403);
-    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} failed={error !== undefined} />);
+    const next = returnPath(c.req.query("next"));
+    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} />, 403);
+    const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : undefined;
+    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
   });
 
   app.post("/sign-in/github", async (c) => {
     const form = await c.req.parseBody();
     const oauthQuery = typeof form.oauth_query === "string" ? form.oauth_query : undefined;
+    const next = returnPath(form.next);
     return redirectFromJson(() =>
       auth.api.signInSocial({
-        // oauth_query is read by the mcp plugin's hook, which the endpoint's body type does not list.
-        body: { provider: "github", callbackURL: "/", errorCallbackURL: "/sign-in", ...({ oauth_query: oauthQuery } as object) },
+        body: {
+          provider: "github",
+          callbackURL: next,
+          errorCallbackURL: signInPath({ next }),
+          // GitHub otherwise signs in again as the account that was just refused.
+          ...(form.account === "choose" && { additionalParams: { prompt: "select_account" } }),
+          // Read by the mcp plugin's hook, which the endpoint's body type does not list.
+          ...({ oauth_query: oauthQuery } as object),
+        },
         headers: c.req.raw.headers,
         asResponse: true,
       }),
@@ -34,8 +46,8 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
   return app;
 }
 
-// The consent page an MCP client's authorization request lands on, once the person is signed in.
-export function createConsentApp(auth: Auth, log: Log): Hono<WebEnv> {
+// The pages about the person's own sign-in: the consent an MCP client's authorization request lands on, and signing out.
+export function createSignedInApp(auth: Auth, log: Log): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -67,6 +79,11 @@ export function createConsentApp(auth: Auth, log: Log): Hono<WebEnv> {
     );
   });
 
+  app.post("/sign-out", async (c) => {
+    const response = await auth.api.signOut({ headers: c.req.raw.headers, asResponse: true });
+    return redirect("/sign-in", response);
+  });
+
   return app;
 }
 
@@ -74,12 +91,32 @@ export function createConsentApp(auth: Auth, log: Log): Hono<WebEnv> {
 export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
-    if (!session) return c.redirect("/sign-in", 303);
+    if (!session) return c.redirect(await pathToSignIn(c.req), 303);
     const login = allowedLogin(config, session.user);
-    if (!login) return c.html(<NotAllowedPage />, 403);
+    if (!login) return c.html(<NotAllowedPage next="/" />, 403);
     c.set("login", login);
     await next();
   };
+}
+
+// Signing in brings the person back to the page they asked for, or to the Rule whose form they sent.
+async function pathToSignIn(req: HonoRequest): Promise<string> {
+  if (req.method === "GET") return signInPath({ next: returnPath(req.path + new URL(req.url).search) });
+  const sentFrom = /^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
+  if (!sentFrom) return "/sign-in";
+  return signInPath({ next: returnPath(withQuery(sentFrom, readFilter(await req.parseBody()))), unsaved: true });
+}
+
+function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): string {
+  const query = new URLSearchParams({ ...(next !== "/" && { next }), ...(unsaved && { unsaved: "true" }) }).toString();
+  return query ? `/sign-in?${query}` : "/sign-in";
+}
+
+// Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
+// filter: sign-in must not send the person to another site.
+function returnPath(next: unknown): string {
+  const [, path, query] = (typeof next === "string" && /^(\/|\/rules\/RULE-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  return path ? withQuery(path, readFilter(Object.fromEntries(new URLSearchParams(query)))) : "/";
 }
 
 // The signed authorization request Better Auth adds to the sign-in and consent URLs, read as its client plugin
@@ -103,7 +140,12 @@ async function redirectFromJson(call: () => Promise<Response>): Promise<Response
   }
   if (!response.ok) return notContinued(response.status);
   const { url } = (await response.json()) as { url: string };
-  const headers = new Headers({ location: url });
+  return redirect(url, response);
+}
+
+// Keeps the cookies Better Auth set or cleared.
+function redirect(location: string, response: Response): Response {
+  const headers = new Headers({ location });
   for (const cookie of response.headers.getSetCookie()) headers.append("set-cookie", cookie);
   return new Response(null, { status: 303, headers });
 }

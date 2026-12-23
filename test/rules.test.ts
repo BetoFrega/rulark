@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import { approveRule, changeRule, createRule, delta, getRule, getRuleWithHistory, InvalidRule, listAreas, listRules, NothingToApprove, PendingChanged, RuleNotFound, withdrawPending } from "../src/core/rules";
+import { approveRule, changeRule, createRule, delta, getRule, historyOf, InvalidRule, listAreas, listRules, load, NothingToApprove, PendingChanged, RuleNotFound, withdrawPending } from "../src/core/rules";
 import { createDb } from "../src/db/client";
 import { clientConfig } from "#test-env";
 import type { Db } from "../src/db/client";
@@ -321,7 +321,7 @@ describe("changing a rule", () => {
     await changeRule(db, rule.id, { changeReason: "Because.", sentence: "New wording.", examples: ["Given X, when Y, then Z."] });
     await approvePending(db, rule.id, "Beto");
 
-    const { history } = await getRuleWithHistory(db, rule.id);
+    const history = historyOf(await load(db, rule.id));
 
     expect(history.map((h) => [h.version.number, h.comparedWith])).toEqual([[2, 1], [1, null]]);
     expect(history[0]!.delta).toEqual({
@@ -355,7 +355,7 @@ describe("withdrawing a pending change", () => {
     await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Wanted change." });
     await approvePending(db, rule.id);
 
-    const { history } = await getRuleWithHistory(db, rule.id);
+    const history = historyOf(await load(db, rule.id));
 
     expect(history.map((h) => [h.version.number, h.version.withdrawnAt !== null, h.comparedWith])).toEqual([
       [3, false, 1],

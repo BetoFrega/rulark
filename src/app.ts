@@ -5,8 +5,9 @@ import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfi
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
+import { fontResponse } from "./web/font-response";
 import { createWebApp, errorPage, LOCAL_LOGIN, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
-import { createConsentApp, createSignInApp, requireSignIn } from "./web/sign-in";
+import { createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
 // the authorization server, register and get a token. Rulark's own pages call the others in-process.
@@ -62,15 +63,16 @@ export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: L
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
     app.route("/", createSignInApp(auth, log));
     app.use(requireSignIn(auth, signIn));
-    app.route("/", createConsentApp(auth, log));
+    app.route("/", createSignedInApp(auth, log));
   } else {
+    app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_LOGIN));
     app.use(async (c, next) => {
       c.set("login", LOCAL_LOGIN);
       await next();
     });
   }
-  app.route("/", createWebApp({ db, log }));
+  app.route("/", createWebApp({ db, log, canSignOut: signIn !== undefined }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

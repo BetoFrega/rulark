@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { answerQuestion, approveRule, askQuestion, changeRule, createRule, getRule, getRuleWithHistory, listRules, moveRule, type Rule, withdrawPending } from "../src/core/rules";
+import { answerQuestion, approveRule, askQuestion, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, type Rule, withdrawPending } from "../src/core/rules";
 import type { Db } from "../src/db/client";
 import { listUntakenDeltas } from "../src/core/deltas";
 import { approvePending, withTestDb } from "./db";
@@ -46,7 +46,9 @@ describe("withdrawing (RULE-002)", () => {
     await expect(withdrawPending(db, id, { by, reason: " " })).rejects.toThrow("reason must not be blank");
 
     await withdrawPending(db, id, { by, reason: "We will not limit refunds this quarter" });
-    const { rule, history } = await getRuleWithHistory(db, id);
+    const record = await load(db, id);
+    const { rule } = record;
+    const history = historyOf(record);
     expect(rule).toMatchObject({ pending: null, approved: { number: 1 } });
     expect(history[0]!.version).toMatchObject({ number: 2, withdrawnBy: by, withdrawnReason: "We will not limit refunds this quarter" });
   });
@@ -93,7 +95,9 @@ describe("questions on a version", () => {
     await askQuestion(db, id, { version: 1, by, reason: "What about gift cards?" });
     await changeRule(db, id, { sentence: "New.", changeReason: "Because." });
     await approvePending(db, id);
-    const { rule, history } = await getRuleWithHistory(db, id);
+    const record = await load(db, id);
+    const { rule } = record;
+    const history = historyOf(record);
     expect(rule.approved).toMatchObject({ number: 2, questions: [] });
     expect(history[1]!.version).toMatchObject({ number: 1, questions: [{ reason: "What about gift cards?" }] });
   });
@@ -105,7 +109,7 @@ describe("questions on a version", () => {
 
     const changed = await changeRule(db, id, { sentence: "Refunds, partial ones included, take 2 days.", changeReason: "Answer: partial refunds included" });
     expect(changed).toMatchObject({ approved: { number: 1 }, pending: { number: 3, questions: [] } });
-    const { history } = await getRuleWithHistory(db, id);
+    const history = historyOf(await load(db, id));
     expect(history.map((h) => [h.version.number, h.version.replacedAt !== null])).toEqual([
       [2, true],
       [1, false],
