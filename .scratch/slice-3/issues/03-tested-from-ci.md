@@ -7,7 +7,7 @@ The CI on `main` sends Rulark the result of every test that names a Rule and a v
 - [x] The examples of RULE-023 hold, and those of RULE-024 and RULE-025 for Tested.
 - [x] A CI run on `main` with failed tests still sends its results.
 - [x] The suite runs on Node and inside the Workers runtime; a named test that fails in either one counts as failed.
-- [ ] Every one of RULE-001 to RULE-019 is named, with its version, by at least one test that checks it, and shows Tested on https://rulark.frega.workers.dev.
+- [x] Every one of RULE-001 to RULE-019 is named, with its version, by at least one test that checks it, and shows Tested on https://rulark.frega.workers.dev.
 
 ## Validation
 Core, web and MCP tests. After the merge, compare the marks with the CI run on `main`.
@@ -19,4 +19,4 @@ Core, web and MCP tests. After the merge, compare the marks with the CI run on `
 01. RULE-023 approved.
 
 ## Readiness
-Built; the criteria about https://rulark.frega.workers.dev wait for the merge.
+Done. The marks of RULE-001 to RULE-027 read back on https://rulark.frega.workers.dev on 2026-12-23, after pull request 30.

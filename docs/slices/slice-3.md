@@ -1,6 +1,6 @@
 # Slice 3: Each Rule shows whether it is merged, deployed and tested
 
-Status: accepted, in progress (2026-12-23) · Decided by: Beto Frega, who approved RULE-020 to RULE-027 · Architecture: [ADR 0004](../adr/0004-status-evidence-from-ci.md)
+Status: accepted (2026-12-23) · Decided by: Beto Frega, who approved RULE-020 to RULE-027 · Architecture: [ADR 0004](../adr/0004-status-evidence-from-ci.md)
 
 ## Usable result
 The PO opens the Rule list and sees, for each of Rulark's own Rules, whether it is in the code, in production and tested, each with a link to the proof. After approving a change, the PO sees which version the product still runs.

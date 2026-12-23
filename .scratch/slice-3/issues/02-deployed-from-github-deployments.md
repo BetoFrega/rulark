@@ -8,7 +8,7 @@ The workflow runs on the push to `main` and waits for the check run. GitHub does
 ## Expected output and done criteria
 - [x] The examples of RULE-022 hold, and those of RULE-024 and RULE-025 for Deployed.
 - [x] A check run that failed, or that belongs to another branch, records no deployment.
-- [ ] RULE-001 to RULE-019 show Deployed on https://rulark.frega.workers.dev after the first recorded deployment.
+- [x] RULE-001 to RULE-019 show Deployed on https://rulark.frega.workers.dev after the first recorded deployment.
 
 ## Validation
 Core, web and MCP tests. After the merge, compare the deployment on GitHub with the commit of the check run and read the marks back.
@@ -20,4 +20,4 @@ Core, web and MCP tests. After the merge, compare the deployment on GitHub with 
 01. RULE-022 approved.
 
 ## Readiness
-Built; the criteria about https://rulark.frega.workers.dev wait for the merge.
+Done. The marks of RULE-001 to RULE-027 read back on https://rulark.frega.workers.dev on 2026-12-23, after pull request 30.
