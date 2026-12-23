@@ -2,7 +2,8 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { changeRule, createRule, getRule, withdrawPending } from "../src/core/rules";
+import { releaseDelta, takeDelta } from "../src/core/deltas";
+import { answerQuestion, askQuestion, changeRule, createRule, getRule, moveRule, withdrawPending } from "../src/core/rules";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/pages";
@@ -57,7 +58,12 @@ describe("web app accessibility", () => {
     await createRule(db, { area: "Checkout flow", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px" });
     const change = await createRule(db, { area: "Rules", sentence: "Before.", examples: ["Given X, when Y, then Z."], reason: "Why." });
     await approvePending(db, change.id);
-    await changeRule(db, change.id, { sentence: "After." });
+    await changeRule(db, change.id, { changeReason: "Because.", sentence: "After." });
+    await askQuestion(db, change.id, { version: 1, by: "Beto", reason: "Why this?" });
+    await askQuestion(db, change.id, { version: 2, by: "Beto", reason: "Why this?" });
+    const aside = { by: "Beto", reason: "Not now." };
+    await moveRule(db, (await createRule(db, { area: "Rules", sentence: "Later." })).id, "put_in_icebox", aside);
+    await moveRule(db, (await createRule(db, { area: "Rules", sentence: "Never." })).id, "archive", aside);
     await expectAccessible("/");
     await page.locator("details").evaluateAll((all) => all.forEach((d) => d.setAttribute("open", "")));
     await expectNoViolations();
@@ -74,16 +80,35 @@ describe("web app accessibility", () => {
     await approvePending(db, rule.id, "Beto");
     await expectAccessible(`/rules/${rule.id}?result=approved`);
     await expectAccessible(`/rules/${rule.id}?result=nothing-to-approve`);
-    await changeRule(db, rule.id, { sentence: "Only a person approves a Rule, in the web app.", examples: ["Given X, when Y, then Z."], reason: null });
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Only a person approves a Rule, in the web app.", examples: ["Given X, when Y, then Z."], reason: null });
     await expectAccessible(`/rules/${rule.id}`);
     await expectAccessible(`/rules/${rule.id}?result=pending-changed`);
-    await changeRule(db, rule.id, { examples: ["Given Z, when Y, then X.", "Given X, when Y, then Z."] });
+    await changeRule(db, rule.id, { changeReason: "Because.", examples: ["Given Z, when Y, then X.", "Given X, when Y, then Z."] });
     await expectAccessible(`/rules/${rule.id}`);
     await approvePending(db, rule.id, "Beto");
     await expectAccessible(`/rules/${rule.id}?result=approved`);
-    await changeRule(db, rule.id, { sentence: "A change nobody wants." });
-    await withdrawPending(db, rule.id);
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "A change nobody wants." });
+    await withdrawPending(db, rule.id, { by: "Beto", reason: "Not wanted." });
     await expectAccessible(`/rules/${rule.id}`);
+  });
+
+  it("has no axe violations on the Rule page with questions, Deltas and moves, and on the error pages", async () => {
+    const by = "Beto";
+    const rule = await createRule(db, { area: "Rules", sentence: "Draft." });
+    await moveRule(db, rule.id, "archive", { by, reason: "Not wanted." });
+    await expectAccessible(`/rules/${rule.id}?result=archive`);
+    await moveRule(db, rule.id, "unarchive", { by, reason: "Wanted." });
+    await approvePending(db, rule.id);
+    await takeDelta(db, rule.id, { version: 1, by });
+    await releaseDelta(db, rule.id, { version: 1, by, reason: "Later." });
+    const asked = await askQuestion(db, rule.id, { version: 1, by, reason: "Really?" });
+    await answerQuestion(db, rule.id, { question: asked.approved!.questions[0]!.id, by, answer: "Yes." });
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Better." });
+    await askQuestion(db, rule.id, { version: 2, by, reason: "Sure?" });
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Best." });
+    await expectAccessible(`/rules/${rule.id}`);
+    await page.locator("details").evaluateAll((all) => all.forEach((d) => d.setAttribute("open", "")));
+    await expectNoViolations();
     await expectAccessible("/rules/RULE-999");
     await expectAccessible("/nope");
   });
@@ -149,6 +174,38 @@ describe("web app accessibility", () => {
     await approve(ids[3]!).evaluate((b) => b.getAnimations().forEach((a) => a.finish()));
     await clickNext();
     await page.waitForURL(`**/?result=approved&rule=${ids[3]}`);
+  });
+
+  it("ignores the second click of a double click on Save, where Approve now is, on the Rule page", async () => {
+    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/rules/${rule.id}`);
+    await page.locator("summary", { hasText: "Ask about v1" }).click();
+    await page.getByLabel("Your question").fill("When?");
+    await page.getByRole("button", { name: "Save: Ask" }).click();
+    await page.waitForURL(`**/rules/${rule.id}?result=question`);
+    const approve = page.getByRole("button", { name: `Approve ${rule.id} v1` });
+    await approve.evaluate((b) => b.getAnimations().forEach((a) => { a.currentTime = 0; a.pause(); }));
+    const box = (await approve.boundingBox())!;
+    await page.mouse.click(box.x + 10, box.y + 10);
+    expect((await getRule(db, rule.id)).status).toBe("pending");
+    await approve.evaluate((b) => b.getAnimations().forEach((a) => a.finish()));
+    await approve.click();
+    await page.waitForURL(`**/rules/${rule.id}?result=approved`);
+  });
+
+  it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
+    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(base);
+    await page.locator("summary", { hasText: "Archive" }).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("Not wanted.");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.waitForURL(`**/?result=archive&rule=${rule.id}`);
+    const status = page.getByRole("status");
+    expect(await status.textContent()).toContain(`${rule.id} is archived.`);
+    expect(await status.evaluate((el) => el === document.activeElement)).toBe(true);
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {

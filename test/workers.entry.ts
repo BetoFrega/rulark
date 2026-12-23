@@ -2,6 +2,8 @@
 // module setup are paid once instead of once per test file (ADR 0002, section 6).
 // Add each new *.test.ts file here; test/workers-entry.node-test.ts fails if one is missing.
 import "./rules.test";
+import "./questions-and-places.test";
+import "./deltas.test";
 import "./mcp.test";
 import "./web.test";
 import "./sign-in.test";

@@ -78,7 +78,7 @@ describe("creating a rule twice", () => {
   it("compares with the pending sentence too", async () => {
     const first = await createRule(db, { area: "Rules", sentence: "Old." });
     await approvePending(db, first.id);
-    await changeRule(db, first.id, { sentence: "New." });
+    await changeRule(db, first.id, { changeReason: "Because.", sentence: "New." });
     await expect(createRule(db, { area: "Rules", sentence: "New." })).rejects.toThrow(`${first.id} in Area Rules already has this sentence`);
     await expect(createRule(db, { area: "Rules", sentence: "Old." })).rejects.toThrow(`${first.id} in Area Rules already has this sentence`);
 
@@ -91,7 +91,7 @@ describe("creating a rule twice", () => {
     await approvePending(db, first.id);
     const second = await createRule(db, { area: "Rules", sentence: "Second v1." });
     await approvePending(db, second.id);
-    await changeRule(db, second.id, { sentence: "Second v2." });
+    await changeRule(db, second.id, { changeReason: "Because.", sentence: "Second v2." });
     await approvePending(db, second.id);
 
     await expect(createRule(db, { area: "Rules", sentence: "First." })).rejects.toThrow(`${first.id} in Area Rules already has this sentence`);
@@ -100,8 +100,8 @@ describe("creating a rule twice", () => {
   it("refuses a change that would give a Rule another Rule's sentence in the same Area", async () => {
     const first = await createRule(db, { area: "Rules", sentence: "Taken." });
     const second = await createRule(db, { area: "Rules", sentence: "Free." });
-    await expect(changeRule(db, second.id, { sentence: "Taken." })).rejects.toThrow(`${first.id} in Area Rules already has this sentence`);
-    await expect(changeRule(db, first.id, { examples: ["Given X, when Y, then Z."] })).resolves.toMatchObject({ id: first.id });
+    await expect(changeRule(db, second.id, { changeReason: "Because.", sentence: "Taken." })).rejects.toThrow(`${first.id} in Area Rules already has this sentence`);
+    await expect(changeRule(db, first.id, { changeReason: "Because.", examples: ["Given X, when Y, then Z."] })).resolves.toMatchObject({ id: first.id });
   });
 
   describe("at the same moment", () => {
@@ -169,7 +169,7 @@ describe("reading rules", () => {
     expect(all.map((r) => r.sentence)).toEqual(["Totals include tax.", "Ids are never reused."]);
     const checkout = await listRules(db, { area: "Checkout" });
     expect(checkout).toEqual([
-      { id: all[0]!.id, area: "Checkout", sentence: "Totals include tax.", status: "pending" },
+      { id: all[0]!.id, area: "Checkout", sentence: "Totals include tax.", status: "pending", place: "active", lastMove: null },
     ]);
   });
 });
@@ -218,7 +218,7 @@ describe("changing a rule", () => {
   it("creates a pending version and keeps the approved one in effect", async () => {
     const rule = await approvedRule();
 
-    const changed = await changeRule(db, rule.id, { sentence: "Only a person approves a Rule, in the web app." });
+    const changed = await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Only a person approves a Rule, in the web app." });
 
     expect(changed.status).toBe("pending");
     expect(changed.approved).toEqual(rule.approved);
@@ -233,20 +233,20 @@ describe("changing a rule", () => {
 
   it("keeps omitted fields, clears examples with an empty list and the reason with null", async () => {
     const rule = await approvedRule();
-    const changed = await changeRule(db, rule.id, { examples: [], reason: null });
+    const changed = await changeRule(db, rule.id, { changeReason: "Because.", examples: [], reason: null });
     expect(changed.pending).toMatchObject({ sentence: "Only a person approves a Rule.", examples: [], reason: null });
   });
 
   it("refuses a blank reason, so clearing it takes null", async () => {
     const rule = await approvedRule();
-    await expect(changeRule(db, rule.id, { reason: " " })).rejects.toThrow("reason must not be blank; pass null to remove it");
+    await expect(changeRule(db, rule.id, { changeReason: "Because.", reason: " " })).rejects.toThrow("reason must not be blank; pass null to remove it");
     await expect(createRule(db, { area: "A", sentence: "S.", reason: "" })).rejects.toThrow("reason must not be blank");
   });
 
   it("replaces the pending version instead of queueing another", async () => {
     const rule = await approvedRule();
-    await changeRule(db, rule.id, { sentence: "First change." });
-    const second = await changeRule(db, rule.id, { sentence: "Second change." });
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "First change." });
+    const second = await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Second change." });
     expect(second.pending).toMatchObject({ number: 2, sentence: "Second change." });
     expect((await approvePending(db, rule.id, "Beto")).approved).toMatchObject({ number: 2, sentence: "Second change." });
   });
@@ -259,27 +259,27 @@ describe("changing a rule", () => {
   it("accepts reordered examples as a change", async () => {
     const rule = await createRule(db, { area: "A", sentence: "S.", examples: ["a", "b"] });
     await approvePending(db, rule.id);
-    expect((await changeRule(db, rule.id, { examples: ["b", "a"] })).pending).toMatchObject({ number: 2, examples: ["b", "a"] });
+    expect((await changeRule(db, rule.id, { changeReason: "Because.", examples: ["b", "a"] })).pending).toMatchObject({ number: 2, examples: ["b", "a"] });
   });
 
   it("says the pending version stays when a change matches the approved one", async () => {
     const rule = await approvedRule();
-    await changeRule(db, rule.id, { sentence: "Other." });
-    await expect(changeRule(db, rule.id, { sentence: "Only a person approves a Rule." })).rejects.toThrow(
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Other." });
+    await expect(changeRule(db, rule.id, { changeReason: "Because.", sentence: "Only a person approves a Rule." })).rejects.toThrow(
       `The pending v2 stays until a person approves it in the Rulark web app`,
     );
   });
 
   it("lists the approved sentence for a Rule with a pending change", async () => {
     const rule = await approvedRule();
-    await changeRule(db, rule.id, { sentence: "Not yet in effect." });
-    expect(await listRules(db)).toEqual([{ id: rule.id, area: "Rules", sentence: "Only a person approves a Rule.", status: "pending" }]);
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Not yet in effect." });
+    expect(await listRules(db)).toEqual([{ id: rule.id, area: "Rules", sentence: "Only a person approves a Rule.", status: "pending", place: "active", lastMove: null }]);
   });
 
   it("refuses to approve a pending version that changed after it was reviewed", async () => {
     const rule = await approvedRule();
-    const reviewed = (await changeRule(db, rule.id, { sentence: "Reviewed." })).pending!;
-    await changeRule(db, rule.id, { sentence: "Replaced later." });
+    const reviewed = (await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Reviewed." })).pending!;
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Replaced later." });
 
     await expect(approveRule(db, rule.id, { by: "Beto", reviewed })).rejects.toBeInstanceOf(PendingChanged);
     expect((await getRule(db, rule.id)).pending).toMatchObject({ sentence: "Replaced later.", approvedAt: null });
@@ -287,14 +287,14 @@ describe("changing a rule", () => {
 
   it("runs a change and an approval of the same Rule one at a time", async () => {
     const rule = await approvedRule();
-    const reviewed = (await changeRule(db, rule.id, { sentence: "P1." })).pending!;
+    const reviewed = (await changeRule(db, rule.id, { changeReason: "Because.", sentence: "P1." })).pending!;
     const other = new pg.Client(clientConfig());
     await other.connect();
     try {
       // Whichever runs second sees the first one's result: either P1 is approved and P2 becomes a new
       // pending version, or P2 replaces P1 and the approval of P1 is refused. P2 is never lost.
       const [change, approval] = await Promise.allSettled([
-        changeRule(createDb(other), rule.id, { sentence: "P2." }),
+        changeRule(createDb(other), rule.id, { changeReason: "Because.", sentence: "P2." }),
         approveRule(db, rule.id, { by: "Beto", reviewed }),
       ]);
       expect(change.status).toBe("fulfilled");
@@ -309,16 +309,16 @@ describe("changing a rule", () => {
 
   it("rejects blank text, a change that matches the approved version, and unknown ids", async () => {
     const rule = await approvedRule();
-    await expect(changeRule(db, rule.id, { sentence: " " })).rejects.toBeInstanceOf(InvalidRule);
-    await expect(changeRule(db, rule.id, { examples: [""] })).rejects.toBeInstanceOf(InvalidRule);
-    await expect(changeRule(db, rule.id, {})).rejects.toThrow(`matches the approved version of ${rule.id}`);
+    await expect(changeRule(db, rule.id, { changeReason: "Because.", sentence: " " })).rejects.toBeInstanceOf(InvalidRule);
+    await expect(changeRule(db, rule.id, { changeReason: "Because.", examples: [""] })).rejects.toBeInstanceOf(InvalidRule);
+    await expect(changeRule(db, rule.id, { changeReason: "Because." })).rejects.toThrow(`matches the approved version of ${rule.id}`);
     await expect(changeRule(db, "RULE-999", { sentence: "X." })).rejects.toBeInstanceOf(RuleNotFound);
     expect(await getRule(db, rule.id)).toEqual(rule);
   });
 
   it("lists approved versions with the Delta from the one before", async () => {
     const rule = await approvedRule();
-    await changeRule(db, rule.id, { sentence: "New wording.", examples: ["Given X, when Y, then Z."] });
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "New wording.", examples: ["Given X, when Y, then Z."] });
     await approvePending(db, rule.id, "Beto");
 
     const { history } = await getRuleWithHistory(db, rule.id);
@@ -337,22 +337,22 @@ describe("withdrawing a pending change", () => {
   async function ruleWithPendingChange() {
     const rule = await createRule(db, { area: "Rules", sentence: "Approved wording.", reason: "Why." });
     await approvePending(db, rule.id);
-    return changeRule(db, rule.id, { sentence: "Change nobody wants." });
+    return changeRule(db, rule.id, { changeReason: "Because.", sentence: "Change nobody wants." });
   }
 
   it("leaves the approved version in effect with nothing pending", async () => {
     const rule = await ruleWithPendingChange();
 
-    const after = await withdrawPending(db, rule.id);
+    const after = await withdrawPending(db, rule.id, { by: "Beto", reason: "Not wanted." });
 
     expect(after).toMatchObject({ status: "approved", pending: null, approved: { number: 1, sentence: "Approved wording." } });
-    expect(await listRules(db)).toEqual([{ id: rule.id, area: "Rules", sentence: "Approved wording.", status: "approved" }]);
+    expect(await listRules(db)).toEqual([{ id: rule.id, area: "Rules", sentence: "Approved wording.", status: "approved", place: "active", lastMove: null }]);
   });
 
   it("keeps the withdrawn version in the history, compared with the approved version it would have replaced", async () => {
     const rule = await ruleWithPendingChange();
-    await withdrawPending(db, rule.id);
-    await changeRule(db, rule.id, { sentence: "Wanted change." });
+    await withdrawPending(db, rule.id, { by: "Beto", reason: "Not wanted." });
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Wanted change." });
     await approvePending(db, rule.id);
 
     const { history } = await getRuleWithHistory(db, rule.id);
@@ -368,9 +368,9 @@ describe("withdrawing a pending change", () => {
 
   it("lets a new change be replaced as usual, and frees the withdrawn sentence for other Rules", async () => {
     const rule = await ruleWithPendingChange();
-    await withdrawPending(db, rule.id);
-    await changeRule(db, rule.id, { sentence: "First new change." });
-    expect((await changeRule(db, rule.id, { sentence: "Second new change." })).pending).toMatchObject({ number: 3, sentence: "Second new change." });
+    await withdrawPending(db, rule.id, { by: "Beto", reason: "Not wanted." });
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "First new change." });
+    expect((await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Second new change." })).pending).toMatchObject({ number: 3, sentence: "Second new change." });
 
     const other = await createRule(db, { area: "Rules", sentence: "Change nobody wants." });
     expect(other.pending).toMatchObject({ sentence: "Change nobody wants." });
@@ -378,19 +378,19 @@ describe("withdrawing a pending change", () => {
 
   it("refuses when nothing is pending, on a Rule never approved, and on unknown ids", async () => {
     const rule = await ruleWithPendingChange();
-    await withdrawPending(db, rule.id);
-    await expect(withdrawPending(db, rule.id)).rejects.toThrow(`${rule.id} has no pending change to withdraw`);
+    await withdrawPending(db, rule.id, { by: "Beto", reason: "Not wanted." });
+    await expect(withdrawPending(db, rule.id, { by: "Beto", reason: "Again." })).rejects.toThrow(`${rule.id} has no pending change to withdraw`);
 
     const draft = await createRule(db, { area: "A", sentence: "Draft." });
-    await expect(withdrawPending(db, draft.id)).rejects.toThrow(`${draft.id} was never approved`);
+    await expect(withdrawPending(db, draft.id, { by: "Beto", reason: "Not wanted." })).rejects.toThrow(`${draft.id} was never approved`);
     expect(await getRule(db, draft.id)).toEqual(draft);
 
-    await expect(withdrawPending(db, "RULE-999")).rejects.toBeInstanceOf(RuleNotFound);
+    await expect(withdrawPending(db, "RULE-999", { by: "Beto", reason: "Not wanted." })).rejects.toBeInstanceOf(RuleNotFound);
   });
 
   it("the database refuses to change a withdrawn version (fitness function)", async () => {
     const rule = await ruleWithPendingChange();
-    await withdrawPending(db, rule.id);
+    await withdrawPending(db, rule.id, { by: "Beto", reason: "Not wanted." });
     await expect(db.execute(sql`update rule_versions set sentence = 'Changed.' where number = 2`)).rejects.toMatchObject({
       cause: expect.objectContaining({ message: expect.stringMatching(/cannot be changed/) }),
     });
@@ -402,7 +402,7 @@ describe("withdrawing a pending change", () => {
     await other.connect();
     try {
       const [withdrawal, approval] = await Promise.allSettled([
-        withdrawPending(createDb(other), rule.id),
+        withdrawPending(createDb(other), rule.id, { by: "Beto", reason: "Not wanted." }),
         approveRule(db, rule.id, { by: "Beto", reviewed: rule.pending! }),
       ]);
       expect([withdrawal.status, approval.status].sort()).toEqual(["fulfilled", "rejected"]);

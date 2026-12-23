@@ -30,6 +30,8 @@ Each verb and state names one thing across all Rules. When the person draws a di
 
 As soon as the person decides, update the pending Rule with `change_rule`, or create the new Rule. The Rule is the record of the decision: update its reason when the decision changes why the Rule exists. Confirm in one line with the link, then ask the next question.
 
+When the person leaves a doubt open, record it with `question_version`; when they settle one without a new wording, use `answer_question`. A draft they do not want now goes to the icebox (`put_in_icebox`), and one they do not want at all to the archive (`archive_rule`).
+
 ## Finish
 
 The session ends when every topic is decided or set aside by the person. List the Rules ready for approval, each linked, and the topics set aside.

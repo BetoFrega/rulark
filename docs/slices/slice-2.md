@@ -1,0 +1,33 @@
+# Slice 2: Deltas without a tracker
+
+Status: accepted · Decided by: Beto Frega, who approved [RULE-001 to RULE-019](https://rulark.frega.workers.dev/) on 2026-12-22 · Architecture: [ADR 0002](../adr/0002-architecture-slice-1.md), amendment of 2026-12-22
+
+## Usable result
+A coding agent asks Rulark which approved changes nobody is building, takes one, and the PO sees who took it. The PO and agents record doubts, answers and reasons on the Rules themselves, and set Rules aside without losing them.
+
+## Scope
+The approved Rules are the contract; read them in Rulark. This table says which ticket builds each one.
+
+| Ticket | Rules |
+| --- | --- |
+| [01](../../.scratch/slice-2/issues/01-reasons-and-logins.md): reasons and logins on withdrawals and changes | [001](https://rulark.frega.workers.dev/rules/RULE-001), [002](https://rulark.frega.workers.dev/rules/RULE-002), [012](https://rulark.frega.workers.dev/rules/RULE-012) |
+| [02](../../.scratch/slice-2/issues/02-questions-and-answers.md): questions and answers | [013](https://rulark.frega.workers.dev/rules/RULE-013), [014](https://rulark.frega.workers.dev/rules/RULE-014), [015](https://rulark.frega.workers.dev/rules/RULE-015) |
+| [03](../../.scratch/slice-2/issues/03-icebox-and-archive.md): icebox and archive | [016](https://rulark.frega.workers.dev/rules/RULE-016), [017](https://rulark.frega.workers.dev/rules/RULE-017), [018](https://rulark.frega.workers.dev/rules/RULE-018), [019](https://rulark.frega.workers.dev/rules/RULE-019) |
+| [04](../../.scratch/slice-2/issues/04-take-deltas.md): list, take and release Deltas | [005](https://rulark.frega.workers.dev/rules/RULE-005), [006](https://rulark.frega.workers.dev/rules/RULE-006), [007](https://rulark.frega.workers.dev/rules/RULE-007), [008](https://rulark.frega.workers.dev/rules/RULE-008), [009](https://rulark.frega.workers.dev/rules/RULE-009), [010](https://rulark.frega.workers.dev/rules/RULE-010), [011](https://rulark.frega.workers.dev/rules/RULE-011) |
+
+Slice 1 already delivers [RULE-003](https://rulark.frega.workers.dev/rules/RULE-003) and [RULE-004](https://rulark.frega.workers.dev/rules/RULE-004).
+
+Every action on a Rule works in the web Rule list, on the Rule page and through MCP. Two exceptions: approving is web only, one Rule at a time, and Deltas are listed, taken and released only through MCP.
+
+## Out of this slice
+Any tracker, and with it the status Ticketed; GitHub/CI and Merged, Deployed, Tested (slice 3); duplicating an old version; archiving an approved Rule; creating or editing Rules in the web app.
+
+## Assumptions
+The approved Rules do not cover these cases. Each is easy to change.
+
+- Releasing a Delta is refused while someone holds a later Delta of the same Rule, and the error names the later one. Otherwise the released part could not go back to the list as one Delta up to the latest approved version (RULE-005).
+- A question cannot be answered while its Rule is in the icebox or archived, as it cannot be asked there (RULE-018).
+- Changing a questioned pending version without altering its text is refused; answering the question is how the wording stays.
+
+## Exposure
+No flag. Merging to `main` updates Rulark's own Rulark. Its migration only adds columns and tables. Rules approved before this slice were never taken, so all of them appear among the Deltas nobody took, including those slice 1 already built.

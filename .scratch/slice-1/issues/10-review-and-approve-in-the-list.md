@@ -21,4 +21,4 @@ Decision: Beto, 2026-12-22 (list with every action; Approve first, the others wi
 03, 04.
 
 ## Readiness
-Ready.
+Done.

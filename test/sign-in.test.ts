@@ -230,7 +230,7 @@ describe("sign-in on the Workers entry", () => {
     expect(logs).toEqual([]);
   });
 
-  it("signs the PO in with GitHub on an MCP client's request; the client then calls tools, and approvals record the GitHub login", async () => {
+  it("signs the PO in with GitHub on an MCP client's request; the client then calls tools, and approvals and the agent's own actions record the GitHub login", async () => {
     const browser = new Browser();
     const provider = new TestOAuthClient();
     const { page: signIn, transport } = await startAuthorization(browser, provider);
@@ -247,6 +247,7 @@ describe("sign-in on the Workers entry", () => {
     const approved = await browser.submit(await browser.open(`/rules/${id}`));
     expect(await approved.text()).toContain(`${id} v1 is approved.`);
     expect(await tool(agent, "get_rule", { id })).toMatchObject({ approved: { number: 1, approvedBy: "Beto" } });
+    expect(await tool(agent, "take_delta", { id, version: 1 })).toMatchObject({ takes: [{ takenBy: "Beto" }] });
   });
 
   it("sends the MCP client back with access_denied when the PO denies it", async () => {

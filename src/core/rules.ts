@@ -1,9 +1,43 @@
-import { and, asc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
+import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client";
-import { rules, ruleVersions } from "../db/schema";
+import { deltaTakes, places, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/schema";
 
 export const ruleStatuses = ["pending", "approved"] as const;
 export type RuleStatus = (typeof ruleStatuses)[number];
+
+// Where a Rule is: among the active Rules, or set aside.
+export { places };
+export type Place = (typeof places)[number];
+
+export interface Question {
+  id: number;
+  reason: string;
+  askedBy: string;
+  askedAt: Date;
+  // All three are null while the question is open.
+  answer: string | null;
+  answeredBy: string | null;
+  answeredAt: Date | null;
+}
+
+export interface Move {
+  to: Place;
+  reason: string;
+  movedBy: string;
+  movedAt: Date;
+}
+
+// Someone taking a Delta. fromVersion is null for a Delta that starts from nothing; releasedAt is null while held.
+export interface Take {
+  fromVersion: number | null;
+  toVersion: number;
+  takenBy: string;
+  takenAt: Date;
+  releasedBy: string | null;
+  releasedAt: Date | null;
+  releaseReason: string | null;
+}
 
 export interface RuleVersion {
   number: number;
@@ -12,16 +46,27 @@ export interface RuleVersion {
   reason: string | null;
   approvedAt: Date | null;
   approvedBy: string | null;
+  // Why this version changes the approved one; the reason above says why the Rule exists.
+  changeReason: string | null;
   // A withdrawn version was pending and never took effect; it stays in the history.
   withdrawnAt: Date | null;
+  withdrawnBy: string | null;
+  withdrawnReason: string | null;
+  // A replaced version was pending and questioned when the next version took its place; it stays in the history.
+  replacedAt: Date | null;
+  questions: Question[];
 }
 
 export interface Rule {
   id: string;
   area: string;
   status: RuleStatus;
+  place: Place;
   approved: RuleVersion | null;
   pending: RuleVersion | null;
+  // Oldest first.
+  moves: Move[];
+  takes: Take[];
 }
 
 export interface RuleSummary {
@@ -29,6 +74,8 @@ export interface RuleSummary {
   area: string;
   sentence: string;
   status: RuleStatus;
+  place: Place;
+  lastMove: Move | null;
 }
 
 export interface NewRule {
@@ -45,9 +92,12 @@ export interface RuleChange {
   sentence?: string;
   examples?: string[];
   reason?: string | null;
+  // Required on an approved Rule.
+  changeReason?: string;
 }
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
+export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason">;
 
 // What changed from one version to another; null where a field is unchanged. Examples are an
 // ordered list (ADR 0002), so a reorder is a change too.
@@ -57,7 +107,7 @@ export interface Delta {
   reason: { from: string | null; to: string | null } | null;
 }
 
-// An approved or withdrawn version, with the Delta from the approved version it replaced or would have
+// An approved, withdrawn or replaced version, with the Delta from the approved version it replaced or would have
 // replaced; comparedWith and delta are null for the first approved version.
 export interface HistoryEntry {
   version: RuleVersion;
@@ -66,6 +116,7 @@ export interface HistoryEntry {
 }
 
 export class InvalidRule extends Error {}
+export class MalformedRuleId extends InvalidRule {}
 export class RuleNotFound extends Error {
   constructor(id: string) {
     super(`${id} does not exist`);
@@ -89,15 +140,15 @@ export function formatRuleId(n: number): string {
 // Rule numbers are PostgreSQL integer keys; a larger number cannot name a Rule.
 const MAX_RULE_NUMBER = 2_147_483_647;
 
-function parseRuleId(id: string): number {
+export function parseRuleId(id: string): number {
   const match = /^RULE-(\d+)$/i.exec(id.trim());
-  if (!match) throw new InvalidRule(`${id} is not a Rule id. Rule ids look like RULE-001; list_rules shows existing ids.`);
+  if (!match) throw new MalformedRuleId(`${id} is not a Rule id. Rule ids look like RULE-001; list_rules shows existing ids.`);
   const n = Number(match[1]);
   if (n > MAX_RULE_NUMBER) throw new RuleNotFound(id);
   return n;
 }
 
-function required(value: string, field: string, hint = ""): string {
+export function required(value: string, field: string, hint = ""): string {
   const trimmed = value.trim();
   if (!trimmed) throw new InvalidRule(`${field} must not be blank${hint}`);
   return trimmed;
@@ -144,7 +195,7 @@ export async function createRule(db: Db, input: NewRule): Promise<Rule> {
   return getRule(db, formatRuleId(ruleNumber));
 }
 
-type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 // Two Rules in one Area must not say the same thing. Compares with each other Rule's sentence in effect and its
 // pending one, not with superseded versions. Callers hold the Area's advisory lock.
@@ -158,23 +209,24 @@ async function refuseDuplicate(tx: Tx, area: string, sentence: string, except?: 
         eq(rules.area, area),
         eq(ruleVersions.sentence, sentence),
         except === undefined ? undefined : ne(rules.id, except),
-        sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null) or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
+        sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null) or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
       ),
     )
     .limit(1);
   if (duplicate) {
-    throw new InvalidRule(
-      `${formatRuleId(duplicate.id)} in Area ${area} already has this sentence. Change that Rule with change_rule, or write a different sentence.`,
-    );
+    const { rule } = await load(tx, formatRuleId(duplicate.id));
+    const next = {
+      active: "Change that Rule with change_rule",
+      icebox: "It is in the icebox: take it out",
+      archived: "It is archived: unarchive it",
+    }[rule.place];
+    throw new InvalidRule(`${rule.id} in Area ${area} already has this sentence. ${next}, or write a different sentence.`);
   }
 }
 
 function isPending(version: RuleVersion): boolean {
-  return version.approvedAt === null && version.withdrawnAt === null;
+  return version.approvedAt === null && version.withdrawnAt === null && version.replacedAt === null;
 }
-
-// isPending in SQL, on a rule_versions row aliased v.
-const pendingRow = sql`v.approved_at is null and v.withdrawn_at is null`;
 
 const versionColumns = {
   number: ruleVersions.number,
@@ -183,37 +235,104 @@ const versionColumns = {
   reason: ruleVersions.reason,
   approvedAt: ruleVersions.approvedAt,
   approvedBy: ruleVersions.approvedBy,
+  changeReason: ruleVersions.changeReason,
   withdrawnAt: ruleVersions.withdrawnAt,
+  withdrawnBy: ruleVersions.withdrawnBy,
+  withdrawnReason: ruleVersions.withdrawnReason,
+  replacedAt: ruleVersions.replacedAt,
 };
 
-// Reads a Rule and all its versions. With lock, the Rule's row stays locked until the transaction ends, so
-// changes and approvals of one Rule run one at a time.
-async function load(q: Db | Tx, id: string, { lock = false } = {}): Promise<{ rule: Rule; versions: RuleVersion[] }> {
-  const ruleNumber = parseRuleId(id);
-  const query = q.select().from(rules).where(eq(rules.id, ruleNumber));
-  const [row] = lock ? await query.for("update") : await query;
-  if (!row) throw new RuleNotFound(id);
+const questionColumns = {
+  id: versionQuestions.id,
+  reason: versionQuestions.reason,
+  askedBy: versionQuestions.askedBy,
+  askedAt: versionQuestions.askedAt,
+  answer: versionQuestions.answer,
+  answeredBy: versionQuestions.answeredBy,
+  answeredAt: versionQuestions.answeredAt,
+};
 
-  const versions = await q
-    .select(versionColumns)
-    .from(ruleVersions)
-    .where(eq(ruleVersions.ruleId, ruleNumber))
-    .orderBy(asc(ruleVersions.number));
-  return { rule: toRule(row, versions), versions };
+const moveColumns = { to: ruleMoves.to, reason: ruleMoves.reason, movedBy: ruleMoves.movedBy, movedAt: ruleMoves.movedAt };
+
+const takeColumns = {
+  fromVersion: deltaTakes.fromVersion,
+  toVersion: deltaTakes.toVersion,
+  takenBy: deltaTakes.takenBy,
+  takenAt: deltaTakes.takenAt,
+  releasedBy: deltaTakes.releasedBy,
+  releasedAt: deltaTakes.releasedAt,
+  releaseReason: deltaTakes.releaseReason,
+};
+
+export interface RuleRecord {
+  rule: Rule;
+  // Oldest first.
+  versions: RuleVersion[];
 }
 
-// versions: all versions of the Rule, oldest first.
-function toRule(row: { id: number; area: string }, versions: RuleVersion[]): Rule {
-  const pending = versions.find(isPending) ?? null;
-  const approved = versions.filter((v) => v.approvedAt !== null).at(-1) ?? null;
-  return { id: formatRuleId(row.id), area: row.area, status: pending ? "pending" : "approved", approved, pending };
+// Reads a Rule and all its versions. With lock, the Rule's row stays locked until the transaction ends, so
+// writes to one Rule run one at a time.
+export async function load(q: Db | Tx, id: string, { lock = false } = {}): Promise<RuleRecord> {
+  const ruleNumber = parseRuleId(id);
+  if (lock) await q.select({ id: rules.id }).from(rules).where(eq(rules.id, ruleNumber)).for("update");
+  const [record] = await loadAll(q, eq(rules.id, ruleNumber));
+  if (!record) throw new RuleNotFound(id);
+  return record;
+}
+
+// By Rule id.
+export async function loadAll(q: Db | Tx, where?: SQL): Promise<RuleRecord[]> {
+  const rows = await q.select({ id: rules.id, area: rules.area }).from(rules).where(where).orderBy(asc(rules.id));
+  const ids = rows.map((r) => r.id);
+  const versions = await q
+    .select({ ruleId: ruleVersions.ruleId, rowId: ruleVersions.id, version: versionColumns })
+    .from(ruleVersions)
+    .where(inArray(ruleVersions.ruleId, ids))
+    .orderBy(asc(ruleVersions.number));
+  const questions = await q
+    .select({ versionId: versionQuestions.versionId, question: questionColumns })
+    .from(versionQuestions)
+    .where(inArray(versionQuestions.versionId, versions.map((v) => v.rowId)))
+    .orderBy(asc(versionQuestions.id));
+  const moves = await q.select({ ruleId: ruleMoves.ruleId, move: moveColumns }).from(ruleMoves).where(inArray(ruleMoves.ruleId, ids)).orderBy(asc(ruleMoves.id));
+  const takes = await q.select({ ruleId: deltaTakes.ruleId, take: takeColumns }).from(deltaTakes).where(inArray(deltaTakes.ruleId, ids)).orderBy(asc(deltaTakes.id));
+
+  const versionsByRule = Map.groupBy(versions, (v) => v.ruleId);
+  const questionsByVersion = Map.groupBy(questions, (r) => r.versionId);
+  const movesByRule = Map.groupBy(moves, (m) => m.ruleId);
+  const takesByRule = Map.groupBy(takes, (t) => t.ruleId);
+  return rows.map((row) => {
+    const own = (versionsByRule.get(row.id) ?? []).map(({ rowId, version }) => ({
+      ...version,
+      questions: (questionsByVersion.get(rowId) ?? []).map((r) => r.question),
+    }));
+    const ownMoves = (movesByRule.get(row.id) ?? []).map((r) => r.move);
+    const pending = own.find(isPending) ?? null;
+    const rule: Rule = {
+      id: formatRuleId(row.id),
+      area: row.area,
+      status: pending ? "pending" : "approved",
+      place: ownMoves.at(-1)?.to ?? "active",
+      approved: own.filter((v) => v.approvedAt !== null).at(-1) ?? null,
+      pending,
+      moves: ownMoves,
+      takes: (takesByRule.get(row.id) ?? []).map((r) => r.take),
+    };
+    return { rule, versions: own };
+  });
+}
+
+// A Rule set aside can only be read or moved.
+function requireActive(rule: Rule): void {
+  if (rule.place === "icebox") throw new InvalidRule(`${rule.id} is in the icebox. Take it out of the icebox first.`);
+  if (rule.place === "archived") throw new InvalidRule(`${rule.id} is archived. Unarchive it first.`);
 }
 
 export async function getRule(db: Db, id: string): Promise<Rule> {
   return (await load(db, id)).rule;
 }
 
-// The history lists approved and withdrawn versions, newest first.
+// The history lists every version that is no longer pending, newest first.
 export async function getRuleWithHistory(db: Db, id: string): Promise<{ rule: Rule; history: HistoryEntry[] }> {
   const { rule, versions } = await load(db, id);
   const history: HistoryEntry[] = [];
@@ -234,16 +353,26 @@ function sameContent(a: VersionContent, b: VersionContent): boolean {
   return a.sentence === b.sentence && a.reason === b.reason && sameList(a.examples, b.examples);
 }
 
+function sameReviewed(a: ReviewedVersion, b: ReviewedVersion): boolean {
+  return sameContent(a, b) && a.changeReason === b.changeReason;
+}
+
 // See RuleChange for how fields are kept or cleared. On an approved Rule this creates a pending version and
-// readers keep the approved one; an existing pending version is replaced.
+// readers keep the approved one. An existing pending version is overwritten, unless someone questioned it: then
+// it stays in the history and the change becomes the next version.
 export async function changeRule(db: Db, id: string, change: RuleChange): Promise<Rule> {
   return db.transaction(async (tx) => {
     const { rule, versions } = await load(tx, id, { lock: true });
+    requireActive(rule);
     const current = (rule.pending ?? rule.approved)!;
     const next = {
       sentence: change.sentence === undefined ? current.sentence : required(change.sentence, "sentence"),
       examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
       reason: change.reason === undefined ? current.reason : change.reason === null ? null : required(change.reason, "reason", "; pass null to remove it"),
+      changeReason:
+        change.changeReason === undefined && !rule.approved
+          ? null
+          : required(change.changeReason ?? "", "the reason for the change", `: ${rule.id} is approved, so say why it changes`),
     };
     if (rule.approved && sameContent(rule.approved, next)) {
       throw new InvalidRule(
@@ -253,22 +382,33 @@ export async function changeRule(db: Db, id: string, change: RuleChange): Promis
       );
     }
 
+    const questioned = rule.pending !== null && rule.pending.questions.length > 0;
+    if (questioned && sameContent(rule.pending!, next)) {
+      throw new InvalidRule(`This change matches the pending v${rule.pending!.number} of ${rule.id}. To keep its wording, answer its question instead.`);
+    }
+
     const ruleNumber = parseRuleId(rule.id);
     if (next.sentence !== current.sentence) {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"area:" + rule.area}))`);
       await refuseDuplicate(tx, rule.area, next.sentence, ruleNumber);
     }
-    if (rule.pending) {
-      await tx
-        .update(ruleVersions)
-        .set(next)
-        .where(and(eq(ruleVersions.ruleId, ruleNumber), eq(ruleVersions.number, rule.pending.number)));
+    if (rule.pending && !questioned) {
+      await updateVersion(tx, rule, rule.pending, next);
     } else {
+      // Before the insert: a Rule has at most one pending version.
+      if (rule.pending) await updateVersion(tx, rule, rule.pending, { replacedAt: sql`now()` });
       const latest = Math.max(...versions.map((v) => v.number));
       await tx.insert(ruleVersions).values({ ruleId: ruleNumber, number: latest + 1, ...next });
     }
     return (await load(tx, rule.id)).rule;
   });
+}
+
+async function updateVersion(tx: Tx, rule: Rule, version: RuleVersion, set: PgUpdateSetSource<typeof ruleVersions>): Promise<void> {
+  await tx
+    .update(ruleVersions)
+    .set(set)
+    .where(and(eq(ruleVersions.ruleId, parseRuleId(rule.id)), eq(ruleVersions.number, version.number)));
 }
 
 export function delta(from: VersionContent, to: VersionContent): Delta {
@@ -279,35 +419,104 @@ export function delta(from: VersionContent, to: VersionContent): Delta {
   };
 }
 
-// Approval happens only in the web app (slice 1); no MCP tool calls this. The approver passes the content
+// Approval happens only in the web app; no MCP tool calls this. The approver passes the content
 // they reviewed, so a pending version replaced after they opened it is not approved in their name.
-export async function approveRule(db: Db, id: string, { by, reviewed }: { by: string; reviewed: VersionContent | undefined }): Promise<Rule> {
+export async function approveRule(db: Db, id: string, { by, reviewed }: { by: string; reviewed: ReviewedVersion | undefined }): Promise<Rule> {
   const approver = required(by, "approver");
   return db.transaction(async (tx) => {
     const { rule } = await load(tx, id, { lock: true });
+    requireActive(rule);
     if (!rule.pending) throw new NothingToApprove(rule.id);
-    if (!reviewed || !sameContent(rule.pending, reviewed)) throw new PendingChanged(rule.id);
-    await tx
-      .update(ruleVersions)
-      .set({ approvedAt: sql`now()`, approvedBy: approver })
-      .where(and(eq(ruleVersions.ruleId, parseRuleId(rule.id)), eq(ruleVersions.number, rule.pending.number)));
+    if (!reviewed || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
+    await updateVersion(tx, rule, rule.pending, { approvedAt: sql`now()`, approvedBy: approver });
     return (await load(tx, rule.id)).rule;
   });
 }
 
 // Ends a pending change without approving it: the approved version stays in effect, and the withdrawn version
-// stays in the history. A Rule never approved has no version to fall back to, so it is refused.
-export async function withdrawPending(db: Db, id: string): Promise<Rule> {
+// stays in the history. Like the actions below, repeating it with the same text, as a double click or a retry
+// does, changes nothing. A Rule never approved has no version to fall back to, so it is refused.
+// reviewed: what the person saw, when they act from a page that may be stale (see approveRule).
+export async function withdrawPending(db: Db, id: string, input: { by: string; reason: string; reviewed?: ReviewedVersion }): Promise<Rule> {
+  const reason = required(input.reason, "reason");
+  return db.transaction(async (tx) => {
+    const { rule, versions } = await load(tx, id, { lock: true });
+    requireActive(rule);
+    if (!rule.approved) {
+      throw new InvalidRule(`${rule.id} was never approved, so there is no approved version to go back to. Change it, archive it or put it in the icebox instead.`);
+    }
+    const latest = versions.at(-1)!;
+    if (latest.withdrawnBy === input.by && latest.withdrawnReason === reason) return rule;
+    if (!rule.pending) throw new InvalidRule(`${rule.id} has no pending change to withdraw.`);
+    if (input.reviewed && !sameReviewed(rule.pending, input.reviewed)) throw new PendingChanged(rule.id);
+    await updateVersion(tx, rule, rule.pending, { withdrawnAt: sql`now()`, withdrawnBy: input.by, withdrawnReason: reason });
+    return (await load(tx, rule.id)).rule;
+  });
+}
+
+// Records a doubt about the pending version or the approved one in effect, without changing its status.
+export async function askQuestion(db: Db, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
+  const reason = required(input.reason, "reason");
   return db.transaction(async (tx) => {
     const { rule } = await load(tx, id, { lock: true });
-    if (!rule.approved) {
-      throw new InvalidRule(`${rule.id} was never approved, so there is no approved version to go back to. Change it with change_rule instead.`);
+    requireActive(rule);
+    const version = [rule.pending, rule.approved].find((v) => v?.number === input.version);
+    if (!version) {
+      const current = [rule.approved && `approved v${rule.approved.number}`, rule.pending && `pending v${rule.pending.number}`].filter(Boolean).join(" and ");
+      throw new InvalidRule(`v${input.version} of ${rule.id} is neither pending nor in effect. ${rule.id} has ${current}.`);
     }
-    if (!rule.pending) throw new InvalidRule(`${rule.id} has no pending change to withdraw.`);
-    await tx
-      .update(ruleVersions)
-      .set({ withdrawnAt: sql`now()` })
-      .where(and(eq(ruleVersions.ruleId, parseRuleId(rule.id)), eq(ruleVersions.number, rule.pending.number)));
+    if (version.questions.some((q) => q.answeredAt === null && q.reason === reason && q.askedBy === input.by)) return rule;
+    const [row] = await tx
+      .select({ id: ruleVersions.id })
+      .from(ruleVersions)
+      .where(and(eq(ruleVersions.ruleId, parseRuleId(rule.id)), eq(ruleVersions.number, version.number)));
+    await tx.insert(versionQuestions).values({ versionId: row!.id, reason, askedBy: input.by });
+    return (await load(tx, rule.id)).rule;
+  });
+}
+
+// Answers an open question on any version of the Rule, including one in the history.
+export async function answerQuestion(db: Db, id: string, input: { question: number; by: string; answer: string }): Promise<Rule> {
+  const answer = required(input.answer, "answer");
+  return db.transaction(async (tx) => {
+    const { rule, versions } = await load(tx, id, { lock: true });
+    requireActive(rule);
+    const question = versions.flatMap((v) => v.questions).find((q) => q.id === input.question);
+    if (!question) throw new InvalidRule(`${rule.id} has no question ${input.question}.`);
+    if (question.answeredBy === input.by && question.answer === answer) return rule;
+    if (question.answeredAt) throw new InvalidRule(`${question.answeredBy} already answered this question on ${rule.id}: ${question.answer}`);
+    await tx.update(versionQuestions).set({ answer, answeredBy: input.by, answeredAt: sql`now()` }).where(eq(versionQuestions.id, question.id));
+    return (await load(tx, rule.id)).rule;
+  });
+}
+
+const moveKinds = {
+  archive: { from: ["active", "icebox"], to: "archived" },
+  unarchive: { from: ["archived"], to: "active" },
+  put_in_icebox: { from: ["active"], to: "icebox" },
+  take_out_of_icebox: { from: ["icebox"], to: "active" },
+} as const satisfies Record<string, { from: readonly Place[]; to: Place }>;
+export type MoveKind = keyof typeof moveKinds;
+
+const placeText = { active: "among the active Rules", icebox: "in the icebox", archived: "archived" } as const;
+
+export async function moveRule(db: Db, id: string, kind: MoveKind, input: { by: string; reason: string }): Promise<Rule> {
+  const { to } = moveKinds[kind];
+  const from: readonly Place[] = moveKinds[kind].from;
+  const reason = required(input.reason, "reason");
+  return db.transaction(async (tx) => {
+    const { rule } = await load(tx, id, { lock: true });
+    if (rule.approved) {
+      throw new InvalidRule(
+        `${rule.id} has an approved version, and only never-approved Rules can be archived or put in the icebox.${rule.pending ? ` Withdraw its pending v${rule.pending.number} instead.` : ""}`,
+      );
+    }
+    const last = rule.moves.at(-1);
+    if (last?.to === to && last.movedBy === input.by && last.reason === reason) return rule;
+    if (!from.includes(rule.place)) {
+      throw new InvalidRule(`${rule.id} is ${placeText[rule.place]}, not ${from.map((p) => placeText[p]).join(" or ")}.`);
+    }
+    await tx.insert(ruleMoves).values({ ruleId: parseRuleId(rule.id), to, reason, movedBy: input.by });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -317,36 +526,23 @@ export async function listAreas(db: Db): Promise<string[]> {
   return rows.map((r) => r.area);
 }
 
-// Every Rule with the full text of its approved and pending versions, by Area and then by id.
+// Every Rule in every place, with its full text, by Area and then by id.
 export async function listFullRules(db: Db): Promise<Rule[]> {
-  const rows = await db
-    .select({ rule: { id: rules.id, area: rules.area }, version: versionColumns })
-    .from(rules)
-    .innerJoin(ruleVersions, eq(ruleVersions.ruleId, rules.id))
-    .orderBy(asc(rules.area), asc(rules.id), asc(ruleVersions.number));
-  const byRule = Map.groupBy(rows, (r) => r.rule.id);
-  return [...byRule.values()].map((group) => toRule(group[0]!.rule, group.map((r) => r.version)));
+  const all = (await loadAll(db)).map((r) => r.rule);
+  return all.sort((a, b) => (a.area < b.area ? -1 : a.area > b.area ? 1 : 0));
 }
 
-export async function listRules(db: Db, filter: { area?: string } = {}): Promise<RuleSummary[]> {
-  // Readers get the rule in effect: the latest approved sentence, or the pending one for a Rule never approved.
-  // "rules"."id" is written out: Drizzle renders ${rules.id} as a bare "id" here, which would bind to v.id.
-  const rows = await db
-    .select({
-      id: rules.id,
-      area: rules.area,
-      sentence: sql<string>`coalesce(
-        (select v.sentence from ${ruleVersions} v where v.rule_id = "rules"."id" and v.approved_at is not null order by v.number desc limit 1),
-        (select v.sentence from ${ruleVersions} v where v.rule_id = "rules"."id" and ${pendingRow}))`,
-      pending: sql<boolean>`exists (select 1 from ${ruleVersions} v where v.rule_id = "rules"."id" and ${pendingRow})`,
-    })
-    .from(rules)
-    .where(filter.area ? eq(rules.area, filter.area) : undefined)
-    .orderBy(asc(rules.id));
-  return rows.map((r) => ({
-    id: formatRuleId(r.id),
-    area: r.area,
-    sentence: r.sentence,
-    status: r.pending ? "pending" : "approved",
-  }));
+// The Rules in one place, by id, with the sentence in effect: the approved one, or the pending one of a Rule never approved.
+export async function listRules(db: Db, { area, place = "active" }: { area?: string; place?: Place } = {}): Promise<RuleSummary[]> {
+  const records = await loadAll(db, area ? eq(rules.area, area) : undefined);
+  return records
+    .filter(({ rule }) => rule.place === place)
+    .map(({ rule }) => ({
+      id: rule.id,
+      area: rule.area,
+      sentence: (rule.approved ?? rule.pending)!.sentence,
+      status: rule.status,
+      place: rule.place,
+      lastMove: rule.moves.at(-1) ?? null,
+    }));
 }

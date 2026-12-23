@@ -1,0 +1,93 @@
+import { and, eq, isNull, sql } from "drizzle-orm";
+import type { Db } from "../db/client";
+import { deltaTakes } from "../db/schema";
+import { type Delta, delta, InvalidRule, load, loadAll, parseRuleId, required, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
+
+// The approved change of a Rule that nobody has taken, which someone still has to build.
+export interface UntakenDelta {
+  ruleId: string;
+  area: string;
+  // null when nobody took any version of the Rule yet: the Delta runs from nothing.
+  fromVersion: number | null;
+  toVersion: number;
+  target: RuleVersion;
+  changes: Delta | null;
+  // Why the Rule changed, for each approved version the Delta covers that recorded a reason, oldest first.
+  changeReasons: { version: number; reason: string }[];
+}
+
+function held(rule: Rule): Take[] {
+  return rule.takes.filter((t) => t.releasedAt === null);
+}
+
+// Takes only go forward and releases only backward, so the held take with the highest version is the last one.
+function lastHeld(rule: Rule): Take | undefined {
+  return held(rule).sort((a, b) => a.toVersion - b.toVersion).at(-1);
+}
+
+// From the last version someone took to the latest approved one, or null when there is nothing left to take.
+export function untakenRange(rule: Rule): { from: number | null; to: number } | null {
+  const from = lastHeld(rule)?.toVersion ?? null;
+  return rule.approved && rule.approved.number > (from ?? 0) ? { from, to: rule.approved.number } : null;
+}
+
+function untakenDelta({ rule, versions }: RuleRecord): UntakenDelta | null {
+  const range = untakenRange(rule);
+  if (!range) return null;
+  const { from, to } = range;
+  const before = versions.find((v) => v.number === from);
+  const covered = versions.filter((v) => v.approvedAt !== null && v.number > (from ?? 0));
+  return {
+    ruleId: rule.id,
+    area: rule.area,
+    fromVersion: from,
+    toVersion: to,
+    target: rule.approved!,
+    changes: before ? delta(before, rule.approved!) : null,
+    changeReasons: covered.flatMap((v) => (v.changeReason === null ? [] : [{ version: v.number, reason: v.changeReason }])),
+  };
+}
+
+export async function listUntakenDeltas(db: Db): Promise<UntakenDelta[]> {
+  return (await loadAll(db)).flatMap((record) => untakenDelta(record) ?? []);
+}
+
+// version is where the Delta the caller read ends, so an approval since then is not taken unseen.
+export async function takeDelta(db: Db, id: string, { version, by }: { version: number; by: string }): Promise<Rule> {
+  return db.transaction(async (tx) => {
+    const { rule } = await load(tx, id, { lock: true });
+    const holder = held(rule).find((t) => (t.fromVersion ?? 0) < version && version <= t.toVersion);
+    if (holder) throw new InvalidRule(`${holder.takenBy} already took the Delta of ${rule.id} up to v${holder.toVersion}.`);
+    const range = untakenRange(rule);
+    if (range?.to !== version) {
+      throw new InvalidRule(
+        range
+          ? `The Delta nobody took on ${rule.id} goes up to v${range.to}, not v${version}. Read it with list_deltas before you take it.`
+          : `${rule.id} has no approved v${version}, so there is no Delta to take.`,
+      );
+    }
+    await tx.insert(deltaTakes).values({ ruleId: parseRuleId(rule.id), fromVersion: range.from, toVersion: version, takenBy: by });
+    return (await load(tx, rule.id)).rule;
+  });
+}
+
+// Anyone may release a Delta, whoever took it. The latest one goes first: an earlier one alone would leave a gap
+// that the Delta up to the latest approved version cannot cover.
+export async function releaseDelta(db: Db, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
+  const reason = required(input.reason, "reason");
+  return db.transaction(async (tx) => {
+    const { rule } = await load(tx, id, { lock: true });
+    if (!held(rule).some((t) => t.toVersion === input.version)) {
+      throw new InvalidRule(`Nobody holds a Delta of ${rule.id} up to v${input.version}, so there is nothing to release.`);
+    }
+    const last = lastHeld(rule)!;
+    if (last.toVersion !== input.version) {
+      throw new InvalidRule(`${last.takenBy} holds a later Delta of ${rule.id}, up to v${last.toVersion}. Release that one first.`);
+    }
+    await tx
+      .update(deltaTakes)
+      .set({ releasedAt: sql`now()`, releasedBy: input.by, releaseReason: reason })
+      .where(and(eq(deltaTakes.ruleId, parseRuleId(rule.id)), eq(deltaTakes.toVersion, input.version), isNull(deltaTakes.releasedAt)));
+    return (await load(tx, rule.id)).rule;
+  });
+}

@@ -2,7 +2,7 @@
 
 Rulark stores your product's rules and shows, for each one, whether it is in a ticket, in the code, in production, and tested.
 
-Status: early. Slice 1 ([docs/slices/slice-1.md](docs/slices/slice-1.md)) runs locally for one person: Rules are written through MCP and approved in a web app at http://127.0.0.1:8787.
+Status: early. Agents write Rules through MCP, and a person approves them in the web app ([slice 1](docs/slices/slice-1.md)). Agents then list the approved changes nobody is building, called Deltas, and take one; people and agents question versions, and set drafts aside in an icebox or an archive ([slice 2](docs/slices/slice-2.md)). It runs locally for one person, or on Cloudflare Workers with GitHub sign-in.
 
 ## Run it locally
 
@@ -64,7 +64,7 @@ npm run check   # lint, typecheck, tests on Node and inside the Workers runtime,
 
 The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.jsonc`).
 
-Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-1/issues](.scratch/slice-1/issues).
+Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-2/issues](.scratch/slice-2/issues).
 
 ## License
 

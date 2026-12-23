@@ -15,5 +15,5 @@ export async function withTestDb(): Promise<{ db: Db; close: () => Promise<void>
 // Approves what is pending now, as a person who just reviewed it would.
 export async function approvePending(db: Db, id: string, by = "Beto"): Promise<Rule> {
   const { pending } = await getRule(db, id);
-  return approveRule(db, id, { by, reviewed: pending ?? { sentence: "", examples: [], reason: null } });
+  return approveRule(db, id, { by, reviewed: pending ?? { sentence: "", examples: [], reason: null, changeReason: null } });
 }

@@ -1,6 +1,6 @@
 ---
 name: write-rules
-description: Use when creating, changing, or withdrawing Rules in Rulark through its MCP tools (create_rule, change_rule, withdraw_pending_change), or when a person asks to store a product rule in Rulark.
+description: Use when creating, changing, withdrawing, questioning, archiving or putting Rules in the icebox in Rulark through its MCP tools, or when a person asks to store a product rule in Rulark.
 ---
 
 # Write Rules in Rulark
@@ -20,9 +20,17 @@ Every time you name a Rule to a person, link its id to the `url` that the Rulark
 
 ## Changing
 
-- Read the Rule with `get_rule` first. On an approved Rule, `change_rule` creates a pending version and the approved one stays in effect. If a pending version exists, `change_rule` replaces it: unless the person asked for exactly that change, show them the pending version you would replace and get their go-ahead.
+- Read the Rule with `get_rule` first. On an approved Rule, `change_rule` creates a pending version and the approved one stays in effect. Send `changeReason`, why the behavior changes now; it is required on an approved Rule, and whoever approves and builds the change reads it. It is not the Rule's own `reason`, which says why the Rule exists. If a pending version exists, `change_rule` replaces it, and keeps it in the history only when someone questioned it: unless the person asked for exactly that change, show them the pending version you would replace and get their go-ahead.
 - `examples` replaces the whole list: send every example to keep. `reason: null` removes the reason.
-- When the person no longer wants a pending change on an approved Rule, call `withdraw_pending_change`. A Rule never approved cannot be withdrawn; change it instead.
+- When the person no longer wants a pending change on an approved Rule, call `withdraw_pending_change` with the reason. A Rule never approved cannot be withdrawn: change it, or set it aside.
+
+## Questioning
+
+`question_version` records a doubt about the pending or approved version without changing its status. Answer an open question with `answer_question` when the wording stays, and with `change_rule` when the answer is a new wording. An answer is the person's decision: ask them before you write it.
+
+## Setting aside
+
+Only a Rule never approved can be set aside, always with a reason. `put_in_icebox` is for "it may be worth it, but it is not a priority now"; `archive_rule` is for a Rule nobody wants. `take_out_of_icebox` and `unarchive_rule` bring it back with the same version and questions. `list_rules` leaves these Rules out unless you pass `place`. Until it is back, a Rule can only be read or moved.
 
 ## Reporting
 
