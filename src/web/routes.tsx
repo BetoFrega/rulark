@@ -22,7 +22,6 @@ import {
 } from "../core/rules";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
-import { fonts } from "./fonts";
 import { MessagePage } from "./layout";
 import { type Filter, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, type FormAction, type Notice, outcomeText, RulesPage } from "./rule-pages";
@@ -138,14 +137,6 @@ function isRefusal(error: unknown): error is InvalidRule {
 
 function refusalText({ message }: InvalidRule): string {
   return `Nothing was changed: ${message}${/[.!?]$/.test(message) ? "" : "."}`;
-}
-
-// Anyone may read the fonts. Their file names carry the version, so a browser never has to ask twice.
-export function serveFont(c: Context) {
-  const font = fonts.find((f) => f.file === c.req.param("file"));
-  if (!font) return notFoundPage(c);
-  const bytes = Uint8Array.from(atob(font.base64), (char) => char.charCodeAt(0));
-  return c.body(bytes, 200, { "content-type": "font/woff2", "cache-control": "public, max-age=31536000, immutable" });
 }
 
 // For every web page, the sign-in pages included: a sub-app's onError applies only to its own routes.

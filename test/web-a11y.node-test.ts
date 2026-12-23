@@ -151,7 +151,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     for (const html of [
       SignInPage({ oauthQuery: undefined, next: "/", notice: undefined }),
       SignInPage({ oauthQuery: "sig=x", next: "/", notice: "failed" }),
-      NotAllowedPage(),
+      NotAllowedPage({ next: "/" }),
       ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x" }),
     ]) {
       await page.setContent(String(html));
@@ -220,7 +220,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.goto(`${base}/rules/${rule.id}`);
     await page.locator("summary", { hasText: "Ask" }).click();
     await page.getByLabel("Your question").fill("When?");
-    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.getByRole("button", { name: `Ask: ${rule.id}` }).click();
     await page.getByText(`Your question is on ${rule.id}.`).waitFor();
     const approve = page.getByRole("button", { name: `Approve ${rule.id} v1` });
     // Without scripts, Playwright's click does not notice that the double-click guard ended.
@@ -229,22 +229,35 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.getByText(`${rule.id} v1 is approved.`).waitFor();
   });
 
-  it("keeps a typed text until it is sent or cancelled", async () => {
+  it("keeps a typed text and its version until it is sent or cancelled", async () => {
     const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    await approvePending(db, rule.id);
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Gift cards never expire." });
+    const path = `${base}/rules/${rule.id}`;
     const question = page.getByLabel("Your question");
     const ask = page.locator("summary", { hasText: "Ask" });
-    await page.goto(`${base}/rules/${rule.id}`);
+    const send = page.getByRole("button", { name: `Ask: ${rule.id}` });
+    await page.goto(path);
     await ask.click();
+    await page.getByLabel("About v1, in effect").check();
     await question.fill("When?");
-    // As when the session ends and the person comes back after signing in.
-    await page.goto(`${base}/nope`);
-    await page.goto(`${base}/rules/${rule.id}`);
-    expect(await question.inputValue()).toBe("When?");
-    await page.getByRole("button", { name: "Ask", exact: true }).click();
-    await expectOutcome(`Your question is on ${rule.id}.`);
+    await page.reload();
     expect(await question.isVisible()).toBe(false);
 
+    // The session ends: the form lands on a page without Rules, and the person comes back.
+    await page.route("**/question", (route) => route.fulfill({ status: 303, headers: { location: "/nope" } }));
     await ask.click();
+    await send.click();
+    await page.waitForURL("**/nope");
+    await page.unroute("**/question");
+    await page.goto(path);
+    expect(await question.inputValue()).toBe("When?");
+    await send.click();
+    await expectOutcome(`Your question is on ${rule.id}.`);
+    expect((await getRule(db, rule.id)).approved!.questions).toMatchObject([{ reason: "When?" }]);
+
+    await ask.click();
+    expect(await question.inputValue()).toBe("");
     await question.fill("Why?");
     await page.getByRole("button", { name: "Cancel" }).click();
     expect(await ask.evaluate((el) => el === document.activeElement)).toBe(true);
@@ -261,6 +274,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.getByText("1 Rule found").waitFor({ state: "attached" });
     expect(await page.locator(".row").allInnerTexts()).toEqual([expect.stringContaining("Refunds are free.")]);
     expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Gift cards expire.");
+    expect(new URL(page.url()).search).toBe("?q=refund");
+    // The next Rule comes from the narrowed list, which stays narrowed.
+    await page.getByRole("button", { name: `Approve ${open.id} v1` }).click();
+    await expectOutcome(`${open.id} v1 is approved.`);
+    expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Refunds are free.");
     expect(new URL(page.url()).search).toBe("?q=refund");
   });
 

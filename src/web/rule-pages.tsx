@@ -1,7 +1,8 @@
 import type { Child } from "hono/jsx";
 import { untakenRange } from "../core/deltas";
-import { type Delta, delta, type HistoryEntry, type Question, type Rule, type RuleRecord, type RuleVersion, sameList } from "../core/rules";
+import { type Delta, delta, type HistoryEntry, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer } from "./layout";
+import { exampleDiff } from "./example-diff";
 import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, openQuestions, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
@@ -58,7 +59,7 @@ export function RulesPage(props: {
                 All Rules
               </a>
             )}
-            {notice && <NoticeView notice={notice} context={context} open={open?.rule} />}
+            {notice && <NoticeView notice={notice} context={context} open={open} />}
             {open ? <RuleView {...open} context={context} /> : rules.length === 0 ? <FirstSteps mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
           </div>
         </section>
@@ -169,12 +170,12 @@ function holder(rule: Rule) {
   return untakenRange(rule) ? undefined : rule.takes.findLast((t) => !t.releasedAt);
 }
 
-function NoticeView({ notice: { text, refused, about }, context, open }: { notice: Notice; context: Context; open: Rule | undefined }) {
+function NoticeView({ notice: { text, refused, about }, context, open }: { notice: Notice; context: Context; open: RuleRecord | undefined }) {
   // The form usually has the text again; when the Rule no longer allows the action, there is no form.
-  const lost = typeof refused === "object" && open && !allows(open, refused.action, refused.target) ? refused.text.trim() : "";
+  const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, openQuestionIn(open.versions, refused.target)) ? refused.text.trim() : "";
   return (
     // Focus moves here after an action, so the outcome is read out first.
-    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.id, context.filter)}>
+    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
       <Icon name={refused ? "refused" : "done"} />
       <div>
         <p>
@@ -207,7 +208,7 @@ function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntr
       <Details version={version} changes={changes} heading="h2" />
       <Questions rule={rule} context={context} />
       {approved && <Build rule={rule} />}
-      <History rule={rule} history={history} />
+      <History rule={rule} history={history} context={context} />
     </>
   );
 }
@@ -263,7 +264,9 @@ function Text({ text, change }: { text: string; change?: { from: string | null; 
   if (!parts) {
     return (
       <>
-        {from && <Removed text={from} />} {to && <Added text={to} />}
+        {from && <Removed text={from} />}
+        {from && to && " "}
+        {to && <Added text={to} />}
       </>
     );
   }
@@ -333,15 +336,7 @@ function Details({ version, changes, heading: H }: { version: RuleVersion; chang
 
 // The new list in its order, after the examples that are gone. Their order is part of the version (ADR 0002).
 function ChangedExamples({ from, to }: { from: string[]; to: string[] }) {
-  const gone = minus(from, to);
-  const fresh = minus(to, from);
-  const reordered = !sameList(minus(from, gone), minus(to, fresh));
-  const rewritten = new Map<string, string>();
-  for (const example of fresh) {
-    const before = gone.find((g) => ![...rewritten.values()].includes(g) && wordDiff(g, example));
-    if (before !== undefined) rewritten.set(example, before);
-  }
-  const removed = minus(gone, [...rewritten.values()]);
+  const { removed, items, reordered } = exampleDiff(from, to);
   return (
     <>
       {reordered && <p class="note">The examples changed order. This is the new order.</p>}
@@ -351,35 +346,14 @@ function ChangedExamples({ from, to }: { from: string[]; to: string[] }) {
             <Removed text={e} />
           </li>
         ))}
-        {markFresh(to, fresh).map(({ text, isFresh }) => (
-          <li>{!isFresh ? text : rewritten.has(text) ? <Text text={text} change={{ from: rewritten.get(text)!, to: text }} /> : <Added text={text} />}</li>
+        {items.map((e) => (
+          <li>
+            <Text text={e.to} change={e.from === e.to ? null : e} />
+          </li>
         ))}
       </ul>
     </>
   );
-}
-
-// Items of a that are not in b, counting duplicates; the last copies count as the extra ones.
-function minus(a: string[], b: string[]): string[] {
-  const extra = [...a];
-  for (const e of b) {
-    const i = extra.lastIndexOf(e);
-    if (i >= 0) extra.splice(i, 1);
-  }
-  return extra;
-}
-
-// As in minus, the last copies of a repeated example are the fresh ones.
-function markFresh(list: string[], fresh: string[]): { text: string; isFresh: boolean }[] {
-  const left = [...fresh];
-  return list
-    .toReversed()
-    .map((text) => {
-      const i = left.indexOf(text);
-      if (i >= 0) left.splice(i, 1);
-      return { text, isFresh: i >= 0 };
-    })
-    .reverse();
 }
 
 function Questions({ rule, context }: { rule: Rule; context: Context }) {
@@ -397,7 +371,7 @@ function Questions({ rule, context }: { rule: Rule; context: Context }) {
   );
 }
 
-function QuestionView({ rule, version, question, context }: { rule: Rule; version: RuleVersion; question: Question; context?: Context }) {
+function QuestionView({ rule, version, question, context }: { rule: Rule; version: RuleVersion; question: Question; context: Context }) {
   const { id, reason, askedBy, askedAt, answer, answeredBy, answeredAt } = question;
   return (
     <div class="question">
@@ -415,7 +389,7 @@ function QuestionView({ rule, version, question, context }: { rule: Rule; versio
       ) : rule.place !== "active" ? (
         <p class="soft">{rule.place === "icebox" ? "To answer it, take the Rule out of the icebox." : "To answer it, unarchive the Rule."}</p>
       ) : (
-        context && <TextAction rule={rule} action="answer" context={context} question={id} name="Answer" about={`the question “${reason}”`} label="Your answer" send="Send answer" small />
+        <TextAction rule={rule} action="answer" context={context} question={id} name="Answer" about={`the question “${reason}”`} label="Your answer" send="Send answer" small />
       )}
     </div>
   );
@@ -447,7 +421,7 @@ function Build({ rule }: { rule: Rule }) {
 }
 
 // Everything that happened to the Rule, latest first: one line each, and a version opens to its text and its changes.
-function History({ rule, history }: { rule: Rule; history: HistoryEntry[] }) {
+function History({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
   const moved = { icebox: "Put in the icebox", archived: "Archived", active: "Brought back" };
   const range = (from: number | null, to: number) => (from === null ? `the Delta up to v${to}` : `the Delta from v${from} to v${to}`);
   const line = (at: Date, text: Child) => ({
@@ -459,7 +433,7 @@ function History({ rule, history }: { rule: Rule; history: HistoryEntry[] }) {
     ),
   });
   const events = [
-    ...history.map((entry) => ({ at: endOf(entry.version), view: <HistoryVersion rule={rule} entry={entry} /> })),
+    ...history.map((entry) => ({ at: endOf(entry.version), view: <HistoryVersion rule={rule} entry={entry} context={context} /> })),
     ...rule.moves.toReversed().map((m) =>
       line(
         m.movedAt,
@@ -507,7 +481,7 @@ function endOf(version: RuleVersion): Date {
   return (version.approvedAt ?? version.withdrawnAt ?? version.replacedAt)!;
 }
 
-function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes } }: { rule: Rule; entry: HistoryEntry }) {
+function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }, context }: { rule: Rule; entry: HistoryEntry; context: Context }) {
   const { number, approvedAt, approvedBy, withdrawnAt, withdrawnBy, withdrawnReason } = version;
   const ended = approvedAt
     ? `Approved by ${approvedBy ?? "unknown"}`
@@ -515,7 +489,7 @@ function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }
       ? `Withdrawn by ${withdrawnBy ?? "unknown"}`
       : `Replaced by v${number + 1} after a question`;
   return (
-    <details>
+    <details open={context.refused?.action === "answer" && openQuestionIn([version], context.refused.target)}>
       <summary class="entry">
         <Icon name="chevron" />
         <span class="id">v{number}</span>
@@ -531,21 +505,25 @@ function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }
         </p>
         {version.changeReason && <ChangeReason reason={version.changeReason} pending={false} />}
         <Details version={version} changes={changes} heading="h3" />
-        {/* Questions on the version in effect are above, where they can be answered. */}
-        {number !== rule.approved?.number && version.questions.map((q) => <QuestionView rule={rule} version={version} question={q} />)}
+        {/* Questions on the version in effect are above. */}
+        {number !== rule.approved?.number && version.questions.map((q) => <QuestionView rule={rule} version={version} question={q} context={context} />)}
       </div>
     </details>
   );
 }
 
-// Whether the Rule, as it is now, has a form for this action. target is the question to answer.
-function allows({ place, pending, approved }: Rule, action: FormAction, target?: number): boolean {
+function openQuestionIn(versions: RuleVersion[], question: number): boolean {
+  return versions.some((v) => v.questions.some((q) => q.id === question && !q.answeredAt));
+}
+
+// Whether the Rule, as it is now, has a form for this action. questionOpen: for an answer, whether its question is open.
+function allows({ place, pending, approved }: Rule, action: FormAction, questionOpen = false): boolean {
   const active = place === "active";
   switch (action) {
     case "question":
       return active;
     case "answer":
-      return active && [pending, approved].some((v) => v?.questions.some((q) => q.id === target && !q.answeredAt));
+      return active && questionOpen;
     case "withdraw":
       return active && pending !== null && approved !== null;
     case "put_in_icebox":
@@ -629,7 +607,7 @@ function TextAction(props: {
               <legend class="hidden-text">The version you ask about</legend>
               {versions.map((v) => (
                 <label>
-                  <input type="radio" name="target" value={String(v.number)} checked={v === chosen} /> {v === rule.pending ? `About the change, v${v.number}` : `About v${v.number}, in effect`}
+                  <input type="radio" name="target" value={String(v.number)} checked={v === chosen} required /> {v === rule.pending ? `About the change, v${v.number}` : `About v${v.number}, in effect`}
                 </label>
               ))}
             </fieldset>
@@ -641,7 +619,7 @@ function TextAction(props: {
           </textarea>
         </label>
         <div class="send">
-          <button type="submit" class="button main">
+          <button type="submit" class="button main" aria-label={`${send}: ${about}`}>
             {send}
           </button>
           <button type="button" class="button" data-cancel hidden>

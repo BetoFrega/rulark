@@ -7,7 +7,7 @@ import { clientConfig } from "#test-env";
 import { createRule, getRule } from "../src/core/rules";
 import { createDb, type Db } from "../src/db/client";
 import { users } from "../src/db/schema";
-import { type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
+import worker, { type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -167,7 +167,6 @@ describe("sign-in on the Workers entry", () => {
     const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config }).routes.map((r) => `${r.method} ${r.path}`))];
     // Every other route, including any added later, must refuse. A route that may answer anyone joins this list.
     const open = [
-      "GET /fonts/:file",
       "GET /sign-in",
       "POST /sign-in/github",
       "GET /.well-known/oauth-protected-resource/mcp",
@@ -291,6 +290,10 @@ describe("sign-in on the Workers entry", () => {
       return browser.url;
     };
     expect(await signInFrom(`/rules/${id}?q=pending+rules&questions=open`)).toBe(`${origin}/rules/${id}?q=pending+rules&questions=open`);
+    for (const q of ["a*b", "a/b: 'c'", "ação & 50%"]) {
+      const path = `/?${new URLSearchParams({ q })}`;
+      expect(await signInFrom(path)).toBe(origin + path);
+    }
     for (const next of ["https://evil.example/", "//evil.example/", "/\\evil.example", "/.//evil.example", "/api/auth/callback/github"]) {
       expect(await signInFrom(`/sign-in?${new URLSearchParams({ next })}`)).toBe(`${origin}/`);
     }
@@ -299,13 +302,13 @@ describe("sign-in on the Workers entry", () => {
   it("says nothing was saved when a form arrives after the session ended, and goes back to its Rule", async () => {
     const { id } = await createRule(db, { area: "Rules", sentence: "Pending." });
     const browser = await signedIn("Beto");
-    const page = await browser.open(`/rules/${id}`);
+    const page = await browser.open(`/rules/${id}?q=pending`);
     browser.cookies.clear();
     const signIn = await browser.submit(page);
     expect(await signIn.clone().text()).toContain("Your session ended before Rulark could save. Nothing was changed.");
     expect((await getRule(db, id)).status).toBe("pending");
     await browser.submit(signIn);
-    expect(browser.url).toBe(`${origin}/rules/${id}`);
+    expect(browser.url).toBe(`${origin}/rules/${id}?q=pending`);
   });
 
   it("signs out: the page offers it, and the session then opens nothing", async () => {
@@ -325,16 +328,15 @@ describe("sign-in on the Workers entry", () => {
     expect(await (await hosted(new Request(`${origin}/sign-in?error=LOGIN_NOT_ALLOWED`))).text()).toContain('name="account" value="choose"');
   });
 
-  it("serves the fonts to anyone, for good", async () => {
+  it("serves the fonts the pages name to anyone, for good, without a database", async () => {
     const css = await (await hosted(new Request(`${origin}/sign-in`))).text();
     const files = [...css.matchAll(/url\((\/fonts\/[^)]+)\)/g)].map((m) => m[1]!);
     expect(files).toHaveLength(3);
     for (const file of files) {
-      const font = await hosted(new Request(origin + file));
+      const font = await worker.fetch(new Request(origin + file), {} as Env, { waitUntil: () => {} });
       expect({ type: font.headers.get("content-type"), cache: font.headers.get("cache-control") }).toEqual({ type: "font/woff2", cache: "public, max-age=31536000, immutable" });
       expect(new TextDecoder().decode((await font.arrayBuffer()).slice(0, 4))).toBe("wOF2");
     }
-    expect((await hosted(new Request(`${origin}/fonts/nope.woff2`))).status).toBe(404);
   });
 
   it("logs a database fault in the sign-in check once and shows the error page (OBSERVABILITY.md §3)", async () => {

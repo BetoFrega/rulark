@@ -1,7 +1,7 @@
 // Runs in the browser, on every page. Every journey also works without it.
 
-// In the head, before the first paint: the theme the person chose in the menu.
-export const themeScript = `try { document.documentElement.dataset.theme = localStorage.theme || ""; } catch {}`;
+// In the head, before the first paint: the theme the person chose, and that the page can count on the script.
+export const headScript = `document.documentElement.classList.add("scripted"); try { document.documentElement.dataset.theme = localStorage.theme || ""; } catch {}`;
 
 export const pageScript = `(() => {
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -39,11 +39,12 @@ export const pageScript = `(() => {
   const message = $(".message[data-url]");
   if (message) history.replaceState(null, "", message.dataset.url);
 
-  // The text typed in a form stays until it is saved, so an expired session or a closed form does not lose it.
+  // What was typed in a form stays until it is saved, so an expired session or a closed form does not lose it.
   const draftKey = (form) => "draft:" + new URL(form.action).pathname + ":" + (form.dataset.question || "");
-  const sent = store.get("sent");
-  if (sent && message && !message.classList.contains("refused")) store.remove(sent);
-  store.remove("sent");
+  const sent = $("#index") && store.get("sent");
+  if (sent) store.remove("sent");
+  const saved = message && !message.classList.contains("refused");
+  if (sent && saved) store.remove(sent);
   for (const details of all(".action")) {
     const form = $("form", details);
     const text = $("textarea", form);
@@ -61,13 +62,17 @@ export const pageScript = `(() => {
       close();
     });
     summary.addEventListener("click", () => requestAnimationFrame(() => { if (details.open) text.focus({ preventScroll: details.closest(".bar") !== null }); }));
-    text.addEventListener("input", () => store.set(key, text.value));
+    const versions = all("[type=radio]", form);
+    form.addEventListener("input", () => store.set(key, JSON.stringify({ text: text.value, version: versions.find((v) => v.checked)?.value })));
     form.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
     form.addEventListener("submit", () => store.set("sent", key));
-    if (!text.value && store.get(key)) {
-      text.value = store.get(key);
-      details.open = true;
-    }
+    const draft = !text.value && JSON.parse(store.get(key));
+    if (!draft) continue;
+    text.value = draft.text;
+    // A version that is no longer offered leaves the choice open, instead of moving the question to another one.
+    if (draft.version) for (const v of versions) v.checked = v.value === draft.version;
+    // Opens again only what the person sent and Rulark did not save; an open form hides Approve.
+    if (key === sent) for (let el = details; el; el = el.parentElement.closest("details")) el.open = true;
   }
 
   const index = $("#index");
@@ -106,11 +111,18 @@ export const pageScript = `(() => {
       request = new AbortController();
       try {
         const response = await fetch(open ? "/rules/" + open + url.search : url, { signal: request.signal });
-        const found = $("#index", new DOMParser().parseFromString(await response.text(), "text/html"));
+        const page = new DOMParser().parseFromString(await response.text(), "text/html");
+        const found = $("#index", page);
         // Without a list, as when the session ended, the page the server wants to show takes over.
         if (!found) return location.assign(url);
         index.replaceChildren(...found.childNodes);
         index.scrollTop = 0;
+        // The open Rule's forms and links carry the filter too.
+        for (const form of all(".pane form")) {
+          for (const old of all("[name=q]", form)) old.remove();
+          if (fields.has("q")) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "q", value: fields.get("q") }));
+        }
+        for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
         history.replaceState(null, "", url);
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
         $("#found").textContent = rules === 1 ? "1 Rule found" : rules + " Rules found";

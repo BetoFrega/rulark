@@ -235,6 +235,10 @@ describe("web app", () => {
     shown = await changeTo(["b", "a <b>", last, "c"]);
     expect(shown).toContain(moved);
     expect(shown).toContain(`<li>b</li><li>a &lt;b&gt;</li><li>${last}</li><li><ins>Added c</ins></li>`);
+    // Reworded and moved at once.
+    shown = await changeTo(["b", "Given a full refund, then it takes five days.", "a <b>"]);
+    expect(shown).toContain(moved);
+    expect(shown).toContain("takes <del>Removed two</del> <ins>Added five</ins> days.");
     expect((await approve(id)).headers.get("location")).toBe(`/rules/${id}?result=approved`);
   });
 
@@ -288,6 +292,16 @@ describe("web app", () => {
     const withdrawn = await act(path, id, "withdraw", "Not this quarter");
     expect(withdrawn.rule).toContain(`The change to ${id} is withdrawn. v1 stays in effect.`);
     expect(withdrawn.rule).toMatch(/v2 Withdrawn by local user on .* : Not this quarter/);
+  });
+
+  it("answers a question left on a version that another one replaced", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Before." })).id as string;
+    const path = `/rules/${id}`;
+    await act(path, id, "question", "Always?");
+    await callTool(agent, "change_rule", { id, sentence: "After." });
+    const answered = await act(path, id, "answer", "Yes, always");
+    expect(answered.rule).toMatch(/v1 Replaced by v2 .* Always\? .* Yes, always local user answered on/);
   });
 
   it("asks about the version the person chose when a change waits beside the version in effect", async () => {

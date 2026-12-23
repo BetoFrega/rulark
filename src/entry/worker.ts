@@ -3,6 +3,7 @@ import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
 import { createDb } from "../db/client";
 import { logToStderr } from "../log";
+import { fontResponse } from "../web/font-response";
 
 // Variables and secrets of Rulark's own Rulark (ADR 0003). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET.
 export interface Env {
@@ -47,6 +48,9 @@ export function rateLimitKey(ip: string | null): string {
 
 export default {
   async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
+    // Anyone may read the fonts, so they must not cost a database connection.
+    const font = fontResponse(new URL(request.url).pathname);
+    if (font) return font;
     const signIn = signInConfig(env);
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();

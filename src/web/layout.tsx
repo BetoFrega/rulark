@@ -1,7 +1,7 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { type Filter, filterFields, withQuery } from "./rule-index";
-import { pageScript, themeScript } from "./script";
+import { pageScript, headScript } from "./script";
 import { css } from "./styles";
 
 // Who uses the page; canSignOut is false on the Node entries, which have no sign-in.
@@ -19,7 +19,7 @@ function Document({ title, children }: { title: string; children: Child }) {
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>{title} · Rulark</title>
-          <script>{raw(themeScript)}</script>
+          <script>{raw(headScript)}</script>
           <style>{raw(css)}</style>
         </head>
         <body>

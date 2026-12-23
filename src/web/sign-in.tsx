@@ -4,6 +4,7 @@ import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import type { Log } from "../log";
 import { MessagePage } from "./layout";
+import { readFilter, withQuery } from "./rule-index";
 import { errorPage, type WebEnv } from "./routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
@@ -15,9 +16,10 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
 
   app.get("/sign-in", (c) => {
     const error = c.req.query("error");
-    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage />, 403);
+    const next = returnPath(c.req.query("next"));
+    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} />, 403);
     const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : undefined;
-    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={returnPath(c.req.query("next"))} notice={notice} />);
+    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
   });
 
   app.post("/sign-in/github", async (c) => {
@@ -89,19 +91,20 @@ export function createSignedInApp(auth: Auth, log: Log): Hono<WebEnv> {
 export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
-    if (!session) return c.redirect(pathToSignIn(c.req), 303);
+    if (!session) return c.redirect(await pathToSignIn(c.req), 303);
     const login = allowedLogin(config, session.user);
-    if (!login) return c.html(<NotAllowedPage />, 403);
+    if (!login) return c.html(<NotAllowedPage next="/" />, 403);
     c.set("login", login);
     await next();
   };
 }
 
 // Signing in brings the person back to the page they asked for, or to the Rule whose form they sent.
-function pathToSignIn({ method, path, url }: HonoRequest): string {
-  if (method === "GET") return signInPath({ next: returnPath(path + new URL(url).search) });
-  const sentFrom = /^\/rules\/[^/]+(?=\/)/.exec(path)?.[0];
-  return sentFrom ? signInPath({ next: returnPath(sentFrom), unsaved: true }) : "/sign-in";
+async function pathToSignIn(req: HonoRequest): Promise<string> {
+  if (req.method === "GET") return signInPath({ next: returnPath(req.path + new URL(req.url).search) });
+  const sentFrom = /^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
+  if (!sentFrom) return "/sign-in";
+  return signInPath({ next: returnPath(withQuery(sentFrom, readFilter(await req.parseBody()))), unsaved: true });
 }
 
 function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): string {
@@ -109,10 +112,11 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
   return query ? `/sign-in?${query}` : "/sign-in";
 }
 
-// Anyone can write this address in a link, so only the list and the Rule pages pass: sign-in must not send the
-// person to another site.
+// Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
+// filter: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  return typeof next === "string" && /^\/(rules\/RULE-\d+)?(\?[\w.+=&%-]*)?$/i.test(next) ? next : "/";
+  const [, path, query] = (typeof next === "string" && /^(\/|\/rules\/RULE-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  return path ? withQuery(path, readFilter(Object.fromEntries(new URLSearchParams(query)))) : "/";
 }
 
 // The signed authorization request Better Auth adds to the sign-in and consent URLs, read as its client plugin

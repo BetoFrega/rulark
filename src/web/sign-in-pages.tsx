@@ -28,13 +28,13 @@ export function SignInPage({ oauthQuery, next, notice }: { oauthQuery: string | 
   );
 }
 
-export function NotAllowedPage() {
+export function NotAllowedPage({ next }: { next: string }) {
   return (
     <SinglePage title="Not allowed" heading="This GitHub account cannot use this Rulark">
       <p>Your GitHub account is not on this Rulark's allowlist, so Rulark did not let you in.</p>
       <p>If you have another GitHub account that is on the list, sign in with that one. Otherwise, ask the maintainer of this Rulark to add yours.</p>
       <form method="post" action="/sign-in/github">
-        <input type="hidden" name="account" value="choose" />
+        <HiddenFields fields={{ account: "choose", next }} />
         <button type="submit" class="button main">
           Choose another GitHub account
         </button>

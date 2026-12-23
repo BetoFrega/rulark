@@ -5,7 +5,8 @@ import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfi
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
-import { createWebApp, errorPage, LOCAL_LOGIN, notFoundPage, serveFont, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
+import { fontResponse } from "./web/font-response";
+import { createWebApp, errorPage, LOCAL_LOGIN, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
 import { createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
@@ -26,7 +27,7 @@ const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/
 export type RequestLimit = (request: Request) => Promise<boolean>;
 
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
-// below needs a signed-in, allowlisted GitHub login, except the sign-in pages, their fonts and Better Auth's endpoints (ADR 0003).
+// below needs a signed-in, allowlisted GitHub login, except the sign-in pages and Better Auth's endpoints (ADR 0003).
 export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: Log; signIn?: SignInConfig; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
   const serveMcp = (request: Request, login: string) =>
     createMcpHandler(() => createMcpServer({ db, log, webOrigin: new URL(request.url).origin, login })).fetch(request);
@@ -60,12 +61,11 @@ export function createApp({ db, log, signIn, limitOpenRoutes }: { db: Db; log: L
       { resource: mcpResource(signIn) },
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
-    app.get("/fonts/:file", serveFont);
     app.route("/", createSignInApp(auth, log));
     app.use(requireSignIn(auth, signIn));
     app.route("/", createSignedInApp(auth, log));
   } else {
-    app.get("/fonts/:file", serveFont);
+    app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_LOGIN));
     app.use(async (c, next) => {
       c.set("login", LOCAL_LOGIN);

@@ -116,6 +116,7 @@ p.entry { padding-left: 29px; }
 .actions:has(> details[open]) > :not([open]) { display: none; }
 .action[open] { width: 100%; }
 .action[open] > summary { all: unset; display: block; cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+html:not(.scripted) .action[open] > summary::after { content: "Close"; float: right; font-weight: 400; text-decoration: underline; }
 .action[open] > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .fields { display: grid; gap: 8px; }
 .fields fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px 20px; }
