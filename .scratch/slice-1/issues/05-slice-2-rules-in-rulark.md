@@ -18,7 +18,7 @@ Slice 1, acceptance 8. Decisions: Beto, 2026-12-10: Ticketed is optional and app
 09.
 
 ## Readiness
-Blocked by 09.
+Done.
 
 ## Progress
 - 2026-12-12: a fresh Claude Code cloud session listed Rules through the `rulark` plugin (closes ticket 09's last criterion). Written through MCP, pending the PO's approval: Area Deltas, RULE-005 to RULE-008 (slice 2); Area Rules, RULE-001, RULE-002, RULE-004 and Area Access, RULE-003 (slice 1 decisions of 2026-12-10). AGENTS.md, which CLAUDE.md imports, tells coding agents to read approved Rules through that server.

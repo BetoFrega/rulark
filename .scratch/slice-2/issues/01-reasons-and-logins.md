@@ -18,4 +18,4 @@ Core, MCP, sign-in and web tests on Node and inside the Workers runtime.
 None.
 
 ## Readiness
-Ready.
+Done. Merged in PR 26.

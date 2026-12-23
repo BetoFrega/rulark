@@ -5,10 +5,10 @@ Deploy the Workers entry to the maintainer's Cloudflare account, with PostgreSQL
 
 ## Expected output and done criteria
 - [x] The Worker is deployed and its database is migrated; a later deploy runs pending migrations the same way. Workers Builds runs `npm run deploy` (migrate, then `wrangler deploy`); build c9acbab5 applied the migrations and deployed version f2bf22d7 (2026-12-12).
-- [ ] The PO signs in with GitHub on the deployed web app and sees the Rule list.
+- [x] The PO signs in with GitHub on the deployed web app and sees the Rule list.
 - [x] A fresh Claude Code cloud session reads Rules through the plugin.
-- [ ] Data survives a redeploy.
-- [ ] The README says how Rulark's own Rulark is deployed and reached.
+- [x] Data survives a redeploy.
+- [x] The README says how Rulark's own Rulark is deployed and reached.
 - [x] OBSERVABILITY.md covers the deployed Worker (§1 asks for this revisit once a shared deployment exists): where its logs go and for how long (Workers Logs); which security refusals are signals (refused logins, allowlist refusals on MCP, client registrations); a route or operation field on `auth.message`; and whether a correlation id crosses the GitHub sign-in (§3).
 - [x] The public auth endpoints are rate-limited, so anonymous dynamic client registration (`POST /api/auth/oauth2/register`) cannot fill the Neon Free database: the Workers Rate Limiting binding, 30 requests a minute per IP on every open route (Beto, 2026-12-12). Better Auth's built-in limit is off on the Worker today (it turns on only with `NODE_ENV=production`, and its memory store does not outlive a request).
 
@@ -28,4 +28,7 @@ ADR 0003. Decisions: Beto, 2026-12-10 (Cloudflare, Neon Free, OAuth inside Rular
 08.
 
 ## Readiness
-Ready: 08 is merged. The deploy waits on the maintainer's setup steps.
+Done.
+
+## Comments
+- 2026-12-23: evidence for the three criteria that were still open. The PO approved RULE-001 to RULE-019 in the deployed web app on 2026-12-22. All 19 were still approved when read through MCP after the deploy of 2026-12-23 (PR 26). The README covers the deploy in "Deploying Rulark's own Rulark" and access in "Claude Code plugin".

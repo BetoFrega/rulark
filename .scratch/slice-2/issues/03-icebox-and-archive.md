@@ -18,4 +18,4 @@ Core, MCP and web tests; axe on the list with Rules in all four sections.
 02.
 
 ## Readiness
-Ready.
+Done. Merged in PR 26.

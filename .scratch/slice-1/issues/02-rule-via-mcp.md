@@ -4,7 +4,7 @@
 Local server with PostgreSQL and an MCP server with these tools: create a Rule (Area, sentence, optional examples and reason), list Areas, list Rules, read a Rule. A Rule gets a sequential RULE-ID that is never reused. Every new Rule starts as a pending version. No web app and no approval in this ticket.
 
 ## Expected output and done criteria
-- [ ] Claude Code, configured with the local MCP server, creates a Rule and gets its RULE-ID. (The MCP SDK client in `test/mcp.test.ts` does this; the Claude Code demo is still to run.)
+- [x] Claude Code, configured with the MCP server, creates a Rule and gets its RULE-ID. (Shown on the deployed server, not a local one: see Comments, 2026-12-23.)
 - [x] Reading the Rule returns its text and the pending status.
 - [x] Blank sentence, blank Area, blank example and unknown RULE-ID return a clear error.
 - [x] Restarting the server loses no data (PostgreSQL).
@@ -22,7 +22,8 @@ Slice 1, acceptance 1 (MCP part), 6 and 7. ADRs 0001 and 0002.
 01 (stack decided): satisfied.
 
 ## Readiness
-Ready. Only the Claude Code demo remains.
+Done.
 
 ## Comments
 - 2026-12-10: In a cloud session, `claude -p --plugin-dir ./plugin` connected the plugin's `rulark` server over stdio and listed `create_rule`, `get_rule`, `list_areas` and `list_rules`. An MCP client on `plugin/bin/rulark-mcp` created RULE-001 in Area "Rules" and read it back as pending. The model turn did not run, because headless Claude Code is not signed in inside the container. The plugin copy that cloud sessions received from the claude.ai account still had the HTTP server and SessionStart hook, so they had no Rulark tools.
+- 2026-12-23: the Claude Code demo ran against Rulark's own Rulark instead of a local server: cloud sessions wrote RULE-001 to RULE-008 through the `rulark` plugin and read them back (ticket 05).
