@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { listUntakenDeltas, releaseDelta, takeDelta } from "../core/deltas";
+import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "../core/deltas";
 import {
   answerQuestion,
   askQuestion,
@@ -55,6 +55,22 @@ const placeField = z.enum(places).describe("active, or set aside in the icebox o
 
 const urlField = z.string().describe("The Rule's page in the Rulark web app, where a person reviews and approves it.");
 
+const markShape = z
+  .object({
+    version: z.number(),
+    url: z.string().describe("The page on GitHub that proves it."),
+    outdated: z.boolean().describe("True when a newer version is approved."),
+  })
+  .nullable();
+
+const marksField = z
+  .object({
+    merged: markShape.describe("A pull request that implements this version is merged into main."),
+    deployed: markShape.describe("That code is in the latest successful production deployment."),
+    tested: markShape.describe("Every test that names this version passed in the latest CI run on main."),
+  })
+  .describe("The newest version each mark holds for, or null without proof. The three are independent of each other.");
+
 const ruleShape = z.object({
   id: z.string(),
   area: z.string(),
@@ -63,6 +79,7 @@ const ruleShape = z.object({
   place: placeField,
   approved: versionShape.nullable(),
   pending: versionShape.nullable(),
+  marks: marksField,
   moves: z.array(moveShape).describe("Every time the Rule was set aside or brought back, oldest first."),
   takes: z
     .array(
@@ -74,6 +91,7 @@ const ruleShape = z.object({
         releasedBy: z.string().nullable(),
         releasedAt: z.string().nullable(),
         releaseReason: z.string().nullable(),
+        pullRequest: z.string().nullable().describe("The pull request that builds the Delta, once recorded."),
       }),
     )
     .describe("Who took each Delta of the Rule, oldest first; releasedBy null means that person still holds it."),
@@ -116,6 +134,7 @@ const summaryShape = z.object({
   sentence: z.string(),
   status: z.enum(ruleStatuses),
   place: placeField,
+  marks: marksField,
   lastMove: moveShape.nullable().describe("The latest time the Rule was set aside or brought back, with who and why."),
   url: urlField,
 });
@@ -290,6 +309,22 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
   );
 
   server.registerTool(
+    "record_pull_request",
+    {
+      description:
+        "Record the pull request that builds a taken Delta. The Delta's version shows as Merged once GitHub reports that pull request as merged into main. " +
+        "Recording another one for the same Delta replaces it.",
+      inputSchema: z.object({
+        id: idField,
+        version: z.number().int().describe("The toVersion of the taken Delta, from the takes of get_rule."),
+        pullRequest: z.string().describe("Its address, e.g. https://github.com/owner/name/pull/12."),
+      }),
+      outputSchema: ruleShape,
+    },
+    ({ id, version, pullRequest }) => respond("record_pull_request", id, async () => withUrl(withNote(await recordPullRequest(db, id, { version, pullRequest })))),
+  );
+
+  server.registerTool(
     "release_delta",
     {
       description:
@@ -310,7 +345,7 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
     {
       description:
         "Read a Rule by id (e.g. RULE-042). Returns the approved version and, when one exists, the pending version, each with its questions; " +
-        "where the Rule is and how it got there; and who took its Deltas. The Rule's page has the earlier versions and their questions.",
+        "whether it is merged, deployed and tested; where the Rule is and how it got there; and who took its Deltas. The Rule's page has the earlier versions and their questions.",
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
     },
@@ -330,7 +365,7 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
   server.registerTool(
     "list_rules",
     {
-      description: "List Rules with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, optionally only one Area. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      description: "List Rules with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area. Lists the active Rules unless place asks for the icebox or the archived ones.",
       inputSchema: z.object({ area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },

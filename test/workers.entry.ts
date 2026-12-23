@@ -8,3 +8,4 @@ import "./mcp.test";
 import "./web.test";
 import "./example-diff.test";
 import "./sign-in.test";
+import "./status-evidence.test";

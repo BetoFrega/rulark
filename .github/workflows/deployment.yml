@@ -1,0 +1,66 @@
+# Workers Builds deploys each push to main and reports it as a check run. This records the deployment on GitHub and sends
+# Rulark the evidence for the Deployed mark (ADR 0004). It waits for the check run instead of running on check_run, which
+# GitHub does not send for a commit that GitHub Actions also checks:
+# https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#check_run
+name: Deployment
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+env:
+  GITHUB_TOKEN: ${{ github.token }}
+  RULARK_URL: https://rulark.frega.workers.dev
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      checks: read
+      deployments: write
+    outputs:
+      conclusion: ${{ steps.build.outputs.conclusion }}
+    steps:
+      - name: Wait for Workers Builds
+        id: build
+        run: |
+          while true; do
+            conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=Workers%20Builds%3A%20rulark" \
+              --jq '.check_runs[] | select(.app.slug == "cloudflare-workers-and-pages" and .status == "completed") | .conclusion')
+            if [ -n "$conclusion" ]; then break; fi
+            sleep 15
+          done
+          echo "Workers Builds ended with: $conclusion"
+          echo "conclusion=$conclusion" >> "$GITHUB_OUTPUT"
+      - name: Record the deployment on GitHub
+        if: steps.build.outputs.conclusion == 'success'
+        # A re-run keeps the deployment of this commit where it was, instead of recording old code as the latest one.
+        run: |
+          id=$(gh api "repos/$GITHUB_REPOSITORY/deployments?sha=$GITHUB_SHA&environment=production" --jq '.[0].id // empty')
+          if [ -z "$id" ]; then
+            id=$(jq -n '{ref: env.GITHUB_SHA, environment: "production", production_environment: true, auto_merge: false, required_contexts: []}' |
+              gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id)
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success -f environment_url="$RULARK_URL"
+
+  send-status:
+    needs: record
+    if: needs.record.outputs.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: read
+      id-token: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Send the evidence to Rulark
+        run: node scripts/send-status.ts

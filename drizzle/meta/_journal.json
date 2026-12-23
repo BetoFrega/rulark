@@ -50,6 +50,13 @@
       "when": 1797965177637,
       "tag": "0006_slice_2",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798053500045,
+      "tag": "0007_slice_3",
+      "breakpoints": true
     }
   ]
 }

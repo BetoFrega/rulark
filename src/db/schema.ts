@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const rules = pgTable("rules", {
   id: serial("id").primaryKey(),
@@ -84,12 +84,43 @@ export const deltaTakes = pgTable(
     releasedBy: text("released_by"),
     releasedAt: timestamp("released_at", { withTimezone: true }),
     releaseReason: text("release_reason"),
+    // The address of the pull request that builds the Delta.
+    pullRequest: text("pull_request"),
   },
   (t) => [
     index("delta_takes_rule").on(t.ruleId),
     uniqueIndex("delta_takes_one_holder").on(t.ruleId, t.toVersion).where(sql`${t.releasedAt} is null`),
     check("delta_takes_release_complete", sql`num_nonnulls(${t.releasedAt}, ${t.releasedBy}, ${t.releaseReason}) in (0, 3)`),
   ],
+);
+
+export type RuleVersionRef = { rule: number; version: number };
+
+export type StatusEvidence =
+  // Every pull request merged into main.
+  | { kind: "pull_requests"; pullRequests: { number: number; mergedAt: string; implements: RuleVersionRef[] }[] }
+  // The latest successful production deployment, with the merged pull requests whose code it has.
+  | { kind: "deployment"; pullRequests: number[] }
+  // Each version the tests of a CI run name.
+  | { kind: "tests"; versions: (RuleVersionRef & { passed: boolean })[] };
+
+// Append-only: what the CI of each connected repository sent (ADR 0004). The latest row of a repository and kind counts.
+export const statusEvidence = pgTable(
+  "status_evidence",
+  {
+    id: serial("id").primaryKey(),
+    repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
+    // owner/name when the evidence was sent; the id above survives a rename.
+    repository: text("repository").notNull(),
+    // The GitHub Actions run that sent it.
+    runId: bigint("run_id", { mode: "number" }).notNull(),
+    kind: text("kind", { enum: ["pull_requests", "deployment", "tests"] }).notNull(),
+    // GitHub's id of the deployment or CI run, so evidence that arrives late does not count over newer evidence. 0 for pull requests.
+    sequence: bigint("sequence", { mode: "number" }).notNull(),
+    content: jsonb("content").$type<StatusEvidence>().notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("status_evidence_latest").on(t.repositoryId, t.kind, t.sequence, t.id)],
 );
 
 export * from "./auth-schema";

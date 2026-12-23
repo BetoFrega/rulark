@@ -41,6 +41,7 @@ describe("MCP", () => {
       "list_rules",
       "put_in_icebox",
       "question_version",
+      "record_pull_request",
       "release_delta",
       "take_delta",
       "take_out_of_icebox",
@@ -81,7 +82,7 @@ describe("MCP", () => {
 
     expect(data(await client.callTool({ name: "list_areas", arguments: {} }))).toEqual({ areas: ["Rules"] });
     expect(data(await client.callTool({ name: "list_rules", arguments: { area: "Rules" } }))).toEqual({
-      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", lastMove: null, url: created.url }],
+      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
     });
   });
 
@@ -121,6 +122,7 @@ describe("MCP", () => {
       pending: null,
       moves: [],
       takes: [],
+      marks: { merged: null, deployed: null, tested: null },
     });
 
     const again = await client.callTool({ name: "withdraw_pending_change", arguments: { id, reason: "Again." } });

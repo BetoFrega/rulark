@@ -29,7 +29,7 @@ async function ranges() {
   return (await listUntakenDeltas(db)).map((d) => [d.ruleId, d.fromVersion, d.toVersion]);
 }
 
-describe("the Deltas nobody took (RULE-005, RULE-009)", () => {
+describe("the Deltas nobody took (RULE-005 v1, RULE-009 v1)", () => {
   it("include a new Rule once it is approved, from nothing to its latest version", async () => {
     const draft = await createRule(db, { area: "Checkout", sentence: "Refunds v1." });
     expect(await ranges()).toEqual([]);
@@ -68,12 +68,12 @@ describe("the Deltas nobody took (RULE-005, RULE-009)", () => {
 });
 
 describe("taking a Delta", () => {
-  it("records who took it and keeps the Rule's status (RULE-006, RULE-007)", async () => {
+  it("records who took it and keeps the Rule's status (RULE-006 v1, RULE-007 v1)", async () => {
     const id = await approvedRule("Refunds v1.");
     expect(await takeDelta(db, id, { version: 1, by })).toMatchObject({ status: "approved", takes: [{ fromVersion: null, toVersion: 1, takenBy: by, releasedAt: null }] });
   });
 
-  it("is refused when someone holds it, naming who, also for a version the held Delta covers (RULE-010)", async () => {
+  it("is refused when someone holds it, naming who, also for a version the held Delta covers (RULE-010 v1)", async () => {
     const id = await approvedRule("Refunds v1.");
     await approveChange(id, "Refunds v2.", "Faster");
     await takeDelta(db, id, { version: 2, by });
@@ -107,7 +107,7 @@ describe("taking a Delta", () => {
   });
 });
 
-describe("releasing a Delta (RULE-011)", () => {
+describe("releasing a Delta (RULE-011 v1)", () => {
   it("puts it back among the Deltas nobody took, whoever took it, and keeps who released it and why", async () => {
     const id = await approvedRule("Refunds v1.");
     await takeDelta(db, id, { version: 1, by: "someone" });

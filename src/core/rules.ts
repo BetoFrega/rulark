@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client";
 import { deltaTakes, places, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/schema";
+import { loadEvidence, type Marks, marksOf } from "./marks";
 
 export const ruleStatuses = ["pending", "approved"] as const;
 export type RuleStatus = (typeof ruleStatuses)[number];
@@ -37,6 +38,8 @@ export interface Take {
   releasedBy: string | null;
   releasedAt: Date | null;
   releaseReason: string | null;
+  // The address of the pull request that builds the Delta, once someone recorded it.
+  pullRequest: string | null;
 }
 
 export interface RuleVersion {
@@ -68,6 +71,7 @@ export interface Rule {
   // Oldest first.
   moves: Move[];
   takes: Take[];
+  marks: Marks;
 }
 
 export interface RuleSummary {
@@ -77,6 +81,7 @@ export interface RuleSummary {
   status: RuleStatus;
   place: Place;
   lastMove: Move | null;
+  marks: Marks;
 }
 
 export interface NewRule {
@@ -264,6 +269,7 @@ const takeColumns = {
   releasedBy: deltaTakes.releasedBy,
   releasedAt: deltaTakes.releasedAt,
   releaseReason: deltaTakes.releaseReason,
+  pullRequest: deltaTakes.pullRequest,
 };
 
 export interface RuleRecord {
@@ -298,6 +304,7 @@ export async function loadAll(q: Db | Tx, where?: SQL): Promise<RuleRecord[]> {
     .orderBy(asc(versionQuestions.id));
   const moves = await q.select({ ruleId: ruleMoves.ruleId, move: moveColumns }).from(ruleMoves).where(inArray(ruleMoves.ruleId, ids)).orderBy(asc(ruleMoves.id));
   const takes = await q.select({ ruleId: deltaTakes.ruleId, take: takeColumns }).from(deltaTakes).where(inArray(deltaTakes.ruleId, ids)).orderBy(asc(deltaTakes.id));
+  const evidence = await loadEvidence(q);
 
   const versionsByRule = Map.groupBy(versions, (v) => v.ruleId);
   const questionsByVersion = Map.groupBy(questions, (r) => r.versionId);
@@ -309,6 +316,7 @@ export async function loadAll(q: Db | Tx, where?: SQL): Promise<RuleRecord[]> {
       questions: (questionsByVersion.get(rowId) ?? []).map((r) => r.question),
     }));
     const ownMoves = (movesByRule.get(row.id) ?? []).map((r) => r.move);
+    const ownTakes = (takesByRule.get(row.id) ?? []).map((r) => r.take);
     const pending = own.find(isPending) ?? null;
     const rule: Rule = {
       id: formatRuleId(row.id),
@@ -318,7 +326,8 @@ export async function loadAll(q: Db | Tx, where?: SQL): Promise<RuleRecord[]> {
       approved: own.filter((v) => v.approvedAt !== null).at(-1) ?? null,
       pending,
       moves: ownMoves,
-      takes: (takesByRule.get(row.id) ?? []).map((r) => r.take),
+      takes: ownTakes,
+      marks: marksOf({ number: row.id, versions: own, takes: ownTakes }, evidence),
     };
     return { rule, versions: own };
   });
@@ -544,5 +553,6 @@ export async function listRules(db: Db, { area, place = "active" }: { area?: str
       status: rule.status,
       place: rule.place,
       lastMove: rule.moves.at(-1) ?? null,
+      marks: rule.marks,
     }));
 }
