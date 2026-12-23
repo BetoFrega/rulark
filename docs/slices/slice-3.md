@@ -19,12 +19,12 @@ The approved Rules are the contract; read them in Rulark. This table says which 
 02, 03, 04 and 05 each need only 01, so they can be built in any order after it. 02 and 03 extend RULE-024 and RULE-025 to their own mark.
 
 ## Out of this slice
-Any tracker, and with it Ticketed (RULE-008); a GitHub App; more than one connected repository; a public GitHub Action; counting which examples of a Rule are tested; blocking a merge when a Rule has no test; noticing a rollback made outside GitHub.
+Any tracker, and with it Ticketed (RULE-008); a GitHub App; separating Rules by product, which is the next slice (Beto Frega, 2026-12-23); a public GitHub Action; counting which examples of a Rule are tested; blocking a merge when a Rule has no test; noticing a rollback made outside GitHub.
 
 ## Assumptions
 The Rules do not cover these cases. Each is easy to change.
 
-- The connected repository is set in the Worker's configuration, not in the web app.
+- The connected repositories are set in the Worker's configuration, not in the web app. Until Rules are separated by product, a connected repository can send evidence for any Rule. This slice connects only Rulark's own.
 - When several pull requests implement the same version, the first one merged makes it Merged.
 - An Implements line that names an unknown Rule or version changes nothing, and the CI log lists it.
 

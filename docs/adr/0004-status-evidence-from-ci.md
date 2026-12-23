@@ -14,9 +14,9 @@ Facts considered:
 
 ## Decision
 
-1. **The CI sends, Rulark receives.** A workflow in the connected repository sends the evidence to an HTTP route of the hosted Rulark, with a GitHub Actions OIDC token. Rulark accepts it only when the signature, issuer, audience, `repository_id` and `ref` match its configuration. Rulark stores no GitHub credential for this.
+1. **The CI sends, Rulark receives.** A workflow in each connected repository sends the evidence to an HTTP route of the hosted Rulark, with a GitHub Actions OIDC token. Rulark accepts it only when the signature, issuer and audience are valid and the `repository_id` and `ref` are those of a connected repository's main branch. Rulark stores no GitHub credential for this.
 2. **A deployment recorded on GitHub proves Deployed**, whatever the host. In this repository, a workflow records one when the Workers Builds check run on `main` succeeds.
-3. **Evidence is append-only**, in its own tables next to the versions, as [ADR 0002](0002-architecture-slice-1.md) decision 1 planned. The marks are computed from the evidence and the approved versions, and are not stored.
+3. **Evidence is append-only and records the repository it came from**, in its own tables next to the versions, as [ADR 0002](0002-architecture-slice-1.md) decision 1 planned. The marks are computed from the evidence and the approved versions, and are not stored. One Rulark can hold the Rules of several products (Beto Frega, 2026-12-23), so a deployment or CI run of one repository must not change the marks another repository's evidence supports.
 4. **The sender is a script in this repository** for this slice. [ADR 0001](0001-stack.md) plans the public GitHub Action in Rust; it waits until another repository needs it.
 
 ## Alternatives considered

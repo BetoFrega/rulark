@@ -1,12 +1,13 @@
 # 01: The Rule list shows which Rules are merged
 
 ## Action and scope
-On each push to `main`, the CI sends Rulark the merged pull requests with their Implements lines (`Implements RULE-005 v1`). Rulark checks the sender's GitHub Actions token, stores the evidence, and shows Merged with the version and a link to the pull request on the Rule list, on the Rule page and in the MCP tools that read Rules. The merged pull requests that built RULE-001 to RULE-019 get their Implements lines.
+On each push to `main`, the CI sends Rulark the merged pull requests with their Implements lines (`Implements RULE-005 v1`). Rulark checks the sender's GitHub Actions token, stores the evidence with the repository it came from, and shows Merged with the version and a link to the pull request on the Rule list, on the Rule page and in the MCP tools that read Rules. The merged pull requests that built RULE-001 to RULE-019 get their Implements lines.
 
 ## Expected output and done criteria
 - [ ] The examples of RULE-020 and RULE-027 hold, and those of RULE-024 and RULE-025 for Merged.
 - [ ] A token with a wrong signature, issuer, audience, repository or branch, or an expired one, is refused and stores nothing.
 - [ ] The route is rate limited like the other open routes, and the fitness function that requests every route without a token covers it.
+- [ ] Two connected repositories with a pull request of the same number keep separate evidence.
 - [ ] Sending the same evidence twice changes no mark.
 - [ ] The CI log lists each Implements line that names an unknown Rule or version, or no version.
 - [ ] RULE-001 to RULE-019 show Merged on https://rulark.frega.workers.dev, each linked to the pull request that built it.
@@ -19,7 +20,7 @@ Core, web and MCP tests on Node and inside the Workers runtime, with tokens sign
 [Slice 3](../../../docs/slices/slice-3.md), [ADR 0004](../../../docs/adr/0004-status-evidence-from-ci.md).
 
 ## Prerequisites
-RULE-020, RULE-024, RULE-025 and RULE-027 approved.
+RULE-020 v2, RULE-024, RULE-025 and RULE-027 v2 approved.
 
 ## Readiness
 Needs info. Waits on Beto Frega to approve the Rules in Prerequisites.
