@@ -1,0 +1,688 @@
+import type { Child } from "hono/jsx";
+import { untakenRange } from "../core/deltas";
+import { type Delta, delta, type HistoryEntry, type Question, type Rule, type RuleRecord, type RuleVersion, sameList } from "../core/rules";
+import { FilterLink, HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer } from "./layout";
+import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, openQuestions, rulePath, withQuery } from "./rule-index";
+import { wordDiff } from "./word-diff";
+
+const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
+export type FormAction = (typeof formActionNames)[number];
+
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", ...formActionNames] as const;
+export type ActionResult = (typeof actionResults)[number];
+
+// A form Rulark refused, with what the person typed, so they can send it again.
+export interface RefusedForm {
+  action: FormAction;
+  target: number;
+  text: string;
+}
+
+// What the page says first after an action.
+export interface Notice {
+  text: string;
+  refused?: RefusedForm | true;
+  // The Rule the notice is about, when another Rule is open.
+  about?: string;
+}
+
+// Everything a Rule page shows besides the Rule itself.
+interface Context {
+  filter: Filter;
+  refused?: RefusedForm;
+}
+
+export function RulesPage(props: {
+  // Every Rule, by Area and then by id.
+  rules: Rule[];
+  open: (RuleRecord & { history: HistoryEntry[] }) | undefined;
+  // The person asked for the open Rule, instead of getting the first one of the list.
+  reading: boolean;
+  filter: Filter;
+  viewer: Viewer;
+  notice?: Notice;
+  mcpUrl: string;
+}) {
+  const { rules, open, reading, filter, viewer, notice, mcpUrl } = props;
+  const context = { filter, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
+  const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
+  return (
+    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
+      <RuleIndex rules={rules} filter={filter} openId={open?.rule.id} reading={reading} />
+      <div class="pane">
+        {/* It scrolls on its own, so the keyboard has to reach it. */}
+        <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
+          <div class="inner">
+            {reading && (
+              <a class="button small back" href={withQuery("/", filter)}>
+                All Rules
+              </a>
+            )}
+            {notice && <NoticeView notice={notice} context={context} open={open?.rule} />}
+            {open ? <RuleView {...open} context={context} /> : rules.length === 0 ? <FirstSteps mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
+          </div>
+        </section>
+        {open && (
+          <div class={`bar ${notice ? "just-acted" : ""}`}>
+            <Actions rule={open.rule} context={context} />
+          </div>
+        )}
+      </div>
+    </RulesLayout>
+  );
+}
+
+function FirstSteps({ mcpUrl }: { mcpUrl: string }) {
+  return (
+    <div class="start">
+      <h1>No Rules yet</h1>
+      <p>Your agent writes Rules through Rulark's MCP server, and you approve them here. Connect Claude Code:</p>
+      <pre>claude mcp add --transport http rulark {mcpUrl}</pre>
+      <p>Then ask it, for example: "Write a Rule that a refund never exceeds what the customer paid."</p>
+    </div>
+  );
+}
+
+function RuleIndex({ rules, filter, openId, reading }: { rules: Rule[]; filter: Filter; openId: string | undefined; reading: boolean }) {
+  const found = rules.filter((r) => matches(r, filter));
+  return (
+    <nav id="index" class="index" aria-label="Rules">
+      {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
+      {!reading && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
+      <p class="filters">
+        <FilterLink filter={filter} count={rules.reduce((n, r) => n + openQuestions(r), 0)} />
+      </p>
+      {found.length === 0 && isFiltering(filter) && (
+        <p class="soft">
+          No Rule matches{filter.text && ` “${filter.text}”`}. <a href="/">Show all Rules</a>
+        </p>
+      )}
+      {groups.map((group) => {
+        const inGroup = found.filter(group.holds);
+        if (inGroup.length === 0 && isFiltering(filter)) return null;
+        return (
+          <section class={`group ${group.id}`} aria-labelledby={group.id}>
+            <h2 id={group.id}>
+              {group.name} <span>{inGroup.length}</span>
+            </h2>
+            {inGroup.length === 0 && <p>{group.empty}</p>}
+            {[...Map.groupBy(inGroup, (r) => r.area)].map(([area, inArea]) => (
+              <>
+                <h3>{area}</h3>
+                <ul>
+                  {inArea.map((r) => (
+                    <li>
+                      <Row rule={r} group={group} filter={filter} open={r.id === openId} />
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ))}
+          </section>
+        );
+      })}
+    </nav>
+  );
+}
+
+function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: Filter; open: boolean }) {
+  const { approved, pending } = rule;
+  const inEffect = group.id === "in-effect";
+  const questions = openQuestions(rule);
+  const state = {
+    waiting: approved ? `Change to v${approved.number}` : "New",
+    "in-effect": pending ? `Change waits, v${pending.number}` : holder(rule) ? `Taken by ${holder(rule)!.takenBy}` : "Not taken to build",
+    icebox: "",
+    archived: "",
+  }[group.id];
+  return (
+    <a class="row" href={rulePath(rule.id, filter)} aria-current={open ? "page" : undefined}>
+      <span class="state">
+        <Icon name={inEffect ? "in-effect" : stateIcon(rule)} class="state-icon" />
+        <span class="id">{rule.id}</span> {state && <span>{state}</span>}{" "}
+        {questions > 0 && (
+          <span class="questions">
+            <Icon name="question" />
+            {questions}
+            <span class="hidden-text">{questions === 1 ? "open question" : "open questions"}</span>
+          </span>
+        )}
+      </span>{" "}
+      <span class="sentence">{(inEffect ? approved! : currentVersions(rule)[0]!).sentence}</span>
+    </a>
+  );
+}
+
+function stateIcon({ place, pending, approved }: Rule): IconName {
+  if (place !== "active") return place;
+  if (!pending) return "in-effect";
+  return approved ? "change" : "new";
+}
+
+// The latest take nobody released, when it covers the version in effect.
+function holder(rule: Rule) {
+  return untakenRange(rule) ? undefined : rule.takes.findLast((t) => !t.releasedAt);
+}
+
+function NoticeView({ notice: { text, refused, about }, context, open }: { notice: Notice; context: Context; open: Rule | undefined }) {
+  // The form usually has the text again; when the Rule no longer allows the action, there is no form.
+  const lost = typeof refused === "object" && open && !allows(open, refused.action, refused.target) ? refused.text.trim() : "";
+  return (
+    // Focus moves here after an action, so the outcome is read out first.
+    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.id, context.filter)}>
+      <Icon name={refused ? "refused" : "done"} />
+      <div>
+        <p>
+          {text} {about && <a href={rulePath(about, context.filter)}>Open {about}</a>}
+        </p>
+        {lost && (
+          <>
+            <p>What you wrote:</p>
+            <blockquote>{lost}</blockquote>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
+  const { pending, approved } = rule;
+  const version = (pending ?? approved)!;
+  const changes = pending && approved ? delta(approved, pending) : null;
+  return (
+    <>
+      <p class="meta">
+        <span class="id">{rule.id}</span> <span>{rule.area}</span> <State rule={rule} />
+      </p>
+      <h1 class="rule">
+        <Text text={version.sentence} change={changes?.sentence} />
+      </h1>
+      {version.changeReason && <ChangeReason reason={version.changeReason} pending={pending !== null} />}
+      <Details version={version} changes={changes} heading="h2" />
+      <Questions rule={rule} context={context} />
+      {approved && <Build rule={rule} />}
+      <History rule={rule} history={history} />
+    </>
+  );
+}
+
+function State({ rule }: { rule: Rule }) {
+  const { place, pending, approved } = rule;
+  const icon = <Icon name={stateIcon(rule)} />;
+  if (place !== "active") {
+    const move = rule.moves.at(-1)!;
+    return (
+      <>
+        {icon} <b>{place === "icebox" ? "In the icebox" : "Archived"}</b>{" "}
+        <span>
+          by {move.movedBy} on <Time at={move.movedAt} />: {move.reason}
+        </span>
+      </>
+    );
+  }
+  if (!pending) {
+    return (
+      <>
+        {icon} <b>v{approved!.number} in effect</b>{" "}
+        <span>
+          approved by {approved!.approvedBy ?? "unknown"} on <Time at={approved!.approvedAt!} />
+        </span>
+      </>
+    );
+  }
+  return (
+    <>
+      {icon} <b>v{pending.number} waits for approval</b>{" "}
+      <span>
+        since <Time at={pending.createdAt} />
+      </span>{" "}
+      <span>{approved ? `v${approved.number} stays in effect until then` : "New Rule"}</span>
+    </>
+  );
+}
+
+function ChangeReason({ reason, pending }: { reason: string; pending: boolean }) {
+  return (
+    <p class="why">
+      <span class="soft">{pending ? "Why this change:" : "Why it changed:"}</span> {reason}
+    </p>
+  );
+}
+
+// The text of a version, with what the change does to it marked in place.
+function Text({ text, change }: { text: string; change?: { from: string | null; to: string | null } | null }) {
+  if (!change) return <>{text}</>;
+  const { from, to } = change;
+  const parts = from && to ? wordDiff(from, to) : null;
+  if (!parts) {
+    return (
+      <>
+        {from && <Removed text={from} />} {to && <Added text={to} />}
+      </>
+    );
+  }
+  return (
+    <>
+      {parts.map(({ kind, text: words }, i) => (
+        <>
+          {i > 0 && " "}
+          {kind === "removed" ? <Removed text={words} /> : kind === "added" ? <Added text={words} /> : words}
+        </>
+      ))}
+    </>
+  );
+}
+
+// Lines mark removals and additions for the eye, and the hidden word for a screen reader (ACCESSIBILITY.md §4).
+function Removed({ text }: { text: string }) {
+  return (
+    <del>
+      <span class="hidden-text">Removed: </span>
+      {text}
+    </del>
+  );
+}
+
+function Added({ text }: { text: string }) {
+  return (
+    <ins>
+      <span class="hidden-text">Added: </span>
+      {text}
+    </ins>
+  );
+}
+
+// heading: one level below what the version sits under.
+function Details({ version, changes, heading: H }: { version: RuleVersion; changes: Delta | null; heading: "h2" | "h3" }) {
+  const { examples, reason } = version;
+  return (
+    <div class="columns">
+      <div>
+        <H class="label">Examples</H>
+        {examples.length === 0 && !changes?.examples ? (
+          <p class="soft">None</p>
+        ) : changes?.examples ? (
+          <ChangedExamples {...changes.examples} />
+        ) : (
+          <ul class="examples">
+            {examples.map((e) => (
+              <li>{e}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div>
+        <H class="label">Why this Rule exists</H>
+        {reason || changes?.reason ? (
+          <p>
+            <Text text={reason ?? ""} change={changes?.reason} />
+          </p>
+        ) : (
+          <p class="soft">No reason recorded</p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// The new list in its order, after the examples that are gone. Their order is part of the version (ADR 0002).
+function ChangedExamples({ from, to }: { from: string[]; to: string[] }) {
+  const gone = minus(from, to);
+  const fresh = minus(to, from);
+  const reordered = !sameList(minus(from, gone), minus(to, fresh));
+  const rewritten = new Map<string, string>();
+  for (const example of fresh) {
+    const before = gone.find((g) => ![...rewritten.values()].includes(g) && wordDiff(g, example));
+    if (before !== undefined) rewritten.set(example, before);
+  }
+  const removed = minus(gone, [...rewritten.values()]);
+  return (
+    <>
+      {reordered && <p class="note">The examples changed order. This is the new order.</p>}
+      <ul class="examples">
+        {removed.map((e) => (
+          <li>
+            <Removed text={e} />
+          </li>
+        ))}
+        {markFresh(to, fresh).map(({ text, isFresh }) => (
+          <li>{!isFresh ? text : rewritten.has(text) ? <Text text={text} change={{ from: rewritten.get(text)!, to: text }} /> : <Added text={text} />}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+// Items of a that are not in b, counting duplicates; the last copies count as the extra ones.
+function minus(a: string[], b: string[]): string[] {
+  const extra = [...a];
+  for (const e of b) {
+    const i = extra.lastIndexOf(e);
+    if (i >= 0) extra.splice(i, 1);
+  }
+  return extra;
+}
+
+// As in minus, the last copies of a repeated example are the fresh ones.
+function markFresh(list: string[], fresh: string[]): { text: string; isFresh: boolean }[] {
+  const left = [...fresh];
+  return list
+    .toReversed()
+    .map((text) => {
+      const i = left.indexOf(text);
+      if (i >= 0) left.splice(i, 1);
+      return { text, isFresh: i >= 0 };
+    })
+    .reverse();
+}
+
+function Questions({ rule, context }: { rule: Rule; context: Context }) {
+  const asked = currentVersions(rule).flatMap((version) => version.questions.map((question) => ({ version, question })));
+  if (asked.length === 0) return null;
+  return (
+    <section class="questions-list" aria-labelledby="questions">
+      <h2 class="label" id="questions">
+        Questions
+      </h2>
+      {asked.map(({ version, question }) => (
+        <QuestionView rule={rule} version={version} question={question} context={context} />
+      ))}
+    </section>
+  );
+}
+
+function QuestionView({ rule, version, question, context }: { rule: Rule; version: RuleVersion; question: Question; context?: Context }) {
+  const { id, reason, askedBy, askedAt, answer, answeredBy, answeredAt } = question;
+  return (
+    <div class="question">
+      <p>{reason}</p>
+      <p class="soft">
+        {askedBy} asked about v{version.number} on <Time at={askedAt} />
+      </p>
+      {answeredAt ? (
+        <>
+          <p>{answer}</p>
+          <p class="soft">
+            {answeredBy} answered on <Time at={answeredAt} />
+          </p>
+        </>
+      ) : rule.place !== "active" ? (
+        <p class="soft">{rule.place === "icebox" ? "To answer it, take the Rule out of the icebox." : "To answer it, unarchive the Rule."}</p>
+      ) : (
+        context && <TextAction rule={rule} action="answer" context={context} question={id} name="Answer" about={`the question “${reason}”`} label="Your answer" send="Send answer" small />
+      )}
+    </div>
+  );
+}
+
+// Who took the version in effect to build it. Without a tracker, that is all Rulark knows about its progress.
+function Build({ rule }: { rule: Rule }) {
+  const untaken = untakenRange(rule);
+  const take = holder(rule);
+  return (
+    <div class="build">
+      <Icon name="build" />
+      <p>
+        {untaken ? (
+          <>
+            Nobody took v{untaken.to} to build yet. <span class="soft">{untaken.from === null ? "Its Delta is the whole Rule." : `Its Delta runs from v${untaken.from} to v${untaken.to}.`}</span>
+          </>
+        ) : (
+          <>
+            {take!.takenBy} took v{take!.toVersion} to build{" "}
+            <span class="soft">
+              on <Time at={take!.takenAt} />
+            </span>
+          </>
+        )}
+      </p>
+    </div>
+  );
+}
+
+// Everything that happened to the Rule, latest first: one line each, and a version opens to its text and its changes.
+function History({ rule, history }: { rule: Rule; history: HistoryEntry[] }) {
+  const moved = { icebox: "Put in the icebox", archived: "Archived", active: "Brought back" };
+  const range = (from: number | null, to: number) => (from === null ? `the Delta up to v${to}` : `the Delta from v${from} to v${to}`);
+  const line = (at: Date, text: Child) => ({
+    at,
+    view: (
+      <p class="entry">
+        <span>{text}</span>
+      </p>
+    ),
+  });
+  const events = [
+    ...history.map((entry) => ({ at: endOf(entry.version), view: <HistoryVersion rule={rule} entry={entry} /> })),
+    ...rule.moves.toReversed().map((m) =>
+      line(
+        m.movedAt,
+        <>
+          {moved[m.to]} by {m.movedBy} on <Time at={m.movedAt} />: {m.reason}
+        </>,
+      ),
+    ),
+    ...rule.takes.toReversed().flatMap((t) => [
+      ...(t.releasedAt
+        ? [
+            line(
+              t.releasedAt,
+              <>
+                {t.releasedBy} released {range(t.fromVersion, t.toVersion)} on <Time at={t.releasedAt} />: {t.releaseReason}
+              </>,
+            ),
+          ]
+        : []),
+      line(
+        t.takenAt,
+        <>
+          {t.takenBy} took {range(t.fromVersion, t.toVersion)} on <Time at={t.takenAt} />
+        </>,
+      ),
+    ]),
+  ].sort((a, b) => b.at.getTime() - a.at.getTime());
+  if (events.length === 0) return null;
+  return (
+    <section class="history" aria-labelledby="history">
+      <h2 class="label" id="history">
+        History
+      </h2>
+      <ul>
+        {events.map((e) => (
+          <li>{e.view}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// When a version stopped being pending: a version in the history was approved, withdrawn or replaced.
+function endOf(version: RuleVersion): Date {
+  return (version.approvedAt ?? version.withdrawnAt ?? version.replacedAt)!;
+}
+
+function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes } }: { rule: Rule; entry: HistoryEntry }) {
+  const { number, approvedAt, approvedBy, withdrawnAt, withdrawnBy, withdrawnReason } = version;
+  const ended = approvedAt
+    ? `Approved by ${approvedBy ?? "unknown"}`
+    : withdrawnAt
+      ? `Withdrawn by ${withdrawnBy ?? "unknown"}`
+      : `Replaced by v${number + 1} after a question`;
+  return (
+    <details>
+      <summary class="entry">
+        <Icon name="chevron" />
+        <span class="id">v{number}</span>
+        <span>
+          {ended} on <Time at={endOf(version)} />
+          {withdrawnReason && `: ${withdrawnReason}`}
+        </span>
+      </summary>
+      <div class="version">
+        {changes && <p class="soft">{approvedAt ? `What it changed in v${comparedWith}:` : `What it would have changed in v${comparedWith}. It never took effect.`}</p>}
+        <p>
+          <Text text={version.sentence} change={changes?.sentence} />
+        </p>
+        {version.changeReason && <ChangeReason reason={version.changeReason} pending={false} />}
+        <Details version={version} changes={changes} heading="h3" />
+        {/* Questions on the version in effect are above, where they can be answered. */}
+        {number !== rule.approved?.number && version.questions.map((q) => <QuestionView rule={rule} version={version} question={q} />)}
+      </div>
+    </details>
+  );
+}
+
+// Whether the Rule, as it is now, has a form for this action. target is the question to answer.
+function allows({ place, pending, approved }: Rule, action: FormAction, target?: number): boolean {
+  const active = place === "active";
+  switch (action) {
+    case "question":
+      return active;
+    case "answer":
+      return active && [pending, approved].some((v) => v?.questions.some((q) => q.id === target && !q.answeredAt));
+    case "withdraw":
+      return active && pending !== null && approved !== null;
+    case "put_in_icebox":
+      return active && approved === null;
+    case "archive":
+      return place !== "archived" && approved === null;
+    case "unarchive":
+      return place === "archived";
+    case "take_out_of_icebox":
+      return place === "icebox";
+  }
+}
+
+// Every action on the Rule itself; answering is next to each question.
+function Actions({ rule, context }: { rule: Rule; context: Context }) {
+  const { id, place, pending, approved } = rule;
+  const forms: { action: FormAction; name: string; label: string; send: string }[] = [
+    { action: "question", name: "Ask", label: "Your question", send: "Ask" },
+    { action: "withdraw", name: "Withdraw", label: `Why withdraw v${pending?.number}? v${approved?.number} stays in effect.`, send: "Withdraw change" },
+    { action: "take_out_of_icebox", name: "Take out of the icebox", label: `Why take ${id} out of the icebox? It waits for approval again.`, send: "Take out of the icebox" },
+    { action: "put_in_icebox", name: "Icebox", label: `Why put ${id} in the icebox? It stops waiting for approval, and you can take it out at any time.`, send: "Put in the icebox" },
+    { action: "unarchive", name: "Unarchive", label: `Why unarchive ${id}? It waits for approval again.`, send: "Unarchive" },
+    { action: "archive", name: "Archive", label: `Why archive ${id}? It stops waiting for approval, and you can unarchive it at any time.`, send: "Archive" },
+  ];
+  const questions = openQuestions(rule);
+  const waitingHint = questions === 0 ? "Agents get this version once you approve it" : questions === 1 ? "1 open question" : `${questions} open questions`;
+  const hint = { active: pending && waitingHint, icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
+  return (
+    <div class="actions">
+      {place === "active" && pending && (
+        <form method="post" action={`/rules/${id}/approve`}>
+          <Reviewed version={pending} />
+          <HiddenFields fields={filterFields(context.filter)} />
+          <button type="submit" class="button main">
+            Approve {id} v{pending.number}
+          </button>
+        </form>
+      )}
+      {forms
+        .filter(({ action }) => allows(rule, action))
+        .map((form) => (
+          <TextAction rule={rule} context={context} about={id} {...form} />
+        ))}
+      {hint && <span class={`hint ${questions === 0 ? "optional" : ""}`}>{hint}</span>}
+    </div>
+  );
+}
+
+// An action that needs a text. It opens in place, without a script, and only one is open at a time.
+function TextAction(props: {
+  rule: Rule;
+  action: FormAction;
+  context: Context;
+  // The question answered.
+  question?: number;
+  name: string;
+  about: string;
+  label: string;
+  send: string;
+  small?: boolean;
+}) {
+  const { rule, action, context, question, name, about, label, send, small } = props;
+  const { refused } = context;
+  const again = refused?.action === action && (question === undefined || refused.target === question) ? refused : undefined;
+  const versions = currentVersions(rule);
+  const chosen = versions.find((v) => v.number === again?.target) ?? versions[0]!;
+  return (
+    <details class="action" name="action" open={again !== undefined}>
+      <summary class={`button ${small ? "small" : ""}`} aria-label={`${name}: ${about}`}>
+        {name}
+      </summary>
+      <form class="fields" method="post" action={`/rules/${rule.id}/${action}`} data-question={question}>
+        <HiddenFields fields={filterFields(context.filter)} />
+        {action === "withdraw" && <Reviewed version={rule.pending!} />}
+        {question !== undefined && <input type="hidden" name="target" value={String(question)} />}
+        {action === "question" &&
+          (versions.length === 1 ? (
+            <input type="hidden" name="target" value={String(chosen.number)} />
+          ) : (
+            <fieldset>
+              <legend class="hidden-text">The version you ask about</legend>
+              {versions.map((v) => (
+                <label>
+                  <input type="radio" name="target" value={String(v.number)} checked={v === chosen} /> {v === rule.pending ? `About the change, v${v.number}` : `About v${v.number}, in effect`}
+                </label>
+              ))}
+            </fieldset>
+          ))}
+        <label>
+          {label}
+          <textarea name="text" required>
+            {again?.text}
+          </textarea>
+        </label>
+        <div class="send">
+          <button type="submit" class="button main">
+            {send}
+          </button>
+          <button type="button" class="button" data-cancel hidden>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </details>
+  );
+}
+
+// What the person saw, so the server can refuse when the version changed meanwhile.
+function Reviewed({ version: { sentence, examples, reason, changeReason } }: { version: RuleVersion }) {
+  return <input type="hidden" name="reviewed" value={JSON.stringify({ sentence, examples, reason, changeReason })} />;
+}
+
+// What to say about an action the URL reports. The Rule may have changed since, so the text says what is true now,
+// and nothing when the Rule shows no trace of the action.
+export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult): string | undefined {
+  const { id, place, pending, approved } = rule;
+  const nowWaiting = pending && approved ? ` A change to it, v${pending.number}, waits for approval.` : "";
+  const moved = (to: Rule["place"], text: string) => {
+    if (!rule.moves.some((m) => m.to === to)) return undefined;
+    return place === to ? text : `Your change to ${id} was saved, and someone moved it again since then.`;
+  };
+  switch (result) {
+    case "pending-changed":
+      return pending
+        ? `Nothing was approved or withdrawn: ${id} v${pending.number} changed after you opened it. Read it again below, then decide.`
+        : `Nothing was approved or withdrawn: ${id} no longer has a version waiting for approval.`;
+    case "approved":
+      return approved ? `${id} v${approved.number} is approved. Agents reading ${id} now get this version.${nowWaiting}` : undefined;
+    case "nothing-to-approve":
+      return approved && !pending ? `${id} v${approved.number} was already approved, so there was nothing left to approve.` : undefined;
+    case "withdraw":
+      return approved && versions.some((v) => v.withdrawnAt) ? `The change to ${id} is withdrawn. v${approved.number} stays in effect.${nowWaiting}` : undefined;
+    case "question":
+      return versions.some((v) => v.questions.length > 0) ? `Your question is on ${id}. It does not block approval.` : undefined;
+    case "answer":
+      return versions.some((v) => v.questions.some((q) => q.answeredAt)) ? `Your answer is on ${id}.` : undefined;
+    case "archive":
+      return moved("archived", `${id} is archived. You can unarchive it at any time.`);
+    case "put_in_icebox":
+      return moved("icebox", `${id} is in the icebox. You can take it out at any time.`);
+    case "unarchive":
+    case "take_out_of_icebox":
+      return moved("active", `${id} waits for approval again, with the same version and questions.`);
+  }
+}

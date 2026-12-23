@@ -1,0 +1,179 @@
+import { raw } from "hono/html";
+import type { Child } from "hono/jsx";
+import { type Filter, filterFields, withQuery } from "./rule-index";
+import { pageScript, themeScript } from "./script";
+import { css } from "./styles";
+
+// Who uses the page; canSignOut is false on the Node entries, which have no sign-in.
+export interface Viewer {
+  login: string;
+  canSignOut: boolean;
+}
+
+function Document({ title, children }: { title: string; children: Child }) {
+  return (
+    <>
+      {raw("<!DOCTYPE html>")}
+      <html lang="en">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>{title} · Rulark</title>
+          <script>{raw(themeScript)}</script>
+          <style>{raw(css)}</style>
+        </head>
+        <body>
+          {children}
+          <script>{raw(pageScript)}</script>
+        </body>
+      </html>
+    </>
+  );
+}
+
+function Brand() {
+  return (
+    <a class="brand" href="/" aria-label="Rulark: all Rules">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+        <path d="M6 3H2.5v18H6M18 3h3.5v18H18" stroke="var(--accent)" />
+        <path d="M8 18v-7.5L12 6l4 4.5V18" />
+      </svg>
+      <span>Rulark</span>
+    </a>
+  );
+}
+
+// The page with the list of Rules beside the open one. reading: the person opened this Rule, so on a narrow screen it
+// takes the place of the list.
+export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; children: Child }) {
+  const { title, viewer, filter, reading, children } = props;
+  return (
+    <Document title={title}>
+      <div class="app">
+        {reading && (
+          <a class="skip" href="#rule">
+            Skip to the Rule
+          </a>
+        )}
+        <header class="top">
+          <Brand />
+          <form class="find" role="search" method="get" action="/">
+            <input type="search" name="q" value={filter.text} aria-label="Find a Rule by id, text or Area" placeholder="Find a Rule by id, text or Area" autocomplete="off" />
+            <HiddenFields fields={filterFields({ ...filter, text: "" })} />
+            <p id="found" class="hidden-text" aria-live="polite"></p>
+          </form>
+          <details class="menu">
+            <summary>
+              <span class="login">{viewer.login}</span>
+              <span class="hidden-text">Settings</span>
+              <Icon name="chevron" />
+            </summary>
+            <div>
+              <p class="soft">
+                {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
+              </p>
+              <label hidden>
+                Theme
+                <select name="theme" autocomplete="off">
+                  <option value="">Same as the system</option>
+                  <option value="light">Light</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+              {viewer.canSignOut && (
+                <form method="post" action="/sign-out">
+                  <button type="submit" class="button small">
+                    Sign out
+                  </button>
+                </form>
+              )}
+            </div>
+          </details>
+        </header>
+        <main class={`split ${reading ? "reading" : "listing"}`}>{children}</main>
+      </div>
+    </Document>
+  );
+}
+
+// One message or question on a page of its own: sign-in, consent and errors.
+export function SinglePage({ title, heading = title, children }: { title: string; heading?: Child; children: Child }) {
+  return (
+    <Document title={title}>
+      <header class="top">
+        <Brand />
+      </header>
+      <main class="page">
+        <h1>{heading}</h1>
+        {children}
+      </main>
+    </Document>
+  );
+}
+
+export function MessagePage({ title, message, ruleId }: { title: string; message: string; ruleId?: string }) {
+  return (
+    <SinglePage title={title}>
+      <p>{message}</p>
+      <p>
+        {ruleId && (
+          <>
+            <a href={`/rules/${ruleId}`}>Open {ruleId}</a> ·{" "}
+          </>
+        )}
+        <a href="/">All Rules</a>
+      </p>
+    </SinglePage>
+  );
+}
+
+export function HiddenFields({ fields }: { fields: Record<string, string> }) {
+  return (
+    <>
+      {Object.entries(fields).map(([name, value]) => (
+        <input type="hidden" name={name} value={value} />
+      ))}
+    </>
+  );
+}
+
+// The server writes UTC; the script turns it into the reader's time zone.
+export function Time({ at }: { at: Date }) {
+  return <time datetime={at.toISOString()}>{at.toISOString().slice(0, 16).replace("T", " ")} UTC</time>;
+}
+
+const iconPaths = {
+  new: <circle cx="8" cy="8" r="5.5" />,
+  change: (
+    <>
+      <circle cx="8" cy="8" r="5.5" />
+      <path d="M8 2.5a5.5 5.5 0 0 1 0 11z" fill="currentColor" />
+    </>
+  ),
+  "in-effect": <circle cx="8" cy="8" r="5.5" fill="currentColor" />,
+  icebox: <path d="M8 2v12M2.8 5l10.4 6M13.2 5 2.8 11" />,
+  archived: <path d="M2.5 3.5h11v3h-11zM3.5 6.5v6.5h9V6.5M6.5 9h3" />,
+  question: <path d="M2.5 3.5h11v7.5H8l-3 2.5V11H2.5z" />,
+  chevron: <path d="m6 4 4 4-4 4" />,
+  done: <path d="m3 8.5 3.2 3.2L13 5" />,
+  refused: <path d="M8 2 14.5 13.5h-13zM8 6.5v3M8 11.6v.1" />,
+  build: <path d="M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4" />,
+};
+export type IconName = keyof typeof iconPaths;
+
+export function Icon({ name, class: extra = "" }: { name: IconName; class?: string }) {
+  return (
+    <svg class={`icon ${extra}`} viewBox="0 0 16 16" aria-hidden="true">
+      {iconPaths[name]}
+    </svg>
+  );
+}
+
+export function FilterLink({ filter, count }: { filter: Filter; count: number }) {
+  return (
+    <a href={withQuery("/", { ...filter, openQuestions: !filter.openQuestions })} aria-current={filter.openQuestions ? "true" : undefined}>
+      <Icon name="question" />
+      {filter.openQuestions ? `Open questions ${count} · Show all` : `Open questions ${count}`}
+    </a>
+  );
+}

@@ -26,36 +26,44 @@ function request(path: string, init: RequestInit = {}, app: { db: Db; log: Log }
 
 // Posts the Approve form as the Rule page renders it, so the reviewed content is what the page showed.
 async function approve(id: string, headers: Record<string, string> = { origin }) {
-  const page = await (await request(`/rules/${id}`)).text();
-  const reviewed = /name="reviewed" value="([^"]*)"/.exec(page)?.[1] ?? "";
-  return postApprove(id, unescapeHtml(reviewed), headers);
+  return postApprove(id, reviewedOn(await (await request(`/rules/${id}`)).text()), headers);
 }
 
-// The fields of a Rule's Approve form in the list, as a browser would send them.
-async function listForm(id: string): Promise<Record<string, string>> {
-  const list = await (await request("/")).text();
-  const form = new RegExp(`action="/rules/${id}/approve">(.*?)</form>`).exec(list)![1]!;
-  return Object.fromEntries([...form.matchAll(/name="([^"]*)" value="([^"]*)"/g)].map(([, name, value]) => [name!, unescapeHtml(value!)]));
+function reviewedOn(page: string): string {
+  return unescapeHtml(/name="reviewed" value="([^"]*)"/.exec(page)?.[1] ?? "");
 }
 
-function postListForm(id: string, fields: Record<string, string>) {
-  return request(`/rules/${id}/approve`, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded", origin },
-    body: new URLSearchParams(fields).toString(),
-  });
+// The page as a person reads it: the text of its main part, without the marks and what only a screen reader gets.
+function visibleText(html: string): string {
+  const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+  return unescapeHtml(main.replace(/<span class="hidden-text">.*?<\/span>/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
+}
+
+// The list of Rules and the open Rule, apart.
+function parts(html: string): { list: string; rule: string } {
+  const at = html.indexOf('<section id="rule"');
+  return { list: visibleText(html.slice(0, at) + "</main>"), rule: visibleText("<main>" + html.slice(at)) };
+}
+
+async function read(path: string) {
+  const html = await (await request(path)).text();
+  return { html, ...parts(html) };
 }
 
 function unescapeHtml(text: string): string {
   return text.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
 }
 
-function postApprove(id: string, reviewed: string, headers: Record<string, string> = { origin }) {
-  return request(`/rules/${id}/approve`, {
+function postForm(id: string, action: string, fields: Record<string, string>, headers: Record<string, string> = { origin }) {
+  return request(`/rules/${id}/${action}`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", ...headers },
-    body: new URLSearchParams({ reviewed }).toString(),
+    body: new URLSearchParams(fields).toString(),
   });
+}
+
+function postApprove(id: string, reviewed: string, headers?: Record<string, string>) {
+  return postForm(id, "approve", { reviewed }, headers);
 }
 
 function mcp(): Promise<Client> {
@@ -77,16 +85,17 @@ describe("web app", () => {
     });
     const id = created.id as string;
 
-    const list = await (await request("/")).text();
-    expect(list).toContain(`<a href="/rules/${id}">${id}</a>`);
+    const home = await read("/");
+    expect(home.html).toContain(`href="/rules/${id}"`);
+    expect(home.list).toContain(`${id} New Only a person approves a Rule.`);
 
     // The url MCP gives agents opens this Rule's page.
     const page = await (await createApp({ db, log: failOnLog }).fetch(new Request(created.url as string))).text();
-    expect(page).toContain("<p>Only a person approves a Rule.</p>");
-    expect(page).toContain("<li>Given a pending Rule, when the agent lists MCP tools, then none approves.</li>");
-    expect(page).toContain("<p>Approval is the PO&#39;s decision.</p>");
-    expect(page).toContain(`Approve ${id} v1</button>`);
-    expect(await (await request(`/rules/${id}?result=approved`)).text()).not.toContain('role="status"');
+    expect(page).toContain(`<title>${id}: Only a person approves a Rule. · Rulark</title>`);
+    for (const text of ["v1 waits for approval", "Given a pending Rule, when the agent lists MCP tools, then none approves.", "Approval is the PO's decision.", `Approve ${id} v1`]) {
+      expect(parts(page).rule).toContain(text);
+    }
+    expect((await read(`/rules/${id}?result=approved`)).html).not.toContain('role="status"');
 
     const approved = await approve(id);
     expect(approved.status).toBe(303);
@@ -97,87 +106,90 @@ describe("web app", () => {
       pending: null,
       approved: { number: 1, sentence: "Only a person approves a Rule.", approvedBy: "local user", approvedAt: expect.any(String) },
     });
-    const after = await (await request(`/rules/${id}?result=approved`)).text();
-    expect(after).toContain(`role="status"`);
-    expect(after).toContain(`${id} v1 is approved.`);
-    expect(after).not.toContain(`Approve ${id}`);
+    const after = await read(`/rules/${id}?result=approved`);
+    expect(after.html).toContain('role="status"');
+    expect(after.rule).toContain(`${id} v1 is approved.`);
+    expect(after.rule).toContain("v1 in effect approved by local user on");
+    expect(after.rule).not.toContain(`Approve ${id}`);
   });
 
-  it("shows the pending change as a diff, then the history with the Delta once approved", async () => {
+  it("marks only the words a pending change alters, then keeps the change in the history once approved", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Old wording.", examples: ["Kept.", "Dropped."], reason: "Why." })).id as string;
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Refunds take five days.", examples: ["Kept.", "Dropped."], reason: "Why." })).id as string;
     await approve(id);
-    await callTool(agent, "change_rule", { id, changeReason: "Because.", sentence: "New wording.", examples: ["Kept.", "Added."] });
+    await callTool(agent, "change_rule", { id, changeReason: "Because.", sentence: "Refunds take two days.", examples: ["Kept.", "Added."], reason: "Something else entirely." });
+    const removed = (text: string) => `<del><span class="hidden-text">Removed: </span>${text}</del>`;
+    const added = (text: string) => `<ins><span class="hidden-text">Added: </span>${text}</ins>`;
+    const sentence = `Refunds take ${removed("five")} ${added("two")} days.`;
+    const examples = `<li>${removed("Dropped.")}</li><li>Kept.</li><li>${added("Added.")}</li>`;
 
-    const page = await (await request(`/rules/${id}`)).text();
-    expect(page).toContain('<h2 id="pending">Pending change (v2)</h2>');
-    expect(page).toContain("<del><span>Removed: </span>Old wording.</del>");
-    expect(page).toContain("<ins><span>Added: </span>New wording.</ins>");
-    expect(page).toContain("<del><span>Removed: </span>Dropped.</del>");
-    expect(page).toContain("<ins><span>Added: </span>Added.</ins>");
-    expect(page).toContain("Reason: unchanged.</p><ul><li>Why.</li></ul>");
-    expect(page).toContain("<ul><li><del><span>Removed: </span>Dropped.</del></li><li>Kept.</li><li><ins><span>Added: </span>Added.</ins></li></ul>");
-    expect(page).toContain(`Approve ${id} v2</button>`);
-    expect(page).toContain('<h3 id="v1">v1</h3>');
+    const { html, rule } = await read(`/rules/${id}`);
+    for (const change of [sentence, examples, `${removed("Why.")} ${added("Something else entirely.")}`]) expect(html).toContain(change);
+    expect(rule).toContain("v2 waits for approval since");
+    expect(rule).toContain("v1 stays in effect until then");
+    expect(rule).toContain("Why this change: Because.");
+    expect(rule).toContain("v1 Approved by local user on");
+    expect(rule).toContain(`Approve ${id} v2`);
 
     await approve(id);
-    const history = await (await request(`/rules/${id}?result=approved`)).text();
-    expect(history).toContain(`${id} v2 is approved.`);
-    expect(history.indexOf('<h3 id="v2">v2</h3>')).toBeLessThan(history.indexOf('<h3 id="v1">v1</h3>'));
-    expect(history).toContain("<h4>Changes from v1</h4>");
-    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "approved", approved: { number: 2, sentence: "New wording." } });
+    const after = await read(`/rules/${id}?result=approved`);
+    expect(after.rule).toContain(`${id} v2 is approved.`);
+    expect(after.rule.indexOf("v2 Approved by")).toBeLessThan(after.rule.indexOf("v1 Approved by"));
+    expect(after.rule).toContain("What it changed in v1:");
+    expect(after.html).toContain(sentence);
+    expect(after.html).toContain(examples);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "approved", approved: { number: 2, sentence: "Refunds take two days." } });
   });
 
-  it("shows the full text in the list and approves there, with the outcome above the next Rule waiting", async () => {
+  it("lists every Rule beside the open one, and opens the next Rule waiting after an approval", async () => {
     const agent = await mcp();
-    const create = async (area: string, sentence: string) =>
-      (await callTool(agent, "create_rule", { area, sentence, examples: [`Example of ${sentence}`], reason: `Reason of ${sentence}` })).id as string;
+    const create = async (area: string, sentence: string) => (await callTool(agent, "create_rule", { area, sentence })).id as string;
     const second = await create("B area", "Second.");
     const first = await create("A area", "First.");
     const third = await create("B area", "Third.");
 
-    const list = await (await request("/")).text();
-    expect(list).toContain("Waiting for approval (3)");
-    expect(list).toContain("Approved (0)");
-    for (const text of ["First.", "Example of First.", "Reason of First.", "Example of Third."]) expect(list).toContain(text);
-    expect(list.indexOf("Area: A area")).toBeLessThan(list.indexOf("Area: B area"));
+    const home = await read("/");
+    expect(home.list).toContain("Waiting for approval 3");
+    expect(home.list).toMatch(/A area .* First\. .*B area .* Second\. .* Third\./);
+    expect(home.rule).toContain(`Approve ${first} v1`);
 
-    const approved = await postListForm(second, await listForm(second));
-    expect(approved.headers.get("location")).toBe(`/?result=approved&rule=${second}`);
-    const after = await (await request(approved.headers.get("location")!)).text();
-    expect(after).toMatch(new RegExp(`role="status"[^>]*>${second} v1 is approved[^<]*</div><article class="card" aria-labelledby="${third}">`));
-    expect(after).toContain("Waiting for approval (2)");
-    expect(after).toMatch(new RegExp(`<summary><strong class="id">${second}</strong> Second.</summary>`));
+    const approved = await approve(second);
+    expect(approved.headers.get("location")).toBe(`/rules/${third}?result=approved&about=${second}`);
+    const after = await read(approved.headers.get("location")!);
+    expect(after.rule).toContain(`${second} v1 is approved.`);
+    expect(after.html).toContain(`<a href="/rules/${second}">Open ${second}</a>`);
+    expect(after.rule).toContain(`Approve ${third} v1`);
+    expect(after.list).toContain("Waiting for approval 2");
+    expect(after.list).toMatch(new RegExp(`In effect 1 B area ${second} Not taken to build`));
 
-    // With none after it, the outcome goes above the first Rule still waiting.
-    const last = await postListForm(third, await listForm(third));
-    expect(await (await request(last.headers.get("location")!)).text()).toMatch(
-      new RegExp(`${third} v1 is approved[^<]*</div><article class="card" aria-labelledby="${first}">`),
-    );
-    await postListForm(first, await listForm(first));
-    const none = await (await request(`/?result=approved&rule=${first}`)).text();
-    expect(none).toContain(`${first} v1 is approved.`);
-    expect(none).toContain("No Rule is waiting for approval.");
+    // With none after it, the first Rule still waiting is next.
+    expect((await approve(third)).headers.get("location")).toBe(`/rules/${first}?result=approved&about=${third}`);
+    expect((await approve(first)).headers.get("location")).toBe(`/rules/${first}?result=approved`);
+    expect((await read("/")).list).toContain("No Rule waits for approval.");
   });
 
-  it("shows in the list what a pending change would change, and refuses a version replaced meanwhile", async () => {
+  it("finds Rules by id, text or Area, and by open question, and keeps the filter through an action", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Old wording.", reason: "Why." })).id as string;
-    await approve(id);
-    await callTool(agent, "change_rule", { id, changeReason: "Because.", sentence: "New wording." });
-    const list = await (await request("/")).text();
-    expect(list).toContain("change to the approved v1");
-    expect(list).toContain("<del><span>Removed: </span>Old wording.</del>");
-    expect(list).toContain("<ins><span>Added: </span>New wording.</ins>");
-    expect(list).toContain("Approved (0)");
+    const create = async (area: string, sentence: string, reason: string) => (await callTool(agent, "create_rule", { area, sentence, reason })).id as string;
+    const refunds = await create("Checkout", "Refunds are free.", "Trust.");
+    const cards = await create("Checkout", "Gift cards expire.", "Accounting asked.");
+    const login = await create("Access", "Login is required.", "Trust.");
+    for (const [q, found] of [["gift", [cards]], ["checkout", [refunds, cards]], [login.toLowerCase(), [login]], ["trust", [login, refunds]]] as const) {
+      const { list } = await read(`/?q=${q}`);
+      for (const id of [refunds, cards, login]) expect({ q, id, listed: list.includes(id) }).toEqual({ q, id, listed: (found as readonly string[]).includes(id) });
+    }
+    const none = await read("/?q=nothing");
+    expect(none.list).toContain("No Rule matches “nothing”.");
 
-    const form = await listForm(id);
-    await callTool(agent, "change_rule", { id, changeReason: "Because.", sentence: "Replaced after." });
-    const stale = await postListForm(id, form);
-    expect(stale.headers.get("location")).toBe(`/?result=pending-changed&rule=${id}`);
-    const page = await (await request(stale.headers.get("location")!)).text();
-    expect(page).toMatch(new RegExp(`role="status"[^>]*>Nothing was approved[^<]*</div><article class="card" aria-labelledby="${id}">`));
-    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending", approved: { sentence: "Old wording." } });
+    const asked = await act(`/rules/${refunds}?q=trust&questions=open`, refunds, "question", "Always?");
+    expect(asked.response.headers.get("location")).toBe(`/rules/${refunds}?q=trust&questions=open&result=question`);
+    expect(asked.list).toContain("Open questions 1");
+    expect(asked.list).toContain(refunds);
+    expect(asked.list).not.toContain(login);
+  });
+
+  it("shows how to connect an agent while there are no Rules", async () => {
+    expect((await read("/")).rule).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
   });
 
   it("shows a withdrawn change in the history, compared with the approved version it would have replaced", async () => {
@@ -187,12 +199,10 @@ describe("web app", () => {
     await callTool(agent, "change_rule", { id, changeReason: "Because.", sentence: "Unwanted wording." });
     await callTool(agent, "withdraw_pending_change", { id, reason: "Not wanted." });
 
-    const page = await (await request(`/rules/${id}`)).text();
-    expect(page).toContain("No pending version.");
-    expect(page).toContain('<h3 id="v2">v2 (withdrawn)</h3>');
-    expect(page).toMatch(/Withdrawn by local user on <time datetime="[^"]+">[^<]+ UTC<\/time>; it never took effect\. Reason: Not wanted\./);
-    expect(page).toContain("<h4>Changes from v1</h4>");
-    expect(page).toContain("<ins><span>Added: </span>Unwanted wording.</ins>");
+    const { rule } = await read(`/rules/${id}`);
+    expect(rule).toContain("v1 in effect");
+    expect(rule).toMatch(/v2 Withdrawn by local user on [^:]+:\d\d UTC : Not wanted\./);
+    expect(rule).toContain("What it would have changed in v1. It never took effect.");
   });
 
   it("changes nothing and says so when the Rule has no pending version", async () => {
@@ -201,28 +211,30 @@ describe("web app", () => {
 
     const again = await approve(id.toLowerCase());
     expect(again.headers.get("location")).toBe(`/rules/${id}?result=nothing-to-approve`);
-    expect(await (await request(`/rules/${id}?result=nothing-to-approve`)).text()).toContain(`${id} v1 is already approved, so there was nothing left to approve.`);
+    expect((await read(`/rules/${id}?result=nothing-to-approve`)).rule).toContain(`${id} v1 was already approved, so there was nothing left to approve.`);
   });
 
-  it("shows the new order of examples when additions and removals do not explain it", async () => {
+  it("shows the changed examples in their new order, and says when the order changed", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "S.", examples: ["a <b>", "b"] })).id as string;
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "S.", examples: ["a <b>", "b", "Given a full refund, then it takes two days."] })).id as string;
     await approve(id);
+    const last = "Given a full refund, then it takes two days.";
+    const changeTo = async (examples: string[]) => {
+      await callTool(agent, "change_rule", { id, changeReason: "Because.", examples });
+      return /<h2 class="label">Examples<\/h2>(.*?)<\/ul>/.exec((await read(`/rules/${id}`)).html)![1]!.replaceAll(/<span class="hidden-text">(\w+): <\/span>/g, "$1 ");
+    };
+    const moved = "The examples changed order.";
 
-    await callTool(agent, "change_rule", { id, changeReason: "Because.", examples: ["a <b>", "b", "a <b>"] });
-    let page = await (await request(`/rules/${id}`)).text();
-    expect(page).toContain("<ins><span>Added: </span>a &lt;b&gt;</ins>");
-    expect(page).not.toContain("New order:");
-
-    await callTool(agent, "change_rule", { id, changeReason: "Because.", examples: ["b", "a <b>", "c"] });
-    page = await (await request(`/rules/${id}`)).text();
-    expect(page).toContain("<ins><span>Added: </span>c</ins>");
-    await callTool(agent, "change_rule", { id, changeReason: "Because.", examples: ["a <b>", "between", "b"] });
-    expect(await (await request(`/rules/${id}`)).text()).toContain("<ul><li>a &lt;b&gt;</li><li><ins><span>Added: </span>between</ins></li><li>b</li></ul>");
-
-    await callTool(agent, "change_rule", { id, changeReason: "Because.", examples: ["b", "a <b>", "c"] });
-    expect(page).toContain("New order:<ol><li>b</li><li>a &lt;b&gt;</li><li>c</li></ol>");
-
+    // The last copy of a repeated example is the added one.
+    let shown = await changeTo(["a <b>", "b", last, "a <b>"]);
+    expect(shown).toContain(`<li>a &lt;b&gt;</li><li>b</li><li>${last}</li><li><ins>Added a &lt;b&gt;</ins></li>`);
+    expect(shown).not.toContain(moved);
+    expect(await changeTo(["a <b>", "between", "b", last])).toContain("<li>a &lt;b&gt;</li><li><ins>Added between</ins></li><li>b</li>");
+    // An example that keeps most of its words shows what changed in it.
+    expect(await changeTo(["a <b>", "b", "Given a full refund, then it takes five days."])).toContain("then it takes <del>Removed two</del> <ins>Added five</ins> days.</li>");
+    shown = await changeTo(["b", "a <b>", last, "c"]);
+    expect(shown).toContain(moved);
+    expect(shown).toContain(`<li>b</li><li>a &lt;b&gt;</li><li>${last}</li><li><ins>Added c</ins></li>`);
     expect((await approve(id)).headers.get("location")).toBe(`/rules/${id}?result=approved`);
   });
 
@@ -232,81 +244,99 @@ describe("web app", () => {
     const page = await (await request(`/rules/${id}`)).text();
     await callTool(agent, "change_rule", { id, changeReason: "Because.", sentence: "Replaced after." });
 
-    const reviewed = unescapeHtml(/name="reviewed" value="([^"]*)"/.exec(page)![1]!);
-    const stale = await postApprove(id, reviewed);
+    const stale = await postApprove(id, reviewedOn(page));
     expect(stale.headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
     expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending", pending: { sentence: "Replaced after." } });
-    expect(await (await request(`/rules/${id}?result=pending-changed`)).text()).toContain(`Nothing was approved or withdrawn: the pending change to ${id} may have been replaced`);
+    expect((await read(stale.headers.get("location")!)).rule).toContain(`Nothing was approved or withdrawn: ${id} v1 changed after you opened it.`);
 
     expect((await postApprove(id, "not json")).headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
   });
 
-  // Submits the form that opens under an action of the list or the Rule page, with text typed in. meanwhile runs between
+  // Submits the form that opens under an action, with text typed in. meanwhile runs between
   // opening the page and submitting.
   async function act(path: string, id: string, action: string, text: string, meanwhile = async (): Promise<unknown> => undefined) {
     const page = await (await request(path)).text();
-    const form = new RegExp(`action="/rules/${id}/${action}">(.*?)</form>`).exec(page);
+    const form = new RegExp(`action="/rules/${id}/${action}"[^>]*>(.*?)</form>`).exec(page);
     if (!form) throw new Error(`no ${action} form for ${id} on ${path}`);
     const hidden = Object.fromEntries([...form[1]!.matchAll(/type="hidden" name="([^"]*)" value="([^"]*)"/g)].map(([, name, value]) => [name!, unescapeHtml(value!)]));
     await meanwhile();
-    const response = await request(`/rules/${id}/${action}`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded", origin },
-      body: new URLSearchParams({ ...hidden, text }).toString(),
-    });
-    return { response, page: await (response.status === 303 ? await request(response.headers.get("location")!) : response).text() };
+    const response = await postForm(id, action, { ...hidden, text });
+    const html = await (response.status === 303 ? await request(response.headers.get("location")!) : response).text();
+    return { response, html, ...parts(html) };
   }
 
-  it.each(["/", "rule page"])("asks, answers and withdraws from %s, and shows each with its login", async (where) => {
+  it("asks, answers and withdraws, and shows each with its login", async () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Kept wording." })).id as string;
-    const path = where === "/" ? "/" : `/rules/${id}`;
+    const path = `/rules/${id}`;
     await approve(id);
 
     const asked = await act(path, id, "question", "What about gift cards?");
-    expect(asked.response.headers.get("location")).toBe(where === "/" ? `/?result=question&rule=${id}` : `/rules/${id}?result=question`);
-    expect(asked.page).toMatch(new RegExp(`role="status"[^>]*>Your question is on ${id}`));
-    expect(asked.page).toContain("Open question on v1:</strong> What about gift cards?");
+    expect(asked.response.headers.get("location")).toBe(`${path}?result=question`);
+    expect(asked.rule).toContain(`Your question is on ${id}.`);
+    expect(asked.rule).toContain("What about gift cards? local user asked about v1 on");
     const answered = await act(path, id, "answer", "They are not refunded");
-    expect(answered.page).toContain("Answered question on v1:</strong> What about gift cards?");
-    expect(answered.page).toContain("They are not refunded (by local user on");
+    expect(answered.rule).toContain(`Your answer is on ${id}.`);
+    expect(answered.rule).toContain("They are not refunded local user answered on");
 
     await callTool(agent, "change_rule", { id, sentence: "Unwanted wording.", changeReason: "An idea" });
-    expect(await (await request(path)).text()).toContain("<strong>Reason for the change:</strong> An idea");
     const stale = await act(path, id, "withdraw", "Not this quarter", () => callTool(agent, "change_rule", { id, sentence: "Another wording.", changeReason: "An idea" }));
-    expect(stale.page).toMatch(/role="status"[^>]*>Nothing was approved or withdrawn/);
-    expect((await act(path, id, "withdraw", "Not this quarter")).page).toContain(`The pending change to ${id} is withdrawn. v1 stays in effect.`);
-    expect(await (await request(`/rules/${id}`)).text()).toContain("it never took effect. Reason: Not this quarter");
+    expect(stale.response.status).toBe(409);
+    expect(stale.rule).toContain("Nothing was withdrawn:");
+    expect(stale.html).toMatch(/<textarea[^>]*>Not this quarter<\/textarea>/);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending" });
+    const withdrawn = await act(path, id, "withdraw", "Not this quarter");
+    expect(withdrawn.rule).toContain(`The change to ${id} is withdrawn. v1 stays in effect.`);
+    expect(withdrawn.rule).toMatch(/v2 Withdrawn by local user on .* : Not this quarter/);
   });
 
-  it("moves a draft to the icebox, back, and to the archive from the list, with the reason and login", async () => {
+  it("asks about the version the person chose when a change waits beside the version in effect", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Gift cards expire." })).id as string;
-    const waiting = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Waiting." })).id as string;
-
-    const iced = await act("/", id, "put_in_icebox", "Not a priority");
-    expect(iced.page).toMatch(new RegExp(`role="status"[^>]*>${id} is in the icebox[^<]*</div><article class="card" aria-labelledby="${waiting}">`));
-    expect(iced.page).toContain("Icebox (1)");
-    expect(iced.page).toMatch(/Gift cards expire\. \(Put in the icebox by local user on <time[^>]*>[^<]*<\/time>: Not a priority\)/);
-    expect(iced.page).not.toContain(`Approve ${id}`);
-
-    const back = await act("/", id, "take_out_of_icebox", "Planning it");
-    expect(back.page).toMatch(new RegExp(`role="status"[^>]*>${id} is waiting for approval again[^<]*</div><article class="card" aria-labelledby="${id}">`));
-    expect((await act("/", id, "archive", "Not wanted")).page).toContain("Archived (1)");
-    const { page } = await act(`/rules/${id}`, id, "unarchive", "Wanted");
-    for (const move of ["Put in the icebox", "Archived", "Brought back"]) expect(page).toContain(`<li>${move} by local user on`);
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Before." })).id as string;
+    await approve(id);
+    await callTool(agent, "change_rule", { id, sentence: "After.", changeReason: "An idea" });
+    const { html } = await read(`/rules/${id}`);
+    expect([...html.matchAll(/<input type="radio" name="target" value="(\d)"( checked="")?/g)].map((m) => [m[1], m[2] !== undefined])).toEqual([["2", true], ["1", false]]);
+    await postForm(id, "question", { target: "1", text: "Still true?" });
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ approved: { questions: [{ reason: "Still true?" }] }, pending: { questions: [] } });
   });
 
-  it("says nothing changed, and why, when the Rule refuses the action", async () => {
-    const id = (await callTool(await mcp(), "create_rule", { area: "Rules", sentence: "Draft." })).id as string;
-    const blank = await act("/", id, "archive", "  ");
-    expect(blank.response.status).toBe(422);
-    expect(blank.page).toContain("reason must not be blank");
-    expect(blank.page).toContain(`<a href="/rules/${id}">Go to ${id}</a>`);
+  it("moves a draft to the icebox, back, and to the archive, with the reason and login", async () => {
+    const id = (await callTool(await mcp(), "create_rule", { area: "Rules", sentence: "Gift cards expire." })).id as string;
+    const path = `/rules/${id}`;
+    await act(path, id, "question", "All of them?");
 
-    const form = await listForm(id);
-    await act("/", id, "archive", "Not wanted");
-    const stale = await postListForm(id, form);
+    const iced = await act(path, id, "put_in_icebox", "Not a priority");
+    expect(iced.rule).toContain(`${id} is in the icebox. You can take it out at any time.`);
+    expect(iced.rule).toMatch(/In the icebox by local user on .* : Not a priority/);
+    expect(iced.rule).toContain("To answer it, take the Rule out of the icebox.");
+    expect(iced.rule).not.toContain(`Approve ${id}`);
+    expect(iced.list).toContain("Icebox 1");
+
+    const back = await act(path, id, "take_out_of_icebox", "Planning it");
+    expect(back.rule).toContain(`${id} waits for approval again`);
+    expect((await act(path, id, "archive", "Not wanted")).list).toContain("Archived 1");
+    const { rule } = await act(path, id, "unarchive", "Wanted");
+    for (const move of ["Put in the icebox", "Archived", "Brought back"]) expect(rule).toContain(`${move} by local user on`);
+    // The address of an earlier outcome, opened after the Rule moved on.
+    expect((await read(`${path}?result=archive`)).rule).toContain("someone moved it again since then");
+  });
+
+  it("says nothing changed, and why, when the Rule refuses the action, and keeps the text", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Draft." })).id as string;
+    const path = `/rules/${id}`;
+    const blank = await act(path, id, "archive", "  ");
+    expect(blank.response.status).toBe(422);
+    expect(blank.rule).toContain("Nothing was changed: reason must not be blank.");
+
+    const page = await read(path);
+    const late = await act(path, id, "question", "Which cards?", async () => postForm(id, "archive", { text: "Not wanted" }));
+    expect(late.response.status).toBe(422);
+    expect(late.rule).toContain(`${id} is archived. Unarchive it first.`);
+    expect(late.rule).toContain("What you wrote: Which cards?");
+
+    const stale = await postApprove(id, reviewedOn(page.html));
     expect(stale.status).toBe(422);
     expect(await stale.text()).toContain(`${id} is archived. Unarchive it first.`);
   });
@@ -315,20 +345,20 @@ describe("web app", () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Refunds." })).id as string;
     await approve(id);
-    expect(await (await request("/")).text()).toContain("Nobody took the Delta up to v1.");
+    expect((await read("/")).rule).toContain("Nobody took v1 to build yet.");
 
     await callTool(agent, "take_delta", { id, version: 1 });
-    const list = await (await request("/")).text();
-    expect(list).toMatch(/local user took the Delta up to v1 on <time/);
-    expect(list).toContain("Approved (1)");
-    expect(list).not.toContain("Ticketed");
+    const taken = await read("/");
+    expect(taken.rule).toContain("local user took v1 to build on");
+    expect(taken.list).toContain(`${id} Taken by local user`);
+    expect(taken.html).not.toContain("Ticketed");
     await callTool(agent, "change_rule", { id, sentence: "Faster refunds.", changeReason: "Asked" });
-    expect(await (await request("/")).text()).toMatch(/local user took the Delta up to v1 on <time/);
+    expect((await read("/")).rule).toContain("local user took v1 to build on");
 
     await callTool(agent, "release_delta", { id, version: 1, reason: "Not starting this week" });
-    const page = await (await request(`/rules/${id}`)).text();
-    expect(page).toContain("<li>Nobody took the Delta up to v1.</li>");
-    expect(page).toMatch(/local user took the Delta up to v1 on <time[^>]*>[^<]*<\/time>\. local user released it on <time[^>]*>[^<]*<\/time>: Not starting this week/);
+    const { rule } = await read(`/rules/${id}`);
+    expect(rule).toContain("Nobody took v1 to build yet.");
+    expect(rule).toMatch(/local user released the Delta up to v1 on .* : Not starting this week local user took the Delta up to v1 on/);
   });
 
   it("refuses an Approve submitted from another site", async () => {

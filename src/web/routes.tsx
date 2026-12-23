@@ -6,12 +6,14 @@ import {
   answerQuestion,
   approveRule,
   askQuestion,
-  getRuleWithHistory,
+  formatRuleId,
+  historyOf,
   InvalidRule,
-  listFullRules,
+  listRuleRecords,
   MalformedRuleId,
   moveRule,
   NothingToApprove,
+  parseRuleId,
   PendingChanged,
   type ReviewedVersion,
   type Rule,
@@ -20,7 +22,10 @@ import {
 } from "../core/rules";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
-import { type ActionResult, actionResults, type FormAction, MessagePage, RuleListPage, RulePage } from "./pages";
+import { fonts } from "./fonts";
+import { MessagePage } from "./layout";
+import { type Filter, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
+import { type ActionResult, actionResults, type FormAction, type Notice, outcomeText, RulesPage } from "./rule-pages";
 
 // The Node entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
 export const LOCAL_LOGIN = "local user";
@@ -45,49 +50,77 @@ const formActions: Record<FormAction, (db: Db, id: string, input: FormInput) => 
   take_out_of_icebox: (db, id, { by, text }) => moveRule(db, id, "take_out_of_icebox", { by, reason: text }),
 };
 
-export function createWebApp({ db, log }: { db: Db; log: Log }): Hono<WebEnv> {
+export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSignOut: boolean }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
 
-  web.get("/", async (c) => {
-    const { result: outcome, rule: ruleId } = c.req.query();
-    const rules = await listFullRules(db);
-    return c.html(<RuleListPage rules={rules} result={ruleId && isActionResult(outcome) ? { ruleId, outcome } : undefined} />);
-  });
+  // The list of Rules with one of them open: the Rule named, or else the first one listed.
+  async function showRules(c: Context<WebEnv>, filter: Filter, id?: string, notice?: { result: ActionResult; about: string } | Notice) {
+    const records = await listRuleRecords(db);
+    const rules = records.map((r) => r.rule);
+    const ruleId = id === undefined ? firstListed(rules.filter((r) => matches(r, filter)))?.id : formatRuleId(parseRuleId(id));
+    const open = records.find((r) => r.rule.id === ruleId);
+    if (!open && id !== undefined) throw new RuleNotFound(id);
+    return (
+      <RulesPage
+        rules={rules}
+        open={open && { ...open, history: historyOf(open) }}
+        reading={id !== undefined}
+        filter={filter}
+        viewer={{ login: c.get("login"), canSignOut }}
+        notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : notice)}
+        mcpUrl={`${new URL(c.req.url).origin}/mcp`}
+      />
+    );
+
+    function outcome(result: ActionResult, about: string): Notice | undefined {
+      const record = records.find((r) => r.rule.id === about);
+      const text = record && outcomeText(record, result);
+      return text ? { text, refused: result === "pending-changed" || undefined, about: about === ruleId ? undefined : about } : undefined;
+    }
+  }
+
+  web.get("/", async (c) => c.html(await showRules(c, readFilter(c.req.query()))));
 
   web.get("/rules/:id", async (c) => {
-    const result = c.req.query("result");
-    const { rule, history } = await getRuleWithHistory(db, c.req.param("id"));
-    return c.html(<RulePage rule={rule} history={history} result={isActionResult(result) ? result : undefined} />);
+    const id = c.req.param("id");
+    const { result, about } = c.req.query();
+    return c.html(await showRules(c, readFilter(c.req.query()), id, isActionResult(result) ? { result, about: about ?? formatRuleId(parseRuleId(id)) } : undefined));
   });
 
   web.post("/rules/:id/approve", async (c) => {
     const form = await c.req.parseBody();
-    // A form that does not say what was reviewed approves nothing; the page then shows the change to review.
-    const reviewed = readReviewed(form.reviewed);
-    let ruleId: string;
-    let result: ActionResult = "approved";
+    const filter = readFilter(form);
     try {
-      ruleId = (await approveRule(db, c.req.param("id"), { by: c.get("login"), reviewed })).id;
+      // A form that does not say what was reviewed approves nothing; the page then shows the change to review.
+      const { id } = await approveRule(db, c.req.param("id"), { by: c.get("login"), reviewed: readReviewed(form.reviewed) });
+      const next = nextWaiting((await listRuleRecords(db)).map((r) => r.rule).filter((r) => r.id === id || matches(r, filter)), id);
+      return c.redirect(next ? rulePath(next.id, filter, { result: "approved", about: id }) : rulePath(id, filter, { result: "approved" }), 303);
     } catch (error) {
-      if (error instanceof NothingToApprove) result = "nothing-to-approve";
-      else if (error instanceof PendingChanged) result = "pending-changed";
-      else throw error;
-      ruleId = error.ruleId;
+      if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
+      if (error instanceof PendingChanged) return c.redirect(rulePath(error.ruleId, filter, { result: "pending-changed" }), 303);
+      if (isRefusal(error)) return c.html(await showRules(c, filter, c.req.param("id"), { refused: true, text: refusalText(error) }), 422);
+      throw error;
     }
-    return backToPage(c, form.from, ruleId, result);
   });
 
   for (const [action, run] of Object.entries(formActions) as [FormAction, (typeof formActions)[FormAction]][]) {
     web.post(`/rules/:id/${action}`, async (c) => {
       const form = await c.req.parseBody();
+      const filter = readFilter(form);
+      const id = c.req.param("id");
       const text = typeof form.text === "string" ? form.text : "";
+      const target = Number(form.target);
       try {
-        const rule = await run(db, c.req.param("id"), { by: c.get("login"), text, target: Number(form.target), reviewed: readReviewed(form.reviewed) });
-        return backToPage(c, form.from, rule.id, action);
+        const rule = await run(db, id, { by: c.get("login"), text, target, reviewed: readReviewed(form.reviewed) });
+        return c.redirect(rulePath(rule.id, filter, { result: action }), 303);
       } catch (error) {
-        if (error instanceof PendingChanged) return backToPage(c, form.from, error.ruleId, "pending-changed");
+        const refused = { action, target, text };
+        if (error instanceof PendingChanged) {
+          return c.html(await showRules(c, filter, id, { refused, text: `Nothing was withdrawn: ${error.ruleId} changed after you opened it. Read it again below, then decide.` }), 409);
+        }
+        if (isRefusal(error)) return c.html(await showRules(c, filter, id, { refused, text: refusalText(error) }), 422);
         throw error;
       }
     });
@@ -98,9 +131,21 @@ export function createWebApp({ db, log }: { db: Db; log: Log }): Hono<WebEnv> {
   return web;
 }
 
-// To the page the form was on, which then shows the outcome.
-function backToPage(c: Context, from: unknown, ruleId: string, result: ActionResult) {
-  return c.redirect(from === "list" ? `/?result=${result}&rule=${ruleId}` : `/rules/${ruleId}?result=${result}`, 303);
+// The Rule exists, and does not allow this action as it is now or with this text.
+function isRefusal(error: unknown): error is InvalidRule {
+  return error instanceof InvalidRule && !(error instanceof MalformedRuleId);
+}
+
+function refusalText({ message }: InvalidRule): string {
+  return `Nothing was changed: ${message}${/[.!?]$/.test(message) ? "" : "."}`;
+}
+
+// Anyone may read the fonts. Their file names carry the version, so a browser never has to ask twice.
+export function serveFont(c: Context) {
+  const font = fonts.find((f) => f.file === c.req.param("file"));
+  if (!font) return notFoundPage(c);
+  const bytes = Uint8Array.from(atob(font.base64), (char) => char.charCodeAt(0));
+  return c.body(bytes, 200, { "content-type": "font/woff2", "cache-control": "public, max-age=31536000, immutable" });
 }
 
 // For every web page, the sign-in pages included: a sub-app's onError applies only to its own routes.
@@ -110,11 +155,13 @@ export function errorPage(log: Log): ErrorHandler {
     if (error instanceof RuleNotFound || error instanceof MalformedRuleId) {
       return c.html(<MessagePage title="Rule not found" message={`There is no Rule with the id ${c.req.param("id")}.`} />, 404);
     }
-    if (error instanceof InvalidRule) {
-      return c.html(<MessagePage title="Nothing was changed" message={error.message} ruleId={c.req.param("id")} />, 422);
-    }
-    log("web.request_failed", { method: c.req.method, path: c.req.path, ruleId: c.req.param("id"), error: describeError(error) });
-    return c.html(<MessagePage title="Something went wrong" message="The server could not complete this request, and its log has the details. Try again." />, 500);
+    const ruleId = c.req.param("id");
+    log("web.request_failed", { method: c.req.method, path: c.req.path, ruleId, error: describeError(error) });
+    const message =
+      c.req.method === "GET"
+        ? "The server could not show this page, and its log has the details. Try again."
+        : "The server could not complete this request, and its log has the details. It may have saved what you sent, so check before you send it again.";
+    return c.html(<MessagePage title="Something went wrong" message={message} ruleId={ruleId} />, 500);
   };
 }
 

@@ -6,7 +6,7 @@ import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, moveRule, withdrawPending } from "../src/core/rules";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
-import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/pages";
+import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { approvePending, withTestDb } from "./db";
 
@@ -49,7 +49,27 @@ async function expectNoViolations() {
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 
-describe("web app accessibility", () => {
+// The dark theme changes only colors.
+async function expectContrastInDark() {
+  await page.emulateMedia({ colorScheme: "dark" });
+  const { violations } = await new AxeBuilder({ page }).withRules(["color-contrast"]).analyze();
+  await page.emulateMedia({ colorScheme: "light" });
+  expect(violations.flatMap((v) => v.nodes.map((n) => n.target))).toEqual([]);
+}
+
+// The page takes the outcome out of its address once shown, so the outcome itself tells that an action finished.
+async function expectOutcome(text: string) {
+  const status = page.getByRole("status").filter({ hasText: text });
+  await status.waitFor();
+  expect(await status.evaluate((el) => el === document.activeElement)).toBe(true);
+}
+
+// Opening every form at once is not possible: they close each other.
+async function openAll() {
+  await page.locator("details").evaluateAll((all) => all.forEach((d) => { d.removeAttribute("name"); d.setAttribute("open", ""); }));
+}
+
+describe("web app accessibility", { timeout: 15_000 }, () => {
   it("has no axe violations on the list, empty and with Rules", async () => {
     await expectAccessible("/");
     await createRule(db, { area: "Rules", sentence: "Only a person approves a Rule." });
@@ -65,8 +85,12 @@ describe("web app accessibility", () => {
     await moveRule(db, (await createRule(db, { area: "Rules", sentence: "Later." })).id, "put_in_icebox", aside);
     await moveRule(db, (await createRule(db, { area: "Rules", sentence: "Never." })).id, "archive", aside);
     await expectAccessible("/");
-    await page.locator("details").evaluateAll((all) => all.forEach((d) => d.setAttribute("open", "")));
+    await openAll();
     await expectNoViolations();
+    await expectContrastInDark();
+    await expectAccessible("/?q=nothing");
+    await page.setViewportSize({ width: 375, height: 740 });
+    await expectAccessible("/");
   });
 
   it("has no axe violations on the Rule page in each state", async () => {
@@ -83,6 +107,7 @@ describe("web app accessibility", () => {
     await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Only a person approves a Rule, in the web app.", examples: ["Given X, when Y, then Z."], reason: null });
     await expectAccessible(`/rules/${rule.id}`);
     await expectAccessible(`/rules/${rule.id}?result=pending-changed`);
+    await expectContrastInDark();
     await changeRule(db, rule.id, { changeReason: "Because.", examples: ["Given Z, when Y, then X.", "Given X, when Y, then Z."] });
     await expectAccessible(`/rules/${rule.id}`);
     await approvePending(db, rule.id, "Beto");
@@ -107,8 +132,9 @@ describe("web app accessibility", () => {
     await askQuestion(db, rule.id, { version: 2, by, reason: "Sure?" });
     await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Best." });
     await expectAccessible(`/rules/${rule.id}`);
-    await page.locator("details").evaluateAll((all) => all.forEach((d) => d.setAttribute("open", "")));
+    await openAll();
     await expectNoViolations();
+    await expectContrastInDark();
     await expectAccessible("/rules/RULE-999");
     await expectAccessible("/nope");
   });
@@ -123,8 +149,8 @@ describe("web app accessibility", () => {
   it("has no axe violations on the sign-in pages of the Workers entry", async () => {
     // The Node server has no sign-in, so these pages are rendered on their own.
     for (const html of [
-      SignInPage({ oauthQuery: undefined, failed: false }),
-      SignInPage({ oauthQuery: "sig=x", failed: true }),
+      SignInPage({ oauthQuery: undefined, next: "/", notice: undefined }),
+      SignInPage({ oauthQuery: "sig=x", next: "/", notice: "failed" }),
       NotAllowedPage(),
       ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x" }),
     ]) {
@@ -133,11 +159,11 @@ describe("web app accessibility", () => {
     }
   });
 
-  it("shows the whole outcome above the next Rule on a small viewport", async () => {
+  it("shows the whole outcome on a small viewport", async () => {
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) ids.push((await createRule(db, { area: "Rules", sentence: `Rule number ${i}.`, examples: ["Given X, when Y, then Z."] })).id);
     await page.setViewportSize({ width: 320, height: 640 });
-    await page.goto(`${base}/?result=pending-changed&rule=${ids[1]}`);
+    await page.goto(`${base}/rules/${ids[1]}?result=pending-changed`);
     const box = (await page.getByRole("status").boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.y + box.height).toBeLessThanOrEqual(640);
@@ -152,45 +178,28 @@ describe("web app accessibility", () => {
     }
   });
 
-  it("approves from the list, shows the next Rule under the outcome, and ignores the second click of a double click", async () => {
-    const examples = Array.from({ length: 6 }, (_, i) => `Given case ${i}, when the PO reads the Rule, then its text is long enough to need scrolling.`);
+  it("approves Rule after Rule with the button in one place, and ignores the second click of a double click", async () => {
+    const examples = Array.from({ length: 12 }, (_, i) => `Given case ${i}, when the PO reads the Rule, then its text is long enough to need scrolling.`);
     const ids: string[] = [];
-    for (let i = 0; i < 6; i++) ids.push((await createRule(db, { area: "Rules", sentence: `Rule number ${i}.`, examples, reason: "Why." })).id);
+    for (let i = 0; i < 3; i++) ids.push((await createRule(db, { area: "Rules", sentence: `Rule number ${i}.`, examples, reason: "Why." })).id);
     await page.goto(base);
 
     const approve = (id: string) => page.getByRole("button", { name: `Approve ${id} v1` });
-    await approve(ids[2]!).click();
-    await page.waitForURL(`**/?result=approved&rule=${ids[2]}`);
-    expect(await page.getByRole("status").evaluate((el) => el === document.activeElement)).toBe(true);
-    const next = (await approve(ids[3]!).boundingBox())!;
-    expect(next.y).toBeGreaterThan(0);
-    expect(next.y + next.height).toBeLessThanOrEqual(page.viewportSize()!.height);
+    const first = (await approve(ids[0]!).boundingBox())!;
+    await approve(ids[0]!).click();
+    await expectOutcome(`${ids[0]} v1 is approved.`);
+    const { x, y } = (await approve(ids[1]!).boundingBox())!;
+    expect({ x, y }).toEqual({ x: first.x, y: first.y });
 
     // Hold the page at its first moment, when the second click of a double click arrives.
-    await approve(ids[3]!).evaluate((b) => b.getAnimations().forEach((a) => { a.currentTime = 0; a.pause(); }));
-    const clickNext = () => page.mouse.click(next.x + 10, next.y + 10);
-    await clickNext();
-    expect((await getRule(db, ids[3]!)).status).toBe("pending");
-    await approve(ids[3]!).evaluate((b) => b.getAnimations().forEach((a) => a.finish()));
-    await clickNext();
-    await page.waitForURL(`**/?result=approved&rule=${ids[3]}`);
-  });
-
-  it("ignores the second click of a double click on Save, where Approve now is, on the Rule page", async () => {
-    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
-    await page.goto(`${base}/rules/${rule.id}`);
-    await page.locator("summary", { hasText: "Ask about v1" }).click();
-    await page.getByLabel("Your question").fill("When?");
-    await page.getByRole("button", { name: "Save: Ask" }).click();
-    await page.waitForURL(`**/rules/${rule.id}?result=question`);
-    const approve = page.getByRole("button", { name: `Approve ${rule.id} v1` });
-    await approve.evaluate((b) => b.getAnimations().forEach((a) => { a.currentTime = 0; a.pause(); }));
-    const box = (await approve.boundingBox())!;
-    await page.mouse.click(box.x + 10, box.y + 10);
-    expect((await getRule(db, rule.id)).status).toBe("pending");
-    await approve.evaluate((b) => b.getAnimations().forEach((a) => a.finish()));
-    await approve.click();
-    await page.waitForURL(`**/rules/${rule.id}?result=approved`);
+    await approve(ids[1]!).evaluate((b) => b.getAnimations().forEach((a) => { a.currentTime = 0; a.pause(); }));
+    const clickAgain = () => page.mouse.click(first.x + 10, first.y + 10);
+    await clickAgain();
+    expect((await getRule(db, ids[1]!)).status).toBe("pending");
+    await approve(ids[1]!).evaluate((b) => b.getAnimations().forEach((a) => a.finish()));
+    await clickAgain();
+    await expectOutcome(`${ids[1]} v1 is approved.`);
+    expect(new URL(page.url()).search).toBe("");
   });
 
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
@@ -198,14 +207,83 @@ describe("web app accessibility", () => {
     await page.goto(base);
     await page.locator("summary", { hasText: "Archive" }).focus();
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Tab");
+    await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
     await page.keyboard.type("Not wanted.");
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
-    await page.waitForURL(`**/?result=archive&rule=${rule.id}`);
-    const status = page.getByRole("status");
-    expect(await status.textContent()).toContain(`${rule.id} is archived.`);
-    expect(await status.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("asks and approves without the browser script", async () => {
+    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    page = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
+    await page.goto(`${base}/rules/${rule.id}`);
+    await page.locator("summary", { hasText: "Ask" }).click();
+    await page.getByLabel("Your question").fill("When?");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await page.getByText(`Your question is on ${rule.id}.`).waitFor();
+    await page.getByRole("button", { name: `Approve ${rule.id} v1` }).click();
+    await page.getByText(`${rule.id} v1 is approved.`).waitFor();
+  });
+
+  it("keeps a typed text until it is sent or cancelled", async () => {
+    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    const question = page.getByLabel("Your question");
+    const ask = page.locator("summary", { hasText: "Ask" });
+    await page.goto(`${base}/rules/${rule.id}`);
+    await ask.click();
+    await question.fill("When?");
+    // As when the session ends and the person comes back after signing in.
+    await page.goto(`${base}/nope`);
+    await page.goto(`${base}/rules/${rule.id}`);
+    expect(await question.inputValue()).toBe("When?");
+    await page.getByRole("button", { name: "Ask", exact: true }).click();
+    await expectOutcome(`Your question is on ${rule.id}.`);
+    expect(await question.isVisible()).toBe(false);
+
+    await ask.click();
+    await question.fill("Why?");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    expect(await ask.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.reload();
+    expect(await question.inputValue()).toBe("");
+  });
+
+  it("narrows the list while the person types, and keeps the open Rule", async () => {
+    const open = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    await createRule(db, { area: "Rules", sentence: "Refunds are free." });
+    await page.goto(`${base}/rules/${open.id}`);
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("refund");
+    await page.getByText("1 Rule found").waitFor({ state: "attached" });
+    expect(await page.locator(".row").allInnerTexts()).toEqual([expect.stringContaining("Refunds are free.")]);
+    expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Gift cards expire.");
+    expect(new URL(page.url()).search).toBe("?q=refund");
+  });
+
+  it("keeps the theme the person chose", async () => {
+    await page.goto(base);
+    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const light = await background();
+    await page.locator("summary", { hasText: "Settings" }).click();
+    await page.getByLabel("Theme").selectOption("dark");
+    const dark = await background();
+    expect(dark).not.toBe(light);
+    await page.reload();
+    expect(await background()).toBe(dark);
+  });
+
+  it("shows the list, then the open Rule in its place, on a narrow screen", async () => {
+    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    await page.setViewportSize({ width: 375, height: 740 });
+    await page.goto(base);
+    const approve = page.getByRole("button", { name: `Approve ${rule.id} v1` });
+    expect(await approve.isVisible()).toBe(false);
+    await page.locator(".row").click();
+    await approve.waitFor();
+    expect(await page.locator(".row").isVisible()).toBe(false);
+    await page.getByRole("link", { name: "All Rules", exact: true }).click();
+    await page.locator(".row").waitFor();
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {
@@ -214,13 +292,9 @@ describe("web app accessibility", () => {
 
     const button = page.getByRole("button", { name: `Approve ${rule.id} v1` });
     const focused = () => button.evaluate((b) => b === document.activeElement);
-    for (let i = 0; i < 5 && !(await focused()); i++) await page.keyboard.press("Tab");
+    for (let i = 0; i < 12 && !(await focused()); i++) await page.keyboard.press("Tab");
     expect(await focused()).toBe(true);
     await page.keyboard.press("Enter");
-    await page.waitForURL(`**/rules/${rule.id}?result=approved`);
-
-    const status = page.getByRole("status");
-    await expect(status.textContent()).resolves.toContain(`${rule.id} v1 is approved.`);
-    expect(await status.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expectOutcome(`${rule.id} v1 is approved.`);
   });
 });
