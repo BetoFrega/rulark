@@ -26,4 +26,4 @@ Done.
 
 ## Comments
 - 2026-12-10: In a cloud session, `claude -p --plugin-dir ./plugin` connected the plugin's `rulark` server over stdio and listed `create_rule`, `get_rule`, `list_areas` and `list_rules`. An MCP client on `plugin/bin/rulark-mcp` created RULE-001 in Area "Rules" and read it back as pending. The model turn did not run, because headless Claude Code is not signed in inside the container. The plugin copy that cloud sessions received from the claude.ai account still had the HTTP server and SessionStart hook, so they had no Rulark tools.
-- 2026-12-23: the Claude Code demo ran against Rulark's own Rulark instead of a local server: cloud sessions wrote RULE-001 to RULE-019 through the `rulark` plugin and read them back (ticket 05).
+- 2026-12-23: the Claude Code demo ran against Rulark's own Rulark instead of a local server: cloud sessions wrote RULE-001 to RULE-008 through the `rulark` plugin and read them back (ticket 05).
