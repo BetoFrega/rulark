@@ -230,7 +230,7 @@ describe("status evidence", () => {
     // The text of each mark in the list or on the Rule page, with its link.
     const shown = (html: string) =>
       [...html.matchAll(/<p class="marks">(.*?)<\/p>/gs)].map(([, marksHtml]) =>
-        [...marksHtml!.matchAll(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/gs)].map(([, url, text]) => [text!.replace(/<[^>]+>/g, "").trim(), url]),
+        [...marksHtml!.matchAll(/<a href="([^"]+)"[^>]*>(.*?)<\/a>/gs)].map(([, url, text]) => [[...text!.matchAll(/(?:^|>)([^<]*)/g)].map((m) => m[1]).join("").trim(), url]),
       );
 
     it("are separate, each linked to its proof, in the list, on the Rule page and over MCP (RULE-025 v1)", async () => {
