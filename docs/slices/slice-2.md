@@ -14,10 +14,11 @@ The approved Rules are the contract; read them in Rulark. This table says which 
 | [02](../../.scratch/slice-2/issues/02-questions-and-answers.md): questions and answers | [013](https://rulark.frega.workers.dev/rules/RULE-013), [014](https://rulark.frega.workers.dev/rules/RULE-014), [015](https://rulark.frega.workers.dev/rules/RULE-015) |
 | [03](../../.scratch/slice-2/issues/03-icebox-and-archive.md): icebox and archive | [016](https://rulark.frega.workers.dev/rules/RULE-016), [017](https://rulark.frega.workers.dev/rules/RULE-017), [018](https://rulark.frega.workers.dev/rules/RULE-018), [019](https://rulark.frega.workers.dev/rules/RULE-019) |
 | [04](../../.scratch/slice-2/issues/04-take-deltas.md): list, take and release Deltas | [005](https://rulark.frega.workers.dev/rules/RULE-005), [006](https://rulark.frega.workers.dev/rules/RULE-006), [007](https://rulark.frega.workers.dev/rules/RULE-007), [008](https://rulark.frega.workers.dev/rules/RULE-008), [009](https://rulark.frega.workers.dev/rules/RULE-009), [010](https://rulark.frega.workers.dev/rules/RULE-010), [011](https://rulark.frega.workers.dev/rules/RULE-011) |
+| [05](../../.scratch/slice-2/issues/05-web-redesign.md): a web app that shows the whole list and one Rule in full | none changes; the web side of the Rules above |
 
 Slice 1 already delivers [RULE-003](https://rulark.frega.workers.dev/rules/RULE-003) and [RULE-004](https://rulark.frega.workers.dev/rules/RULE-004).
 
-Every action on a Rule works in the web Rule list, on the Rule page and through MCP. Two exceptions: approving is web only, one Rule at a time, and Deltas are listed, taken and released only through MCP.
+Every action on a Rule works in the web app, beside the list of all Rules, and through MCP. Two exceptions: approving is web only, one Rule at a time, and Deltas are listed, taken and released only through MCP.
 
 ## Out of this slice
 Any tracker, and with it the status Ticketed; GitHub/CI and Merged, Deployed, Tested (slice 3); duplicating an old version; archiving an approved Rule; creating or editing Rules in the web app.

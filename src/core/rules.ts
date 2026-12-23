@@ -44,6 +44,7 @@ export interface RuleVersion {
   sentence: string;
   examples: string[];
   reason: string | null;
+  createdAt: Date;
   approvedAt: Date | null;
   approvedBy: string | null;
   // Why this version changes the approved one; the reason above says why the Rule exists.
@@ -233,6 +234,7 @@ const versionColumns = {
   sentence: ruleVersions.sentence,
   examples: ruleVersions.examples,
   reason: ruleVersions.reason,
+  createdAt: ruleVersions.createdAt,
   approvedAt: ruleVersions.approvedAt,
   approvedBy: ruleVersions.approvedBy,
   changeReason: ruleVersions.changeReason,
@@ -332,9 +334,8 @@ export async function getRule(db: Db, id: string): Promise<Rule> {
   return (await load(db, id)).rule;
 }
 
-// The history lists every version that is no longer pending, newest first.
-export async function getRuleWithHistory(db: Db, id: string): Promise<{ rule: Rule; history: HistoryEntry[] }> {
-  const { rule, versions } = await load(db, id);
+// Every version that is no longer pending, newest first.
+export function historyOf({ versions }: RuleRecord): HistoryEntry[] {
   const history: HistoryEntry[] = [];
   let lastApproved: RuleVersion | null = null;
   for (const version of versions) {
@@ -342,7 +343,7 @@ export async function getRuleWithHistory(db: Db, id: string): Promise<{ rule: Ru
     history.push({ version, comparedWith: lastApproved?.number ?? null, delta: lastApproved && delta(lastApproved, version) });
     if (version.approvedAt !== null) lastApproved = version;
   }
-  return { rule, history: history.reverse() };
+  return history.reverse();
 }
 
 export function sameList(a: string[], b: string[]): boolean {
@@ -526,10 +527,9 @@ export async function listAreas(db: Db): Promise<string[]> {
   return rows.map((r) => r.area);
 }
 
-// Every Rule in every place, with its full text, by Area and then by id.
-export async function listFullRules(db: Db): Promise<Rule[]> {
-  const all = (await loadAll(db)).map((r) => r.rule);
-  return all.sort((a, b) => (a.area < b.area ? -1 : a.area > b.area ? 1 : 0));
+// Every Rule in every place, with all its versions, by Area and then by id.
+export async function listRuleRecords(db: Db): Promise<RuleRecord[]> {
+  return (await loadAll(db)).sort((a, b) => (a.rule.area < b.rule.area ? -1 : a.rule.area > b.rule.area ? 1 : 0));
 }
 
 // The Rules in one place, by id, with the sentence in effect: the approved one, or the pending one of a Rule never approved.

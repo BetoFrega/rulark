@@ -6,4 +6,5 @@ import "./questions-and-places.test";
 import "./deltas.test";
 import "./mcp.test";
 import "./web.test";
+import "./example-diff.test";
 import "./sign-in.test";
