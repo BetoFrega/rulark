@@ -19,4 +19,4 @@ Core, MCP and web tests; axe on the Rule page with taken and released Deltas.
 01.
 
 ## Readiness
-Ready.
+Done. Merged in PR 26.
