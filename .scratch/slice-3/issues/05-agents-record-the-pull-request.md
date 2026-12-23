@@ -18,4 +18,4 @@ Core and MCP tests on Node and inside the Workers runtime.
 01. RULE-021 approved.
 
 ## Readiness
-Built; waits for the merge.
+Done. The marks of RULE-001 to RULE-027 read back on https://rulark.frega.workers.dev on 2026-12-23, after pull request 30.
