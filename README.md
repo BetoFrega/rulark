@@ -46,7 +46,7 @@ The marks Merged, Deployed and Tested come from the GitHub Actions of each conne
 
 1. Add its numeric id to the `CONNECTED_REPOSITORY_IDS` variable in `wrangler.jsonc`, comma-separated, and deploy. `https://api.github.com/repos/<owner>/<name>` shows it as `id`. Without the variable, Rulark refuses all evidence.
 2. Copy [scripts/send-status.ts](scripts/send-status.ts) and the `send-status` job of [.github/workflows/ci.yml](.github/workflows/ci.yml) to the repository, with `RULARK_URL` set to that Rulark's `BETTER_AUTH_URL`. The job reads Vitest's JSON report.
-3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, and run the script after it. [record-deployment.yml](.github/workflows/record-deployment.yml) does both for Workers Builds.
+3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, and run the script after it. [deployment.yml](.github/workflows/deployment.yml) does both for Workers Builds.
 
 A mark needs a merged pull request with a line such as `Implements RULE-005 v1, RULE-006 v2` in its description, or one recorded over MCP with `record_pull_request`; for Tested, tests with `RULE-005 v1` in their names. The CI log lists the Implements lines Rulark cannot use.
 

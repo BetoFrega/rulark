@@ -20,22 +20,22 @@ export interface RepositoryEvidence {
   // First merged first.
   pullRequests: Extract<StatusEvidence, { kind: "pull_requests" }>["pullRequests"];
   deployed: Set<number>;
-  tests: Pick<Extract<StatusEvidence, { kind: "tests" }>, "runId" | "versions"> | undefined;
+  tests: { runId: number; versions: Extract<StatusEvidence, { kind: "tests" }>["versions"] } | undefined;
 }
 
 // The evidence that counts now, for each repository that sent any.
 export async function loadEvidence(q: Db | Tx): Promise<RepositoryEvidence[]> {
-  const { repositoryId, repository, kind, sequence, id, content } = statusEvidence;
+  const { repositoryId, repository, runId, kind, sequence, id, content } = statusEvidence;
   const rows = await q
-    .selectDistinctOn([repositoryId, kind], { repositoryId, repository, content })
+    .selectDistinctOn([repositoryId, kind], { repositoryId, repository, runId, content })
     .from(statusEvidence)
     .orderBy(desc(repositoryId), desc(kind), desc(sequence), desc(id));
   return [...Map.groupBy(rows, (r) => r.repositoryId).values()].map((own) => {
     const evidence: RepositoryEvidence = { url: `https://github.com/${own[0]!.repository}`, pullRequests: [], deployed: new Set(), tests: undefined };
-    for (const { content } of own) {
+    for (const { content, runId } of own) {
       if (content.kind === "pull_requests") evidence.pullRequests = content.pullRequests.toSorted((a, b) => Date.parse(a.mergedAt) - Date.parse(b.mergedAt));
       else if (content.kind === "deployment") evidence.deployed = new Set(content.pullRequests);
-      else evidence.tests = content;
+      else evidence.tests = { runId, versions: content.versions };
     }
     return evidence;
   });

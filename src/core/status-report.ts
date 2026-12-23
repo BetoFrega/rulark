@@ -41,22 +41,34 @@ export async function saveStatusReport(db: Db, source: ReportSource, report: Sta
 
   const evidence: { sequence: number; content: StatusEvidence }[] = [{ sequence: 0, content: { kind: "pull_requests", pullRequests } }];
   if (report.deployment) evidence.push({ sequence: report.deployment.id, content: { kind: "deployment", pullRequests: report.deployment.pullRequests } });
-  if (report.tests) evidence.push({ sequence: source.runId, content: { kind: "tests", runId: source.runId, versions: testedVersions(report.tests) } });
-  const { repositoryId, repository } = source;
-  await db.insert(statusEvidence).values(evidence.map((e) => ({ repositoryId, repository, kind: e.content.kind, ...e })));
+  if (report.tests) evidence.push({ sequence: source.runId, content: { kind: "tests", versions: testedVersions(report.tests) } });
+  const { repositoryId, repository, runId } = source;
+  await db.insert(statusEvidence).values(evidence.map((e) => ({ repositoryId, repository, runId, kind: e.content.kind, ...e })));
   return ignored;
 }
 
 // The Rules on the lines of a pull request's description that start with Implements, such as "Implements RULE-005 v1,
-// RULE-006 v2". An id may be a link. Comments and code blocks do not count: they hold templates and samples.
+// RULE-006 v2". An id may be a link. Comments and code blocks do not count: they hold templates and samples. As on
+// GitHub, one that is never closed runs to the end.
 function implementsLines(description: string): { rule: number; version: number | undefined }[] {
-  return description
-    .replace(/<!--[\s\S]*?-->/g, "")
-    .replace(/^ *(```|~~~)[\s\S]*?^ *\1/gm, "")
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .split(/\r?\n/)
+  return withoutCodeBlocks(description.replace(/<!--[\s\S]*?(?:-->|$)/g, "").split(/\r?\n/))
+    .map((line) => line.replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1"))
     .filter((line) => /^[\s*>-]*Implements:?[\s*]+RULE-\d/i.test(line))
     .flatMap((line) => [...line.matchAll(/\bRULE-(\d+)(?:\s+v(\d+))?\b/gi)].map(([, rule, version]) => ({ rule: Number(rule), version: version === undefined ? undefined : Number(version) })));
+}
+
+// A block ends at a fence of the same character, at least as long as the one that opened it.
+function withoutCodeBlocks(lines: string[]): string[] {
+  let open: string | undefined;
+  return lines.filter((line) => {
+    const fence = /^ *(`{3,}|~{3,})(.*)$/.exec(line);
+    if (open === undefined) {
+      open = fence?.[1];
+      return !fence;
+    }
+    if (fence?.[1]!.startsWith(open) && !fence[2]!.trim()) open = undefined;
+    return false;
+  });
 }
 
 // Each version named by a test, which passed when every test that names it did.

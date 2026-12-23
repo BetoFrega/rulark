@@ -42,7 +42,7 @@ describe("status evidence", () => {
     });
 
     it("needs the line: a mention is not enough (RULE-020 v2)", async () => {
-      const mentions = [`Fixes a typo near ${id} v1`, `<!-- Implements ${id} v1 -->`, `\`\`\`\nImplements ${id} v1\n\`\`\``];
+      const mentions = [`Fixes a typo near ${id} v1`, `<!-- Implements ${id} v1 -->`, `~~~\nImplements ${id} v1\n~~~`, `\`\`\`\`\n\`\`\`\nImplements ${id} v1\n\`\`\`\n\`\`\`\``, `\`\`\`\nImplements ${id} v1`, `<!--\nImplements ${id} v1`];
       expect(await send(db, { pullRequests: mentions.map((text, i) => merged(i + 1, text)) })).toEqual([]);
       expect(await marks()).toEqual(none);
     });
@@ -56,7 +56,7 @@ describe("status evidence", () => {
 
     it("reads several Rules on a line, linked or not", async () => {
       const second = await approvedRule("Shipping is free.");
-      await send(db, { pullRequests: [merged(12, `Summary\r\n\r\n- Implements [${id} v1](https://rulark.test/rules/${id}), ${second} v1\r\n`)] });
+      await send(db, { pullRequests: [merged(12, `Summary\r\n\r\n\`\`\`\ncode\n\`\`\`\n\n- Implements [${id} v1](https://rulark.test/rules/${id}), ${second} v1\r\n`)] });
       expect([(await marks()).merged?.version, (await marks(second)).merged?.version]).toEqual([1, 1]);
     });
 

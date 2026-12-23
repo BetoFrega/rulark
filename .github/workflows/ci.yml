@@ -75,8 +75,10 @@ jobs:
         continue-on-error: true
         with:
           name: test-results
+          # Outside the checkout: the test job made these files, and they must not replace the script below.
+          path: ${{ runner.temp }}/test-results
       - name: Send the evidence to Rulark
-        run: node scripts/send-status.ts test-results.json
+        run: node scripts/send-status.ts "$RUNNER_TEMP/test-results/test-results.json"
         env:
           GITHUB_TOKEN: ${{ github.token }}
           RULARK_URL: https://rulark.frega.workers.dev

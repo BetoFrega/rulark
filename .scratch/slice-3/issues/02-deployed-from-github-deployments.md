@@ -3,7 +3,7 @@
 ## Action and scope
 A workflow records a GitHub deployment to `production` when the `Workers Builds: rulark` check run on `main` succeeds, and sends Rulark the latest successful production deployment with the merged pull requests it contains. Rulark shows Deployed with the version and a link to the deployment.
 
-The `check_run` event runs the workflow on the latest commit of `main`, so the deployment uses the commit of the check run itself.
+The workflow runs on the push to `main` and waits for the check run. GitHub does not send the `check_run` event for a commit that GitHub Actions also checks.
 
 ## Expected output and done criteria
 - [x] The examples of RULE-022 hold, and those of RULE-024 and RULE-025 for Deployed.

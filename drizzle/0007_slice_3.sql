@@ -2,6 +2,7 @@ CREATE TABLE "status_evidence" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"repository_id" bigint NOT NULL,
 	"repository" text NOT NULL,
+	"run_id" bigint NOT NULL,
 	"kind" text NOT NULL,
 	"sequence" bigint NOT NULL,
 	"content" jsonb NOT NULL,

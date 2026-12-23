@@ -10,7 +10,7 @@ Facts considered:
 - A GitHub Actions job with `id-token: write` can ask GitHub for a signed token whose claims include `repository_id`, `ref` and `event_name`, with an audience the job chooses ([OIDC reference](https://docs.github.com/en/actions/reference/security/oidc)).
 - Rulark signs people in with a GitHub OAuth App ([README](../../README.md#sign-in-on-the-workers-entry)). An OAuth App has no installation and no built-in webhook; a GitHub App has both ([differences](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/differences-between-github-apps-and-oauth-apps)).
 - This repository has no deployment recorded on GitHub (checked 2026-12-23). Workers Builds reports each production deploy as a check run named `Workers Builds: rulark` on the commit.
-- A workflow can run when another app's check run completes. It runs on the default branch, whatever commit the check run is about ([events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#check_run)).
+- A workflow cannot rely on running when another app's check run completes: GitHub does not send that event for a commit "associated with GitHub Actions" ([events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#check_run)).
 
 ## Decision
 
@@ -31,5 +31,5 @@ Facts considered:
 - The route is open to the internet and is not behind sign-in, so it joins the rate-limited open routes of [ADR 0003](0003-hosted-rulark-for-rulark.md), and the fitness function that requests every route without a token covers it.
 - The Node entries, on localhost, do not serve the route, so a local Rulark shows no marks.
 - Each connected repository needs the workflow. Revisit the GitHub App when the first outside team connects one.
-- Editing the description of a merged pull request reaches Rulark with the next send.
+- Editing the description of a merged pull request reaches Rulark with the next send. Its author can do that too, also when the author has no write access to the repository.
 - A rollback made in Cloudflare, outside GitHub, does not change the Deployed mark.

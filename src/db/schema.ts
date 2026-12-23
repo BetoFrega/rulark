@@ -102,7 +102,7 @@ export type StatusEvidence =
   // The latest successful production deployment, with the merged pull requests whose code it has.
   | { kind: "deployment"; pullRequests: number[] }
   // Each version the tests of a CI run name.
-  | { kind: "tests"; runId: number; versions: (RuleVersionRef & { passed: boolean })[] };
+  | { kind: "tests"; versions: (RuleVersionRef & { passed: boolean })[] };
 
 // Append-only: what the CI of each connected repository sent (ADR 0004). The latest row of a repository and kind counts.
 export const statusEvidence = pgTable(
@@ -112,6 +112,8 @@ export const statusEvidence = pgTable(
     repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
     // owner/name when the evidence was sent; the id above survives a rename.
     repository: text("repository").notNull(),
+    // The GitHub Actions run that sent it.
+    runId: bigint("run_id", { mode: "number" }).notNull(),
     kind: text("kind", { enum: ["pull_requests", "deployment", "tests"] }).notNull(),
     // GitHub's id of the deployment or CI run, so evidence that arrives late does not count over newer evidence. 0 for pull requests.
     sequence: bigint("sequence", { mode: "number" }).notNull(),
