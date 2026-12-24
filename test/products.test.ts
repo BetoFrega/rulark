@@ -216,8 +216,7 @@ describe("products", () => {
 
     it("say which product has no Rule, and offer to show all", async () => {
       await registerProduct(db, { name: "Maps", prefix: "MAPS" });
-      const text = (await page("/?product=MAPS")).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
-      expect(text).toContain("No Rule in Maps. Show all Rules");
+      expect(await page("/?product=MAPS")).toMatch(/No Rule in Maps\.\s*<a href="\/">Show all Rules<\/a>/);
     });
   });
 
