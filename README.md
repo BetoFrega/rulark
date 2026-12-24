@@ -2,7 +2,7 @@
 
 Rulark stores your product's rules and shows, for each one, whether it is in a ticket, in the code, in production, and tested.
 
-Status: early. Agents write Rules through MCP, and a person approves them in the web app ([slice 1](docs/slices/slice-1.md)). Agents then list the approved changes nobody is building, called Deltas, and take one; people and agents question versions, and set Rules nobody will build aside in an icebox or an archive ([slice 2](docs/slices/slice-2.md)). Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of the connected repositories sends ([slice 3](docs/slices/slice-3.md)). It runs locally for one person, or on Cloudflare Workers with GitHub sign-in.
+Status: early. Agents write Rules through MCP, and a person approves them in the web app ([slice 1](docs/slices/slice-1.md)). Agents then list the approved changes nobody is building, called Deltas, and take one; people and agents question versions, and set Rules nobody will build aside in an icebox or an archive ([slice 2](docs/slices/slice-2.md)). Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of its product's repository sends ([slice 3](docs/slices/slice-3.md), [slice 6](docs/slices/slice-6.md)). It runs locally for one person, or on Cloudflare Workers with GitHub sign-in.
 
 ## Run it locally
 
@@ -47,11 +47,41 @@ Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings
 
 ### Connecting a repository
 
-The marks Merged, Deployed and Tested come from the GitHub Actions of each connected repository ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. To connect a repository to a hosted Rulark:
+The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it:
 
-1. Add its numeric id to the `CONNECTED_REPOSITORY_IDS` variable in `wrangler.jsonc`, comma-separated, and deploy. `https://api.github.com/repos/<owner>/<name>` shows it as `id`. Without the variable, Rulark refuses all evidence.
-2. Copy [scripts/send-status.ts](scripts/send-status.ts) and the `send-status` job of [.github/workflows/ci.yml](.github/workflows/ci.yml) to the repository, with `RULARK_URL` set to that Rulark's `BETTER_AUTH_URL`. The job reads Vitest's JSON report.
-3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, and run the script after it. [deployment.yml](.github/workflows/deployment.yml) does both for Workers Builds.
+1. In a hosted Rulark, open **Products** and connect the repository to the product, or ask your agent, which uses `connect_repository`.
+2. In the repository, add a job that names the product. It runs on pushes to `main`, after the job that tests, and also when that one fails:
+
+   ```yaml
+   send-status:
+     needs: test
+     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+     runs-on: ubuntu-latest
+     permissions:
+       contents: read
+       deployments: read
+       id-token: write
+       pull-requests: read
+     steps:
+       - uses: actions/checkout@v4
+         with:
+           fetch-depth: 0
+       - uses: actions/download-artifact@v4
+         continue-on-error: true
+         with:
+           name: test-results
+           path: ${{ runner.temp }}/test-results
+       - uses: BetoFrega/rulark/send-status@main
+         with:
+           rulark-url: https://rulark.example.workers.dev
+           product: SHOP
+           test-reports: |
+             ${{ runner.temp }}/test-results/vitest.json
+             ${{ runner.temp }}/test-results/playwright.json
+   ```
+
+   Each report is the JSON one of Vitest or Playwright, which the job that tests uploads as an artifact. When a listed report is missing or incomplete, no test counts as passed. Keep this job apart from the tests: its token is the one Rulark trusts.
+3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, as a job with `environment: production` does, and run the action after it, without `test-reports`. [deployment.yml](.github/workflows/deployment.yml) does both for Workers Builds.
 
 A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, SHOP-006 v2` in its description, or one recorded over MCP with `record_pull_request`; for Tested, tests with `SHOP-005 v1` in their names. The CI log lists the Implements lines Rulark cannot use.
 

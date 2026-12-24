@@ -16,7 +16,7 @@ Core, web and MCP tests on Node and inside the Workers runtime; axe on the membe
 [Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [011](https://rulark.frega.workers.dev/rules/RULARK-011), [030](https://rulark.frega.workers.dev/rules/RULARK-030), [036](https://rulark.frega.workers.dev/rules/RULARK-036), [037](https://rulark.frega.workers.dev/rules/RULARK-037), [038](https://rulark.frega.workers.dev/rules/RULARK-038), [039](https://rulark.frega.workers.dev/rules/RULARK-039), [040](https://rulark.frega.workers.dev/rules/RULARK-040), [043](https://rulark.frega.workers.dev/rules/RULARK-043), [044](https://rulark.frega.workers.dev/rules/RULARK-044), [062](https://rulark.frega.workers.dev/rules/RULARK-062).
 
 ## Prerequisites
-01, and the delivery that connects repositories, planned right after slice 4, for the RULARK-040 example that disconnects one. The Rules above approved.
+01, and [slice 6](../../../docs/slices/slice-6.md), for the RULARK-040 example that disconnects one. The Rules above approved.
 
 ## Readiness
-Blocked by 01 and the delivery that connects repositories.
+Blocked by 01 and [slice 6](../../../docs/slices/slice-6.md).

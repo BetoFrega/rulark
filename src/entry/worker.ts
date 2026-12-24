@@ -3,7 +3,8 @@ import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
 import { createDb } from "../db/client";
 import { logToStderr } from "../log";
-import { type ConnectedRepositories, githubActionsKeys } from "../status-evidence";
+import { mayProbe, probeSpaces, SPACE_PROBE_PATH } from "../space-probe";
+import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
 
 // Variables and secrets of Rulark's own Rulark (ADR 0003). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET.
@@ -20,8 +21,6 @@ export interface Env {
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
   // Comma-separated numeric ids of the GitHub accounts that may sign in (https://api.github.com/users/<login> shows one).
   ALLOWED_GITHUB_IDS: string;
-  // Comma-separated numeric ids of the repositories whose CI may send evidence (https://api.github.com/repos/<owner>/<name> shows one).
-  CONNECTED_REPOSITORY_IDS: string;
 }
 
 export function signInConfig(env: Env): SignInConfig {
@@ -57,11 +56,6 @@ export function atRequestedUrl(request: Request, signIn: SignInConfig, formerUrl
 // only with a signed request.
 const AGENT_PATHS = /^\/(mcp|consent|api\/auth\/.*|\.well-known\/.*)$/;
 
-// No id connects no repository, and then Rulark refuses all evidence.
-export function connectedRepositories(env: Pick<Env, "CONNECTED_REPOSITORY_IDS">): ConnectedRepositories {
-  return { ids: idSet(env.CONNECTED_REPOSITORY_IDS ?? ""), keys: githubActionsKeys() };
-}
-
 function idSet(list: string): Set<string> {
   return new Set(
     list
@@ -92,8 +86,14 @@ export default {
     if (signIn instanceof Response) return signIn;
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
+    if (new URL(request.url).pathname === SPACE_PROBE_PATH && (await mayProbe(request))) {
+      // Runs to its cleanup even when the caller leaves.
+      const probe = probeSpaces(client).finally(() => client.end());
+      ctx.waitUntil(probe);
+      return Response.json(await probe);
+    }
     const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, connected: connectedRepositories(env), limitOpenRoutes }).fetch(request);
+    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes }).fetch(request);
     ctx.waitUntil(client.end());
     return response;
   },

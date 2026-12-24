@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "../core/deltas";
-import { changeProduct, InvalidProduct, listProducts, registerProduct } from "../core/products";
+import { changeProduct, connectRepository, disconnectRepository, InvalidProduct, listProducts, registerProduct } from "../core/products";
 import {
   answerQuestion,
   archiveRules,
@@ -74,6 +74,13 @@ const marksField = z
   .describe("The newest version each mark holds for, or null without proof. The three are independent of each other.");
 
 const productShape = z.object({ name: z.string(), prefix: z.string().describe("Starts the id of each Rule of the product, as SHOP in SHOP-001.") });
+
+const productWithRepositoryShape = productShape.extend({
+  repository: z
+    .object({ name: z.string().describe("owner/name on GitHub."), connectedBy: z.string(), connectedAt: z.string() })
+    .nullable()
+    .describe("The GitHub repository whose CI sends the marks of the product's Rules, or null without one."),
+});
 
 const ruleShape = z.object({
   id: z.string(),
@@ -187,9 +194,9 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
   server.registerTool(
     "list_products",
     {
-      description: "List the products of this Rulark, each with the prefix that starts the ids of its Rules.",
+      description: "List the products of this Rulark, each with the prefix that starts the ids of its Rules and the GitHub repository connected to it.",
       inputSchema: z.object({}),
-      outputSchema: z.object({ products: z.array(productShape) }),
+      outputSchema: z.object({ products: z.array(productWithRepositoryShape) }),
     },
     () => respond("list_products", undefined, async () => ({ products: await listProducts(db) })),
   );
@@ -218,6 +225,28 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
       outputSchema: productShape,
     },
     ({ product, ...change }) => respond("change_product", undefined, () => changeProduct(db, product, change)),
+  );
+
+  server.registerTool(
+    "connect_repository",
+    {
+      description:
+        "Connect a GitHub repository to a product, in place of the one it had, so the marks of the product's Rules come from that repository. Do it only when the person asked. " +
+        "The repository's own workflow also has to send its status to this Rulark and name this product: https://github.com/BetoFrega/rulark#connecting-a-repository",
+      inputSchema: z.object({ product: productField, repository: z.string().describe("owner/name on GitHub, e.g. acme/shop. No other product may have it.") }),
+      outputSchema: productWithRepositoryShape,
+    },
+    ({ product, repository }) => respond("connect_repository", undefined, () => connectRepository(db, product, { repository, by: login })),
+  );
+
+  server.registerTool(
+    "disconnect_repository",
+    {
+      description: "Leave a product without a repository. Its Rules then show no marks. Do it only when the person asked.",
+      inputSchema: z.object({ product: productField }),
+      outputSchema: productWithRepositoryShape,
+    },
+    ({ product }) => respond("disconnect_repository", undefined, () => disconnectRepository(db, product)),
   );
 
   server.registerTool(

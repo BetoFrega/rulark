@@ -20,11 +20,11 @@ import {
   RuleNotFound,
   withdrawPending,
 } from "../core/rules";
-import { changeProduct, countRules, InvalidProduct, listProducts, type Product, registerProduct } from "../core/products";
+import { changeProduct, connectRepository, countRules, disconnectRepository, InvalidProduct, listProducts, type Product, productLabel, registerProduct } from "../core/products";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 import { MessagePage } from "./layout";
-import { ProductsPage, type RefusedProduct } from "./product-pages";
+import { ProductsPage, type RefusedProduct, type RefusedRepository } from "./product-pages";
 import { type Filter, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 
@@ -156,15 +156,19 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
     });
   }
 
-  async function showProducts({ saved, refused }: { saved?: string; refused?: RefusedProduct } = {}) {
+  async function showProducts({ saved, repository, ...refusals }: { saved?: string; repository?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository } = {}) {
     const rules = await countRules(db);
     const products = (await listProducts(db)).map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0 }));
     // The address reports what was saved, so it is said only of a product that exists.
     const product = products.find((p) => p.prefix === saved);
-    return <ProductsPage products={products} saved={product && `${product.name} is saved, with the prefix ${product.prefix}.`} refused={refused} />;
+    const connection = products.find((p) => p.prefix === repository);
+    const message = product
+      ? `${product.name} is saved, with the prefix ${product.prefix}.`
+      : connection && (connection.repository ? `${connection.repository.name} is connected to ${productLabel(connection, products)}.` : `${productLabel(connection, products)} has no repository now.`);
+    return <ProductsPage products={products} saved={message} {...refusals} />;
   }
 
-  web.get("/products", async (c) => c.html(await showProducts({ saved: c.req.query("saved") })));
+  web.get("/products", async (c) => c.html(await showProducts({ saved: c.req.query("saved"), repository: c.req.query("repository") })));
 
   // Registers a product, or changes the one the address names. A form without the prefix keeps it.
   web.post("/products/:product?", async (c) => {
@@ -175,7 +179,31 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
       const saved: Product = await (product === undefined ? registerProduct(db, typed) : changeProduct(db, product, { name: typed.name, prefix: prefix === undefined ? undefined : typed.prefix }));
       return c.redirect(`/products?${new URLSearchParams({ saved: saved.prefix })}`, 303);
     } catch (error) {
-      if (error instanceof InvalidProduct && error.field) return c.html(await showProducts({ refused: { product, typed, field: error.field, text: error.message } }), 422);
+      if (error instanceof InvalidProduct && (error.field === "name" || error.field === "prefix")) return c.html(await showProducts({ refused: { product, typed, field: error.field, text: error.message } }), 422);
+      if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
+      throw error;
+    }
+  });
+
+  web.post("/products/:product/repository", async (c) => {
+    const { repository } = await c.req.parseBody();
+    const typed = typeof repository === "string" ? repository : "";
+    const product = c.req.param("product");
+    try {
+      const { prefix } = await connectRepository(db, product, { repository: typed, by: c.get("login") });
+      return c.redirect(`/products?${new URLSearchParams({ repository: prefix })}`, 303);
+    } catch (error) {
+      if (error instanceof InvalidProduct && error.field === "repository") return c.html(await showProducts({ refusedRepository: { product: product.toUpperCase(), typed, text: error.message } }), 422);
+      if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
+      throw error;
+    }
+  });
+
+  web.post("/products/:product/repository/disconnect", async (c) => {
+    try {
+      const { prefix } = await disconnectRepository(db, c.req.param("product"));
+      return c.redirect(`/products?${new URLSearchParams({ repository: prefix })}`, 303);
+    } catch (error) {
       if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
       throw error;
     }

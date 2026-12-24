@@ -8,7 +8,7 @@ import { clientConfig } from "#test-env";
 import { createRule, getRule } from "../src/core/rules";
 import { createDb, type Db } from "../src/db/client";
 import { users } from "../src/db/schema";
-import worker, { atRequestedUrl, connectedRepositories, type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
+import worker, { atRequestedUrl, type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -21,7 +21,7 @@ const config: SignInConfig = {
   allowedGithubIds: new Set(),
 };
 
-const connected = { ids: new Set(["42"]), keys: createLocalJWKSet({ keys: [] }) };
+const githubActionsKeys = createLocalJWKSet({ keys: [] });
 
 let db: Db;
 let close: () => Promise<void>;
@@ -61,7 +61,7 @@ function stubGitHub(realFetch: typeof fetch): typeof fetch {
 function hosted(request: Request): Promise<Response> {
   const signIn = movedTo ? atRequestedUrl(request, { ...config, baseUrl: movedTo }, origin) : config;
   if (signIn instanceof Response) return Promise.resolve(signIn);
-  return Promise.resolve(createApp({ db, log: failOnLog, signIn, webOrigin: movedTo, connected }).fetch(request));
+  return Promise.resolve(createApp({ db, log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys }).fetch(request));
 }
 
 // A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
@@ -172,7 +172,7 @@ async function tool(client: Client, name: string, args: Record<string, unknown>)
 describe("sign-in on the Workers entry", () => {
   it("refuses every route to a request without a session or token, except the sign-in routes (fitness function)", async () => {
     const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Pending." });
-    const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config, connected }).routes.map((r) => `${r.method} ${r.path}`))];
+    const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config, githubActionsKeys }).routes.map((r) => `${r.method} ${r.path}`))];
     // Every other route, including any added later, must refuse. A route that may answer anyone joins this list.
     const open = [
       "GET /sign-in",
@@ -204,7 +204,7 @@ describe("sign-in on the Workers entry", () => {
   });
 
   it("rate-limits every route anyone can call, and no other route", async () => {
-    const app = createApp({ db, log: failOnLog, signIn: config, connected, limitOpenRoutes: async () => false });
+    const app = createApp({ db, log: failOnLog, signIn: config, githubActionsKeys, limitOpenRoutes: async () => false });
     const open = [
       ["GET", "/.well-known/oauth-protected-resource/mcp"],
       ["GET", "/.well-known/oauth-authorization-server/api/auth"],
@@ -464,7 +464,6 @@ describe("Workers entry configuration", () => {
     GITHUB_CLIENT_ID: "test-github-client-id",
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
     ALLOWED_GITHUB_IDS: " 1234, 5678 ,",
-    CONNECTED_REPOSITORY_IDS: "42, 43",
   };
 
   it("reads the allowlist of account ids and the URL without its trailing slash", () => {
@@ -474,11 +473,6 @@ describe("Workers entry configuration", () => {
       github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
       allowedGithubIds: new Set(["1234", "5678"]),
     });
-  });
-
-  it("connects the listed repositories, and none without the setting", () => {
-    expect(connectedRepositories(env).ids).toEqual(new Set(["42", "43"]));
-    expect(connectedRepositories({} as Env).ids).toEqual(new Set());
   });
 
   it("refuses a configuration that lacks a sign-in setting", () => {
