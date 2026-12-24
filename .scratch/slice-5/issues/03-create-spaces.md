@@ -1,7 +1,7 @@
 # 03: A person creates a space and works in it alone
 
 ## Action and scope
-A signed-in person creates a space from the web app, after reading where the data is kept and who can read it, and switches between their spaces. Each space accepts up to 100 active Rules, and a repository connects in only one space.
+A signed-in person creates a space from the web app, with no MCP tool for it, after reading where the data is kept and who can read it, and switches between their spaces. Each space accepts up to 100 active Rules, and a repository connects in only one space.
 
 ## Expected output and done criteria
 - [ ] The examples of these Rules hold.

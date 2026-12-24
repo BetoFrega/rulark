@@ -1,7 +1,7 @@
 # 05: A person can have access to only some products of a space
 
 ## Action and scope
-An administrator gives a role on one product, or invites a person to only some products. An administrator can also mark a product as restricted, so that only the people included in it and those who administer the whole space see it. Whoever does not see a product does not learn that it exists.
+An administrator gives a role on one product, or invites a person to only some products. An administrator can also mark a product as restricted, in the web app only, so that only the people included in it and those who administer the whole space see it. Whoever does not see a product does not learn that it exists.
 
 ## Expected output and done criteria
 - [ ] The examples of these Rules hold, and those of RULE-040 about a role on only one product.
