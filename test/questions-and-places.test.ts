@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { answerQuestion, approveRule, archiveRules, askQuestion, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, type Rule, withdrawPending } from "../src/core/rules";
 import type { Db } from "../src/db/client";
 import { listUntakenDeltas, releaseDelta, takeDelta } from "../src/core/deltas";
-import { saveStatusReport } from "../src/core/status-report";
+import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 
 let db: Db;
@@ -214,10 +214,10 @@ describe("the icebox and the archive (RULARK-016 v2, RULARK-017 v2, RULARK-018 v
 
   it("refuses to archive a Rule with a Merged version", async () => {
     const { id } = await approvedRule();
-    await saveStatusReport(
+    await connect(db);
+    await send(
       db,
-      { repositoryId: 42, repository: "acme/shop", runId: 77 },
-      { pullRequests: [{ number: 12, mergedAt: "2026-12-20T10:00:00Z", description: `Implements ${id} v1` }], deployment: null, tests: [] },
+      { pullRequests: [{ number: 12, mergedAt: "2026-12-20T10:00:00Z", description: `Implements ${id} v1` }] },
     );
     await expect(moveRule(db, id, "archive", { by, reason: "We gave up" })).rejects.toThrow(`${id} is already built: v1 is Merged.`);
   });

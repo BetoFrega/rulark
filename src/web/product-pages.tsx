@@ -1,4 +1,5 @@
-import { type Product, productLabel } from "../core/products";
+import type { Child } from "hono/jsx";
+import { type Product, productLabel, type ProductWithRepository } from "../core/products";
 import { Icon, SinglePage } from "./layout";
 import { noFilter, withQuery } from "./rule-index";
 
@@ -11,9 +12,16 @@ export interface RefusedProduct {
   text: string;
 }
 
-type ProductRow = Product & { rules: number };
+// The same for the form that connects a repository to a product.
+export interface RefusedRepository {
+  product: string;
+  typed: string;
+  text: string;
+}
 
-export function ProductsPage({ products, saved, refused }: { products: ProductRow[]; saved?: string; refused?: RefusedProduct }) {
+type ProductRow = ProductWithRepository & { rules: number };
+
+export function ProductsPage({ products, saved, refused, refusedRepository }: { products: ProductRow[]; saved?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository }) {
   return (
     <SinglePage title="Products">
       {saved && (
@@ -32,12 +40,22 @@ export function ProductsPage({ products, saved, refused }: { products: ProductRo
               <p class="soft">
                 <span class="id">{product.prefix}</span> · {product.rules === 0 ? "No Rules yet" : <a href={withQuery("/", { ...noFilter, product: product.prefix })}>{product.rules === 1 ? "1 Rule" : `${product.rules} Rules`}</a>}
               </p>
+              <p class="soft">
+                {product.repository ? (
+                  <>
+                    Repository <a href={`https://github.com/${product.repository.name}`}>{product.repository.name}</a>, connected by {product.repository.connectedBy}
+                  </>
+                ) : (
+                  "No repository, so its Rules show no marks"
+                )}
+              </p>
               <details open={refused?.product === product.prefix}>
                 <summary class="button small" aria-label={`Change ${productLabel(product, products)}`}>
                   Change
                 </summary>
                 <ProductForm action={`/products/${product.prefix}`} id={product.prefix} values={product} fixedPrefix={product.rules > 0} refused={refused?.product === product.prefix ? refused : undefined} send="Save" />
               </details>
+              <RepositoryForms product={product} label={productLabel(product, products)} refused={refusedRepository?.product === product.prefix ? refusedRepository : undefined} />
             </li>
           ))}
         </ul>
@@ -53,29 +71,74 @@ export function ProductsPage({ products, saved, refused }: { products: ProductRo
   );
 }
 
+function RepositoryForms({ product, label, refused }: { product: ProductRow; label: string; refused: RefusedRepository | undefined }) {
+  const { prefix, repository } = product;
+  const id = `${prefix}-repository`;
+  const action = `/products/${prefix}/repository`;
+  return (
+    <details open={refused !== undefined}>
+      <summary class="button small" aria-label={`${repository ? "Change repository of" : "Connect a repository to"} ${label}`}>
+        {repository ? "Change repository" : "Connect a repository"}
+      </summary>
+      <form class="fields" method="post" action={action}>
+        <TextInput
+          id={id}
+          name="repository"
+          label="GitHub repository"
+          value={refused?.typed ?? repository?.name}
+          error={refused?.text}
+          hint={
+            <>
+              As owner/name. Its own workflow also has to name this product: <a href="https://github.com/BetoFrega/rulark#connecting-a-repository">how to send the marks</a>.
+            </>
+          }
+        />
+        <div class="send">
+          <button type="submit" class="button main">
+            Connect
+          </button>
+        </div>
+      </form>
+      {repository && (
+        <form class="fields" method="post" action={`${action}/disconnect`}>
+          <p class="soft">Without a repository, the Rules of {label} show no marks.</p>
+          <div class="send">
+            <button type="submit" class="button">
+              Disconnect {repository.name}
+            </button>
+          </div>
+        </form>
+      )}
+    </details>
+  );
+}
+
+function TextInput({ id, name, label, value, error, hint, capitals }: { id: string; name: string; label: string; value: string | undefined; error: string | undefined; hint?: Child; capitals?: boolean }) {
+  const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ");
+  return (
+    <div>
+      <label for={id}>{label}</label>
+      <input id={id} name={name} value={value} required autocomplete="off" autocapitalize={capitals ? "characters" : undefined} aria-describedby={described || undefined} aria-invalid={error ? "true" : undefined} autofocus={error !== undefined} />
+      {error && (
+        <p class="error" id={`${id}-error`}>
+          <Icon name="refused" /> {error}
+        </p>
+      )}
+      {hint && (
+        <p class="soft" id={`${id}-hint`}>
+          {hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function ProductForm(props: { action: string; id: string; values?: Product; fixedPrefix?: boolean; refused: RefusedProduct | undefined; send: string }) {
   const { action, id, values, fixedPrefix, refused, send } = props;
   const shown = refused?.typed ?? values;
-  const input = (field: keyof Product, label: string, hint?: string) => {
-    const error = refused?.field === field ? refused.text : undefined;
-    const described = [error && `${id}-${field}-error`, hint && `${id}-${field}-hint`].filter(Boolean).join(" ");
-    return (
-      <div>
-        <label for={`${id}-${field}`}>{label}</label>
-        <input id={`${id}-${field}`} name={field} value={shown?.[field]} required autocomplete="off" autocapitalize={field === "prefix" ? "characters" : undefined} aria-describedby={described || undefined} aria-invalid={error ? "true" : undefined} autofocus={error !== undefined} />
-        {error && (
-          <p class="error" id={`${id}-${field}-error`}>
-            <Icon name="refused" /> {error}
-          </p>
-        )}
-        {hint && (
-          <p class="soft" id={`${id}-${field}-hint`}>
-            {hint}
-          </p>
-        )}
-      </div>
-    );
-  };
+  const input = (field: keyof Product, label: string, hint?: string) => (
+    <TextInput id={`${id}-${field}`} name={field} label={label} value={shown?.[field]} error={refused?.field === field ? refused.text : undefined} hint={hint} capitals={field === "prefix"} />
+  );
   return (
     <form class="fields" method="post" action={action}>
       {input("name", "Name")}

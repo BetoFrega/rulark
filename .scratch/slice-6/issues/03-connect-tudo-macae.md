@@ -17,6 +17,8 @@ A run on `main` after the merge there. The first Rule of Tudo Macaé that is app
 
 GitHub records two `production` deployments in each run of that workflow, one for the API and one for the web. When only the API one succeeds, Rules show Deployed although the web part failed. RULARK-022 asks only for the latest successful deployment.
 
+Some journeys run twice in `checks`, on two renderers, and skip themselves on the one production does not use. A skipped test does not count as passed (RULARK-023), so the report of that run must leave those journeys out.
+
 ## Prerequisites
 02, and write access to BetoFrega/tudo-macae.
 

@@ -1,6 +1,6 @@
 # Slice 6: Each product shows marks from its own repository
 
-Status: proposed · Waits for: approval of RULARK-085, RULARK-086 and version 3 of RULARK-027 · Built before [slice 5](slice-5.md), which needs it · Architecture: [ADR 0004](../adr/0004-status-evidence-from-ci.md)
+Status: accepted (2026-12-24) · Decided by: Beto Frega, who approved RULARK-085, RULARK-086 and version 3 of RULARK-027 · Built before [slice 5](slice-5.md), which needs it · Architecture: [ADR 0004](../adr/0004-status-evidence-from-ci.md) and [ADR 0007](../adr/0007-send-status-action.md)
 
 ## Usable result
 The PO connects BetoFrega/tudo-macae to Tudo Macaé without a deploy. From then on, each Rule of Tudo Macaé shows whether it is Merged, Deployed and Tested, as the Rules of Rulark do.
@@ -30,8 +30,10 @@ The Rules do not cover these cases. Each is easy to change.
 - A repository is connected to one product at a time; connecting it to a second one is refused with the name of the first.
 - The product shows its repository and who connected it, and `list_products` returns the repository, so an agent finds its product by the repository it works in.
 - Rulark learns GitHub's numeric id of the repository from the first evidence it accepts. From then on only that id counts, so a rename keeps the connection and nobody gains it by taking the old name.
-- Disconnecting hides the marks and keeps the stored evidence. Connecting the same repository again brings them back.
+- Disconnecting hides the marks and keeps the stored evidence. They come back after the same repository is connected again and sends evidence.
 - Only slice 5 opens Rulark to people who do not know each other. Someone could then connect another person's repository first and keep its owner from connecting it, although they would receive nothing. Slice 5 has to settle that.
+
+- Every push to `main` stores the list of merged pull requests again. For a repository with 600 of them and 30 pushes a day, that is about 1 MB a day before compression. The quota warning of slice 5 (ticket 09) tells when it matters.
 
 ## Exposure
 No flag. Merging to `main` updates Rulark's own Rulark. The migration connects each repository that already sent evidence to the product whose Rules that evidence names, so the marks of Rulark survive the deploy.

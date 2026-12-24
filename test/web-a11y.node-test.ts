@@ -5,11 +5,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
-import { saveStatusReport } from "../src/core/status-report";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
+import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 
 // ACCESSIBILITY.md §5: an axe check for each web page in each state, in a real browser so that
@@ -132,9 +132,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   it("has no axe violations on the list and the Rule page with marks, current and Outdated", async () => {
     const ids: string[] = [];
     for (const sentence of ["Refunds take 5 days.", "Totals include tax."]) ids.push((await approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence })).id)).id);
-    await saveStatusReport(
+    await connect(db);
+    await send(
       db,
-      { repositoryId: 42, repository: "acme/shop", runId: 77 },
       {
         pullRequests: [{ number: 12, mergedAt: "2026-12-20T10:00:00Z", description: `Implements ${ids[0]} v1, ${ids[1]} v1` }],
         deployment: { id: 501, pullRequests: [12] },
@@ -197,6 +197,22 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       expect(await page.evaluate(() => document.activeElement?.id)).toBe("new-prefix");
       await expectNoViolations();
       await expectContrastInDark();
+    }
+  });
+
+  it("has no axe violations on the products page with a repository, or with one refused, which takes the focus", async () => {
+    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+    await connect(db);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      await page.goto(`${base}/products`);
+      await openAll();
+      await page.locator("#MAIL-repository").fill("acme/shop");
+      await page.keyboard.press("Enter");
+      await page.getByText("acme/shop is already connected to Bookshop").waitFor();
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("MAIL-repository");
+      await expectNoViolations();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   });
 

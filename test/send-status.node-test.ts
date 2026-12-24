@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterEach, beforeEach, expect, it } from "vitest";
 
-// Runs scripts/send-status.ts as the CI does, in a git repository, against a server that answers as GitHub and as Rulark.
+// Runs the action as GitHub does, in a git repository, against a server that answers as GitHub and as Rulark.
 let folder: string;
 let shas: string[];
 let received: { authorization?: string; body?: unknown };
@@ -32,7 +32,7 @@ beforeEach(async () => {
   });
   received = {};
   rularkStatus = 200;
-  const pull = (number: number, merged_at: string | null) => ({ number, merged_at, merge_commit_sha: shas[number - 1], body: number === 1 ? "Implements SHOP-001 v1" : null });
+  const pull = (number: number, merged_at: string | null) => ({ number, merged_at, merge_commit_sha: shas[number - 1], body: number === 1 ? "Implements SHOP-001 v1" : "Names no Rule" });
   const answers: Record<string, unknown> = {
     "/repos/acme/shop/pulls?state=closed&base=main&per_page=100&page=1": [pull(3, "2026-12-03T00:00:00Z"), pull(2, null), pull(1, "2026-12-01T00:00:00Z")],
     "/repos/acme/shop/deployments?environment=production&per_page=100&page=1": [
@@ -62,10 +62,10 @@ afterEach(() => {
   rmSync(folder, { recursive: true });
 });
 
-const run = (...args: string[]) =>
-  promisify(execFile)(process.execPath, [resolve("scripts/send-status.ts"), ...args], {
+const run = (...reports: string[]) =>
+  promisify(execFile)(process.execPath, [resolve("send-status/send-status.ts")], {
     cwd: folder,
-    env: { PATH: process.env.PATH, GITHUB_API_URL: origin, GITHUB_REPOSITORY: "acme/shop", GITHUB_TOKEN: "gh", RULARK_URL: origin, ACTIONS_ID_TOKEN_REQUEST_URL: `${origin}/token?v=1`, ACTIONS_ID_TOKEN_REQUEST_TOKEN: "ask" },
+    env: { PATH: process.env.PATH, GITHUB_API_URL: origin, GITHUB_REPOSITORY: "acme/shop", "INPUT_GITHUB-TOKEN": "gh", "INPUT_RULARK-URL": origin, INPUT_PRODUCT: "SHOP", "INPUT_TEST-REPORTS": reports.join("\n"), ACTIONS_ID_TOKEN_REQUEST_URL: `${origin}/token?v=1`, ACTIONS_ID_TOKEN_REQUEST_TOKEN: "ask" },
   });
 
 const testFile = (status: string, ...tests: [fullName: string, status: string][]) => ({ status, assertionResults: tests.map(([fullName, s]) => ({ fullName, status: s })) });
@@ -82,6 +82,7 @@ it("sends the merged pull requests, those in the latest successful deployment, a
   expect(received).toEqual({
     authorization: "Bearer oidc",
     body: {
+      product: "SHOP",
       pullRequests: [
         { number: 3, mergedAt: "2026-12-03T00:00:00Z", description: "" },
         { number: 1, mergedAt: "2026-12-01T00:00:00Z", description: "Implements SHOP-001 v1" },
@@ -105,6 +106,31 @@ it("counts no test as passed when a test file did not load or the tests did not 
   expect(tests()).toEqual([]);
   await run();
   expect(tests()).toBeUndefined();
+});
+
+const suite = (title: string, specs: [title: string, ...statuses: string[]][], suites: unknown[] = []) => ({ title, suites, specs: specs.map(([title, ...statuses]) => ({ title, tests: statuses.map((status) => ({ status })) })) });
+const writePlaywrightReport = (suites: unknown[], errors: unknown[] = []) => writeFileSync(join(folder, "e2e.json"), JSON.stringify({ suites, errors }));
+
+it("reads Playwright's report next to Vitest's: names include the describe blocks, and every project must pass", async () => {
+  writeReport(testFile("passed", ["SHOP-001 v1", "passed"]));
+  const inner = suite("SHOP-002 v1", [["pays", "expected", "flaky"]], [suite("by card", [["fails", "expected", "unexpected"]])]);
+  writePlaywrightReport([suite("shop.spec.ts", [["SHOP-003 v1", "skipped"], ["no Rule", "expected"]], [inner])]);
+  await run("results.json", "e2e.json");
+  expect(tests()).toEqual([
+    { name: "SHOP-001 v1", passed: true },
+    { name: "SHOP-003 v1", passed: false },
+    { name: "SHOP-002 v1 pays", passed: true },
+    { name: "SHOP-002 v1 by card fails", passed: false },
+  ]);
+});
+
+it("counts no test as passed when Playwright stopped early, or one of the reports is missing", async () => {
+  writeReport(testFile("passed", ["SHOP-001 v1", "passed"]));
+  writePlaywrightReport([], [{ message: "Testing stopped early after 1 maximum allowed failures." }]);
+  for (const second of ["e2e.json", "missing.json"]) {
+    await run("results.json", second);
+    expect(tests()).toEqual([{ name: "SHOP-001 v1", passed: false }]);
+  }
 });
 
 it("fails with Rulark's answer when Rulark refuses the evidence", async () => {

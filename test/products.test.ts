@@ -2,11 +2,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import pg from "pg";
 import { createApp } from "../src/app";
 import { listUntakenDeltas } from "../src/core/deltas";
-import { changeProduct, listProducts, registerProduct } from "../src/core/products";
+import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { createRule, getRule, listAreas, listRules, moveRule } from "../src/core/rules";
 import { createDb, type Db } from "../src/db/client";
 import { clientConfig } from "#test-env";
-import { merged, send } from "./ci";
+import { connect } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
@@ -51,7 +51,7 @@ describe("products", () => {
     it("through an agent shows on the web too (RULARK-079 v1)", async () => {
       const agent = await connectMcp({ db, log: failOnLog });
       expect((await agent.callTool({ name: "register_product", arguments: mail })).structuredContent).toEqual(mail);
-      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP" }, mail] });
+      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP", repository: null }, { ...mail, repository: null }] });
       expect(await page("/products")).toContain("<h2>Mail</h2>");
     });
 
@@ -108,6 +108,62 @@ describe("products", () => {
     });
   });
 
+  describe("connecting a repository (RULARK-085 v1)", () => {
+    const names = async () => (await listProducts(db)).map((p) => [p.prefix, p.repository?.name]);
+
+    it("on the web shows it on the page and over MCP, with who did it", async () => {
+      const response = await submit("/products/SHOP/repository", { repository: " https://github.com/acme/shop.git " });
+      expect([response.status, response.headers.get("location")]).toEqual([303, "/products?repository=SHOP"]);
+      const html = await page("/products?repository=SHOP");
+      expect(html).toContain("acme/shop is connected to Bookshop.");
+      expect(html).toMatch(/<a href="https:\/\/github\.com\/acme\/shop">acme\/shop<\/a>, connected by local user/);
+      const agent = await connectMcp({ db, log: failOnLog });
+      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toMatchObject({ products: [{ prefix: "SHOP", repository: { name: "acme/shop", connectedBy: "local user" } }] });
+    });
+
+    it("through an agent connects, replaces and disconnects, and the page shows it", async () => {
+      const agent = await connectMcp({ db, log: failOnLog });
+      for (const repository of ["acme/shop", "acme/books"]) {
+        expect((await agent.callTool({ name: "connect_repository", arguments: { product: "SHOP", repository } })).structuredContent).toMatchObject({ prefix: "SHOP", repository: { name: repository } });
+      }
+      expect(await page("/products")).toContain("acme/books");
+      expect((await agent.callTool({ name: "disconnect_repository", arguments: { product: "SHOP" } })).structuredContent).toEqual({ name: "Bookshop", prefix: "SHOP", repository: null });
+      expect(await page("/products")).toContain("No repository");
+    });
+
+    it("on the web can be undone", async () => {
+      await connect(db);
+      expect((await submit("/products/SHOP/repository/disconnect", {})).headers.get("location")).toBe("/products?repository=SHOP");
+      expect(await names()).toEqual([["SHOP", undefined]]);
+      expect(await page("/products?repository=SHOP")).toContain("Bookshop has no repository now.");
+    });
+
+    it("refuses the repository of another product, in any case, and shows why next to the field", async () => {
+      await registerProduct(db, mail);
+      await connect(db);
+      const response = await submit("/products/MAIL/repository", { repository: "Acme/Shop" });
+      expect(response.status).toBe(422);
+      const html = await response.text();
+      expect(html).toMatch(/<input id="MAIL-repository"[^>]*value="Acme\/Shop"[^>]*aria-describedby="MAIL-repository-error/);
+      expect(html).toContain("Acme/Shop is already connected to Bookshop (SHOP). Disconnect it there first.");
+      expect(await names()).toEqual([["SHOP", "acme/shop"], ["MAIL", undefined]]);
+    });
+
+    it("gives it to one of two products that ask at once", async () => {
+      await registerProduct(db, mail);
+      const results = await Promise.allSettled([connect(db), connect(createDb(other), "MAIL")]);
+      expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    });
+
+    it("refuses text that is no owner/name, and an unknown product", async () => {
+      for (const repository of ["", "shop", "https://gitlab.com/acme/shop", "acme/shop/pulls"]) {
+        await expect(connectRepository(db, "SHOP", { repository, by: "Beto" })).rejects.toThrow("Write the repository as owner/name");
+      }
+      expect((await submit("/products/NONE/repository", { repository: "acme/shop" })).status).toBe(404);
+      expect((await submit("/products/NONE/repository/disconnect", {})).status).toBe(404);
+    });
+  });
+
   describe("the id of a Rule (RULARK-082 v1)", () => {
     it("has the prefix of its product and counts from 001 in each one", async () => {
       await registerProduct(db, mail);
@@ -126,19 +182,6 @@ describe("products", () => {
     it("differs for two Rules created at once", async () => {
       const [a, b] = await Promise.all([newRule("SHOP", "One."), createRule(createDb(other), { product: "SHOP", area: "Mail", sentence: "Two." })]);
       expect([a.id, b.id].sort()).toEqual(["SHOP-001", "SHOP-002"]);
-    });
-
-    it("belongs to one product in the evidence of the CI too: the same number in another product keeps its marks", async () => {
-      await registerProduct(db, mail);
-      for (const product of ["SHOP", "MAIL"]) await approved(product, "One.");
-      const marks = async (id: string) => {
-        const { merged, tested } = (await getRule(db, id)).marks;
-        return [merged?.version, tested?.version];
-      };
-      const evidence = { pullRequests: [merged(12, "Implements MAIL-001 v1, NONE-001 v1")], tests: [{ name: "goes out (MAIL-001 v1, NONE-001 v1)", passed: true }, { name: "SHOP-001 v1", passed: false }] };
-      expect(await send(db, evidence)).toEqual(["Pull request #12: NONE-001 does not exist."]);
-      expect(await marks("MAIL-001")).toEqual([1, 1]);
-      expect(await marks("SHOP-001")).toEqual([undefined, undefined]);
     });
   });
 

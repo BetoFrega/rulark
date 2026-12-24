@@ -2,9 +2,10 @@ import { generateKeyPair } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { recordPullRequest, releaseDelta, takeDelta } from "../src/core/deltas";
+import { disconnectRepository, listProducts, registerProduct } from "../src/core/products";
 import { changeRule, createRule, getRule } from "../src/core/rules";
 import type { Db } from "../src/db/client";
-import { merged, other, post, product, report, send, token } from "./ci";
+import { connect, mail, merged, post, report, send, shop, token } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
@@ -21,7 +22,7 @@ async function approveV2() {
   await approvePending(db, id);
 }
 const marks = async (rule = id) => (await getRule(db, rule)).marks;
-const pullRequest = (number: number, repository = product) => `https://github.com/${repository.name}/pull/${number}`;
+const pullRequest = (number: number, repository = shop) => `https://github.com/${repository.name}/pull/${number}`;
 const none = { merged: null, deployed: null, tested: null };
 const implementsV1 = () => merged(12, `Implements ${id} v1`);
 const passed = (name: string) => ({ name, passed: true });
@@ -31,6 +32,7 @@ const failed = (name: string) => ({ name, passed: false });
 describe("status evidence", () => {
   beforeEach(async () => {
     ({ db, close } = await withTestDb());
+    await connect(db);
     id = await approvedRule("Refunds take 5 days.");
   });
   afterEach(() => close());
@@ -75,13 +77,6 @@ describe("status evidence", () => {
       await send(db, evidence);
       expect(before.merged?.url).toBe(pullRequest(12));
       expect(await marks()).toEqual(before);
-    });
-
-    it("keeps apart the pull requests of two repositories with the same number", async () => {
-      const second = await approvedRule("Mail goes out in 1 minute.");
-      await send(db, { pullRequests: [implementsV1()] });
-      await send(db, { pullRequests: [merged(12, `Implements ${second} v1`)] }, { repository: other });
-      expect([(await marks()).merged?.url, (await marks(second)).merged?.url]).toEqual([pullRequest(12), pullRequest(12, other)]);
     });
   });
 
@@ -130,7 +125,7 @@ describe("status evidence", () => {
       await send(db, { pullRequests: [implementsV1()], deployment: deployment(500, 3) });
       expect((await marks()).deployed).toBeNull();
       await send(db, { pullRequests: [implementsV1()], deployment: deployment(501, 3, 12) });
-      expect((await marks()).deployed).toEqual({ version: 1, url: `https://github.com/${product.name}/deployments/production`, outdated: false });
+      expect((await marks()).deployed).toEqual({ version: 1, url: `https://github.com/${shop.name}/deployments/production`, outdated: false });
     });
 
     it("goes away when older code is deployed again, and late evidence of an earlier deployment does not bring it back", async () => {
@@ -141,18 +136,12 @@ describe("status evidence", () => {
       await send(db, { pullRequests, deployment: deployment(501, 12) });
       expect((await marks()).deployed).toBeNull();
     });
-
-    it("does not depend on the deployments of another repository", async () => {
-      await send(db, { pullRequests: [implementsV1()], deployment: deployment(501, 12) });
-      await send(db, { deployment: deployment(900) }, { repository: other });
-      expect((await marks()).deployed?.version).toBe(1);
-    });
   });
 
   describe("Tested (RULARK-023 v1)", () => {
     it("shows when every test that names the version passed, and links the CI run (RULARK-025 v1)", async () => {
       await send(db, { tests: [passed(`refunds are fast (${id} v1)`), passed(`late refunds (${id} v1, SHOP-99999 v1)`)] }, { runId: 77 });
-      expect(await marks()).toEqual({ ...none, tested: { version: 1, url: `https://github.com/${product.name}/actions/runs/77`, outdated: false } });
+      expect(await marks()).toEqual({ ...none, tested: { version: 1, url: `https://github.com/${shop.name}/actions/runs/77`, outdated: false } });
     });
 
     it("does not show when one of them did not pass, or when the tests name no version", async () => {
@@ -171,13 +160,38 @@ describe("status evidence", () => {
       expect((await marks()).tested?.version).toBe(1);
     });
 
-    it("stays when a run without tests sends its evidence, or another repository has no test for the Rule", async () => {
+    it("stays when a run without tests sends its evidence", async () => {
       await send(db, { tests: [passed(`${id} v1`)] });
       await send(db, {}, { runId: 2 });
-      await send(db, { tests: [passed("mail goes out")] }, { runId: 3, repository: other });
       expect((await marks()).tested?.version).toBe(1);
-      await send(db, { tests: [failed(`${id} v1`)] }, { runId: 4, repository: other });
-      expect((await marks()).tested).toBeNull();
+    });
+  });
+
+  describe("the repository of the product (RULARK-086 v1)", () => {
+    const all = () => ({ pullRequests: [implementsV1()], deployment: { id: 501, pullRequests: [12] }, tests: [passed(`${id} v1`)] });
+    const every = { merged: { version: 1 }, deployed: { version: 1 }, tested: { version: 1 } };
+
+    it("is the only one whose evidence counts for its Rules", async () => {
+      await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+      await connect(db, "MAIL", mail.name);
+      const fromMail = { repository: mail, product: "MAIL" };
+      expect(await send(db, all(), fromMail)).toEqual([`Pull request #12: ${id} is not a Rule of Mail (MAIL).`]);
+      expect(await marks()).toEqual(none);
+      await send(db, all());
+      await send(db, { deployment: { id: 900, pullRequests: [] }, tests: [failed(`${id} v1`)] }, { ...fromMail, runId: 9 });
+      expect(await marks()).toMatchObject(every);
+    });
+
+    it("takes the marks away when disconnected or replaced, and brings them back once it is connected and sends again", async () => {
+      await send(db, all());
+      await disconnectRepository(db, "SHOP");
+      expect(await marks()).toEqual(none);
+      expect((await post(db, await token(), report(all()))).status).toBe(403);
+      await connect(db, "SHOP", mail.name);
+      expect(await marks()).toEqual(none);
+      await connect(db);
+      await send(db, {}, { runId: 2 });
+      expect((await marks()).tested?.version).toBe(1);
     });
   });
 
@@ -197,9 +211,9 @@ describe("status evidence", () => {
     });
   });
 
-  describe("who may send evidence (RULARK-027 v2)", () => {
+  describe("who may send evidence (RULARK-027 v3)", () => {
     it.each([
-      ["a repository that is not connected", { repository: { id: "44", name: product.name } }, 403],
+      ["a repository that is not connected", { repository: mail }, 403],
       ["the branch of an open pull request", { ref: "refs/pull/12/merge" }, 403],
       ["another issuer", { issuer: "https://evil.example" }, 401],
       ["a token made for another service", { audience: "https://evil.example" }, 401],
@@ -208,6 +222,31 @@ describe("status evidence", () => {
       const response = await post(db, await token(run), report({ pullRequests: [implementsV1()] }));
       expect(response.status).toBe(status);
       expect(await marks()).toEqual(none);
+    });
+
+    it("refuses a run that names a product its repository is not connected to, whoever connected it", async () => {
+      await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+      await connect(db, "MAIL", mail.name);
+      for (const run of [{ repository: mail, product: "SHOP" }, { product: "MAIL" }, { product: "NONE" }]) {
+        const response = await post(db, await token(run), report({ pullRequests: [implementsV1()] }, run.product));
+        expect([response.status, await response.text()]).toEqual([403, `${(run.repository ?? shop).name} is not connected to a product with the prefix ${run.product} in this Rulark.`]);
+      }
+      expect(await marks()).toEqual(none);
+    });
+
+    it("keeps a repository connected through a rename, and refuses another one that takes its old name", async () => {
+      await send(db, { pullRequests: [implementsV1()] });
+      await send(db, { pullRequests: [implementsV1()] }, { repository: { id: shop.id, name: "acme/books" } });
+      expect((await marks()).merged?.url).toBe("https://github.com/acme/books/pull/12");
+      expect((await listProducts(db))[0]!.repository?.name).toBe("acme/books");
+      expect((await post(db, await token({ repository: { id: "44", name: "acme/books" } }), report())).status).toBe(403);
+    });
+
+    it("refuses a repository that reached the name typed for a product while it is connected to another one", async () => {
+      await send(db, {});
+      await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+      await connect(db, "MAIL", "acme/books");
+      expect((await post(db, await token({ repository: { id: shop.id, name: "acme/books" } }), report({}, "MAIL"))).status).toBe(403);
     });
 
     it("refuses a token GitHub did not sign, and text that is no token", async () => {
@@ -235,7 +274,7 @@ describe("status evidence", () => {
 
     it("are separate, each linked to its proof, in the list, on the Rule page and over MCP (RULARK-025 v1)", async () => {
       await send(db, { pullRequests: [implementsV1()], tests: [passed(`${id} v1`)] }, { runId: 77 });
-      const run = `https://github.com/${product.name}/actions/runs/77`;
+      const run = `https://github.com/${shop.name}/actions/runs/77`;
       const expected = [
         [`Merged v1: pull request for ${id} on GitHub`, pullRequest(12)],
         [`Tested v1: CI run for ${id} on GitHub`, run],

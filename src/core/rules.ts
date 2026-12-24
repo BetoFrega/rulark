@@ -315,7 +315,7 @@ async function lockRules(q: Db | Tx, where: SQL): Promise<void> {
 // In the order they were created. where can use the columns of rules and products.
 export async function loadAll(q: Db | Tx, where?: SQL): Promise<RuleRecord[]> {
   const rows = await q
-    .select({ id: rules.id, number: rules.number, area: rules.area, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(where)
@@ -357,7 +357,7 @@ export async function loadAll(q: Db | Tx, where?: SQL): Promise<RuleRecord[]> {
       pending,
       moves: ownMoves,
       takes: ownTakes,
-      marks: marksOf({ row: row.id, versions: own, takes: ownTakes }, evidence),
+      marks: marksOf({ row: row.id, versions: own, takes: ownTakes }, evidence.get(row.productId)),
     };
     return { row: row.id, rule, versions: own };
   });

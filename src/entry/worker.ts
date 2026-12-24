@@ -3,7 +3,7 @@ import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
 import { createDb } from "../db/client";
 import { logToStderr } from "../log";
-import { type ConnectedRepositories, githubActionsKeys } from "../status-evidence";
+import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
 
 // Variables and secrets of Rulark's own Rulark (ADR 0003). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET.
@@ -18,8 +18,6 @@ export interface Env {
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
   // Comma-separated numeric ids of the GitHub accounts that may sign in (https://api.github.com/users/<login> shows one).
   ALLOWED_GITHUB_IDS: string;
-  // Comma-separated numeric ids of the repositories whose CI may send evidence (https://api.github.com/repos/<owner>/<name> shows one).
-  CONNECTED_REPOSITORY_IDS: string;
 }
 
 export function signInConfig(env: Env): SignInConfig {
@@ -32,11 +30,6 @@ export function signInConfig(env: Env): SignInConfig {
     github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET },
     allowedGithubIds: idSet(env.ALLOWED_GITHUB_IDS),
   };
-}
-
-// No id connects no repository, and then Rulark refuses all evidence.
-export function connectedRepositories(env: Pick<Env, "CONNECTED_REPOSITORY_IDS">): ConnectedRepositories {
-  return { ids: idSet(env.CONNECTED_REPOSITORY_IDS ?? ""), keys: githubActionsKeys() };
 }
 
 function idSet(list: string): Set<string> {
@@ -68,7 +61,7 @@ export default {
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
     const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, connected: connectedRepositories(env), limitOpenRoutes }).fetch(request);
+    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, githubActionsKeys: githubActionsKeys(), limitOpenRoutes }).fetch(request);
     ctx.waitUntil(client.end());
     return response;
   },
