@@ -18,7 +18,7 @@ Core, web and MCP tests on Node and inside the Workers runtime; axe on each new 
 [Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [036](https://rulark.frega.workers.dev/rules/RULARK-036), [040](https://rulark.frega.workers.dev/rules/RULARK-040), [041](https://rulark.frega.workers.dev/rules/RULARK-041), [042](https://rulark.frega.workers.dev/rules/RULARK-042), [048](https://rulark.frega.workers.dev/rules/RULARK-048), [061](https://rulark.frega.workers.dev/rules/RULARK-061).
 
 ## Prerequisites
-04, and the delivery that connects repositories, planned right after slice 4, for the RULARK-040 example that connects one. The Rules above approved.
+04, and [slice 6](../../../docs/slices/slice-6.md), for the RULARK-040 example that connects one. The Rules above approved.
 
 ## Readiness
-Blocked by 04 and the delivery that connects repositories.
+Blocked by 04 and [slice 6](../../../docs/slices/slice-6.md).

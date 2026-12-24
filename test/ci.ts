@@ -1,5 +1,6 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { createApp } from "../src/app";
+import { connectRepository } from "../src/core/products";
 import type { StatusReport } from "../src/core/status-report";
 import type { Db } from "../src/db/client";
 import { failOnLog } from "./mcp-client";
@@ -8,9 +9,11 @@ const RULARK = "https://rulark.test";
 const github = await generateKeyPair("RS256");
 const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(github.publicKey)), alg: "RS256" }] });
 
-// Two repositories are connected to this Rulark.
-export const product = { id: "42", name: "acme/shop" };
-export const other = { id: "43", name: "acme/mail" };
+// The repository a run speaks for unless a test says otherwise, and a second one.
+export const shop = { id: "42", name: "acme/shop" };
+export const mail = { id: "43", name: "acme/mail" };
+
+export const connect = (db: Db, prefix = "SHOP", repository = shop.name) => connectRepository(db, prefix, { repository, by: "Beto" });
 
 export const signIn = {
   baseUrl: RULARK,
@@ -21,6 +24,8 @@ export const signIn = {
 
 export interface Run {
   repository?: { id: string; name: string };
+  // The prefix of the product that the workflow names.
+  product?: string;
   runId?: number;
   ref?: string;
   issuer?: string;
@@ -29,8 +34,8 @@ export interface Run {
   signedBy?: CryptoKey;
 }
 
-// The token GitHub gives a GitHub Actions run, by default one on main of the first repository.
-export function token({ repository = product, runId = 1, ref = "refs/heads/main", issuer = "https://token.actions.githubusercontent.com", audience = RULARK, expires = "5m", signedBy = github.privateKey }: Run = {}) {
+// The token GitHub gives a GitHub Actions run, by default one on main of acme/shop.
+export function token({ repository = shop, runId = 1, ref = "refs/heads/main", issuer = "https://token.actions.githubusercontent.com", audience = RULARK, expires = "5m", signedBy = github.privateKey }: Run = {}) {
   return new SignJWT({ repository_id: repository.id, repository: repository.name, ref, run_id: String(runId) })
     .setProtectedHeader({ alg: "RS256" })
     .setIssuer(issuer)
@@ -40,12 +45,12 @@ export function token({ repository = product, runId = 1, ref = "refs/heads/main"
 }
 
 // What the CI knows; a test names only what matters to it.
-export const report = (known: Partial<StatusReport> = {}): StatusReport => ({ pullRequests: [], deployment: null, ...known });
+export const report = (known: Partial<StatusReport> = {}, product = "SHOP"): StatusReport & { product: string } => ({ product, pullRequests: [], deployment: null, ...known });
 
 export const merged = (number: number, description: string, mergedAt = "2026-12-20T10:00:00Z") => ({ number, description, mergedAt });
 
 export async function post(db: Db, bearer: string | undefined, body: unknown): Promise<Response> {
-  const app = createApp({ db, log: failOnLog, signIn, connected: { ids: new Set([product.id, other.id]), keys } });
+  const app = createApp({ db, log: failOnLog, signIn, githubActionsKeys: keys });
   return app.fetch(
     new Request(`${RULARK}/status-evidence`, { method: "POST", headers: { "content-type": "application/json", ...(bearer && { authorization: `Bearer ${bearer}` }) }, body: JSON.stringify(body) }),
   );
@@ -53,7 +58,7 @@ export async function post(db: Db, bearer: string | undefined, body: unknown): P
 
 // A CI run sends what it knows and gets back the Implements lines Rulark ignored.
 export async function send(db: Db, known: Partial<StatusReport>, run: Run = {}): Promise<string[]> {
-  const response = await post(db, await token(run), report(known));
+  const response = await post(db, await token(run), report(known, run.product));
   if (response.status !== 200) throw new Error(`refused with ${response.status}: ${await response.text()}`);
   return ((await response.json()) as { ignored: string[] }).ignored;
 }

@@ -18,6 +18,18 @@ export const formerPrefixes = pgTable("former_prefixes", {
   productId: integer("product_id").notNull().references(() => products.id),
 });
 
+// The GitHub repository whose CI sends the evidence for the marks of a product. One product has one, and the other way round.
+export const productRepositories = pgTable("product_repositories", {
+  productId: integer("product_id").primaryKey().references(() => products.id),
+  // owner/name, as a person typed it or as GitHub gave it with the latest evidence.
+  name: text("name").notNull(),
+  // GitHub's id, known from the first evidence accepted. From then on it decides, because someone else can take the name
+  // after a rename.
+  githubId: bigint("github_id", { mode: "number" }).unique(),
+  connectedBy: text("connected_by").notNull(),
+  connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const rules = pgTable(
   "rules",
   {

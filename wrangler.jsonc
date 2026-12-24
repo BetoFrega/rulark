@@ -14,9 +14,7 @@
   "vars": {
     "BETTER_AUTH_URL": "https://rulark.frega.workers.dev",
     "GITHUB_CLIENT_ID": "Ov23limZNsULOBRuHqd5",
-    "ALLOWED_GITHUB_IDS": "637874",
-    // BetoFrega/rulark, whose CI sends the evidence for the marks (ADR 0004).
-    "CONNECTED_REPOSITORY_IDS": "1490476158"
+    "ALLOWED_GITHUB_IDS": "637874"
   },
   "hyperdrive": [
     {

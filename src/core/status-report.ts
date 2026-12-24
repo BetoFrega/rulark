@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { products, rules, ruleVersions, statusEvidence, type StatusEvidence } from "../db/schema";
+import { rules, ruleVersions, statusEvidence, type StatusEvidence } from "../db/schema";
+import type { Product } from "./products";
 import { formatRuleId } from "./rules";
 
 // What the CI of a connected repository read on its main branch (ADR 0004).
@@ -14,6 +15,8 @@ export interface StatusReport {
 }
 
 export interface ReportSource {
+  // The product that the repository is connected to.
+  product: Product & { id: number };
   repositoryId: number;
   repository: string;
   runId: number;
@@ -22,11 +25,11 @@ export interface ReportSource {
 // Stores the evidence and returns, as text for the CI log, each version on an Implements line that Rulark cannot use.
 export async function saveStatusReport(db: Db, source: ReportSource, report: StatusReport): Promise<string[]> {
   const versions = await db
-    .select({ prefix: products.prefix, number: rules.number, rule: rules.id, version: ruleVersions.number })
+    .select({ number: rules.number, rule: rules.id, version: ruleVersions.number })
     .from(ruleVersions)
     .innerJoin(rules, eq(rules.id, ruleVersions.ruleId))
-    .innerJoin(products, eq(products.id, rules.productId));
-  const known = Map.groupBy(versions, (v) => formatRuleId(v.prefix, v.number));
+    .where(eq(rules.productId, source.product.id));
+  const known = Map.groupBy(versions, (v) => formatRuleId(source.product.prefix, v.number));
   const ignored: string[] = [];
   const pullRequests = report.pullRequests.map(({ number, mergedAt, description }) => ({
     number,
@@ -35,7 +38,7 @@ export async function saveStatusReport(db: Db, source: ReportSource, report: Sta
       const found = known.get(id);
       const ref = found?.find((k) => k.version === version);
       if (ref) return [{ rule: ref.rule, version: ref.version }];
-      const problem = !found ? `${id} does not exist` : version === undefined ? `${id} has no version, as in ${id} v1` : `${id} has no v${version}`;
+      const problem = !id.startsWith(`${source.product.prefix}-`) ? `${id} is not a Rule of ${source.product.name} (${source.product.prefix})` : !found ? `${id} does not exist` : version === undefined ? `${id} has no version, as in ${id} v1` : `${id} has no v${version}`;
       ignored.push(`Pull request #${number}: ${problem}.`);
       return [];
     }),

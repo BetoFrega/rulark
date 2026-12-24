@@ -67,18 +67,16 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - uses: actions/download-artifact@v4
         # The artifact is missing when the CI stopped before the tests.
         continue-on-error: true
         with:
           name: test-results
-          # Outside the checkout: the test job made these files, and they must not replace the script below.
+          # Outside the checkout: the test job made these files, and they must not replace the action below.
           path: ${{ runner.temp }}/test-results
       - name: Send the evidence to Rulark
-        run: node scripts/send-status.ts "$RUNNER_TEMP/test-results/test-results.json"
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RULARK_URL: https://rulark.frega.workers.dev
+        uses: ./send-status
+        with:
+          rulark-url: https://rulark.frega.workers.dev
+          product: RULARK
+          test-reports: ${{ runner.temp }}/test-results/test-results.json
