@@ -23,4 +23,4 @@ Core, web and MCP tests on Node and inside the Workers runtime; the migration on
 RULARK-085, RULARK-086 and version 3 of RULARK-027 approved.
 
 ## Readiness
-Ready.
+Done.
