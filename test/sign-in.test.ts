@@ -441,8 +441,16 @@ describe("the former URL, after Rulark moved", () => {
       const response = await hosted(new Request(origin + path));
       expect({ status: response.status, location: response.headers.get("location") }).toEqual({ status: 302, location: `https://new.test${path}` });
     }
+    // The Worker itself redirects before it needs the database.
+    const env = { BETTER_AUTH_URL: movedTo, FORMER_URL: origin, BETTER_AUTH_SECRET: "s", GITHUB_CLIENT_ID: "c", GITHUB_CLIENT_SECRET: "s", ALLOWED_GITHUB_IDS: "1" } as Env;
+    expect((await worker.fetch(new Request(`${origin}/products`), env, { waitUntil: () => {} })).headers.get("location")).toBe("https://new.test/products");
     expect(new URL((await hosted(new Request("https://new.test/"))).headers.get("location")!, "https://new.test").href).toBe("https://new.test/sign-in");
   });
+});
+
+it("takes CI evidence at the former URL with that URL as the token's audience, after Rulark moved", () => {
+  const request = new Request(`${origin}/status-evidence`, { method: "POST" });
+  expect(atRequestedUrl(request, { ...config, baseUrl: "https://new.test" }, origin)).toMatchObject({ baseUrl: origin });
 });
 
 describe("rate-limit key", () => {
