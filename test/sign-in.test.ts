@@ -443,12 +443,13 @@ describe("the former URL, after Rulark moved", () => {
     }
     // The Worker itself redirects before it needs the database.
     const env = { BETTER_AUTH_URL: movedTo, FORMER_URL: origin, BETTER_AUTH_SECRET: "s", GITHUB_CLIENT_ID: "c", GITHUB_CLIENT_SECRET: "s", ALLOWED_GITHUB_IDS: "1" } as Env;
-    expect((await worker.fetch(new Request(`${origin}/products`), env, { waitUntil: () => {} })).headers.get("location")).toBe("https://new.test/products");
+    const redirect = await worker.fetch(new Request(`${origin}/products`), env, { waitUntil: () => {} });
+    expect({ status: redirect.status, location: redirect.headers.get("location") }).toEqual({ status: 302, location: "https://new.test/products" });
     expect(new URL((await hosted(new Request("https://new.test/"))).headers.get("location")!, "https://new.test").href).toBe("https://new.test/sign-in");
   });
 });
 
-it("answers CI evidence at the former URL as that URL, without redirecting, after Rulark moved", () => {
+it("keeps the former URL as the base URL of CI evidence sent there, after Rulark moved", () => {
   const request = new Request(`${origin}/status-evidence`, { method: "POST" });
   expect(atRequestedUrl(request, { ...config, baseUrl: "https://new.test" }, origin)).toMatchObject({ baseUrl: origin });
 });
