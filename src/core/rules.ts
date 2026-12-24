@@ -334,7 +334,7 @@ export async function loadAll(q: Db | Tx, where?: SQL): Promise<RuleRecord[]> {
 }
 
 // A Rule set aside can only be read or moved.
-function requireActive(rule: Rule): void {
+export function requireActive(rule: Rule): void {
   if (rule.place === "icebox") throw new InvalidRule(`${rule.id} is in the icebox. Take it out of the icebox first.`);
   if (rule.place === "archived") throw new InvalidRule(`${rule.id} is archived. Unarchive it first.`);
 }
@@ -510,25 +510,57 @@ export type MoveKind = keyof typeof moveKinds;
 
 const placeText = { active: "among the active Rules", icebox: "in the icebox", archived: "archived" } as const;
 
-export async function moveRule(db: Db, id: string, kind: MoveKind, input: { by: string; reason: string }): Promise<Rule> {
-  const { to } = moveKinds[kind];
+// Why the Rule, as it is now, cannot make this move; null when it can.
+export function moveRefusal(rule: Rule, kind: MoveKind): string | null {
   const from: readonly Place[] = moveKinds[kind].from;
+  if (!from.includes(rule.place)) return `${rule.id} is ${placeText[rule.place]}, not ${from.map((p) => placeText[p]).join(" or ")}.`;
+  if (kind === "put_in_icebox" && rule.approved) {
+    return `${rule.id} has an approved version, and only never-approved Rules can be put in the icebox.${rule.pending ? ` Withdraw its pending v${rule.pending.number} instead.` : ""}`;
+  }
+  if (kind === "archive") {
+    // Merged comes first: a built Delta stays taken, and releasing it is not the way out.
+    if (rule.marks.merged) return `${rule.id} is already built: v${rule.marks.merged.version} is Merged. Only a Rule that nobody built can be archived.`;
+    const held = rule.takes.findLast((t) => t.releasedAt === null);
+    if (held) return `${held.takenBy} took the Delta of ${rule.id} up to v${held.toVersion}. Unless it is already built, an agent can release it with release_delta, and the Rule can then be archived.`;
+  }
+  return null;
+}
+
+export async function moveRule(db: Db, id: string, kind: MoveKind, input: { by: string; reason: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return db.transaction(async (tx) => {
     const { rule } = await load(tx, id, { lock: true });
-    if (rule.approved) {
-      throw new InvalidRule(
-        `${rule.id} has an approved version, and only never-approved Rules can be archived or put in the icebox.${rule.pending ? ` Withdraw its pending v${rule.pending.number} instead.` : ""}`,
-      );
-    }
-    const last = rule.moves.at(-1);
-    if (last?.to === to && last.movedBy === input.by && last.reason === reason) return rule;
-    if (!from.includes(rule.place)) {
-      throw new InvalidRule(`${rule.id} is ${placeText[rule.place]}, not ${from.map((p) => placeText[p]).join(" or ")}.`);
-    }
-    await tx.insert(ruleMoves).values({ ruleId: parseRuleId(rule.id), to, reason, movedBy: input.by });
+    await moveAll(tx, [rule], kind, { by: input.by, reason });
     return (await load(tx, rule.id)).rule;
   });
+}
+
+// Archives every Rule named, or none of them. Answers their ids, in order and without repeats.
+export async function archiveRules(db: Db, ids: string[], input: { by: string; reason: string }): Promise<string[]> {
+  const reason = required(input.reason, "reason");
+  const numbers = [...new Set(ids.map(parseRuleId))].sort((a, b) => a - b);
+  if (numbers.length === 0) throw new InvalidRule("Name at least one Rule to archive.");
+  const named = inArray(rules.id, numbers);
+  return db.transaction(async (tx) => {
+    // Locked in the order of their ids, so two calls that share Rules wait for each other instead of deadlocking.
+    const locked = await tx.select({ id: rules.id }).from(rules).where(named).orderBy(asc(rules.id)).for("update");
+    const missing = numbers.filter((n) => !locked.some((r) => r.id === n)).map((n) => `${formatRuleId(n)} does not exist.`);
+    await moveAll(tx, (await loadAll(tx, named)).map((r) => r.rule), "archive", { by: input.by, reason }, missing);
+    return numbers.map(formatRuleId);
+  });
+}
+
+// Moves all the Rules, or none when any of them cannot move. Callers hold their locks.
+async function moveAll(tx: Tx, found: Rule[], kind: MoveKind, { by, reason }: { by: string; reason: string }, refusals: string[] = []): Promise<void> {
+  const { to } = moveKinds[kind];
+  // The same move again, as a double click or a retry sends it, changes nothing.
+  const moving = found.filter(({ moves }) => {
+    const last = moves.at(-1);
+    return !(last?.to === to && last.movedBy === by && last.reason === reason);
+  });
+  const all = [...refusals, ...moving.flatMap((rule) => moveRefusal(rule, kind) ?? [])];
+  if (all.length > 0) throw new InvalidRule(all.join(" "));
+  if (moving.length > 0) await tx.insert(ruleMoves).values(moving.map((rule) => ({ ruleId: parseRuleId(rule.id), to, reason, movedBy: by })));
 }
 
 export async function listAreas(db: Db): Promise<string[]> {

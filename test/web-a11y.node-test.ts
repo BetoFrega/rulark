@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
-import { answerQuestion, askQuestion, changeRule, createRule, getRule, moveRule, withdrawPending } from "../src/core/rules";
+import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
 import { saveStatusReport } from "../src/core/status-report";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
@@ -237,6 +237,46 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("archives the picked Rules, which stay picked while the person searches and reads", async () => {
+    const ids: string[] = [];
+    for (const sentence of ["Refunds are free.", "Gift cards expire.", "Totals include tax."]) ids.push((await createRule(db, { area: "Rules", sentence })).id);
+    const pick = (id: string) => page.getByLabel(`Select ${id} to archive`);
+    const reason = page.getByLabel(/^Why archive the/);
+    await page.goto(base);
+    expect(await reason.isVisible()).toBe(false);
+    await pick(ids[0]!).check();
+    await reason.fill("We gave up");
+    await expectNoViolations();
+    await expectContrastInDark();
+
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("gift");
+    await pick(ids[0]!).waitFor({ state: "detached" });
+    await pick(ids[1]!).check();
+    await page.getByRole("link", { name: ids[1]! }).click();
+    await page.getByText("Why archive the 2 selected Rules?").waitFor();
+    await page.getByRole("button", { name: "Archive selected" }).click();
+    await expectOutcome("2 Rules are archived.");
+    expect((await listRules(db)).map((r) => r.id)).toEqual([ids[2]]);
+
+    await page.goto(base);
+    expect(await reason.isVisible()).toBe(false);
+    await pick(ids[2]!).check();
+    await page.getByRole("link", { name: "Cancel" }).click();
+    await page.waitForLoadState();
+    expect(await pick(ids[2]!).isChecked()).toBe(false);
+
+    // Someone takes the Rule while the person writes the reason.
+    await approvePending(db, ids[2]!);
+    await page.reload();
+    await pick(ids[2]!).check();
+    await reason.fill("We gave up");
+    await takeDelta(db, ids[2]!, { version: 1, by: "ana" });
+    await page.getByRole("button", { name: "Archive selected" }).click();
+    await expectOutcome("ana took the Delta");
+    await expectNoViolations();
   });
 
   it("asks and approves without the browser script", async () => {

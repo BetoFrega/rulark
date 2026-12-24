@@ -70,6 +70,14 @@ summary::-webkit-details-marker { display: none; }
 .row .questions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .row .sentence { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.45; margin-top: 2px; }
 .row .moved { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; }
+.pick { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; display: grid; place-items: center; cursor: pointer; }
+.pick input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.item:has(> .pick) .state { margin-right: 24px; }
+.several { position: sticky; bottom: -24px; z-index: 2; margin-top: 16px; padding: 12px 20px 16px; background: var(--surface); border-top: 1px solid var(--edge); }
+.several .message { margin: 0; max-height: 30vh; overflow-y: auto; }
+/* A row that gets the focus stays above the form. */
+.index:has(.pick :checked) { scroll-padding-bottom: 240px; }
+.index:not(:has(.pick :checked)) .several:not(:has(.message)) { display: none; }
 .waiting .icon.state-icon { color: var(--link); }
 /* The edge markers of the brand symbol: they bracket the Rule that is open. */
 .item:has(> [aria-current])::before, .item:has(> [aria-current])::after { content: ""; position: absolute; top: 6px; bottom: 6px; width: 6px; border: 2px solid var(--accent); }
@@ -163,6 +171,8 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   /* One thing at a time: the list, or the Rule the person opened. */
   .split.listing .pane, .split.reading .index { display: none; }
   .index { overflow: visible; border: 0; }
+  html:has(.pick :checked) { scroll-padding-bottom: 240px; }
+  .several { bottom: 0; }
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }
   .back { display: inline-flex; margin-bottom: 14px; }
@@ -177,7 +187,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 }
 @media (max-width: 420px) { .app .brand span { display: none; } }
 /* Zoomed in, a fixed bar would cover most of the text. */
-@media (max-height: 480px) { .app { height: auto; } .index, .read { overflow: visible; } .bar { position: static; } }
+@media (max-height: 480px) { .app { height: auto; } .index, .read { overflow: visible; } .bar, .several { position: static; } }
 @media (prefers-reduced-motion: no-preference) {
   .history .entry .icon { transition: rotate .15s; }
 }

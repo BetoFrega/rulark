@@ -30,7 +30,7 @@ Every time you name a Rule to a person, link its id to the `url` that the Rulark
 
 ## Setting aside
 
-Only a Rule never approved can be set aside, always with a reason. `put_in_icebox` is for "it may be worth it, but it is not a priority now"; `archive_rule` is for a Rule nobody wants. `take_out_of_icebox` and `unarchive_rule` bring it back with the same version and questions. `list_rules` leaves these Rules out unless you pass `place`. Until it is back, a Rule can only be read or moved.
+Setting a Rule aside always takes a reason. `put_in_icebox` is for "it may be worth it, but it is not a priority now", and only for a Rule never approved. `archive_rule` is for a Rule nobody wants, and `archive_rules` archives several at once with one reason, or none of them. An approved Rule can be archived only while none of its versions is Merged and nobody holds its Delta. Archiving it undoes a person's approval, so do it only when the person asked. `take_out_of_icebox` and `unarchive_rule` bring a Rule back as it was, with the same versions and questions. `list_rules` leaves these Rules out unless you pass `place`. Until it is back, a Rule can only be read or moved.
 
 ## Reporting
 

@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { deltaTakes } from "../db/schema";
-import { type Delta, delta, InvalidRule, load, loadAll, parseRuleId, required, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
+import { type Delta, delta, InvalidRule, load, loadAll, parseRuleId, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
 
 // The approved change of a Rule that nobody has taken, which someone still has to build.
 export interface UntakenDelta {
@@ -25,8 +25,10 @@ function lastHeld(rule: Rule): Take | undefined {
   return held(rule).sort((a, b) => a.toVersion - b.toVersion).at(-1);
 }
 
-// From the last version someone took to the latest approved one, or null when there is nothing left to take.
+// From the last version someone took to the latest approved one, or null when there is nothing left to take, as in
+// an archived Rule.
 export function untakenRange(rule: Rule): { from: number | null; to: number } | null {
+  if (rule.place !== "active") return null;
   const from = lastHeld(rule)?.toVersion ?? null;
   return rule.approved && rule.approved.number > (from ?? 0) ? { from, to: rule.approved.number } : null;
 }
@@ -56,6 +58,7 @@ export async function listUntakenDeltas(db: Db): Promise<UntakenDelta[]> {
 export async function takeDelta(db: Db, id: string, { version, by }: { version: number; by: string }): Promise<Rule> {
   return db.transaction(async (tx) => {
     const { rule } = await load(tx, id, { lock: true });
+    requireActive(rule);
     const holder = held(rule).find((t) => (t.fromVersion ?? 0) < version && version <= t.toVersion);
     if (holder) throw new InvalidRule(`${holder.takenBy} already took the Delta of ${rule.id} up to v${holder.toVersion}.`);
     const range = untakenRange(rule);

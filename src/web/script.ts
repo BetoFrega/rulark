@@ -87,6 +87,38 @@ export const pageScript = `(() => {
   };
   if (current.length && !current.some(inView)) current[0].scrollIntoView({ block: "center" });
 
+  // The Rules picked to archive together, and the reason, stay while the person searches or opens a Rule.
+  const several = () => $("#archive");
+  const picks = () => all("[name=id]", index).filter((box) => box.checked);
+  const showCount = () => {
+    const count = picks().length;
+    $("[data-count]", index).textContent = count === 1 ? "selected Rule" : count + " selected Rules";
+  };
+  const restorePicks = () => {
+    const kept = JSON.parse(store.get("picks"));
+    const archivable = several().dataset.archivable.split(" ");
+    for (const id of kept?.ids ?? []) {
+      const box = all("[name=id]", index).find((b) => b.value === id);
+      if (box) box.checked = true;
+      // The filter hides this Rule: it stays picked.
+      else if (archivable.includes(id)) {
+        const hidden = Object.assign(document.createElement("input"), { type: "checkbox", name: "id", value: id, checked: true });
+        const wrap = Object.assign(document.createElement("span"), { className: "pick", hidden: true });
+        wrap.append(hidden);
+        several().append(wrap);
+      }
+    }
+    if (kept?.text) $("textarea", several()).value = kept.text;
+    showCount();
+  };
+  index.addEventListener("input", () => {
+    store.set("picks", JSON.stringify({ ids: picks().map((box) => box.value), text: $("textarea", several()).value }));
+    showCount();
+  });
+  index.addEventListener("submit", () => store.set("sent", "picks"));
+  index.addEventListener("click", (event) => { if (event.target.closest("[data-clear]")) store.remove("picks"); });
+  restorePicks();
+
   const search = $(".find");
   const box = $("[name=q]", search);
   addEventListener("keydown", (event) => {
@@ -116,6 +148,7 @@ export const pageScript = `(() => {
         // Without a list, as when the session ended, the page the server wants to show takes over.
         if (!found) return location.assign(url);
         index.replaceChildren(...found.childNodes);
+        restorePicks();
         index.scrollTop = 0;
         // The open Rule's forms and links carry the filter too.
         for (const form of all(".pane form")) {

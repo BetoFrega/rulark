@@ -1,7 +1,7 @@
 import type { Child } from "hono/jsx";
 import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
-import { type Delta, delta, type HistoryEntry, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
+import { type Delta, delta, type HistoryEntry, moveRefusal, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
 import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, openQuestions, rulePath, withQuery } from "./rule-index";
@@ -28,6 +28,13 @@ export interface Notice {
   about?: string;
 }
 
+// The Rules picked in the list to archive together, sent back when Rulark refused them.
+export interface Selection {
+  ids: string[];
+  text: string;
+  refused: string;
+}
+
 // Everything a Rule page shows besides the Rule itself.
 interface Context {
   filter: Filter;
@@ -43,14 +50,15 @@ export function RulesPage(props: {
   filter: Filter;
   viewer: Viewer;
   notice?: Notice;
+  selection?: Selection;
   mcpUrl: string;
 }) {
-  const { rules, open, reading, filter, viewer, notice, mcpUrl } = props;
+  const { rules, open, reading, filter, viewer, notice, selection, mcpUrl } = props;
   const context = { filter, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
-      <RuleIndex rules={rules} filter={filter} openId={open?.rule.id} reading={reading} />
+      <RuleIndex rules={rules} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} />
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
@@ -85,7 +93,8 @@ function FirstSteps({ mcpUrl }: { mcpUrl: string }) {
   );
 }
 
-function RuleIndex({ rules, filter, openId, reading }: { rules: Rule[]; filter: Filter; openId: string | undefined; reading: boolean }) {
+function RuleIndex(props: { rules: Rule[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined }) {
+  const { rules, filter, openId, reading, selection } = props;
   const found = rules.filter((r) => matches(r, filter));
   return (
     <nav id="index" class="index" aria-label="Rules">
@@ -115,6 +124,13 @@ function RuleIndex({ rules, filter, openId, reading }: { rules: Rule[]; filter: 
                   {inArea.map((r) => (
                     <li class="item">
                       <Row rule={r} group={group} filter={filter} open={r.id === openId} />
+                      {/* A Rule with a change waiting is listed twice, and can be picked where it waits. */}
+                      {moveRefusal(r, "archive") === null && !(group.id === "in-effect" && r.pending) && (
+                        <label class="pick">
+                          <input type="checkbox" name="id" value={r.id} form="archive" checked={selection?.ids.includes(r.id)} />
+                          <span class="hidden-text">Select {r.id} to archive</span>
+                        </label>
+                      )}
                       {group.id === "in-effect" && <MarksView rule={r} />}
                     </li>
                   ))}
@@ -124,7 +140,39 @@ function RuleIndex({ rules, filter, openId, reading }: { rules: Rule[]; filter: 
           </section>
         );
       })}
+      <ArchiveSelected archivable={rules.filter((r) => moveRefusal(r, "archive") === null)} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
     </nav>
+  );
+}
+
+// Shown while a Rule in the list is picked (styles.ts). The script counts the picked ones and keeps them between pages.
+function ArchiveSelected({ archivable, filter, selection, cancel }: { archivable: Rule[]; filter: Filter; selection: Selection | undefined; cancel: string }) {
+  return (
+    <form id="archive" class="fields several" method="post" action="/archive" data-archivable={archivable.map((r) => r.id).join(" ")}>
+      <HiddenFields fields={filterFields(filter)} />
+      {selection && (
+        <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
+          <Icon name="refused" />
+          <p>{selection.refused}</p>
+        </div>
+      )}
+      <label>
+        <span>
+          Why archive the <span data-count>selected Rules</span>? You can unarchive each one at any time.
+        </span>
+        <textarea name="text" required>
+          {selection?.text}
+        </textarea>
+      </label>
+      <div class="send">
+        <button type="submit" class="button main">
+          Archive selected
+        </button>
+        <a class="button" href={cancel} data-clear>
+          Cancel
+        </a>
+      </div>
+    </form>
   );
 }
 
@@ -235,7 +283,7 @@ function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntr
       {version.changeReason && <ChangeReason reason={version.changeReason} pending={pending !== null} />}
       <Details version={version} changes={changes} heading="h2" />
       <Questions rule={rule} context={context} />
-      {approved && <Build rule={rule} />}
+      {rule.place === "active" && approved && <Build rule={rule} />}
       <History rule={rule} history={history} context={context} />
     </>
   );
@@ -545,7 +593,8 @@ function openQuestionIn(versions: RuleVersion[], question: number): boolean {
 }
 
 // Whether the Rule, as it is now, has a form for this action. questionOpen: for an answer, whether its question is open.
-function allows({ place, pending, approved }: Rule, action: FormAction, questionOpen = false): boolean {
+function allows(rule: Rule, action: FormAction, questionOpen = false): boolean {
+  const { place, pending, approved } = rule;
   const active = place === "active";
   switch (action) {
     case "question":
@@ -555,13 +604,10 @@ function allows({ place, pending, approved }: Rule, action: FormAction, question
     case "withdraw":
       return active && pending !== null && approved !== null;
     case "put_in_icebox":
-      return active && approved === null;
     case "archive":
-      return place !== "archived" && approved === null;
     case "unarchive":
-      return place === "archived";
     case "take_out_of_icebox":
-      return place === "icebox";
+      return moveRefusal(rule, action) === null;
   }
 }
 
@@ -573,8 +619,8 @@ function Actions({ rule, context }: { rule: Rule; context: Context }) {
     { action: "withdraw", name: "Withdraw", label: `Why withdraw v${pending?.number}? v${approved?.number} stays in effect.`, send: "Withdraw change" },
     { action: "take_out_of_icebox", name: "Take out of the icebox", label: `Why take ${id} out of the icebox? It waits for approval again.`, send: "Take out of the icebox" },
     { action: "put_in_icebox", name: "Icebox", label: `Why put ${id} in the icebox? It stops waiting for approval, and you can take it out at any time.`, send: "Put in the icebox" },
-    { action: "unarchive", name: "Unarchive", label: `Why unarchive ${id}? It waits for approval again.`, send: "Unarchive" },
-    { action: "archive", name: "Archive", label: `Why archive ${id}? It stops waiting for approval, and you can unarchive it at any time.`, send: "Archive" },
+    { action: "unarchive", name: "Unarchive", label: `Why unarchive ${id}? ${approved ? `v${approved.number} is in effect again.` : "It waits for approval again."}`, send: "Unarchive" },
+    { action: "archive", name: "Archive", label: `Why archive ${id}? ${approved ? "Nobody will build it" : "It stops waiting for approval"}, and you can unarchive it at any time.`, send: "Archive" },
   ];
   const questions = openQuestions(rule);
   const waitingHint = questions === 0 ? "Agents get this version once you approve it" : questions === 1 ? "1 open question" : `${questions} open questions`;
@@ -664,6 +710,13 @@ function Reviewed({ version: { sentence, examples, reason, changeReason } }: { v
   return <input type="hidden" name="reviewed" value={JSON.stringify({ sentence, examples, reason, changeReason })} />;
 }
 
+// ids: the Rules the URL says were archived together.
+export function archivedText(rules: Rule[], ids: string[]): string | undefined {
+  const count = rules.filter((r) => r.place === "archived" && ids.includes(r.id)).length;
+  if (count === 0) return undefined;
+  return `${count === 1 ? "1 Rule is" : `${count} Rules are`} archived. You can unarchive each one at any time.`;
+}
+
 // What to say about an action the URL reports. The Rule may have changed since, so the text says what is true now,
 // and nothing when the Rule shows no trace of the action.
 export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult): string | undefined {
@@ -694,6 +747,6 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return moved("icebox", `${id} is in the icebox. You can take it out at any time.`);
     case "unarchive":
     case "take_out_of_icebox":
-      return moved("active", `${id} waits for approval again, with the same version and questions.`);
+      return moved("active", approved ? `${id} v${approved.number} is in effect again.${nowWaiting}` : `${id} waits for approval again, with the same version and questions.`);
   }
 }

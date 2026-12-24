@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { answerQuestion, approveRule, askQuestion, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, type Rule, withdrawPending } from "../src/core/rules";
+import { answerQuestion, approveRule, archiveRules, askQuestion, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, type Rule, withdrawPending } from "../src/core/rules";
 import type { Db } from "../src/db/client";
-import { listUntakenDeltas } from "../src/core/deltas";
+import { listUntakenDeltas, releaseDelta, takeDelta } from "../src/core/deltas";
+import { saveStatusReport } from "../src/core/status-report";
 import { approvePending, withTestDb } from "./db";
 
 let db: Db;
@@ -138,7 +139,7 @@ it("repeating an action with the same text, as a double click does, changes noth
   expect(await moveRule(db, draft.id, "archive", { by, reason: "No" })).toEqual(archived);
 });
 
-describe("the icebox and the archive (RULE-016 v1, RULE-017 v1, RULE-018 v1, RULE-019 v1)", () => {
+describe("the icebox and the archive (RULE-016 v2, RULE-017 v2, RULE-018 v1, RULE-019 v1)", () => {
   it.each([
     { away: "archive", back: "unarchive", place: "archived" },
     { away: "put_in_icebox", back: "take_out_of_icebox", place: "icebox" },
@@ -181,16 +182,75 @@ describe("the icebox and the archive (RULE-016 v1, RULE-017 v1, RULE-018 v1, RUL
     await expect(moveRule(db, id, "take_out_of_icebox", { by, reason: "Maybe" })).rejects.toThrow(`${id} is archived, not in the icebox`);
   });
 
-  it("refuses a Rule with an approved version, and points to withdrawing its pending change", async () => {
+  it("keeps a Rule with an approved version out of the icebox, and points to withdrawing its pending change", async () => {
     const { id } = await ruleWithPendingChange();
-    for (const kind of ["archive", "put_in_icebox"] as const) {
-      await expect(moveRule(db, id, kind, { by, reason: "Not wanted" })).rejects.toThrow("only never-approved Rules can be archived or put in the icebox. Withdraw its pending v2 instead.");
-    }
+    await expect(moveRule(db, id, "put_in_icebox", { by, reason: "Not now" })).rejects.toThrow("only never-approved Rules can be put in the icebox. Withdraw its pending v2 instead.");
+  });
+
+  it("archives an approved Rule nobody built, without a Delta to take, and brings it back as it was", async () => {
+    const before = await ruleWithPendingChange();
+    const { id } = before;
+    const deltas = await listUntakenDeltas(db);
+    expect(deltas).toMatchObject([{ ruleId: id, toVersion: 1 }]);
+
+    await moveRule(db, id, "archive", { by, reason: "We gave up" });
+    expect(await listRules(db)).toEqual([]);
+    expect(await listRules(db, { place: "archived" })).toMatchObject([{ id, lastMove: { reason: "We gave up", movedBy: by } }]);
+    expect(await listUntakenDeltas(db)).toEqual([]);
+    await expect(takeDelta(db, id, { version: 1, by })).rejects.toThrow(`${id} is archived. Unarchive it first.`);
+
+    const back = await moveRule(db, id, "unarchive", { by, reason: "We want it" });
+    expect(back).toMatchObject({ place: "active", approved: before.approved, pending: before.pending });
+    expect(await listUntakenDeltas(db)).toEqual(deltas);
+  });
+
+  it("refuses to archive a Rule someone is building, until they release its Delta", async () => {
+    const { id } = await approvedRule();
+    await takeDelta(db, id, { version: 1, by: "ana" });
+    await expect(moveRule(db, id, "archive", { by, reason: "We gave up" })).rejects.toThrow(`ana took the Delta of ${id} up to v1.`);
+    await releaseDelta(db, id, { version: 1, by, reason: "Not wanted" });
+    expect(await moveRule(db, id, "archive", { by, reason: "We gave up" })).toMatchObject({ place: "archived" });
+  });
+
+  it("refuses to archive a Rule with a Merged version", async () => {
+    const { id } = await approvedRule();
+    await saveStatusReport(
+      db,
+      { repositoryId: 42, repository: "acme/shop", runId: 77 },
+      { pullRequests: [{ number: 12, mergedAt: "2026-12-20T10:00:00Z", description: `Implements ${id} v1` }], deployment: null, tests: [] },
+    );
+    await expect(moveRule(db, id, "archive", { by, reason: "We gave up" })).rejects.toThrow(`${id} is already built: v1 is Merged.`);
   });
 
   it("refuses a new Rule with the sentence of one set aside, and says how to bring that one back", async () => {
     const { id } = await createRule(db, { area: "Checkout", sentence: "Gift cards expire." });
     await moveRule(db, id, "archive", { by, reason: "Not wanted" });
     await expect(createRule(db, { area: "Checkout", sentence: "Gift cards expire." })).rejects.toThrow(`${id} in Area Checkout already has this sentence. It is archived: unarchive it`);
+  });
+});
+
+describe("archiving several Rules at once (RULE-078 v1)", () => {
+  it("archives them all with one reason, and repeating it changes nothing", async () => {
+    const approved = await approvedRule();
+    const draft = await createRule(db, { area: "Checkout", sentence: "Gift cards expire." });
+    await createRule(db, { area: "Checkout", sentence: "Totals include tax." });
+    const input = { by, reason: "We gave up" };
+    expect(await archiveRules(db, [draft.id, approved.id, draft.id], input)).toEqual([approved.id, draft.id]);
+    await archiveRules(db, [draft.id, approved.id], input);
+    for (const { id } of [approved, draft]) expect((await getRule(db, id)).moves).toMatchObject([{ to: "archived", reason: "We gave up", movedBy: by }]);
+    expect(await listRules(db)).toMatchObject([{ sentence: "Totals include tax." }]);
+  });
+
+  it("archives none when any cannot be, and names each one with the reason", async () => {
+    const taken = await approvedRule();
+    await takeDelta(db, taken.id, { version: 1, by: "ana" });
+    const draft = await createRule(db, { area: "Checkout", sentence: "Gift cards expire." });
+    const gone = await createRule(db, { area: "Checkout", sentence: "Totals include tax." });
+    await moveRule(db, gone.id, "archive", { by, reason: "Duplicate" });
+
+    const refused = archiveRules(db, [taken.id, draft.id, gone.id, "RULE-99999"], { by, reason: "We gave up" });
+    await expect(refused).rejects.toThrow(/^RULE-99999 does not exist\. ana took the Delta of (RULE-\d+) up to v1\. .* (?!\1)RULE-\d+ is archived, not among the active Rules or in the icebox\.$/);
+    expect(await listRules(db)).toMatchObject([{ id: taken.id }, { id: draft.id }]);
+    await expect(archiveRules(db, [], { by, reason: "We gave up" })).rejects.toThrow("Name at least one Rule to archive.");
   });
 });
