@@ -31,10 +31,11 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in, allowlisted GitHub login, except the sign-in pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
-  const { db, log, signIn, githubActionsKeys, limitOpenRoutes } = options;
+// webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
+export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
+  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes } = options;
   const serveMcp = (request: Request, login: string) =>
-    createMcpHandler(() => createMcpServer({ db, log, webOrigin: new URL(request.url).origin, login })).fetch(request);
+    createMcpHandler(() => createMcpServer({ db, log, webOrigin: webOrigin ?? new URL(request.url).origin, login })).fetch(request);
   const app = new Hono<WebEnv>();
   if (signIn) {
     const auth = createAuth(db, signIn, log);

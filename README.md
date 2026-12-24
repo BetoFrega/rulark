@@ -36,8 +36,9 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 
 | Name | Kind | Value |
 | --- | --- | --- |
-| `BETTER_AUTH_URL` | variable | Public URL of the Worker, such as `https://rulark.example.workers.dev` |
+| `BETTER_AUTH_URL` | variable | Public URL of the Worker, such as `https://rulark.example.com` |
 | `RULARK_CLOUD_URL` | variable, optional | The address of Rulark Cloud. It turns on the home page only where `BETTER_AUTH_URL` is the same address, so leave it out or as it is |
+| `FORMER_URL` | variable, optional | A public URL the Worker had before. Its pages redirect to `BETTER_AUTH_URL`; agents and CI runs connected there keep working. The GitHub OAuth App needs its callback URL too |
 | `ALLOWED_GITHUB_IDS` | variable | Comma-separated numeric ids of the GitHub accounts that may sign in; `https://api.github.com/users/<login>` shows an account's `id` |
 | `GITHUB_CLIENT_ID` | variable | Client ID of the GitHub OAuth App, whose callback URL is `<BETTER_AUTH_URL>/api/auth/callback/github` |
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
@@ -87,17 +88,17 @@ A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, 
 
 ### Deploying Rulark's own Rulark
 
-Rulark's own Rulark is at https://rulark.frega.workers.dev. Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then runs `wrangler deploy`. A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
+Rulark's own Rulark is at https://rulark.frega.dev, and at its former URL, https://rulark.frega.workers.dev (`FORMER_URL` above). Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then runs `wrangler deploy`. A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
 
 ## Claude Code plugin
 
-The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.workers.dev/mcp`, and skills that teach the agent to write Rules (`write-rules`), refine them with a person (`refine-rules`), and build from the approved ones (`build-from-rules`):
+The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.dev/mcp`, and skills that teach the agent to write Rules (`write-rules`), refine them with a person (`refine-rules`), and build from the approved ones (`build-from-rules`):
 
 ```
 /plugin install rulark --marketplace BetoFrega/rulark
 ```
 
-The first time, sign in through `/mcp` in Claude Code: Rulark asks for GitHub sign-in and consent, and only allowlisted GitHub accounts get in (see "Sign-in on the Workers entry"). A cloud session also needs `rulark.frega.workers.dev` among its environment's allowed hosts.
+The first time, sign in through `/mcp` in Claude Code: Rulark asks for GitHub sign-in and consent, and only allowlisted GitHub accounts get in (see "Sign-in on the Workers entry"). A cloud session also needs `rulark.frega.dev` among its environment's allowed hosts.
 
 Cloud sessions get the plugin through the claude.ai account it was added to ([Customize > Plugins](https://claude.ai/customize/plugins)), as a copy taken when the account last pulled this repository. After a change to `plugin/`, bump `version` in [plugin/.claude-plugin/plugin.json](plugin/.claude-plugin/plugin.json); Claude Code uses the version to detect an update ([plugin versions](https://code.claude.com/docs/en/plugins/loading#versions-and-updates)). Then pull it on claude.ai with **Check for updates** on the marketplace, or turn on **Sync automatically** there ([managing plugins](https://claude.com/docs/plugins/overview#manage-installed-plugins)). MCP servers load at session start, so the new copy reaches the next new session.
 

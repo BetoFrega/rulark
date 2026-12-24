@@ -32,7 +32,6 @@ The Rules do not cover these cases. Each is easy to change.
 - Rulark learns GitHub's numeric id of the repository from the first evidence it accepts. From then on only that id counts, so a rename keeps the connection and nobody gains it by taking the old name.
 - Disconnecting hides the marks and keeps the stored evidence. They come back after the same repository is connected again and sends evidence.
 - Only slice 5 opens Rulark to people who do not know each other. Someone could then connect another person's repository first and keep its owner from connecting it, although they would receive nothing. Slice 5 has to settle that.
-
 - Every push to `main` stores the list of merged pull requests again. For a repository with 600 of them and 30 pushes a day, that is about 1 MB a day before compression. The quota warning of slice 5 (ticket 09) tells when it matters.
 
 ## Exposure
