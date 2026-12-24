@@ -56,7 +56,11 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
   web.use(csrf());
 
   // The list of Rules with one of them open: the Rule named, or else the first one listed.
-  async function showRules(c: Context<WebEnv>, filter: Filter, id?: string, notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice, selection?: Selection) {
+  async function showRules(
+    c: Context<WebEnv>,
+    filter: Filter,
+    { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice; selection?: Selection } = {},
+  ) {
     const records = await listRuleRecords(db);
     const rules = records.map((r) => r.rule);
     const ruleId = id === undefined ? firstListed(rules.filter((r) => matches(r, filter)))?.id : formatRuleId(parseRuleId(id));
@@ -92,8 +96,8 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
   web.get("/rules/:id", async (c) => {
     const id = c.req.param("id");
     const { result, about, archived } = c.req.query();
-    if (archived) return c.html(await showRules(c, readFilter(c.req.query()), id, { archived: archived.split(",") }));
-    return c.html(await showRules(c, readFilter(c.req.query()), id, isActionResult(result) ? { result, about: about ?? formatRuleId(parseRuleId(id)) } : undefined));
+    if (archived) return c.html(await showRules(c, readFilter(c.req.query()), { id, notice: { archived: archived.split(",") } }));
+    return c.html(await showRules(c, readFilter(c.req.query()), { id, notice: isActionResult(result) ? { result, about: about ?? formatRuleId(parseRuleId(id)) } : undefined }));
   });
 
   web.post("/rules/:id/approve", async (c) => {
@@ -107,7 +111,7 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
       if (error instanceof PendingChanged) return c.redirect(rulePath(error.ruleId, filter, { result: "pending-changed" }), 303);
-      if (isRefusal(error)) return c.html(await showRules(c, filter, c.req.param("id"), { refused: true, text: refusalText(error) }), 422);
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { id: c.req.param("id"), notice: { refused: true, text: refusalText(error) } }), 422);
       throw error;
     }
   });
@@ -121,7 +125,7 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
       const archived = await archiveRules(db, ids, { by: c.get("login"), reason: text });
       return c.redirect(rulePath(archived[0]!, filter, { archived: archived.join(",") }), 303);
     } catch (error) {
-      if (isRefusal(error)) return c.html(await showRules(c, filter, undefined, undefined, { ids, text, refused: refusalText(error) }), 422);
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { selection: { ids, text, refused: refusalText(error) } }), 422);
       throw error;
     }
   });
@@ -139,9 +143,9 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
       } catch (error) {
         const refused = { action, target, text };
         if (error instanceof PendingChanged) {
-          return c.html(await showRules(c, filter, id, { refused, text: `Nothing was withdrawn: ${error.ruleId} changed after you opened it. Read it again below, then decide.` }), 409);
+          return c.html(await showRules(c, filter, { id, notice: { refused, text: `Nothing was withdrawn: ${error.ruleId} changed after you opened it. Read it again below, then decide.` } }), 409);
         }
-        if (isRefusal(error)) return c.html(await showRules(c, filter, id, { refused, text: refusalText(error) }), 422);
+        if (isRefusal(error)) return c.html(await showRules(c, filter, { id, notice: { refused, text: refusalText(error) } }), 422);
         throw error;
       }
     });

@@ -244,9 +244,12 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     for (const sentence of ["Refunds are free.", "Gift cards expire.", "Totals include tax."]) ids.push((await createRule(db, { area: "Rules", sentence })).id);
     const pick = (id: string) => page.getByLabel(`Select ${id} to archive`);
     const reason = page.getByLabel(/^Why archive the/);
+    const bar = (count: string) => page.getByRole("link", { name: `Archive ${count}` });
     await page.goto(base);
     expect(await reason.isVisible()).toBe(false);
     await pick(ids[0]!).check();
+    await bar("1 selected Rule").click();
+    expect(await reason.evaluate((el) => el === document.activeElement)).toBe(true);
     await reason.fill("We gave up");
     await expectNoViolations();
     await expectContrastInDark();
@@ -256,7 +259,15 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await pick(ids[0]!).waitFor({ state: "detached" });
     await pick(ids[1]!).check();
     await page.getByRole("link", { name: ids[1]! }).click();
-    await page.getByText("Why archive the 2 selected Rules?").waitFor();
+    await bar("2 selected Rules").waitFor();
+    // Unpicked here, a Rule stays unpicked on the page the person goes back to.
+    await page.goto(base);
+    await pick(ids[2]!).check();
+    await page.goto(`${base}/rules/${ids[0]}`);
+    await pick(ids[2]!).uncheck();
+    await page.goBack();
+    await bar("2 selected Rules").waitFor();
+    expect(await pick(ids[2]!).isChecked()).toBe(false);
     await page.getByRole("button", { name: "Archive selected" }).click();
     await expectOutcome("2 Rules are archived.");
     expect((await listRules(db)).map((r) => r.id)).toEqual([ids[2]]);
@@ -265,18 +276,36 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await reason.isVisible()).toBe(false);
     await pick(ids[2]!).check();
     await page.getByRole("link", { name: "Cancel" }).click();
-    await page.waitForLoadState();
-    expect(await pick(ids[2]!).isChecked()).toBe(false);
+    await expect.poll(() => pick(ids[2]!).isChecked()).toBe(false);
 
-    // Someone takes the Rule while the person writes the reason.
+    // Someone takes one of the picked Rules, and the person opens another page before sending: Rulark still refuses.
+    const other = await createRule(db, { area: "Rules", sentence: "Coupons add up." });
     await approvePending(db, ids[2]!);
-    await page.reload();
+    await page.goto(base);
     await pick(ids[2]!).check();
+    await pick(other.id).check();
     await reason.fill("We gave up");
     await takeDelta(db, ids[2]!, { version: 1, by: "ana" });
+    await page.goto(`${base}/rules/${other.id}`);
     await page.getByRole("button", { name: "Archive selected" }).click();
     await expectOutcome("ana took the Delta");
+    await bar("1 selected Rule").waitFor();
     await expectNoViolations();
+    await page.getByRole("button", { name: "Archive selected" }).click();
+    await expectOutcome("1 Rule is archived.");
+
+    // With many Rules on a small screen, every row that gets the focus stays above the bar.
+    for (let i = 0; i < 12; i++) await createRule(db, { area: "Rules", sentence: `Rule number ${i}.` });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(base);
+    await page.locator(".pick input").first().check();
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => {
+        const { left, right, top, bottom } = document.activeElement!.getBoundingClientRect();
+        return document.activeElement!.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+      })).toBe(true);
+    }
   });
 
   it("asks and approves without the browser script", async () => {

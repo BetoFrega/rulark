@@ -89,35 +89,39 @@ export const pageScript = `(() => {
 
   // The Rules picked to archive together, and the reason, stay while the person searches or opens a Rule.
   const several = () => $("#archive");
-  const picks = () => all("[name=id]", index).filter((box) => box.checked);
+  const picks = () => all("[name=id]", index).filter((box) => box.checked).map((box) => box.value);
   const showCount = () => {
     const count = picks().length;
-    $("[data-count]", index).textContent = count === 1 ? "selected Rule" : count + " selected Rules";
+    $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
-  const restorePicks = () => {
-    const kept = JSON.parse(store.get("picks"));
-    const archivable = several().dataset.archivable.split(" ");
-    for (const id of kept?.ids ?? []) {
-      const box = all("[name=id]", index).find((b) => b.value === id);
-      if (box) box.checked = true;
-      // The filter hides this Rule: it stays picked.
-      else if (archivable.includes(id)) {
-        const hidden = Object.assign(document.createElement("input"), { type: "checkbox", name: "id", value: id, checked: true });
-        const wrap = Object.assign(document.createElement("span"), { className: "pick", hidden: true });
-        wrap.append(hidden);
-        several().append(wrap);
-      }
+  const keepPicks = () => {
+    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value }));
+    showCount();
+  };
+  const restorePicks = ({ ids, text }) => {
+    const form = several();
+    for (const box of all("[name=id]", index)) box.checked = ids.includes(box.value);
+    const shown = all("[name=id]", index).map((box) => box.value);
+    // A refusal already named the Rules that cannot be archived, and the person starts again without them.
+    const kept = $(".refused", form) ? ids.filter((id) => form.dataset.archivable.split(" ").includes(id)) : ids;
+    // One the list does not show, because of the search or because it can no longer be archived, is still sent, so
+    // Rulark refuses instead of archiving only the others.
+    for (const id of kept.filter((id) => !shown.includes(id))) {
+      const wrap = Object.assign(document.createElement("span"), { className: "pick", hidden: true });
+      wrap.append(Object.assign(document.createElement("input"), { type: "checkbox", name: "id", value: id, checked: true }));
+      form.append(wrap);
     }
-    if (kept?.text) $("textarea", several()).value = kept.text;
-    showCount();
+    $("textarea", form).value = text;
+    keepPicks();
   };
-  index.addEventListener("input", () => {
-    store.set("picks", JSON.stringify({ ids: picks().map((box) => box.value), text: $("textarea", several()).value }));
-    showCount();
-  });
+  const keptPicks = () => JSON.parse(store.get("picks"));
+  if (keptPicks()) restorePicks(keptPicks());
+  else showCount();
+  index.addEventListener("input", keepPicks);
   index.addEventListener("submit", () => store.set("sent", "picks"));
   index.addEventListener("click", (event) => { if (event.target.closest("[data-clear]")) store.remove("picks"); });
-  restorePicks();
+  // Going back can show the page as it was left, with picks that changed since then.
+  addEventListener("pageshow", (event) => { if (event.persisted) restorePicks(keptPicks() ?? { ids: [], text: "" }); });
 
   const search = $(".find");
   const box = $("[name=q]", search);
@@ -147,8 +151,9 @@ export const pageScript = `(() => {
         const found = $("#index", page);
         // Without a list, as when the session ended, the page the server wants to show takes over.
         if (!found) return location.assign(url);
+        const picked = { ids: picks(), text: $("textarea", several()).value };
         index.replaceChildren(...found.childNodes);
-        restorePicks();
+        restorePicks(picked);
         index.scrollTop = 0;
         // The open Rule's forms and links carry the filter too.
         for (const form of all(".pane form")) {

@@ -145,34 +145,43 @@ function RuleIndex(props: { rules: Rule[]; filter: Filter; openId: string | unde
   );
 }
 
-// Shown while a Rule in the list is picked (styles.ts). The script counts the picked ones and keeps them between pages.
+// Shown while a Rule in the list is picked (styles.ts): a bar that stays in view, and the form it leads to at the end of
+// the list. The script counts the picked Rules and keeps them between pages.
 function ArchiveSelected({ archivable, filter, selection, cancel }: { archivable: Rule[]; filter: Filter; selection: Selection | undefined; cancel: string }) {
   return (
-    <form id="archive" class="fields several" method="post" action="/archive" data-archivable={archivable.map((r) => r.id).join(" ")}>
-      <HiddenFields fields={filterFields(filter)} />
-      {selection && (
-        <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
-          <Icon name="refused" />
-          <p>{selection.refused}</p>
-        </div>
-      )}
-      <label>
-        <span>
-          Why archive the <span data-count>selected Rules</span>? You can unarchive each one at any time.
-        </span>
-        <textarea name="text" required>
-          {selection?.text}
-        </textarea>
-      </label>
-      <div class="send">
-        <button type="submit" class="button main">
-          Archive selected
-        </button>
+    <>
+      <p class="picked" aria-live="polite">
+        <a class="button main" href="#archive-reason">
+          <span>
+            Archive <span data-count>selected Rules</span>
+          </span>
+        </a>
         <a class="button" href={cancel} data-clear>
           Cancel
         </a>
-      </div>
-    </form>
+      </p>
+      {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable.map((r) => r.id).join(" ")}>
+        <HiddenFields fields={filterFields(filter)} />
+        {selection && (
+          <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
+            <Icon name="refused" />
+            <p>{selection.refused}</p>
+          </div>
+        )}
+        <label>
+          Why archive the selected Rules? You can unarchive each one at any time.
+          <textarea id="archive-reason" name="text" required>
+            {selection?.text}
+          </textarea>
+        </label>
+        <div class="send">
+          <button type="submit" class="button main">
+            Archive selected
+          </button>
+        </div>
+      </form>
+    </>
   );
 }
 

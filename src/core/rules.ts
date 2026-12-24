@@ -125,7 +125,7 @@ export class InvalidRule extends Error {}
 export class MalformedRuleId extends InvalidRule {}
 export class RuleNotFound extends Error {
   constructor(id: string) {
-    super(`${id} does not exist`);
+    super(`${id} does not exist.`);
   }
 }
 export class PendingChanged extends Error {
@@ -538,14 +538,24 @@ export async function moveRule(db: Db, id: string, kind: MoveKind, input: { by: 
 // Archives every Rule named, or none of them. Answers their ids, in order and without repeats.
 export async function archiveRules(db: Db, ids: string[], input: { by: string; reason: string }): Promise<string[]> {
   const reason = required(input.reason, "reason");
-  const numbers = [...new Set(ids.map(parseRuleId))].sort((a, b) => a - b);
-  if (numbers.length === 0) throw new InvalidRule("Name at least one Rule to archive.");
+  if (ids.length === 0) throw new InvalidRule("Name at least one Rule to archive.");
+  const refusals: string[] = [];
+  const parsed = ids.flatMap((id) => {
+    try {
+      return parseRuleId(id);
+    } catch (error) {
+      if (!(error instanceof InvalidRule || error instanceof RuleNotFound)) throw error;
+      refusals.push(error.message);
+      return [];
+    }
+  });
+  const numbers = [...new Set(parsed)].sort((a, b) => a - b);
   const named = inArray(rules.id, numbers);
   return db.transaction(async (tx) => {
     // Locked in the order of their ids, so two calls that share Rules wait for each other instead of deadlocking.
     const locked = await tx.select({ id: rules.id }).from(rules).where(named).orderBy(asc(rules.id)).for("update");
-    const missing = numbers.filter((n) => !locked.some((r) => r.id === n)).map((n) => `${formatRuleId(n)} does not exist.`);
-    await moveAll(tx, (await loadAll(tx, named)).map((r) => r.rule), "archive", { by: input.by, reason }, missing);
+    const missing = numbers.filter((n) => !locked.some((r) => r.id === n)).map((n) => new RuleNotFound(formatRuleId(n)).message);
+    await moveAll(tx, (await loadAll(tx, named)).map((r) => r.rule), "archive", { by: input.by, reason }, [...refusals, ...missing]);
     return numbers.map(formatRuleId);
   });
 }

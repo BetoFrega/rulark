@@ -248,8 +248,8 @@ describe("archiving several Rules at once (RULE-078 v1)", () => {
     const gone = await createRule(db, { area: "Checkout", sentence: "Totals include tax." });
     await moveRule(db, gone.id, "archive", { by, reason: "Duplicate" });
 
-    const refused = archiveRules(db, [taken.id, draft.id, gone.id, "RULE-99999"], { by, reason: "We gave up" });
-    await expect(refused).rejects.toThrow(/^RULE-99999 does not exist\. ana took the Delta of (RULE-\d+) up to v1\. .* (?!\1)RULE-\d+ is archived, not among the active Rules or in the icebox\.$/);
+    const refused = archiveRules(db, [taken.id, draft.id, gone.id, "RULE-99999", "R1"], { by, reason: "We gave up" });
+    await expect(refused).rejects.toThrow(/^R1 is not a Rule id\. .* RULE-99999 does not exist\. ana took the Delta of (RULE-\d+) up to v1\. .* (?!\1)RULE-\d+ is archived, not among the active Rules or in the icebox\.$/);
     expect(await listRules(db)).toMatchObject([{ id: taken.id }, { id: draft.id }]);
     await expect(archiveRules(db, [], { by, reason: "We gave up" })).rejects.toThrow("Name at least one Rule to archive.");
   });

@@ -297,7 +297,7 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
       }),
       outputSchema: z.object({ archived: z.array(z.object({ id: z.string(), url: urlField })) }),
     },
-    ({ ids, reason }) => respond("archive_rules", undefined, async () => ({ archived: (await archiveRules(db, ids, { by: login, reason })).map((id) => withUrl({ id })) })),
+    ({ ids, reason }) => respond("archive_rules", ids.join(", "), async () => ({ archived: (await archiveRules(db, ids, { by: login, reason })).map((id) => withUrl({ id })) })),
   );
 
   server.registerTool(
