@@ -19,7 +19,7 @@ Core, web and MCP tests on Node and inside the Workers runtime, with two spaces.
 [Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [028](https://rulark.frega.workers.dev/rules/RULE-028).
 
 ## Prerequisites
-Slice 4 merged. RULE-028 and ADR 0005 approved.
+Slice 4 merged. RULE-028 approved.
 
 ## Readiness
 Blocked by slice 4.

@@ -1,6 +1,6 @@
 # ADR 0005: Each space has its own schema and role in one PostgreSQL database
 
-Status: proposed · Date: 2026-12-24 · Decided by: waits for Beto Frega, who asked to separate the data of each space and to start on the current free database
+Status: accepted · Date: 2026-12-24 · Decided by: Beto Frega
 
 ## Context
 
