@@ -1,10 +1,12 @@
 # 02: A person or an agent registers a product and works in it
 
 ## Action and scope
-A page in the web app and an MCP tool register a product with its name and prefix. An MCP tool lists the products. Creating a Rule and listing Rules, Areas or Deltas take the product's prefix; tools that take a Rule id do not change.
+A page in the web app and an MCP tool register a product with its name and prefix, and change the name at any time and the prefix before its first Rule. The page lists the products. An MCP tool lists the products. Creating a Rule and listing Rules, Areas or Deltas take the product's prefix; tools that take a Rule id do not change.
 
 ## Expected output and done criteria
 - [ ] The examples of RULE-079, RULE-080, RULE-081 and RULE-084 hold.
+- [ ] The name and the prefix can be changed on the page and over MCP.
+- [ ] Registering or changing to RULE, a prefix another product has or had, or one that is not 2 to 10 letters is refused.
 - [ ] Two people who register the same prefix at the same time get one product and one refusal.
 - [ ] Retrying `create_rule` with the same idempotency key still returns the Rule already created.
 - [ ] Two Rules created in the same product at the same time get different numbers.
@@ -19,6 +21,9 @@ Core, web and MCP tests on Node and inside the Workers runtime; axe on the page.
 
 ## Prerequisites
 01. RULE-079, RULE-080, RULE-081 and RULE-084 approved.
+
+## Delivery
+In one pull request with 01 and 03.
 
 ## Readiness
 Blocked by 01.

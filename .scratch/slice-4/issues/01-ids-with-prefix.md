@@ -9,7 +9,8 @@ Rulark gains products, and every existing Rule moves to the product Rulark, pref
 - [ ] An Implements line or a test name with an unknown prefix changes no mark, and the CI log lists the unknown id of an Implements line.
 - [ ] A product other than Rulark with a Rule of the same number does not change the marks of the Rule in Rulark, and the reverse.
 - [ ] The tests, documents, tickets and plugin skills of this repository name Rules by their new ids, and the plugin has a new version.
-- [ ] The descriptions of the merged pull requests with an Implements line (15, 26, 30 and 33, and any merged since) name the new ids. Edit them right before the merge.
+- [ ] The descriptions of the merged pull requests with an Implements line (15, 26, 30 and 33, and any merged since) name the new ids. Add a line with them right before the merge and keep the old line until the new Worker is live, so the marks hold whichever Worker reads the next evidence.
+- [ ] The Worker in production before the deploy keeps reading, changing and creating Rules on the migrated database, also when publishing the new one fails.
 - [ ] After the deploy and a CI run on `main`, every Rule that was Merged, Deployed or Tested before the migration still is, on https://rulark.frega.workers.dev.
 
 ## Validation
@@ -20,6 +21,9 @@ Core, web and MCP tests on Node and inside the Workers runtime. Rehearse the mig
 
 ## Prerequisites
 RULE-082 approved.
+
+## Delivery
+In one pull request with 02 and 03.
 
 ## Readiness
 Ready. RULE-082 is approved.

@@ -19,5 +19,8 @@ Web tests; axe on the list with two products, on a wide screen and on a phone.
 ## Prerequisites
 02, so that there is a second product to show. RULE-083 approved.
 
+## Delivery
+In one pull request with 01 and 02.
+
 ## Readiness
 Blocked by 02.

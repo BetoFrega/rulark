@@ -20,7 +20,7 @@ The Rules are the contract; read them in Rulark. This table says which ticket bu
 Every existing Rule keeps its number: RULE-005 becomes RULARK-005. The RULE ids stop working, with no redirect (Beto Frega, 2026-12-23). Ticket 01 rewrites the ids in the tests and documents, and in the Implements lines of the merged pull requests.
 
 ## Out of this slice
-- Connecting a repository to a product, in the web app and over MCP. It is the next delivery, and until then only Rulark's own Rules can have marks. The connected repository stays in the Worker's configuration. Anyone could name a repository that is not theirs, so the repository also has to say which product it sends evidence to.
+- Connecting a repository to a product, in the web app and over MCP. It is the next delivery, and until then only Rulark's repository sends evidence. The connected repository stays in the Worker's configuration. Anyone could name a repository that is not theirs, so the repository also has to say which product it sends evidence to.
 - Several repositories for one product.
 - Spaces, roles and access per product. Everyone on the allowlist reaches every product.
 - Moving a Rule to another product; deleting a product; creating Rules in the web app.
@@ -33,7 +33,7 @@ The Rules do not cover these cases. Each is easy to change.
 - Two products can each have an Area with the same name. A repeated sentence is refused only inside the same Area of the same product.
 - Numbers above 999 take a fourth digit.
 - A prefix corrected before the first Rule stays reserved for its product. RULE is reserved for Rulark, whose ids started with it, so an old link never opens the Rule of another product.
-- The three tickets ship together: without 02, a new Rulark could not create its first Rule.
+- The three tickets go in one pull request: without 02, a new Rulark could not create its first Rule.
 
 ## Exposure
-No flag. Merging to `main` updates Rulark's own Rulark. Between the deploy of ticket 01 and the first evidence sent after it, marks can be missing. The migration of the ids is undone only by another migration, so ticket 01 rehearses it first.
+No flag. Merging to `main` updates Rulark's own Rulark. The deploy migrates the database before it publishes the Worker, so the previous Worker runs on the new schema until the new one is live, and longer if publishing fails. The migration has to keep that Worker working. Between the deploy and the first evidence sent after it, marks can be missing. The migration of the ids is undone only by another migration, so ticket 01 rehearses it first.
