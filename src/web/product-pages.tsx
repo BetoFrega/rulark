@@ -94,7 +94,7 @@ function RepositoryForms({ product, label, refused }: { product: ProductRow; lab
           }
         />
         <div class="send">
-          <button type="submit" class="button main">
+          <button type="submit" class="button main" aria-label={`Connect to ${label}`}>
             Connect
           </button>
         </div>

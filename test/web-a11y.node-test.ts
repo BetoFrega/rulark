@@ -289,6 +289,22 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome(`${rule.id} is archived.`);
   });
 
+  it("connects a repository and disconnects it with the keyboard, and moves focus to each announced outcome", async () => {
+    await page.goto(`${base}/products`);
+    await tabTo(page.getByLabel("Connect a repository to Bookshop"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByLabel("GitHub repository"));
+    await page.keyboard.type("acme/shop");
+    await tabTo(page.getByRole("button", { name: "Connect to Bookshop" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("acme/shop is connected to Bookshop.");
+    await tabTo(page.getByLabel("Change repository of Bookshop"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByRole("button", { name: "Disconnect acme/shop" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("Bookshop has no repository now.");
+  });
+
   it("archives the picked Rules, which stay picked while the person searches and reads", async () => {
     const ids: string[] = [];
     for (const sentence of ["Refunds are free.", "Gift cards expire.", "Totals include tax."]) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence })).id);

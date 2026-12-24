@@ -20,7 +20,7 @@ import {
   RuleNotFound,
   withdrawPending,
 } from "../core/rules";
-import { changeProduct, connectRepository, countRules, disconnectRepository, InvalidProduct, listProducts, type Product, registerProduct } from "../core/products";
+import { changeProduct, connectRepository, countRules, disconnectRepository, InvalidProduct, listProducts, type Product, productLabel, registerProduct } from "../core/products";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 import { MessagePage } from "./layout";
@@ -164,7 +164,7 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
     const connection = products.find((p) => p.prefix === repository);
     const message = product
       ? `${product.name} is saved, with the prefix ${product.prefix}.`
-      : connection && (connection.repository ? `${connection.repository.name} is connected to ${connection.name}.` : `${connection.name} has no repository now.`);
+      : connection && (connection.repository ? `${connection.repository.name} is connected to ${productLabel(connection, products)}.` : `${productLabel(connection, products)} has no repository now.`);
     return <ProductsPage products={products} saved={message} {...refusals} />;
   }
 

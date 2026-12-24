@@ -77,7 +77,7 @@ function writeReport(...testResults: ReturnType<typeof testFile>[]) {
 const tests = () => (received.body as { tests?: unknown }).tests;
 
 it("sends the merged pull requests, those in the latest successful deployment, and the tests that name a Rule", async () => {
-  writeReport(testFile("failed", ["refunds (SHOP-001 v1)", "passed"], ["SHOP-002 v1", "failed"], ["SHOP-003 v1", "skipped"], ["no Rule", "passed"]));
+  writeReport(testFile("failed", ["refunds (SHOP-001 v1)", "passed"], ["SHOP-002 v1", "failed"], ["SHOP-003 v1", "skipped"], ["SHOP-004 v1", "known to fail"], ["no Rule", "passed"]));
   const { stdout } = await run("results.json");
   expect(received).toEqual({
     authorization: "Bearer oidc",
@@ -108,17 +108,18 @@ it("counts no test as passed when a test file did not load or the tests did not 
   expect(tests()).toBeUndefined();
 });
 
-const suite = (title: string, specs: [title: string, ...statuses: string[]][], suites: unknown[] = []) => ({ title, suites, specs: specs.map(([title, ...statuses]) => ({ title, tests: statuses.map((status) => ({ status })) })) });
+const suite = (title: string, specs: [title: string, ...statuses: string[]][], suites: unknown[] = []) => ({ title, suites, specs: specs.map(([title, ...statuses]) => ({ title, tests: statuses.map((status) => (status === "known to fail" ? { expectedStatus: "failed", status: "expected" } : { expectedStatus: "passed", status })) })) });
 const writePlaywrightReport = (suites: unknown[], errors: unknown[] = []) => writeFileSync(join(folder, "e2e.json"), JSON.stringify({ suites, errors }));
 
 it("reads Playwright's report next to Vitest's: names include the describe blocks, and every project must pass", async () => {
   writeReport(testFile("passed", ["SHOP-001 v1", "passed"]));
   const inner = suite("SHOP-002 v1", [["pays", "expected", "flaky"]], [suite("by card", [["fails", "expected", "unexpected"]])]);
-  writePlaywrightReport([suite("shop.spec.ts", [["SHOP-003 v1", "skipped"], ["no Rule", "expected"]], [inner])]);
+  writePlaywrightReport([suite("shop.spec.ts", [["SHOP-003 v1", "skipped"], ["SHOP-004 v1", "known to fail"], ["no Rule", "expected"]], [inner])]);
   await run("results.json", "e2e.json");
   expect(tests()).toEqual([
     { name: "SHOP-001 v1", passed: true },
     { name: "SHOP-003 v1", passed: false },
+    { name: "SHOP-004 v1", passed: false },
     { name: "SHOP-002 v1 pays", passed: true },
     { name: "SHOP-002 v1 by card fails", passed: false },
   ]);

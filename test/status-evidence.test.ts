@@ -182,8 +182,10 @@ describe("status evidence", () => {
       expect(await marks()).toMatchObject(every);
     });
 
-    it("takes the marks away when disconnected or replaced, and brings them back once it is connected and sends again", async () => {
+    it("keeps the marks when connected again, takes them away when disconnected or replaced, and brings them back once it is connected and sends again", async () => {
       await send(db, all());
+      await connect(db, "SHOP", "Acme/Shop");
+      expect(await marks()).toMatchObject(every);
       await disconnectRepository(db, "SHOP");
       expect(await marks()).toEqual(none);
       expect((await post(db, await token(), report(all()))).status).toBe(403);

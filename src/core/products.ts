@@ -107,7 +107,9 @@ export async function connectRepository(db: Db, prefix: string | undefined, { re
       .where(and(ne(products.id, id), eq(sql`lower(${productRepositories.name})`, name.toLowerCase())));
     if (holder) throw new InvalidProduct(`${name} is already connected to ${holder.name} (${holder.prefix}). Disconnect it there first.`, "repository");
     const connection = { name, connectedBy: by, connectedAt: new Date() };
-    await tx.insert(productRepositories).values({ productId: id, ...connection }).onConflictDoUpdate({ target: productRepositories.productId, set: { ...connection, githubId: null } });
+    // Connecting the one it already has keeps its id, and so the marks.
+    const githubId = sql`case when lower(${productRepositories.name}) = ${name.toLowerCase()} then ${productRepositories.githubId} end`;
+    await tx.insert(productRepositories).values({ productId: id, ...connection }).onConflictDoUpdate({ target: productRepositories.productId, set: { ...connection, githubId } });
     return { ...product, repository: connection };
   });
 }

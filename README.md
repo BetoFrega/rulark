@@ -54,7 +54,7 @@ The marks Merged, Deployed and Tested of a product's Rules come from the GitHub 
    ```yaml
    send-status:
      needs: test
-     if: ${{ !cancelled() && github.event_name == 'push' }}
+     if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
      runs-on: ubuntu-latest
      permissions:
        contents: read

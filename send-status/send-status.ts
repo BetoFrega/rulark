@@ -14,11 +14,12 @@ interface VitestReport {
   testResults: { status: string; assertionResults: { fullName: string; status: string }[] }[];
 }
 
-// https://playwright.dev/docs/api/class-testcase#test-case-outcome lists the statuses.
+// https://playwright.dev/docs/api/class-testcase#test-case-outcome lists the statuses. A test that is expected to fail, as
+// test.fail marks it, is "expected" when it fails.
 interface PlaywrightSuite {
   title: string;
   suites?: PlaywrightSuite[];
-  specs: { title: string; tests: { status: string }[] }[];
+  specs: { title: string; tests: { expectedStatus: string; status: string }[] }[];
 }
 
 interface PlaywrightReport {
@@ -43,7 +44,7 @@ function playwrightOutcomes({ suites, errors }: PlaywrightReport): { complete: b
   const inSuite = ({ specs, suites = [] }: PlaywrightSuite, path: string[]): Outcome[] => [
     ...specs.map((spec) => ({
       name: [...path, spec.title].join(" "),
-      passed: spec.tests.every(({ status }) => status === "expected" || status === "flaky"),
+      passed: spec.tests.every(({ expectedStatus, status }) => expectedStatus === "passed" && (status === "expected" || status === "flaky")),
     })),
     ...suites.flatMap((suite) => inSuite(suite, [...path, suite.title])),
   ];
