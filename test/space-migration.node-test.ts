@@ -105,6 +105,25 @@ describe("moving the products to the first space", () => {
     await expect(client.query("update rule_versions set sentence = 'Changed.' where approved_at is not null")).rejects.toMatchObject({ code: "23000" });
   });
 
+  it("makes a change to a product wait for the server from before spaces, so both cannot connect one repository", async () => {
+    await migrateDatabase(url);
+    const other = new pg.Client({ connectionString: url });
+    await other.connect();
+    try {
+      await other.query("set lock_timeout = '200ms'");
+      const connectMail = () => reachOf(createDb(other), beto).own((tx) => connectRepository(tx, "MAIL", { repository: "ACME/late", by: "Beto" }));
+      await registerProduct(db, { name: "Late", prefix: "LATE" });
+      // What that server runs to connect a repository, with its lock written out.
+      await client.query(`begin; select pg_advisory_xact_lock(hashtext('products'));
+        insert into product_repositories (product_id, name, connected_by, connected_at) select id, 'acme/late', 'Beto', now() from products where prefix = 'LATE'`);
+      await expect(connectMail()).rejects.toMatchObject({ cause: { code: "55P03" } });
+      await client.query("commit");
+      await expect(connectMail()).rejects.toThrow("already connected to Late (LATE)");
+    } finally {
+      await other.end();
+    }
+  });
+
   it("can be undone, with what was written after it, and done again", async () => {
     await migrateDatabase(url);
     await createRule(db, { product: "MAIL", area: "Sending", sentence: "Written after." });

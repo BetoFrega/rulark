@@ -7,7 +7,7 @@ A signed-in person creates a space from the web app, after reading where the dat
 - [ ] The examples of these Rules hold.
 - [ ] The README tells another team how to run its own Rulark with sign-in, and the notice links to it.
 - [ ] Creating a space needs no deploy, and the Worker's database role can create spaces only through the database function of ADR 0005.
-- [ ] Before a second space exists, a migration drops the views in `public` that the server from before spaces used, and `scripts/undo-spaces.sql` goes with them. A query that forgets the space then fails instead of reaching the first one.
+- [ ] Before a second space exists, a migration drops the views in `public` that the server from before spaces used, and `scripts/undo-spaces.sql` and the lock key that the first space shares with that server (`lockProducts`) go with them. A query that forgets the space then fails instead of reaching the first one.
 - [ ] Before a second space exists, the shared schema keeps each connected repository in one product of one space. A test with two spaces connects the same repository by its name, in another letter case, and by its GitHub id after a rename, and connects it in the second space once the first one disconnects it.
 - [ ] A creation that fails halfway leaves no space behind.
 - [ ] Two agents creating Rules at the same time cannot take a space past its limit.
