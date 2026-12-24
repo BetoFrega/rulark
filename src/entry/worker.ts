@@ -4,6 +4,7 @@ import type { SignInConfig } from "../auth";
 import { createDb } from "../db/client";
 import { logToStderr } from "../log";
 import { type ConnectedRepositories, githubActionsKeys } from "../status-evidence";
+import { mayProbe, probeSpaces, SPACE_PROBE_PATH } from "../space-probe";
 import { fontResponse } from "../web/font-response";
 
 // Variables and secrets of Rulark's own Rulark (ADR 0003). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET.
@@ -67,6 +68,11 @@ export default {
     const signIn = signInConfig(env);
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
+    if (new URL(request.url).pathname === SPACE_PROBE_PATH && (await mayProbe(request))) {
+      const checks = await probeSpaces(client);
+      ctx.waitUntil(client.end());
+      return Response.json(checks);
+    }
     const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
     const response = await createApp({ db: createDb(client), log: logToStderr, signIn, connected: connectedRepositories(env), limitOpenRoutes }).fetch(request);
     ctx.waitUntil(client.end());
