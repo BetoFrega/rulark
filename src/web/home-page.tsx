@@ -69,29 +69,37 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
   );
 }
 
+// The brackets of Rulark's symbol run through the page: what stands between them is what holds.
 function Opening() {
   return (
-    <section class="wrap opening">
-      <h1>What does your product do today?</h1>
-      <div class="intro">
-        <p class="lead">Rulark keeps every rule of your product, with its versions, and shows which version production runs.</p>
-        <p class="start-links">
-          <a class="button main" href="#cloud">
-            Start on Rulark Cloud
-          </a>
-          <a class="button" href="#run">
-            Run your own
-          </a>
-          <a class="code-link" href={REPOSITORY}>
-            Code on GitHub
-          </a>
-        </p>
-      </div>
-      <div class="frame" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged and tested, and production still runs version 1.">
-        <div inert>
-          <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} />
-          <div class="screen">
-            <RuleView rule={refundRule} history={[]} context={{ filter: noFilter, products: [refundRule.product] }} />
+    <section class="opening">
+      <div class="wrap">
+        <h1>
+          <span class="line">What does</span> <span class="line">your product</span>{" "}
+          <span class="line">
+            do <span class="held">today?</span>
+          </span>
+        </h1>
+        <div class="intro">
+          <p class="lead">Rulark keeps every rule of your product, with its versions, and shows which version production runs.</p>
+          <p class="start-links">
+            <a class="button main" href="#cloud">
+              Start on Rulark Cloud
+            </a>
+            <a class="button" href="#run">
+              Run your own
+            </a>
+            <a class="code-link" href={REPOSITORY}>
+              Code on GitHub
+            </a>
+          </p>
+        </div>
+        <div class="held screen" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged and tested, and production still runs version 1.">
+          <div inert>
+            <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} />
+            <div class="open-rule">
+              <RuleView rule={refundRule} history={[]} context={{ filter: noFilter, products: [refundRule.product] }} />
+            </div>
           </div>
         </div>
       </div>
@@ -101,41 +109,65 @@ function Opening() {
 
 function Questions() {
   return (
-    <div id="how" class="questions-answered">
+    <div id="how">
       <Question
+        look="blue verdict"
         question="Which refund period is in production?"
-        document="14 days. Someone edited the page last week."
-        ticket="Closed. It was closed when the code was merged."
+        document={
+          <>
+            <b>14 days.</b> Someone edited the page last week.
+          </>
+        }
+        ticket={
+          <>
+            <b>Closed.</b> It was closed when the code was merged.
+          </>
+        }
       >
-        <p class="answer">30 days. The 14-day version is merged, and production still runs v1.</p>
+        <p>
+          <b>
+            <span class="held">30 days.</span>
+          </b>{" "}
+          The 14-day version is merged, and production still runs v1.
+        </p>
         <div inert>
           <MarksView rule={refundRule} />
         </div>
       </Question>
-      <Question question="What exactly changed?" document="Only the new text. The old one is somewhere in the page history." ticket="What someone typed when they opened it.">
-        <p class="rule">
+      <Question look="paper" question="What exactly changed?" document="Only the new text. The old one is somewhere in the page history." ticket="What someone typed when they opened it.">
+        <p class="held change">
           <Text text={refundPeriod.sentence} change={delta(refundPeriodBefore, refundPeriod).sentence} />
         </p>
         <ChangeReason reason={refundPeriod.changeReason!} pending={false} />
       </Question>
-      <Question question="Who decided, and who is building it?" document="Only who edited the page last." ticket="Who it is assigned to.">
-        <p class="answer">marina approved v2 on Dec 14. theo took it to build on Dec 15.</p>
+      <Question look="black" question="Who decided, and who is building it?" document="Only who edited the page last." ticket="Who it is assigned to.">
+        <p class="held people">
+          <span>
+            <b>marina</b> approved v2 on Dec 14.
+          </span>{" "}
+          <span>
+            <b>theo</b> took it to build on Dec 15.
+          </span>
+        </p>
       </Question>
       <Question
+        look="blue"
         question="What should the coding agent build?"
         document="The newest text, approved or still under discussion."
         ticket="The text copied into it on the day it was opened."
       >
-        <p class="answer">The approved version, read from Rulark over MCP. A change that waits for approval is marked as pending.</p>
+        <p class="versions" aria-hidden="true">
+          v1 <span class="held">v2</span> v3
+        </p>
+        <p class="statement">The approved version, read from Rulark over MCP. A change that waits for approval is marked as pending.</p>
       </Question>
-      <p class="wrap soft sample">The screens come from the app, with a sample bookshop. The answers sum up what it shows.</p>
     </div>
   );
 }
 
-function Question({ question, document, ticket, children }: { question: string; document: string; ticket: string; children: Child }) {
+function Question({ look, question, document, ticket, children }: { look: string; question: string; document: Child; ticket: Child; children: Child }) {
   return (
-    <section class="asked">
+    <section class={`poster ${look}`}>
       <div class="wrap">
         <h2>{question}</h2>
         <dl>
@@ -166,26 +198,29 @@ const proofs = [
 
 function Proofs() {
   return (
-    <section class="wrap proofs">
-      <h2>A mark appears when GitHub has the proof, and links to it</h2>
-      <dl>
-        {proofs.map(({ mark, when, proof }) => (
-          <div>
-            <dt>{mark}</dt>
-            <dd>{when}</dd>
-            <dd>
-              <code>{proof}</code>
-            </dd>
-          </div>
-        ))}
-      </dl>
+    <section class="paper proofs">
+      <div class="wrap">
+        <h2>A mark appears when GitHub has the proof, and links to it</h2>
+        <dl>
+          {proofs.map(({ mark, when, proof }) => (
+            <div>
+              <dt>{mark}</dt>
+              <dd>{when}</dd>
+              <dd>
+                <code>{proof}</code>
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <p class="soft sample">The screens come from the app, with a sample bookshop. The answers sum up what it shows.</p>
+      </div>
     </section>
   );
 }
 
 function Limits() {
   return (
-    <div class="ruled">
+    <div class="paper">
       <div class="wrap two-parts">
         <section>
           <h2>When a Markdown file is enough</h2>
@@ -206,7 +241,7 @@ function Limits() {
 
 function Cloud({ mcpUrl }: { mcpUrl: string }) {
   return (
-    <section id="cloud" class="cloud">
+    <section id="cloud" class="blue cloud">
       <div class="wrap">
         <h2>Start on Rulark Cloud</h2>
         <p class="lead">Nothing to install. Sign in, connect your agent and approve your first rule.</p>

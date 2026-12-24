@@ -19,7 +19,7 @@ Current versions of Chrome, Firefox and Safari on desktop. Keyboard only. Screen
 
 - Status (pending, approved) is never shown by color alone; it has text.
 - Diffs mark additions with an underline and removals with a strikethrough, as well as color, and name both in text for screen readers.
-- Contrast meets AA in the light and the dark theme; the home page has only the dark one. Text reflows at 320 px and 200% zoom without loss.
+- Contrast meets AA in the light and the dark theme; the home page looks the same in both. Text reflows at 320 px and 200% zoom without loss.
 - Errors and confirmations are announced (for example with a live region) and say what to do next.
 
 ## 5. Verification

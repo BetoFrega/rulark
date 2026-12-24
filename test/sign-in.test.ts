@@ -380,7 +380,7 @@ describe("sign-in on the Workers entry", () => {
       const response = await visit(path);
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain("What does your product do today?");
+      expect(html).toContain("<title>Rulark: what does your product do today?");
       expect(html).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
     }
   });
