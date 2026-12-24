@@ -19,4 +19,4 @@ Core, web and MCP tests on Node and inside the Workers runtime; axe on the membe
 01, and [slice 6](../../../docs/slices/slice-6.md), for the RULARK-040 example that disconnects one. The Rules above approved.
 
 ## Readiness
-Blocked by 01 and [slice 6](../../../docs/slices/slice-6.md).
+Blocked by 01.

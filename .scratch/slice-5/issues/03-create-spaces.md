@@ -24,4 +24,4 @@ Core, web and MCP tests on Node and inside the Workers runtime; axe on the new p
 02 and 11. The Rules above approved. RULARK-053 also needs [slice 6](../../../docs/slices/slice-6.md).
 
 ## Readiness
-Blocked by 02, 11 and [slice 6](../../../docs/slices/slice-6.md).
+Blocked by 02 and 11.

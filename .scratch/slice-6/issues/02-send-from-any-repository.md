@@ -20,4 +20,4 @@ Tests of the sender with real reports from both tools, and the CI of this reposi
 01.
 
 ## Readiness
-Blocked by 01.
+Done.
