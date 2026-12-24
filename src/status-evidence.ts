@@ -34,7 +34,11 @@ export function createStatusEvidenceApp({ db, audience, keys }: { db: Db; audien
     if (!report.success) return c.text(`This is not a status report: ${z.prettifyError(report.error)}`, 400);
     const repositoryId = Number(claims.repository_id);
     const product = await acceptEvidence(db, report.data.product, { githubId: repositoryId, name: claims.repository });
-    if (!product) return c.text(`${claims.repository} is not connected to a product with the prefix ${report.data.product} in this Rulark.`, 403);
+    if (!product) {
+      // The connection holds GitHub's id, while the products page shows a name. So the page can show this name under the product when
+      // the id is of a deleted repository, or when another product holds this id under an earlier name.
+      return c.text(`${claims.repository} is not connected to a product with the prefix ${report.data.product} in this Rulark. If the products page shows it under ${report.data.product}, disconnect it there and connect it again. If it is still refused, another product may have this repository under an earlier name: disconnect it there first.`, 403);
+    }
     const ignored = await saveStatusReport(db, { product, repositoryId, repository: claims.repository, runId: claims.run_id }, report.data);
     return c.json({ ignored });
   });
