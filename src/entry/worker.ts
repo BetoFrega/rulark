@@ -69,9 +69,10 @@ export default {
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
     if (new URL(request.url).pathname === SPACE_PROBE_PATH && (await mayProbe(request))) {
-      const checks = await probeSpaces(client);
-      ctx.waitUntil(client.end());
-      return Response.json(checks);
+      // Runs to its cleanup even when the caller leaves.
+      const probe = probeSpaces(client).finally(() => client.end());
+      ctx.waitUntil(probe);
+      return Response.json(await probe);
     }
     const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
     const response = await createApp({ db: createDb(client), log: logToStderr, signIn, connected: connectedRepositories(env), limitOpenRoutes }).fetch(request);

@@ -22,7 +22,9 @@ it("keeps two spaces apart and leaves nothing behind", async () => {
   expect(checks["ownRole: reads the other space"]).toMatchObject({ refused: "42501" });
   expect(checks["sharedRole: reads the other space"]).toEqual({ notes: 0 });
   expect(checks["no space chosen"]).toMatchObject({ refused: "42P01" });
-  expect(checks["left behind"]).toEqual({ roles: 0, schemas: 0 });
+  // Roles belong to the whole server, which the other test project may be probing at the same time.
+  expect(checks["left behind"]).toMatchObject({ schemas: 0, functions: 0 });
+  expect(Object.entries(checks).filter(([name]) => name.startsWith("cleanup")).map(([, answer]) => answer)).toEqual(Array(7).fill("done"));
 });
 
 it("runs only for who has the key", async () => {

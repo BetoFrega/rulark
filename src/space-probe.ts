@@ -4,6 +4,7 @@ import type pg from "pg";
 // apart as ADR 0005 decides, before any data moves. It works only in schemas and roles of its own, and drops them.
 // The pull request that moves the products into a space deletes this file.
 
+const PREFIX = "rulark_probe_";
 export const SPACE_PROBE_PATH = "/space-probe";
 
 // SHA-256 of the key that runs the probe; the key itself is only with who runs it.
@@ -18,7 +19,7 @@ export async function mayProbe(request: Request, keySha256 = KEY_SHA256): Promis
 
 // Each check has the answer of the database, or the code and message of its refusal.
 export async function probeSpaces(client: pg.Client): Promise<Record<string, unknown>> {
-  const run = `rulark_probe_${crypto.randomUUID().slice(0, 8)}`;
+  const run = `${PREFIX}${crypto.randomUUID().slice(0, 8)}`;
   const [a, b, shared] = [`${run}_a`, `${run}_b`, `${run}_shared`];
   const checks: Record<string, unknown> = {};
   const check = async (name: string, sql: string) => {
@@ -57,8 +58,10 @@ export async function probeSpaces(client: pg.Client): Promise<Record<string, unk
     );
     if (failed("define")) await client.query("rollback");
     await check("createSpaces", `select public.${run}('${a}'), public.${run}('${b}')`);
+    // A row to find: without it, reading the other space would answer 0 with or without a policy.
+    await check("seed the other space", `insert into ${b}.notes (body) values ('b')`);
     for (const [kind, role] of [["ownRole", a], ["sharedRole", shared]] as const) {
-      await check(`${kind}: writes and reads its space`, inSpace(role, a, "insert into notes (body) values ('a'); select count(*)::int as notes, current_user as role from notes"));
+      await check(`${kind}: writes and reads its space`, inSpace(role, a, "insert into notes (body) values ('a'); select count(*)::int as notes, current_user as role, pg_backend_pid() as connection from notes"));
       await client.query("commit").catch(() => client.query("rollback"));
       await check(`${kind}: reads the other space`, inSpace(role, a, `select count(*)::int as notes from ${b}.notes`));
       await client.query("rollback");
@@ -70,9 +73,10 @@ export async function probeSpaces(client: pg.Client): Promise<Record<string, unk
       await client.query("rollback");
     }
     await check("no space chosen", "select count(*) from notes");
-    await check("after the transactions", "select current_user as role, current_setting('search_path') as search_path, current_setting('rulark.space', true) as space");
+    await check("after the transactions", "select current_user as role, current_setting('search_path') as search_path, current_setting('rulark.space', true) as space, pg_backend_pid() as connection");
   } finally {
-    await client.query("rollback");
+    // Through check, so a lost connection still returns the answers so far.
+    await check("cleanup: rollback", "rollback");
     for (const sql of [
       `drop schema if exists ${a} cascade`,
       `drop schema if exists ${b} cascade`,
@@ -85,7 +89,10 @@ export async function probeSpaces(client: pg.Client): Promise<Record<string, unk
     }
     await check(
       "left behind",
-      "select (select count(*)::int from pg_roles where starts_with(rolname, '${run}')) as roles, (select count(*)::int from pg_namespace where starts_with(nspname, '${run}')) as schemas",
+      // Every run counts, so an interrupted one shows here.
+      `select (select count(*)::int from pg_roles where starts_with(rolname, '${PREFIX}')) as roles,
+        (select count(*)::int from pg_namespace where starts_with(nspname, '${PREFIX}')) as schemas,
+        (select count(*)::int from pg_proc where starts_with(proname, '${PREFIX}')) as functions`,
     );
   }
   return checks;
