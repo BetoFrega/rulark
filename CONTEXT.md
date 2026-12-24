@@ -2,4 +2,8 @@
 
 The product vocabulary, such as Rule, Area and Delta, is listed in [docs/agents/domain.md](docs/agents/domain.md). This file defines the terms that need a fact of the code.
 
-**Hosted Rulark**: a Rulark that requires sign-in. To check one, open the link of a Rule without being signed in: a hosted Rulark asks for a GitHub account. The Workers entry always requires sign-in, at https://rulark.frega.dev or on anyone's Cloudflare account. The Node entries never do, and answer only on the computer they run on, so a Rulark started from them is not hosted.
+**Rulark Cloud**: Rulark's own instance, run by its maintainer at https://rulark.frega.dev. There is only one. In the code, it is the Worker whose `BETTER_AUTH_URL` is `RULARK_CLOUD_URL` ([src/entry/worker.ts](src/entry/worker.ts)).
+
+**Hosted Rulark**: an instance that a user runs, which is every Rulark other than Rulark Cloud. On the user's own Cloudflare account (the Workers entry), it requires sign-in. On the user's own machine (the Node entries), it does not, and answers only on that machine.
+
+For what holds on both, say what they share, such as "a Rulark that requires sign-in".

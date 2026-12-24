@@ -12,6 +12,9 @@ export interface Env {
   HYPERDRIVE: { connectionString: string };
   // Public URL of the Worker, for example https://rulark.example.workers.dev.
   BETTER_AUTH_URL: string;
+  // The address of Rulark Cloud, the only Rulark with a home page. This Worker is Rulark Cloud when BETTER_AUTH_URL is that
+  // address, so a copy of wrangler.jsonc with another BETTER_AUTH_URL has no home page. Not set, there is none either.
+  RULARK_CLOUD_URL?: string;
   BETTER_AUTH_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
@@ -59,7 +62,7 @@ export default {
     const font = fontResponse(new URL(request.url).pathname);
     if (font) return font;
     const signIn = signInConfig(env);
-    const home = homeResponse(request, mcpResource(signIn));
+    const home = signIn.baseUrl === env.RULARK_CLOUD_URL ? homeResponse(request, mcpResource(signIn)) : undefined;
     if (home) return home;
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();

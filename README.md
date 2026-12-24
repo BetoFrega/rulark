@@ -30,13 +30,14 @@ One Rulark holds the Rules of several products. Register each one at `/products`
 
 ## Sign-in on the Workers entry
 
-Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). There, every page and the MCP endpoint need a GitHub account on an allowlist, except the home page: a visitor who opens `/` without a session sees what Rulark does and how to start ([src/web/home-page.tsx](src/web/home-page.tsx)), and a signed-in person sees the list of Rules. The Node entries above have no login and no home page. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
+Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). There, every page and the MCP endpoint need a GitHub account on an allowlist, and `/` asks a person without a session to sign in. The Node entries above have no login. Only Rulark Cloud shows that person a home page instead ([src/web/home-page.tsx](src/web/home-page.tsx), [terms](CONTEXT.md)). People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
 
 The Worker reads its sign-in settings from its environment ([src/entry/worker.ts](src/entry/worker.ts)):
 
 | Name | Kind | Value |
 | --- | --- | --- |
 | `BETTER_AUTH_URL` | variable | Public URL of the Worker, such as `https://rulark.example.workers.dev` |
+| `RULARK_CLOUD_URL` | variable, optional | The address of Rulark Cloud. It turns on the home page only where `BETTER_AUTH_URL` is the same address, so leave it out or as it is |
 | `ALLOWED_GITHUB_IDS` | variable | Comma-separated numeric ids of the GitHub accounts that may sign in; `https://api.github.com/users/<login>` shows an account's `id` |
 | `GITHUB_CLIENT_ID` | variable | Client ID of the GitHub OAuth App, whose callback URL is `<BETTER_AUTH_URL>/api/auth/callback/github` |
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
@@ -48,7 +49,7 @@ Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings
 
 The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it:
 
-1. In a hosted Rulark, open **Products** and connect the repository to the product, or ask your agent, which uses `connect_repository`.
+1. In a Rulark that requires sign-in, open **Products** and connect the repository to the product, or ask your agent, which uses `connect_repository`.
 2. In the repository, add a job that names the product. It runs on pushes to `main`, after the job that tests, and also when that one fails:
 
    ```yaml

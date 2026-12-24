@@ -61,8 +61,9 @@ function hosted(request: Request): Promise<Response> {
 
 // A request to the Worker itself, which fails with DATABASE_ASKED when it goes on to the app, since that needs a database.
 const DATABASE_ASKED = "the app needs a database";
-async function visit(path: string, init?: RequestInit): Promise<Response> {
+async function visit(path: string, init?: RequestInit, cloudUrl: string | undefined = origin): Promise<Response> {
   const env = {
+    RULARK_CLOUD_URL: cloudUrl,
     BETTER_AUTH_URL: origin,
     BETTER_AUTH_SECRET: "test-secret",
     GITHUB_CLIENT_ID: "test-github-client-id",
@@ -397,6 +398,11 @@ describe("sign-in on the Workers entry", () => {
       await expect(visit(path)).rejects.toThrow(DATABASE_ASKED);
       expect((await hosted(new Request(origin + path))).headers.get("location")).toBe(`/sign-in?${new URLSearchParams({ next: path })}`);
     }
+  });
+
+  it("RULARK-087 v2: asks a visitor of a user's own instance to sign in", async () => {
+    for (const cloudUrl of ["https://cloud.test", ""]) await expect(visit("/", {}, cloudUrl)).rejects.toThrow(DATABASE_ASKED);
+    expect((await hosted(new Request(`${origin}/`))).headers.get("location")).toBe("/sign-in");
   });
 
   it("starts GitHub sign-in from the home page, and leads to the list of Rules", async () => {

@@ -2,7 +2,7 @@
 
 ## 1. Scope and standard
 
-The Rulark web app: the home page, the list of Rules, the open Rule with its diff and actions, sign-in and consent. Target: [WCAG 2.2](https://www.w3.org/TR/WCAG22/) Level AA for every complete journey, including loading, empty, error and recovery states. The MCP server and the CLI have no visual surface; their text output must be plain and self-explanatory.
+The Rulark web app: the home page of Rulark Cloud, the list of Rules, the open Rule with its diff and actions, sign-in and consent. Target: [WCAG 2.2](https://www.w3.org/TR/WCAG22/) Level AA for every complete journey, including loading, empty, error and recovery states. The MCP server and the CLI have no visual surface; their text output must be plain and self-explanatory.
 
 ## 2. Supported platforms
 
