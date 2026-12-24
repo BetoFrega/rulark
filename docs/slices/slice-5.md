@@ -36,4 +36,4 @@ The Rules do not cover these cases. Each is easy to change.
 - A space that stops being frozen or blocked does not receive the CI evidence it refused meanwhile; the next push to `main` sends it.
 
 ## Exposure
-Each merge to `main` updates Rulark's own Rulark, and the allowlist keeps everyone else out until ticket 10. Putting the allowlist back closes it again, without losing data.
+A pull request marked ready merges on its own once its review passes. Each merge to `main` updates Rulark's own Rulark, and the allowlist keeps everyone else out until ticket 10. Putting the allowlist back closes it again, without losing data.
