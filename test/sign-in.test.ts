@@ -448,7 +448,7 @@ describe("the former URL, after Rulark moved", () => {
   });
 });
 
-it("takes CI evidence at the former URL with that URL as the token's audience, after Rulark moved", () => {
+it("answers CI evidence at the former URL as that URL, without redirecting, after Rulark moved", () => {
   const request = new Request(`${origin}/status-evidence`, { method: "POST" });
   expect(atRequestedUrl(request, { ...config, baseUrl: "https://new.test" }, origin)).toMatchObject({ baseUrl: origin });
 });
