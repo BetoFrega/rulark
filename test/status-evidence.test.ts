@@ -231,7 +231,7 @@ describe("status evidence", () => {
       await connect(db, "MAIL", mail.name);
       for (const run of [{ repository: mail, product: "SHOP" }, { product: "MAIL" }, { product: "NONE" }]) {
         const response = await post(db, await token(run), report({ pullRequests: [implementsV1()] }, run.product));
-        expect([response.status, await response.text()]).toEqual([403, expect.stringContaining(`${(run.repository ?? shop).name} is not connected to a product with the prefix ${run.product} in this Rulark.`)]);
+        expect([response.status, await response.text()]).toEqual([403, `${(run.repository ?? shop).name} is not connected to a product with the prefix ${run.product} in this Rulark. If the products page shows it under ${run.product}, disconnect it there and connect it again. If it is still refused, another product may have this repository under an earlier name: disconnect it there first.`]);
       }
       expect(await marks()).toEqual(none);
     });
