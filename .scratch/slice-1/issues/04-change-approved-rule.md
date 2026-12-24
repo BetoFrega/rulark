@@ -4,7 +4,7 @@
 MCP tool to change a Rule. On an approved Rule, the change creates a pending version and the approved one stays in effect for readers. The web app shows the pending × approved diff (sentence, examples and reason). Approving records the Delta between the two approved versions. The Rule page shows the history of approved versions and the Deltas.
 
 ## Expected output and done criteria
-- [x] Changing an approved RULE-001 through MCP: reading through MCP still returns the approved version, with a note that a pending version exists.
+- [x] Changing an approved RULARK-001 through MCP: reading through MCP still returns the approved version, with a note that a pending version exists.
 - [x] The web app shows the diff and the pending status.
 - [x] Approving records the Delta; the history lists both approved versions.
 - [x] Changing a Rule that already has a pending version replaces the pending version (no queue).

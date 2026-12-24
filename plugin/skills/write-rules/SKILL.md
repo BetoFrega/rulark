@@ -9,13 +9,19 @@ A Rule is one sentence about how the product behaves, that a person can check as
 
 ## Link every Rule you mention
 
-Every time you name a Rule to a person, link its id to the `url` that the Rulark tools return for it: [RULE-005](https://rulark.example/rules/RULE-005). The person reviews the diff and approves on that page, so a bare id makes them search for it. If you lack the `url`, call `get_rule` first.
+Every time you name a Rule to a person, link its id to the `url` that the Rulark tools return for it: [SHOP-005](https://rulark.example/rules/SHOP-005). The person reviews the diff and approves on that page, so a bare id makes them search for it. If you lack the `url`, call `get_rule` first.
+
+## Choosing the product
+
+One Rulark can hold several products. The id of a Rule starts with the prefix of its product, as SHOP in SHOP-001. Pass that prefix as `product` when you create a Rule or list Rules, Areas or Deltas; `list_products` shows the products. When you cannot tell which product the person means, ask. A tool that takes a Rule id needs no product.
+
+Register a product with `register_product` only when the person asked, with the name and prefix they chose. The prefix cannot change once the product has a Rule; `change_product` corrects it before that.
 
 ## Creating
 
 - Call `list_rules` for the Area first. `create_rule` refuses a sentence that another Rule in the Area already has, but not a reworded duplicate or a Rule that contradicts this one. Bring a near duplicate or a conflict to the person.
 - Write one behavior per Rule. A sentence joined by "and" or "or" that a person could approve one half of is two Rules.
-- In a Rule's examples, name other Rules by role, such as "a new Rule" or "Rule A", not by id: an id like RULE-001 reads as a reference to that real Rule.
+- In a Rule's examples, name other Rules by role, such as "a new Rule" or "Rule A", not by id: an id like SHOP-001 reads as a reference to that real Rule.
 - Pass an `idempotencyKey` so a retry after a timeout returns the Rule already created instead of creating a second one.
 
 ## Changing

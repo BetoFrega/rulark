@@ -9,7 +9,7 @@ Goal: each Rule in the session reaches a wording the person will approve as writ
 
 ## Prepare
 
-Read the Rules in scope with `list_rules` and `get_rule`, and the code and records they touch. List the gaps: a sentence a person could read two ways, two behaviors in one Rule, an edge case no Rule covers, Rules that contradict each other, a reason that only restates the sentence. Show the person the list of topics and how many questions it takes, and take their own points first.
+Read the Rules in scope with `list_rules`, passing the prefix of the product (`list_products` shows it), and `get_rule`, and the code and records they touch. List the gaps: a sentence a person could read two ways, two behaviors in one Rule, an edge case no Rule covers, Rules that contradict each other, a reason that only restates the sentence. Show the person the list of topics and how many questions it takes, and take their own points first.
 
 ## Ask
 

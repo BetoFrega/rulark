@@ -99,10 +99,10 @@ export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandl
   };
 }
 
-// Signing in brings the person back to the page they asked for, or to the Rule or the list whose form they sent.
+// Signing in brings the person back to the page they asked for, or to the Rule, the list or the products whose form they sent.
 async function pathToSignIn(req: HonoRequest): Promise<string> {
   if (req.method === "GET") return signInPath({ next: returnPath(req.path + new URL(req.url).search) });
-  const sentFrom = req.path === "/archive" ? "/" : /^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
+  const sentFrom = req.path === "/archive" ? "/" : /^\/products\b|^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
   if (!sentFrom) return "/sign-in";
   return signInPath({ next: returnPath(withQuery(sentFrom, readFilter(await req.parseBody()))), unsaved: true });
 }
@@ -113,9 +113,9 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 }
 
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
-// filter: sign-in must not send the person to another site.
+// filter, or the products: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/rules\/RULE-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   return path ? withQuery(path, readFilter(Object.fromEntries(new URLSearchParams(query)))) : "/";
 }
 

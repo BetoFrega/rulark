@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "../core/deltas";
+import { changeProduct, InvalidProduct, listProducts, registerProduct } from "../core/products";
 import {
   answerQuestion,
   archiveRules,
@@ -72,8 +73,11 @@ const marksField = z
   })
   .describe("The newest version each mark holds for, or null without proof. The three are independent of each other.");
 
+const productShape = z.object({ name: z.string(), prefix: z.string().describe("Starts the id of each Rule of the product, as SHOP in SHOP-001.") });
+
 const ruleShape = z.object({
   id: z.string(),
+  product: productShape,
   area: z.string(),
   url: urlField,
   status: z.enum(ruleStatuses),
@@ -140,7 +144,13 @@ const summaryShape = z.object({
   url: urlField,
 });
 
-const idField = z.string().describe("The Rule id, e.g. RULE-042.");
+const idField = z.string().describe("The Rule id, e.g. SHOP-042.");
+
+// Optional in the schema, so that a call without it reaches the core, which answers with the products to choose from.
+const productField = z.string().optional().describe("Required: the prefix of the product, e.g. SHOP, from list_products. If you cannot tell which product, ask the person.");
+
+const nameField = z.string().describe("The name of the product, e.g. Bookshop.");
+const prefixField = z.string().describe("2 to 10 letters, e.g. SHOP. No other product may have it or have had it.");
 
 // A call without the text says what to send, instead of only that a string was expected.
 const requiredText = (error: string) => z.string({ error });
@@ -166,13 +176,49 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
       const text = JSON.stringify(await run());
       return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
     } catch (error) {
-      if (error instanceof InvalidRule || error instanceof RuleNotFound) {
+      if (error instanceof InvalidRule || error instanceof RuleNotFound || error instanceof InvalidProduct) {
         return { content: [{ type: "text", text: error.message }], isError: true };
       }
       log("mcp.tool_failed", { tool, ruleId, error: describeError(error) });
       return { content: [{ type: "text", text: `${tool} failed because of a server error. The server log has the details.` }], isError: true };
     }
   }
+
+  server.registerTool(
+    "list_products",
+    {
+      description: "List the products of this Rulark, each with the prefix that starts the ids of its Rules.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ products: z.array(productShape) }),
+    },
+    () => respond("list_products", undefined, async () => ({ products: await listProducts(db) })),
+  );
+
+  server.registerTool(
+    "register_product",
+    {
+      description:
+        "Register a product, so that people and agents can write its Rules. Do it only when the person asked, with the prefix they chose: " +
+        "once the product has a Rule, the prefix cannot change.",
+      inputSchema: z.object({ name: nameField, prefix: prefixField }),
+      outputSchema: productShape,
+    },
+    (input) => respond("register_product", undefined, () => registerProduct(db, input)),
+  );
+
+  server.registerTool(
+    "change_product",
+    {
+      description: "Change the name of a product, or correct its prefix while it has no Rule. Fields left out keep their value.",
+      inputSchema: z.object({
+        product: productField,
+        name: nameField.optional(),
+        prefix: prefixField.optional(),
+      }),
+      outputSchema: productShape,
+    },
+    ({ product, ...change }) => respond("change_product", undefined, () => changeProduct(db, product, change)),
+  );
 
   server.registerTool(
     "create_rule",
@@ -182,6 +228,7 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
         "The first version is pending until a person reviews it in the Rulark web app. " +
         "A sentence that another Rule in the same Area already has is refused, with that Rule's id.",
       inputSchema: z.object({
+        product: productField,
         area: z.string().describe("Part of the product the rule belongs to, e.g. 'Checkout'."),
         sentence: z.string().describe("The behavior, in one sentence."),
         examples: z
@@ -292,7 +339,7 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
         "Archive several Rules at once with one reason, for example when the person gives up on a feature. " +
         "If any of them cannot be archived, none is, and the error names each one that cannot and why. See archive_rule for which Rules can be archived.",
       inputSchema: z.object({
-        ids: z.array(z.string()).describe("The Rule ids, e.g. RULE-042."),
+        ids: z.array(z.string()).describe("The Rule ids, e.g. SHOP-042."),
         reason: requiredText("reason is missing: say why the Rules are archived.").describe("Why the Rules are archived."),
       }),
       outputSchema: z.object({ archived: z.array(z.object({ id: z.string(), url: urlField })) }),
@@ -304,12 +351,12 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
     "list_deltas",
     {
       description:
-        "List the Deltas that nobody has taken: the approved changes that still lack someone to build them. " +
+        "List the Deltas of a product that nobody has taken: the approved changes that still lack someone to build them. " +
         "Each Rule has at most one, up to its latest approved version. Take one with take_delta before you build it.",
-      inputSchema: z.object({}),
+      inputSchema: z.object({ product: productField }),
       outputSchema: z.object({ deltas: z.array(deltaShape) }),
     },
-    () => respond("list_deltas", undefined, async () => ({ deltas: (await listUntakenDeltas(db)).map((d) => ({ ...d, url: ruleUrl(d.ruleId) })) })),
+    ({ product }) => respond("list_deltas", undefined, async () => ({ deltas: (await listUntakenDeltas(db, product)).map((d) => ({ ...d, url: ruleUrl(d.ruleId) })) })),
   );
 
   server.registerTool(
@@ -360,7 +407,7 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
     "get_rule",
     {
       description:
-        "Read a Rule by id (e.g. RULE-042). Returns the approved version and, when one exists, the pending version, each with its questions; " +
+        "Read a Rule by id (e.g. SHOP-042), of any product. Returns the approved version and, when one exists, the pending version, each with its questions; " +
         "whether it is merged, deployed and tested; where the Rule is and how it got there; and who took its Deltas. The Rule's page has the earlier versions and their questions.",
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
@@ -371,21 +418,21 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
   server.registerTool(
     "list_areas",
     {
-      description: "List the Areas that have Rules.",
-      inputSchema: z.object({}),
+      description: "List the Areas of a product that have Rules.",
+      inputSchema: z.object({ product: productField }),
       outputSchema: z.object({ areas: z.array(z.string()) }),
     },
-    () => respond("list_areas", undefined, async () => ({ areas: await listAreas(db) })),
+    ({ product }) => respond("list_areas", undefined, async () => ({ areas: await listAreas(db, product) })),
   );
 
   server.registerTool(
     "list_rules",
     {
-      description: "List Rules with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area. Lists the active Rules unless place asks for the icebox or the archived ones.",
-      inputSchema: z.object({ area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active.") }),
+      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
-    ({ area, place }) => respond("list_rules", undefined, async () => ({ rules: (await listRules(db, { area, place })).map(withUrl) })),
+    ({ product, area, place }) => respond("list_rules", undefined, async () => ({ rules: (await listRules(db, { product, area, place })).map(withUrl) })),
   );
 
   return server;

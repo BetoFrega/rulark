@@ -1,7 +1,8 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { deltaTakes } from "../db/schema";
-import { type Delta, delta, InvalidRule, load, loadAll, parseRuleId, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
+import { deltaTakes, rules } from "../db/schema";
+import { findProduct } from "./products";
+import { type Delta, delta, InvalidRule, load, loadAll, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
 
 // The approved change of a Rule that nobody has taken, which someone still has to build.
 export interface UntakenDelta {
@@ -50,14 +51,15 @@ function untakenDelta({ rule, versions }: RuleRecord): UntakenDelta | null {
   };
 }
 
-export async function listUntakenDeltas(db: Db): Promise<UntakenDelta[]> {
-  return (await loadAll(db)).flatMap((record) => untakenDelta(record) ?? []);
+export async function listUntakenDeltas(db: Db, product: string | undefined): Promise<UntakenDelta[]> {
+  const { id } = await findProduct(db, product);
+  return (await loadAll(db, eq(rules.productId, id))).flatMap((record) => untakenDelta(record) ?? []);
 }
 
 // version is where the Delta the caller read ends, so an approval since then is not taken unseen.
 export async function takeDelta(db: Db, id: string, { version, by }: { version: number; by: string }): Promise<Rule> {
   return db.transaction(async (tx) => {
-    const { rule } = await load(tx, id, { lock: true });
+    const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
     const holder = held(rule).find((t) => (t.fromVersion ?? 0) < version && version <= t.toVersion);
     if (holder) throw new InvalidRule(`${holder.takenBy} already took the Delta of ${rule.id} up to v${holder.toVersion}.`);
@@ -69,7 +71,7 @@ export async function takeDelta(db: Db, id: string, { version, by }: { version: 
           : `${rule.id} has no approved v${version}, so there is no Delta to take.`,
       );
     }
-    await tx.insert(deltaTakes).values({ ruleId: parseRuleId(rule.id), fromVersion: range.from, toVersion: version, takenBy: by });
+    await tx.insert(deltaTakes).values({ ruleId: row, fromVersion: range.from, toVersion: version, takenBy: by });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -79,17 +81,17 @@ export async function recordPullRequest(db: Db, id: string, input: { version: nu
   const address = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*(?=$|[/?#])/i.exec(input.pullRequest.trim())?.[0];
   if (!address) throw new InvalidRule(`${input.pullRequest} is not the address of a GitHub pull request, such as https://github.com/owner/name/pull/12.`);
   return db.transaction(async (tx) => {
-    const { rule } = await load(tx, id, { lock: true });
+    const { row, rule } = await load(tx, id, { lock: true });
     if (!held(rule).some((t) => t.toVersion === input.version)) {
       throw new InvalidRule(`Nobody holds a Delta of ${rule.id} up to v${input.version}. Take it with take_delta before you record its pull request.`);
     }
-    await tx.update(deltaTakes).set({ pullRequest: address }).where(heldTake(rule, input.version));
+    await tx.update(deltaTakes).set({ pullRequest: address }).where(heldTake(row, input.version));
     return (await load(tx, rule.id)).rule;
   });
 }
 
-function heldTake(rule: Rule, toVersion: number) {
-  return and(eq(deltaTakes.ruleId, parseRuleId(rule.id)), eq(deltaTakes.toVersion, toVersion), isNull(deltaTakes.releasedAt));
+function heldTake(row: number, toVersion: number) {
+  return and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, toVersion), isNull(deltaTakes.releasedAt));
 }
 
 // Anyone may release a Delta, whoever took it. The latest one goes first: an earlier one alone would leave a gap
@@ -97,7 +99,7 @@ function heldTake(rule: Rule, toVersion: number) {
 export async function releaseDelta(db: Db, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return db.transaction(async (tx) => {
-    const { rule } = await load(tx, id, { lock: true });
+    const { row, rule } = await load(tx, id, { lock: true });
     if (!held(rule).some((t) => t.toVersion === input.version)) {
       throw new InvalidRule(`Nobody holds a Delta of ${rule.id} up to v${input.version}, so there is nothing to release.`);
     }
@@ -108,7 +110,7 @@ export async function releaseDelta(db: Db, id: string, input: { version: number;
     await tx
       .update(deltaTakes)
       .set({ releasedAt: sql`now()`, releasedBy: input.by, releaseReason: reason })
-      .where(heldTake(rule, input.version));
+      .where(heldTake(row, input.version));
     return (await load(tx, rule.id)).rule;
   });
 }

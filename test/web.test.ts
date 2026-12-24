@@ -78,6 +78,7 @@ describe("web app", () => {
   it("approves a Rule created through MCP, and MCP then reads the approved version", async () => {
     const agent = await mcp();
     const created = await callTool(agent, "create_rule", {
+      product: "SHOP",
       area: "Rules",
       sentence: "Only a person approves a Rule.",
       examples: ["Given a pending Rule, when the agent lists MCP tools, then none approves."],
@@ -115,7 +116,7 @@ describe("web app", () => {
 
   it("marks only the words a pending change alters, then keeps the change in the history once approved", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Refunds take five days.", examples: ["Kept.", "Dropped."], reason: "Why." })).id as string;
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds take five days.", examples: ["Kept.", "Dropped."], reason: "Why." })).id as string;
     await approve(id);
     await callTool(agent, "change_rule", { id, changeReason: "Because.", sentence: "Refunds take two days.", examples: ["Kept.", "Added."], reason: "Something else entirely." });
     const removed = (text: string) => `<del><span class="hidden-text">Removed: </span>${text}</del>`;
@@ -143,7 +144,7 @@ describe("web app", () => {
 
   it("lists every Rule beside the open one, and opens the next Rule waiting after an approval", async () => {
     const agent = await mcp();
-    const create = async (area: string, sentence: string) => (await callTool(agent, "create_rule", { area, sentence })).id as string;
+    const create = async (area: string, sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area, sentence })).id as string;
     const second = await create("B area", "Second.");
     const first = await create("A area", "First.");
     const third = await create("B area", "Third.");
@@ -170,7 +171,7 @@ describe("web app", () => {
 
   it("finds Rules by id, text or Area, and by open question, and keeps the filter through an action", async () => {
     const agent = await mcp();
-    const create = async (area: string, sentence: string, reason: string) => (await callTool(agent, "create_rule", { area, sentence, reason })).id as string;
+    const create = async (area: string, sentence: string, reason: string) => (await callTool(agent, "create_rule", { product: "SHOP", area, sentence, reason })).id as string;
     const refunds = await create("Checkout", "Refunds are free.", "Trust.");
     const cards = await create("Checkout", "Gift cards expire.", "Accounting asked.");
     const login = await create("Access", "Login is required.", "Trust.");
@@ -194,7 +195,7 @@ describe("web app", () => {
 
   it("shows a withdrawn change in the history, compared with the approved version it would have replaced", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Kept wording." })).id as string;
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Kept wording." })).id as string;
     await approve(id);
     await callTool(agent, "change_rule", { id, changeReason: "Because.", sentence: "Unwanted wording." });
     await callTool(agent, "withdraw_pending_change", { id, reason: "Not wanted." });
@@ -206,7 +207,7 @@ describe("web app", () => {
   });
 
   it("changes nothing and says so when the Rule has no pending version", async () => {
-    const id = (await callTool(await mcp(), "create_rule", { area: "Rules", sentence: "Once." })).id as string;
+    const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Once." })).id as string;
     await approve(id);
 
     const again = await approve(id.toLowerCase());
@@ -216,7 +217,7 @@ describe("web app", () => {
 
   it("shows the changed examples in their new order, and says when the order changed", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "S.", examples: ["a <b>", "b", "Given a full refund, then it takes two days."] })).id as string;
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "S.", examples: ["a <b>", "b", "Given a full refund, then it takes two days."] })).id as string;
     await approve(id);
     const last = "Given a full refund, then it takes two days.";
     const changeTo = async (examples: string[]) => {
@@ -244,7 +245,7 @@ describe("web app", () => {
 
   it("refuses to approve a pending change replaced after the page was opened", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Seen by the PO." })).id as string;
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Seen by the PO." })).id as string;
     const page = await (await request(`/rules/${id}`)).text();
     await callTool(agent, "change_rule", { id, changeReason: "Because.", sentence: "Replaced after." });
 
@@ -271,7 +272,7 @@ describe("web app", () => {
 
   it("asks, answers and withdraws, and shows each with its login", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Kept wording." })).id as string;
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Kept wording." })).id as string;
     const path = `/rules/${id}`;
     await approve(id);
 
@@ -296,7 +297,7 @@ describe("web app", () => {
 
   it("answers a question left on a version that another one replaced", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Before." })).id as string;
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Before." })).id as string;
     const path = `/rules/${id}`;
     await act(path, id, "question", "Always?");
     await callTool(agent, "change_rule", { id, sentence: "After." });
@@ -306,7 +307,7 @@ describe("web app", () => {
 
   it("asks about the version the person chose when a change waits beside the version in effect", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Before." })).id as string;
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Before." })).id as string;
     await approve(id);
     await callTool(agent, "change_rule", { id, sentence: "After.", changeReason: "An idea" });
     const { html } = await read(`/rules/${id}`);
@@ -316,7 +317,7 @@ describe("web app", () => {
   });
 
   it("moves a draft to the icebox, back, and to the archive, with the reason and login", async () => {
-    const id = (await callTool(await mcp(), "create_rule", { area: "Rules", sentence: "Gift cards expire." })).id as string;
+    const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Gift cards expire." })).id as string;
     const path = `/rules/${id}`;
     await act(path, id, "question", "All of them?");
 
@@ -336,10 +337,10 @@ describe("web app", () => {
     expect((await read(`${path}?result=archive`)).rule).toContain("someone moved it again since then");
   });
 
-  it("archives the Rules picked in the list with one reason, or none of them (RULE-016 v2, RULE-078 v1)", async () => {
+  it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {
     const agent = await mcp();
     const ids: string[] = [];
-    for (const sentence of ["Refunds.", "Gift cards.", "Taxes."]) ids.push((await callTool(agent, "create_rule", { area: "Rules", sentence })).id as string);
+    for (const sentence of ["Refunds.", "Gift cards.", "Taxes."]) ids.push((await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string);
     const archive = (picked: string[]) =>
       request("/archive", {
         method: "POST",
@@ -372,7 +373,7 @@ describe("web app", () => {
 
   it("says nothing changed, and why, when the Rule refuses the action, and keeps the text", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Draft." })).id as string;
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Draft." })).id as string;
     const path = `/rules/${id}`;
     const blank = await act(path, id, "archive", "  ");
     expect(blank.response.status).toBe(422);
@@ -389,9 +390,9 @@ describe("web app", () => {
     expect(await stale.text()).toContain(`${id} is archived. Unarchive it first.`);
   });
 
-  it("shows who took and released a Delta, and never the status Ticketed (RULE-006 v1, RULE-008 v1, RULE-011 v1)", async () => {
+  it("shows who took and released a Delta, and never the status Ticketed (RULARK-006 v1, RULARK-008 v1, RULARK-011 v1)", async () => {
     const agent = await mcp();
-    const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Refunds." })).id as string;
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
     await approve(id);
     expect((await read("/")).rule).toContain("Nobody took v1 to build yet.");
 
@@ -410,7 +411,7 @@ describe("web app", () => {
   });
 
   it("refuses an Approve submitted from another site", async () => {
-    const id = (await callTool(await mcp(), "create_rule", { area: "Rules", sentence: "Pending." })).id as string;
+    const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Pending." })).id as string;
 
     const crossSite = await approve(id, { origin: "https://evil.example" });
     expect(crossSite.status).toBe(403);
@@ -418,7 +419,7 @@ describe("web app", () => {
   });
 
   it("answers an unknown or malformed Rule id, or an unknown page, with a not-found page", async () => {
-    for (const id of ["RULE-999", "nope"]) {
+    for (const id of ["SHOP-999", "nope"]) {
       expect((await request(`/rules/${id}`)).status).toBe(404);
       expect((await approve(id)).status).toBe(404);
     }
@@ -433,16 +434,16 @@ describe("web app", () => {
     await closed.end();
     const logs: { event: string; fields: Record<string, unknown> }[] = [];
 
-    const response = await request("/rules/RULE-001", {}, { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) });
+    const response = await request("/rules/SHOP-001", {}, { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) });
 
     expect(response.status).toBe(500);
     expect(await response.text()).toContain("Something went wrong");
     expect(logs).toEqual([
-      { event: "web.request_failed", fields: { method: "GET", path: "/rules/RULE-001", ruleId: "RULE-001", error: expect.objectContaining({ stack: expect.any(String) }) } },
+      { event: "web.request_failed", fields: { method: "GET", path: "/rules/SHOP-001", ruleId: "SHOP-001", error: expect.objectContaining({ stack: expect.any(String) }) } },
     ]);
 
-    const form = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin }, body: "id=RULE-001&id=RULE-002&text=Why" };
+    const form = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin }, body: "id=SHOP-001&id=SHOP-002&text=Why" };
     await request("/archive", form, { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) });
-    expect(logs[1]).toMatchObject({ event: "web.request_failed", fields: { path: "/archive", ruleId: "RULE-001, RULE-002" } });
+    expect(logs[1]).toMatchObject({ event: "web.request_failed", fields: { path: "/archive", ruleId: "SHOP-001, SHOP-002" } });
   });
 });

@@ -1,0 +1,230 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import pg from "pg";
+import { createApp } from "../src/app";
+import { listUntakenDeltas } from "../src/core/deltas";
+import { changeProduct, listProducts, registerProduct } from "../src/core/products";
+import { createRule, getRule, listAreas, listRules, moveRule } from "../src/core/rules";
+import { createDb, type Db } from "../src/db/client";
+import { clientConfig } from "#test-env";
+import { merged, send } from "./ci";
+import { approvePending, withTestDb } from "./db";
+import { connectMcp, failOnLog } from "./mcp-client";
+
+// A block of its own: in the Workers runtime every test file shares one top level, and so its hooks.
+describe("products", () => {
+  let db: Db;
+  let close: () => Promise<void>;
+  // A second connection, for calls at the same moment.
+  let other: pg.Client;
+
+  beforeEach(async () => {
+    ({ db, close } = await withTestDb());
+    other = new pg.Client(clientConfig());
+    await other.connect();
+  });
+  afterEach(async () => {
+    await other.end();
+    await close();
+  });
+
+  const mail = { name: "Mail", prefix: "MAIL" };
+  const newRule = (product: string, sentence: string, area = "Checkout") => createRule(db, { product, area, sentence });
+  const approved = async (product: string, sentence: string) => approvePending(db, (await newRule(product, sentence)).id);
+
+  const page = async (path: string) => (await createApp({ db, log: failOnLog }).fetch(new Request(`http://rulark.test${path}`))).text();
+  const submit = (path: string, fields: Record<string, string>) =>
+    createApp({ db, log: failOnLog }).fetch(
+      new Request(`http://rulark.test${path}`, { method: "POST", headers: { origin: "http://rulark.test", "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString(), redirect: "manual" }),
+    );
+  // The ids the list shows, in order.
+  const listed = (html: string) => [...html.matchAll(/<a class="row" href="\/rules\/([A-Z]+-\d+)/g)].map((m) => m[1]);
+  const headings = (html: string) => [...html.matchAll(/<h3>(.*?)<\/h3>/g)].map((m) => m[1]);
+
+  describe("registering", () => {
+    it("on the web makes a product that Rules can be created in (RULARK-079 v1)", async () => {
+      const response = await submit("/products", { name: " Mail ", prefix: "mail" });
+      expect([response.status, response.headers.get("location")]).toEqual([303, "/products?saved=MAIL"]);
+      expect(await page("/products?saved=MAIL")).toContain("Mail is saved, with the prefix MAIL.");
+      expect((await newRule("MAIL", "Mail goes out.")).id).toBe("MAIL-001");
+    });
+
+    it("through an agent shows on the web too (RULARK-079 v1)", async () => {
+      const agent = await connectMcp({ db, log: failOnLog });
+      expect((await agent.callTool({ name: "register_product", arguments: mail })).structuredContent).toEqual(mail);
+      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP" }, mail] });
+      expect(await page("/products")).toContain("<h2>Mail</h2>");
+    });
+
+    it("refuses a prefix another product has, in any case, or once had (RULARK-080 v1)", async () => {
+      for (const prefix of ["SHOP", "shop"]) await expect(registerProduct(db, { name: "Other", prefix })).rejects.toThrow("Bookshop has the prefix SHOP. Choose another one.");
+      await changeProduct(db, "SHOP", { prefix: "BOOK" });
+      await expect(registerProduct(db, { name: "Other", prefix: "SHOP" })).rejects.toThrow("Bookshop once had the prefix SHOP.");
+      await registerProduct(db, mail);
+      await expect(changeProduct(db, "MAIL", { prefix: "SHOP" })).rejects.toThrow("Bookshop once had the prefix SHOP.");
+      expect(await changeProduct(db, "BOOK", { prefix: "SHOP" })).toEqual({ name: "Bookshop", prefix: "SHOP" });
+    });
+
+    it("gives one product and one refusal to two people who use the same prefix at once (RULARK-080 v1)", async () => {
+      const results = await Promise.allSettled([registerProduct(db, mail), registerProduct(createDb(other), { name: "Letters", prefix: "MAIL" })]);
+      expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      expect(results.find((r) => r.status === "rejected")!.reason).toMatchObject({ field: "prefix", message: expect.stringContaining("has the prefix MAIL") });
+      expect(await listProducts(db)).toHaveLength(2);
+    });
+
+    it.each([
+      ["name", " ", "MAIL"],
+      ["prefix", "Mail", "M"],
+      ["prefix", "Mail", "MAIL2"],
+      ["prefix", "Mail", "ABCDEFGHIJK"],
+    ])("shows a refused %s next to its field, with what the person typed", async (field, name, prefix) => {
+      const response = await submit("/products", { name, prefix });
+      expect(response.status).toBe(422);
+      const html = await response.text();
+      expect(html).toMatch(new RegExp(`<input id="new-${field}"[^>]*aria-describedby="new-${field}-error`));
+      expect(html).toContain(`id="new-${field}-error"`);
+      expect(html).toContain(`name="prefix" value="${prefix}"`);
+      expect(await listProducts(db)).toHaveLength(1);
+    });
+  });
+
+  describe("changing", () => {
+    it("corrects the prefix before the first Rule (RULARK-081 v1)", async () => {
+      await registerProduct(db, { name: "Mail", prefix: "MIAL" });
+      expect((await submit("/products/MIAL", { name: "Mail", prefix: "MAIL" })).status).toBe(303);
+      expect((await newRule("MAIL", "Mail goes out.")).id).toBe("MAIL-001");
+      expect((await submit("/products/NONE", { name: "Mail", prefix: "MAIL" })).status).toBe(404);
+    });
+
+    it("refuses another prefix once the product has a Rule, even an archived one, and still renames it (RULARK-081 v1)", async () => {
+      const { id } = await newRule("SHOP", "Refunds take 5 days.");
+      await moveRule(db, id, "archive", { by: "Beto", reason: "Not wanted" });
+      const response = await submit("/products/SHOP", { name: "Bookshop", prefix: "BOOK" });
+      expect(response.status).toBe(422);
+      expect(await response.text()).toMatch(/<p class="error" role="status" tabindex="-1" autofocus[^>]*>.*Bookshop already has Rules/);
+      const agent = await connectMcp({ db, log: failOnLog });
+      expect(await agent.callTool({ name: "change_product", arguments: { product: "SHOP", prefix: "BOOK" } })).toMatchObject({ isError: true });
+      expect((await submit("/products/SHOP", { name: "Books" })).status).toBe(303);
+      expect((await getRule(db, id)).product).toEqual({ name: "Books", prefix: "SHOP" });
+    });
+  });
+
+  describe("the id of a Rule (RULARK-082 v1)", () => {
+    it("has the prefix of its product and counts from 001 in each one", async () => {
+      await registerProduct(db, mail);
+      const ids: string[] = [];
+      for (const [product, sentence] of [["SHOP", "One."], ["SHOP", "Two."], ["MAIL", "One."], ["SHOP", "Three."], ["MAIL", "Two."]]) ids.push((await newRule(product!, sentence!)).id);
+      expect(ids).toEqual(["SHOP-001", "SHOP-002", "MAIL-001", "SHOP-003", "MAIL-002"]);
+      expect((await getRule(db, "mail-1")).product).toEqual(mail);
+    });
+
+    it("is the row id for a Rule that the server from before products creates in Rulark", async () => {
+      await registerProduct(db, { name: "Rulark", prefix: "RULARK" });
+      const { rows } = await other.query("insert into rules (area) values ('Access') returning id, number");
+      expect(rows[0].number).toBe(rows[0].id);
+    });
+
+    it("differs for two Rules created at once", async () => {
+      const [a, b] = await Promise.all([newRule("SHOP", "One."), createRule(createDb(other), { product: "SHOP", area: "Mail", sentence: "Two." })]);
+      expect([a.id, b.id].sort()).toEqual(["SHOP-001", "SHOP-002"]);
+    });
+
+    it("belongs to one product in the evidence of the CI too: the same number in another product keeps its marks", async () => {
+      await registerProduct(db, mail);
+      for (const product of ["SHOP", "MAIL"]) await approved(product, "One.");
+      const marks = async (id: string) => {
+        const { merged, tested } = (await getRule(db, id)).marks;
+        return [merged?.version, tested?.version];
+      };
+      const evidence = { pullRequests: [merged(12, "Implements MAIL-001 v1, NONE-001 v1")], tests: [{ name: "goes out (MAIL-001 v1, NONE-001 v1)", passed: true }, { name: "SHOP-001 v1", passed: false }] };
+      expect(await send(db, evidence)).toEqual(["Pull request #12: NONE-001 does not exist."]);
+      expect(await marks("MAIL-001")).toEqual([1, 1]);
+      expect(await marks("SHOP-001")).toEqual([undefined, undefined]);
+    });
+  });
+
+  describe("over MCP (RULARK-084 v1)", () => {
+    const calls = [
+      ["create_rule", { area: "Checkout", sentence: "Three." }],
+      ["list_rules", {}],
+      ["list_areas", {}],
+      ["list_deltas", {}],
+    ] as const;
+
+    it("creating and listing without a product, or with an unknown one, is refused with the products to choose from", async () => {
+      await registerProduct(db, mail);
+      const agent = await connectMcp({ db, log: failOnLog });
+      for (const [name, args] of calls) {
+        const text = "The products are: Bookshop (SHOP), Mail (MAIL).";
+        expect(await agent.callTool({ name, arguments: args })).toMatchObject({ isError: true, content: [{ text: `Say which product, by its prefix. ${text}` }] });
+        expect(await agent.callTool({ name, arguments: { ...args, product: "NONE" } })).toMatchObject({ isError: true, content: [{ text: `No product has the prefix NONE. ${text}` }] });
+      }
+      expect(await listRules(db, { product: "SHOP" })).toEqual([]);
+    });
+
+    it("lists only what is in the product, and reads any Rule by its id alone", async () => {
+      await registerProduct(db, mail);
+      const shop = await approved("SHOP", "One.");
+      await approvePending(db, (await newRule("MAIL", "One.", "Sending")).id);
+      expect((await listUntakenDeltas(db, "shop")).map((d) => d.ruleId)).toEqual([shop.id]);
+      expect((await listRules(db, { product: "MAIL" })).map((r) => r.id)).toEqual(["MAIL-001"]);
+      expect(await listAreas(db, "MAIL")).toEqual(["Sending"]);
+      const agent = await connectMcp({ db, log: failOnLog });
+      expect((await agent.callTool({ name: "get_rule", arguments: { id: "MAIL-001" } })).structuredContent).toMatchObject({ id: "MAIL-001", product: mail });
+    });
+  });
+
+  it("does not return a Rule of another product for a repeated idempotency key", async () => {
+    await registerProduct(db, mail);
+    const input = { area: "Checkout", sentence: "One.", idempotencyKey: "k" };
+    await createRule(db, { ...input, product: "SHOP" });
+    await expect(createRule(db, { ...input, product: "MAIL" })).rejects.toThrow("already created SHOP-001, in another product");
+  });
+
+  describe("in the Rule list (RULARK-083 v1)", () => {
+    beforeEach(async () => {
+      await registerProduct(db, mail);
+      for (const product of ["MAIL", "SHOP"]) for (const sentence of ["One.", "Two."]) await newRule(product, sentence);
+    });
+
+    it("show together, with the Areas of the same name apart", async () => {
+      const html = await page("/");
+      expect(listed(html)).toEqual(["SHOP-001", "SHOP-002", "MAIL-001", "MAIL-002"]);
+      expect(headings(html)).toEqual(["Bookshop · Checkout", "Mail · Checkout"]);
+    });
+
+    it("show the prefix too when two products have the same name", async () => {
+      await changeProduct(db, "MAIL", { name: "Bookshop" });
+      const html = await page("/");
+      expect(headings(html)).toEqual(["Bookshop (MAIL) · Checkout", "Bookshop (SHOP) · Checkout"]);
+      expect(html).toMatch(/href="\/\?product=MAIL"[^>]*>Bookshop \(MAIL\)</);
+    });
+
+    it("can be filtered to one, by an address that keeps working", async () => {
+      expect(await page("/")).toContain('href="/?product=MAIL"');
+      const html = await page("/?product=MAIL");
+      expect(listed(html)).toEqual(["MAIL-001", "MAIL-002"]);
+      expect(headings(html)).toEqual(["Checkout"]);
+      expect(listed(await page("/?product=MAIL&q=two"))).toEqual(["MAIL-002"]);
+    });
+
+    it("stay filtered after an approval, which opens the next Rule of the same product", async () => {
+      const html = await page("/rules/MAIL-002?product=MAIL");
+      const reviewed = /name="reviewed" value="([^"]*)"/.exec(html)![1]!.replaceAll("&quot;", '"');
+      expect(html).toContain('name="product" value="MAIL"');
+      expect((await submit("/rules/MAIL-002/approve", { reviewed, product: "MAIL" })).headers.get("location")).toBe("/rules/MAIL-001?product=MAIL&result=approved&about=MAIL-002");
+    });
+
+    it("say which product has no Rule, and offer to show all", async () => {
+      await registerProduct(db, { name: "Maps", prefix: "MAPS" });
+      const text = (await page("/?product=MAPS")).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+      expect(text).toContain("No Rule in Maps. Show all Rules");
+    });
+  });
+
+  it("offers no filter with a single product", async () => {
+    await newRule("SHOP", "One.");
+    const html = await page("/");
+    expect(html).not.toContain("product=");
+    expect(headings(html)).toEqual(["Checkout"]);
+  });
+});

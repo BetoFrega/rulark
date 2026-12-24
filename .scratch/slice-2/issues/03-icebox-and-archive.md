@@ -4,7 +4,7 @@
 A never-approved Rule moves to the icebox or the archive and back, with a required reason, over MCP, in the Rule list and on the Rule page. The list has a section for each. The Rule page shows every move.
 
 ## Expected output and done criteria
-- [x] The examples of RULE-016, RULE-017, RULE-018 and RULE-019 hold.
+- [x] The examples of RULARK-016, RULARK-017, RULARK-018 and RULARK-019 hold.
 - [x] `list_rules` returns active Rules unless the agent asks for the icebox or the archived ones.
 - [x] Sending the same move twice, as a double click or a retry does, records it once.
 

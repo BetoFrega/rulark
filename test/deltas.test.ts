@@ -19,25 +19,25 @@ afterEach(async () => {
 const by = "BetoFrega";
 
 async function approvedRule(sentence: string): Promise<string> {
-  return (await approvePending(db, (await createRule(db, { area: "Checkout", sentence })).id)).id;
+  return (await approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence })).id)).id;
 }
 async function approveChange(id: string, sentence: string, changeReason: string): Promise<void> {
   await changeRule(db, id, { sentence, changeReason });
   await approvePending(db, id);
 }
 async function ranges() {
-  return (await listUntakenDeltas(db)).map((d) => [d.ruleId, d.fromVersion, d.toVersion]);
+  return (await listUntakenDeltas(db, "SHOP")).map((d) => [d.ruleId, d.fromVersion, d.toVersion]);
 }
 
-describe("the Deltas nobody took (RULE-005 v1, RULE-009 v1)", () => {
+describe("the Deltas nobody took (RULARK-005 v1, RULARK-009 v1)", () => {
   it("include a new Rule once it is approved, from nothing to its latest version", async () => {
-    const draft = await createRule(db, { area: "Checkout", sentence: "Refunds v1." });
+    const draft = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunds v1." });
     expect(await ranges()).toEqual([]);
     await approvePending(db, draft.id);
     expect(await ranges()).toEqual([[draft.id, null, 1]]);
 
     await approveChange(draft.id, "Refunds v2.", "Faster");
-    expect(await listUntakenDeltas(db)).toEqual([
+    expect(await listUntakenDeltas(db, "SHOP")).toEqual([
       expect.objectContaining({ ruleId: draft.id, fromVersion: null, toVersion: 2, changes: null, target: expect.objectContaining({ sentence: "Refunds v2." }), changeReasons: [{ version: 2, reason: "Faster" }] }),
     ]);
   });
@@ -52,7 +52,7 @@ describe("the Deltas nobody took (RULE-005 v1, RULE-009 v1)", () => {
     await approveChange(refunds, "Refunds v2.", "Faster");
     await approveChange(refunds, "Refunds v3.", "Cheaper");
     await changeRule(db, refunds, { sentence: "Refunds v4.", changeReason: "Not decided" });
-    const [delta, ...others] = await listUntakenDeltas(db);
+    const [delta, ...others] = await listUntakenDeltas(db, "SHOP");
     expect(others).toEqual([]);
     expect(delta).toMatchObject({
       ruleId: refunds,
@@ -68,12 +68,12 @@ describe("the Deltas nobody took (RULE-005 v1, RULE-009 v1)", () => {
 });
 
 describe("taking a Delta", () => {
-  it("records who took it and keeps the Rule's status (RULE-006 v1, RULE-007 v1)", async () => {
+  it("records who took it and keeps the Rule's status (RULARK-006 v1, RULARK-007 v1)", async () => {
     const id = await approvedRule("Refunds v1.");
     expect(await takeDelta(db, id, { version: 1, by })).toMatchObject({ status: "approved", takes: [{ fromVersion: null, toVersion: 1, takenBy: by, releasedAt: null }] });
   });
 
-  it("is refused when someone holds it, naming who, also for a version the held Delta covers (RULE-010 v1)", async () => {
+  it("is refused when someone holds it, naming who, also for a version the held Delta covers (RULARK-010 v1)", async () => {
     const id = await approvedRule("Refunds v1.");
     await approveChange(id, "Refunds v2.", "Faster");
     await takeDelta(db, id, { version: 2, by });
@@ -87,7 +87,7 @@ describe("taking a Delta", () => {
     const id = await approvedRule("Refunds v1.");
     await approveChange(id, "Refunds v2.", "Faster");
     await expect(takeDelta(db, id, { version: 1, by })).rejects.toThrow(`goes up to v2, not v1`);
-    const draft = await createRule(db, { area: "Checkout", sentence: "Draft." });
+    const draft = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Draft." });
     await expect(takeDelta(db, draft.id, { version: 1, by })).rejects.toThrow(`${draft.id} has no approved v1`);
   });
 
@@ -107,7 +107,7 @@ describe("taking a Delta", () => {
   });
 });
 
-describe("releasing a Delta (RULE-011 v1)", () => {
+describe("releasing a Delta (RULARK-011 v1)", () => {
   it("puts it back among the Deltas nobody took, whoever took it, and keeps who released it and why", async () => {
     const id = await approvedRule("Refunds v1.");
     await takeDelta(db, id, { version: 1, by: "someone" });

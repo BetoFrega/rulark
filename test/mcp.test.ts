@@ -34,15 +34,18 @@ describe("MCP", () => {
       "answer_question",
       "archive_rule",
       "archive_rules",
+      "change_product",
       "change_rule",
       "create_rule",
       "get_rule",
       "list_areas",
       "list_deltas",
+      "list_products",
       "list_rules",
       "put_in_icebox",
       "question_version",
       "record_pull_request",
+      "register_product",
       "release_delta",
       "take_delta",
       "take_out_of_icebox",
@@ -61,14 +64,15 @@ describe("MCP", () => {
       await client.callTool({
         name: "create_rule",
         arguments: {
+          product: "SHOP",
           area: "Rules",
           sentence: "An approved rule version never changes.",
-          examples: ["Given RULE-001 approved at v1, when someone edits it, then v1 stays the same."],
+          examples: ["Given SHOP-001 approved at v1, when someone edits it, then v1 stays the same."],
           reason: "Readers must be able to trust what was approved.",
         },
       }),
     );
-    expect(created).toMatchObject({ id: expect.stringMatching(/^RULE-\d{3,}$/), status: "pending" });
+    expect(created).toMatchObject({ id: expect.stringMatching(/^SHOP-\d{3,}$/), status: "pending" });
     expect(created.url).toBe(`http://rulark.test/rules/${created.id}`);
 
     const read = data(await client.callTool({ name: "get_rule", arguments: { id: created.id } }));
@@ -81,15 +85,15 @@ describe("MCP", () => {
       pending: { number: 1, sentence: "An approved rule version never changes." },
     });
 
-    expect(data(await client.callTool({ name: "list_areas", arguments: {} }))).toEqual({ areas: ["Rules"] });
-    expect(data(await client.callTool({ name: "list_rules", arguments: { area: "Rules" } }))).toEqual({
+    expect(data(await client.callTool({ name: "list_areas", arguments: { product: "SHOP" } }))).toEqual({ areas: ["Rules"] });
+    expect(data(await client.callTool({ name: "list_rules", arguments: { product: "SHOP", area: "Rules" } }))).toEqual({
       rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
     });
   });
 
   it("changes an approved rule; readers keep the approved version and are told a pending one exists", async () => {
     const client = await connect();
-    const { id } = data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Old." } })) as { id: string };
+    const { id } = data(await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: "Old." } })) as { id: string };
     await approvePending(db, id, "Beto");
 
     const changed = data(await client.callTool({ name: "change_rule", arguments: { id, changeReason: "Because.", sentence: "New." } }));
@@ -99,14 +103,14 @@ describe("MCP", () => {
     expect(read).toMatchObject({ approved: { sentence: "Old." }, pending: { sentence: "New." } });
     expect(read.note).toBe(`v1 is approved and in effect. v2 is pending until a person approves it in the Rulark web app.`);
 
-    const unknown = await client.callTool({ name: "change_rule", arguments: { id: "RULE-999", sentence: "X." } });
+    const unknown = await client.callTool({ name: "change_rule", arguments: { id: "SHOP-999", sentence: "X." } });
     expect(unknown.isError).toBe(true);
-    expect(JSON.stringify(unknown.content)).toMatch(/RULE-999 does not exist/);
+    expect(JSON.stringify(unknown.content)).toMatch(/SHOP-999 does not exist/);
   });
 
   it("clears the reason with null and withdraws a pending change", async () => {
     const client = await connect();
-    const { id } = data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Old.", reason: "Why." } })) as { id: string };
+    const { id } = data(await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: "Old.", reason: "Why." } })) as { id: string };
     await approvePending(db, id, "Beto");
 
     const cleared = data(await client.callTool({ name: "change_rule", arguments: { id, changeReason: "Because.", reason: null } }));
@@ -115,6 +119,7 @@ describe("MCP", () => {
     const withdrawn = data(await client.callTool({ name: "withdraw_pending_change", arguments: { id, reason: "Not wanted." } }));
     expect(withdrawn).toEqual({
       id,
+      product: { name: "Bookshop", prefix: "SHOP" },
       area: "Rules",
       url: `http://rulark.test/rules/${id}`,
       status: "approved",
@@ -134,28 +139,28 @@ describe("MCP", () => {
   it("questions, answers, sets aside and brings back a Rule", async () => {
     const client = await connect();
     const call = async (name: string, args: Record<string, unknown>) => data(await client.callTool({ name, arguments: args }));
-    const { id } = (await call("create_rule", { area: "Rules", sentence: "Gift cards expire." })) as { id: string };
+    const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Gift cards expire." })) as { id: string };
 
     const asked = (await call("question_version", { id, version: 1, reason: "After how long?" })) as { pending: { questions: { id: number }[] } };
     const answered = await call("answer_question", { id, question: asked.pending.questions[0]!.id, answer: "One year" });
     expect(answered).toMatchObject({ pending: { questions: [{ reason: "After how long?", askedBy: "local user", answer: "One year", answeredBy: "local user" }] } });
 
     expect(await call("put_in_icebox", { id, reason: "Later" })).toMatchObject({ place: "icebox", note: "This Rule is in the icebox and was never approved. Do not build it." });
-    expect(await call("list_rules", {})).toEqual({ rules: [] });
-    expect(await call("list_rules", { place: "icebox" })).toMatchObject({ rules: [{ id, lastMove: { reason: "Later", movedBy: "local user" } }] });
+    expect(await call("list_rules", { product: "SHOP" })).toEqual({ rules: [] });
+    expect(await call("list_rules", { product: "SHOP", place: "icebox" })).toMatchObject({ rules: [{ id, lastMove: { reason: "Later", movedBy: "local user" } }] });
     expect(await call("take_out_of_icebox", { id, reason: "Now" })).toMatchObject({ place: "active" });
     expect(await call("archive_rule", { id, reason: "Never" })).toMatchObject({ place: "archived" });
     expect(await call("unarchive_rule", { id, reason: "Again" })).toMatchObject({ place: "active", moves: [{}, {}, {}, { reason: "Again" }] });
   });
 
-  it("archives several Rules in one call, or none of them (RULE-078 v1)", async () => {
+  it("archives several Rules in one call, or none of them (RULARK-078 v1)", async () => {
     const client = await connect();
     const ids: string[] = [];
-    for (const sentence of ["Refunds.", "Gift cards."]) ids.push((data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence } })) as { id: string }).id);
+    for (const sentence of ["Refunds.", "Gift cards."]) ids.push((data(await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence } })) as { id: string }).id);
     await approvePending(db, ids[0]!);
 
-    const refused = await client.callTool({ name: "archive_rules", arguments: { ids: [...ids, "RULE-99999"], reason: "We gave up" } });
-    expect(refused).toMatchObject({ isError: true, content: [{ text: "RULE-99999 does not exist." }] });
+    const refused = await client.callTool({ name: "archive_rules", arguments: { ids: [...ids, "SHOP-99999"], reason: "We gave up" } });
+    expect(refused).toMatchObject({ isError: true, content: [{ text: "SHOP-99999 does not exist." }] });
     expect(data(await client.callTool({ name: "archive_rules", arguments: { ids, reason: "We gave up" } }))).toEqual({
       archived: ids.map((id) => ({ id, url: `http://rulark.test/rules/${id}` })),
     });
@@ -165,19 +170,19 @@ describe("MCP", () => {
   it("lists, takes and releases a Delta", async () => {
     const client = await connect();
     const call = async (name: string, args: Record<string, unknown>) => data(await client.callTool({ name, arguments: args }));
-    const { id } = (await call("create_rule", { area: "Rules", sentence: "Refunds." })) as { id: string };
+    const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })) as { id: string };
     await approvePending(db, id);
     const untaken = { deltas: [expect.objectContaining({ ruleId: id, url: `http://rulark.test/rules/${id}`, fromVersion: null, toVersion: 1 })] };
-    expect(await call("list_deltas", {})).toEqual(untaken);
+    expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
     expect(await call("take_delta", { id, version: 1 })).toMatchObject({ status: "approved", takes: [{ takenBy: "local user" }] });
-    expect(await call("list_deltas", {})).toEqual({ deltas: [] });
+    expect(await call("list_deltas", { product: "SHOP" })).toEqual({ deltas: [] });
     await call("release_delta", { id, version: 1, reason: "Later" });
-    expect(await call("list_deltas", {})).toEqual(untaken);
+    expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
   });
 
   it("asks for the reason when a call leaves it out", async () => {
     const client = await connect();
-    const { id } = data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Refunds." } })) as { id: string };
+    const { id } = data(await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: "Refunds." } })) as { id: string };
     const calls: [string, object][] = [
       ["withdraw_pending_change", {}],
       ["question_version", { version: 1 }],
@@ -193,24 +198,24 @@ describe("MCP", () => {
 
   it("returns the same Rule when create_rule is retried with the same idempotency key", async () => {
     const client = await connect();
-    const args = { area: "Rules", sentence: "Retries create one Rule.", idempotencyKey: "retry-1" };
+    const args = { product: "SHOP", area: "Rules", sentence: "Retries create one Rule.", idempotencyKey: "retry-1" };
     const first = data(await client.callTool({ name: "create_rule", arguments: args }));
     expect(data(await client.callTool({ name: "create_rule", arguments: args }))).toEqual(first);
 
-    const duplicate = await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Retries create one Rule." } });
+    const duplicate = await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: "Retries create one Rule." } });
     expect(duplicate.isError).toBe(true);
     expect(JSON.stringify(duplicate.content)).toContain(`${first.id} in Area Rules already has this sentence`);
   });
 
   it("returns clear errors for blank input and unknown ids", async () => {
     const client = await connect();
-    const blank = await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: " " } });
+    const blank = await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: " " } });
     expect(blank.isError).toBe(true);
     expect(JSON.stringify(blank.content)).toMatch(/sentence must not be blank/);
 
-    const unknown = await client.callTool({ name: "get_rule", arguments: { id: "RULE-999999" } });
+    const unknown = await client.callTool({ name: "get_rule", arguments: { id: "SHOP-999999" } });
     expect(unknown.isError).toBe(true);
-    expect(JSON.stringify(unknown.content)).toMatch(/RULE-999999 does not exist/);
+    expect(JSON.stringify(unknown.content)).toMatch(/SHOP-999999 does not exist/);
   });
 
   it("reports an unexpected fault to the caller as an error and logs it once (OBSERVABILITY.md §6)", async () => {
@@ -220,7 +225,7 @@ describe("MCP", () => {
     const logs: { event: string; fields: Record<string, unknown> }[] = [];
     const client = await connect({ app: { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) } });
 
-    const result = await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence: "Private wording." } });
+    const result = await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: "Private wording." } });
 
     expect(result.isError).toBe(true);
     expect(JSON.stringify(result.content)).toMatch(/create_rule failed because of a server error/);

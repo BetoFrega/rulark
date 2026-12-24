@@ -19,13 +19,13 @@ afterEach(async () => {
 const by = "BetoFrega";
 
 async function approvedRule(): Promise<Rule> {
-  return approvePending(db, (await createRule(db, { area: "Checkout", sentence: "Refunds take 5 days.", reason: "Banks need it." })).id);
+  return approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days.", reason: "Banks need it." })).id);
 }
 async function ruleWithPendingChange(): Promise<Rule> {
   return changeRule(db, (await approvedRule()).id, { sentence: "Refunds take 2 days.", changeReason: "Customers asked for faster refunds" });
 }
 
-describe("the reason for a change (RULE-012 v1)", () => {
+describe("the reason for a change (RULARK-012 v1)", () => {
   it("is required on an approved Rule, and nothing is created without it", async () => {
     const rule = await approvedRule();
     for (const changeReason of [undefined, " "]) {
@@ -41,7 +41,7 @@ describe("the reason for a change (RULE-012 v1)", () => {
   });
 });
 
-describe("withdrawing (RULE-002 v1)", () => {
+describe("withdrawing (RULARK-002 v1)", () => {
   it("needs a reason and keeps it in the history with the login", async () => {
     const { id } = await ruleWithPendingChange();
     await expect(withdrawPending(db, id, { by, reason: " " })).rejects.toThrow("reason must not be blank");
@@ -56,14 +56,14 @@ describe("withdrawing (RULE-002 v1)", () => {
 });
 
 describe("questions on a version", () => {
-  it("keep the version's status, and a questioned pending version can be approved (RULE-013 v1)", async () => {
+  it("keep the version's status, and a questioned pending version can be approved (RULARK-013 v1)", async () => {
     const { id } = await ruleWithPendingChange();
     const asked = await askQuestion(db, id, { version: 2, by, reason: "Does this cover partial refunds?" });
     expect(asked).toMatchObject({ status: "pending", pending: { number: 2, questions: [{ reason: "Does this cover partial refunds?", askedBy: by, answer: null }] } });
     expect((await approvePending(db, id)).approved).toMatchObject({ number: 2, questions: [{ askedBy: by }] });
   });
 
-  it("add up on the approved version, once each (RULE-013 v1)", async () => {
+  it("add up on the approved version, once each (RULARK-013 v1)", async () => {
     const { id } = await approvedRule();
     await askQuestion(db, id, { version: 1, by, reason: "First?" });
     await askQuestion(db, id, { version: 1, by, reason: "What about gift cards?" });
@@ -78,7 +78,7 @@ describe("questions on a version", () => {
     await expect(askQuestion(db, id, { version: 3, by, reason: "Why?" })).rejects.toThrow(`v3 of ${id} is neither pending nor in effect. ${id} has approved v1 and pending v2.`);
   });
 
-  it("are answered once, with the answer and the login (RULE-015 v1)", async () => {
+  it("are answered once, with the answer and the login (RULARK-015 v1)", async () => {
     const { id } = await approvedRule();
     const question = (await askQuestion(db, id, { version: 1, by: "someone", reason: "What about gift cards?" })).approved!.questions[0]!.id;
     await expect(answerQuestion(db, id, { question, by, answer: " " })).rejects.toThrow("answer must not be blank");
@@ -87,11 +87,11 @@ describe("questions on a version", () => {
     expect(answered.approved!.questions).toEqual([expect.objectContaining({ askedBy: "someone", answer: "Gift cards are not refunded", answeredBy: by, answeredAt: expect.any(Date) })]);
     await expect(answerQuestion(db, id, { question, by, answer: "Other" })).rejects.toThrow(`${by} already answered this question`);
 
-    const other = await createRule(db, { area: "Checkout", sentence: "Other." });
+    const other = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Other." });
     await expect(answerQuestion(db, other.id, { question, by, answer: "Other" })).rejects.toThrow(`${other.id} has no question ${question}`);
   });
 
-  it("stay on their version when a new one is approved (RULE-015 v1)", async () => {
+  it("stay on their version when a new one is approved (RULARK-015 v1)", async () => {
     const { id } = await approvedRule();
     await askQuestion(db, id, { version: 1, by, reason: "What about gift cards?" });
     await changeRule(db, id, { sentence: "New.", changeReason: "Because." });
@@ -103,7 +103,7 @@ describe("questions on a version", () => {
     expect(history[1]!.version).toMatchObject({ number: 1, questions: [{ reason: "What about gift cards?" }] });
   });
 
-  it("keep the pending version in the history when the Rule changes (RULE-014 v1)", async () => {
+  it("keep the pending version in the history when the Rule changes (RULARK-014 v1)", async () => {
     const { id } = await ruleWithPendingChange();
     await askQuestion(db, id, { version: 2, by, reason: "Does this cover partial refunds?" });
     await expect(changeRule(db, id, { changeReason: "Same text." })).rejects.toThrow("To keep its wording, answer its question instead");
@@ -117,7 +117,7 @@ describe("questions on a version", () => {
     ]);
     expect(history[0]!.version.questions).toHaveLength(1);
     // A replaced sentence no longer counts as the Rule's own, and the database keeps the version as it was.
-    await createRule(db, { area: "Checkout", sentence: "Refunds take 2 days." });
+    await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunds take 2 days." });
     await expect(db.execute(sql`update rule_versions set sentence = 'Changed.' where replaced_at is not null`)).rejects.toMatchObject({
       cause: expect.objectContaining({ message: expect.stringMatching(/cannot be changed/) }),
     });
@@ -134,24 +134,24 @@ it("repeating an action with the same text, as a double click does, changes noth
   const answered = await answerQuestion(db, id, { question, by, answer: "Because" });
   expect(await answerQuestion(db, id, { question, by, answer: "Because" })).toEqual(answered);
 
-  const draft = await createRule(db, { area: "Checkout", sentence: "Draft." });
+  const draft = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Draft." });
   const archived = await moveRule(db, draft.id, "archive", { by, reason: "No" });
   expect(await moveRule(db, draft.id, "archive", { by, reason: "No" })).toEqual(archived);
 });
 
-describe("the icebox and the archive (RULE-016 v2, RULE-017 v2, RULE-018 v1, RULE-019 v1)", () => {
+describe("the icebox and the archive (RULARK-016 v2, RULARK-017 v2, RULARK-018 v1, RULARK-019 v1)", () => {
   it.each([
     { away: "archive", back: "unarchive", place: "archived" },
     { away: "put_in_icebox", back: "take_out_of_icebox", place: "icebox" },
   ] as const)("$away takes a draft off the active Rules and $back brings the same version and questions back", async ({ away, back, place }) => {
-    const { id } = await createRule(db, { area: "Checkout", sentence: "Gift cards expire." });
+    const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." });
     const before = await askQuestion(db, id, { version: 1, by, reason: "After how long?" });
     await expect(moveRule(db, id, away, { by, reason: " " })).rejects.toThrow("reason must not be blank");
 
     await moveRule(db, id, away, { by, reason: "Not now" });
-    expect(await listRules(db)).toEqual([]);
-    expect(await listRules(db, { place })).toEqual([expect.objectContaining({ id, place, lastMove: expect.objectContaining({ reason: "Not now", movedBy: by }) })]);
-    expect(await listUntakenDeltas(db)).toEqual([]);
+    expect(await listRules(db, { product: "SHOP" })).toEqual([]);
+    expect(await listRules(db, { product: "SHOP", place })).toEqual([expect.objectContaining({ id, place, lastMove: expect.objectContaining({ reason: "Not now", movedBy: by }) })]);
+    expect(await listUntakenDeltas(db, "SHOP")).toEqual([]);
 
     const returned = await moveRule(db, id, back, { by, reason: "Needed again" });
     expect(returned).toMatchObject({ place: "active", status: "pending", pending: before.pending });
@@ -165,7 +165,7 @@ describe("the icebox and the archive (RULE-016 v2, RULE-017 v2, RULE-018 v1, RUL
     { away: "archive", message: "is archived. Unarchive it first." },
     { away: "put_in_icebox", message: "is in the icebox. Take it out of the icebox first." },
   ] as const)("after $away, changes, questions, answers and approvals are refused", async ({ away, message }) => {
-    const { id } = await createRule(db, { area: "Checkout", sentence: "Gift cards expire." });
+    const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." });
     const question = (await askQuestion(db, id, { version: 1, by, reason: "When?" })).pending!.questions[0]!.id;
     await moveRule(db, id, away, { by, reason: "Not now" });
     await expect(changeRule(db, id, { sentence: "New." })).rejects.toThrow(message);
@@ -175,7 +175,7 @@ describe("the icebox and the archive (RULE-016 v2, RULE-017 v2, RULE-018 v1, RUL
   });
 
   it("moves a Rule from the icebox to the archive, but not the other way", async () => {
-    const { id } = await createRule(db, { area: "Checkout", sentence: "Gift cards expire." });
+    const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." });
     await moveRule(db, id, "put_in_icebox", { by, reason: "Not now" });
     expect(await moveRule(db, id, "archive", { by, reason: "Not wanted" })).toMatchObject({ place: "archived" });
     await expect(moveRule(db, id, "put_in_icebox", { by, reason: "Maybe" })).rejects.toThrow(`${id} is archived, not among the active Rules`);
@@ -190,18 +190,18 @@ describe("the icebox and the archive (RULE-016 v2, RULE-017 v2, RULE-018 v1, RUL
   it("archives an approved Rule nobody built, without a Delta to take, and brings it back as it was", async () => {
     const before = await ruleWithPendingChange();
     const { id } = before;
-    const deltas = await listUntakenDeltas(db);
+    const deltas = await listUntakenDeltas(db, "SHOP");
     expect(deltas).toMatchObject([{ ruleId: id, toVersion: 1 }]);
 
     await moveRule(db, id, "archive", { by, reason: "We gave up" });
-    expect(await listRules(db)).toEqual([]);
-    expect(await listRules(db, { place: "archived" })).toMatchObject([{ id, lastMove: { reason: "We gave up", movedBy: by } }]);
-    expect(await listUntakenDeltas(db)).toEqual([]);
+    expect(await listRules(db, { product: "SHOP" })).toEqual([]);
+    expect(await listRules(db, { product: "SHOP", place: "archived" })).toMatchObject([{ id, lastMove: { reason: "We gave up", movedBy: by } }]);
+    expect(await listUntakenDeltas(db, "SHOP")).toEqual([]);
     await expect(takeDelta(db, id, { version: 1, by })).rejects.toThrow(`${id} is archived. Unarchive it first.`);
 
     const back = await moveRule(db, id, "unarchive", { by, reason: "We want it" });
     expect(back).toMatchObject({ place: "active", approved: before.approved, pending: before.pending });
-    expect(await listUntakenDeltas(db)).toEqual(deltas);
+    expect(await listUntakenDeltas(db, "SHOP")).toEqual(deltas);
   });
 
   it("refuses to archive a Rule someone is building, until they release its Delta", async () => {
@@ -223,36 +223,36 @@ describe("the icebox and the archive (RULE-016 v2, RULE-017 v2, RULE-018 v1, RUL
   });
 
   it("refuses a new Rule with the sentence of one set aside, and says how to bring that one back", async () => {
-    const { id } = await createRule(db, { area: "Checkout", sentence: "Gift cards expire." });
+    const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." });
     await moveRule(db, id, "archive", { by, reason: "Not wanted" });
-    await expect(createRule(db, { area: "Checkout", sentence: "Gift cards expire." })).rejects.toThrow(`${id} in Area Checkout already has this sentence. It is archived: unarchive it`);
+    await expect(createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." })).rejects.toThrow(`${id} in Area Checkout already has this sentence. It is archived: unarchive it`);
   });
 });
 
-describe("archiving several Rules at once (RULE-078 v1)", () => {
+describe("archiving several Rules at once (RULARK-078 v1)", () => {
   it("archives them all with one reason, and repeating it changes nothing", async () => {
     const approved = await approvedRule();
-    const draft = await createRule(db, { area: "Checkout", sentence: "Gift cards expire." });
-    await createRule(db, { area: "Checkout", sentence: "Totals include tax." });
+    const draft = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." });
+    await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Totals include tax." });
     const input = { by, reason: "We gave up" };
     expect(await archiveRules(db, [draft.id, approved.id, draft.id], input)).toEqual([approved.id, draft.id]);
     await archiveRules(db, [draft.id, approved.id], input);
     for (const { id } of [approved, draft]) expect((await getRule(db, id)).moves).toMatchObject([{ to: "archived", reason: "We gave up", movedBy: by }]);
-    expect(await listRules(db)).toMatchObject([{ sentence: "Totals include tax." }]);
+    expect(await listRules(db, { product: "SHOP" })).toMatchObject([{ sentence: "Totals include tax." }]);
   });
 
   it("archives none when any cannot be, and names each one with the reason", async () => {
     const taken = await approvedRule();
     await takeDelta(db, taken.id, { version: 1, by: "ana" });
-    const draft = await createRule(db, { area: "Checkout", sentence: "Gift cards expire." });
-    const gone = await createRule(db, { area: "Checkout", sentence: "Totals include tax." });
+    const draft = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." });
+    const gone = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Totals include tax." });
     await moveRule(db, gone.id, "archive", { by, reason: "Duplicate" });
 
-    const refused = archiveRules(db, [taken.id, draft.id, gone.id, "RULE-99999", "R1"], { by, reason: "We gave up" });
-    await expect(refused).rejects.toThrow(/^R1 is not a Rule id\. .* RULE-99999 does not exist\. ana took the Delta of (RULE-\d+) up to v1\. .* (?!\1)RULE-\d+ is archived, not among the active Rules or in the icebox\.$/);
+    const refused = archiveRules(db, [taken.id, draft.id, gone.id, "SHOP-99999", "R1"], { by, reason: "We gave up" });
+    await expect(refused).rejects.toThrow(/^R1 is not a Rule id\. .* SHOP-99999 does not exist\. ana took the Delta of (SHOP-\d+) up to v1\. .* (?!\1)SHOP-\d+ is archived, not among the active Rules or in the icebox\.$/);
     await expect(archiveRules(db, [taken.id, draft.id], { by, reason: " " })).rejects.toThrow(/^reason must not be blank\. ana took the Delta of /);
     await expect(archiveRules(db, [draft.id], { by, reason: " " })).rejects.toThrow(/^reason must not be blank\.$/);
-    expect(await listRules(db)).toMatchObject([{ id: taken.id }, { id: draft.id }]);
+    expect(await listRules(db, { product: "SHOP" })).toMatchObject([{ id: taken.id }, { id: draft.id }]);
     await expect(archiveRules(db, [], { by, reason: "We gave up" })).rejects.toThrow("Name at least one Rule to archive.");
   });
 });

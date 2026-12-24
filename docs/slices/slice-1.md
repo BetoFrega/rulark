@@ -6,7 +6,7 @@ Status: accepted (Beto Frega, 2026-12-09) · Decisions: made with Beto on 2026-1
 The PO uses a local Rulark to store the rules of Rulark itself. The PO's agent creates and changes Rules through MCP; the PO reviews the diff and approves in the web app; coding agents read the approved version through MCP while they build the next slices.
 
 ## Scope
-- A Rule has a stable id (RULE-001…, never reused), an Area and a version history. Each version has a sentence (required), examples in Given / When / Then form and a reason (both optional).
+- A Rule has a stable id (RULARK-001…, never reused), an Area and a version history. Each version has a sentence (required), examples in Given / When / Then form and a reason (both optional).
 - An approved version never changes. Changing an approved Rule creates a pending version.
 - Approving a version records the Delta from the previous approved version.
 - MCP (read and write): create a Rule, change a Rule, list Areas and Rules, read a Rule (approved and pending). No approval tool.

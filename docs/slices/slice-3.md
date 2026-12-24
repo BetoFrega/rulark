@@ -1,6 +1,6 @@
 # Slice 3: Each Rule shows whether it is merged, deployed and tested
 
-Status: accepted (2026-12-23) · Decided by: Beto Frega, who approved RULE-020 to RULE-027 · Architecture: [ADR 0004](../adr/0004-status-evidence-from-ci.md)
+Status: accepted (2026-12-23) · Decided by: Beto Frega, who approved RULARK-020 to RULARK-027 · Architecture: [ADR 0004](../adr/0004-status-evidence-from-ci.md)
 
 ## Usable result
 The PO opens the Rule list and sees, for each of Rulark's own Rules, whether it is in the code, in production and tested, each with a link to the proof. After approving a change, the PO sees which version the product still runs.
@@ -10,16 +10,16 @@ The approved Rules are the contract; read them in Rulark. This table says which 
 
 | Ticket | Rules |
 | --- | --- |
-| [01](../../.scratch/slice-3/issues/01-merged-from-pull-requests.md): Merged, from pull requests | [020](https://rulark.frega.workers.dev/rules/RULE-020), [024](https://rulark.frega.workers.dev/rules/RULE-024), [025](https://rulark.frega.workers.dev/rules/RULE-025), [027](https://rulark.frega.workers.dev/rules/RULE-027) |
-| [02](../../.scratch/slice-3/issues/02-deployed-from-github-deployments.md): Deployed, from GitHub deployments | [022](https://rulark.frega.workers.dev/rules/RULE-022) |
-| [03](../../.scratch/slice-3/issues/03-tested-from-ci.md): Tested, from the CI on `main` | [023](https://rulark.frega.workers.dev/rules/RULE-023) |
-| [04](../../.scratch/slice-3/issues/04-outdated-marks.md): Outdated marks | [026](https://rulark.frega.workers.dev/rules/RULE-026) |
-| [05](../../.scratch/slice-3/issues/05-agents-record-the-pull-request.md): agents record the pull request over MCP | [021](https://rulark.frega.workers.dev/rules/RULE-021) |
+| [01](../../.scratch/slice-3/issues/01-merged-from-pull-requests.md): Merged, from pull requests | [020](https://rulark.frega.workers.dev/rules/RULARK-020), [024](https://rulark.frega.workers.dev/rules/RULARK-024), [025](https://rulark.frega.workers.dev/rules/RULARK-025), [027](https://rulark.frega.workers.dev/rules/RULARK-027) |
+| [02](../../.scratch/slice-3/issues/02-deployed-from-github-deployments.md): Deployed, from GitHub deployments | [022](https://rulark.frega.workers.dev/rules/RULARK-022) |
+| [03](../../.scratch/slice-3/issues/03-tested-from-ci.md): Tested, from the CI on `main` | [023](https://rulark.frega.workers.dev/rules/RULARK-023) |
+| [04](../../.scratch/slice-3/issues/04-outdated-marks.md): Outdated marks | [026](https://rulark.frega.workers.dev/rules/RULARK-026) |
+| [05](../../.scratch/slice-3/issues/05-agents-record-the-pull-request.md): agents record the pull request over MCP | [021](https://rulark.frega.workers.dev/rules/RULARK-021) |
 
-02, 03, 04 and 05 each need only 01, so they can be built in any order after it. 02 and 03 extend RULE-024 and RULE-025 to their own mark.
+02, 03, 04 and 05 each need only 01, so they can be built in any order after it. 02 and 03 extend RULARK-024 and RULARK-025 to their own mark.
 
 ## Out of this slice
-Any tracker, and with it Ticketed (RULE-008); a GitHub App; separating Rules by product, which is the next slice (Beto Frega, 2026-12-23); a public GitHub Action; counting which examples of a Rule are tested; blocking a merge when a Rule has no test; noticing a rollback made outside GitHub.
+Any tracker, and with it Ticketed (RULARK-008); a GitHub App; separating Rules by product, which is the next slice (Beto Frega, 2026-12-23); a public GitHub Action; counting which examples of a Rule are tested; blocking a merge when a Rule has no test; noticing a rollback made outside GitHub.
 
 ## Assumptions
 The Rules do not cover these cases. Each is easy to change.

@@ -1,10 +1,11 @@
 import type { Child } from "hono/jsx";
 import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
+import { type Product, productLabel } from "../core/products";
 import { type Delta, delta, type HistoryEntry, moveRefusal, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
-import { FilterLink, HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer } from "./layout";
+import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, openQuestions, rulePath, withQuery } from "./rule-index";
+import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, ofProduct, openQuestions, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -38,12 +39,14 @@ export interface Selection {
 // Everything a Rule page shows besides the Rule itself.
 interface Context {
   filter: Filter;
+  products: Product[];
   refused?: RefusedForm;
 }
 
 export function RulesPage(props: {
-  // Every Rule, by Area and then by id.
+  // Every Rule, by product, then by Area and then by id.
   rules: Rule[];
+  products: Product[];
   open: (RuleRecord & { history: HistoryEntry[] }) | undefined;
   // The person asked for the open Rule, instead of getting the first one of the list.
   reading: boolean;
@@ -53,12 +56,12 @@ export function RulesPage(props: {
   selection?: Selection;
   mcpUrl: string;
 }) {
-  const { rules, open, reading, filter, viewer, notice, selection, mcpUrl } = props;
-  const context = { filter, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
+  const { rules, products, open, reading, filter, viewer, notice, selection, mcpUrl } = props;
+  const context = { filter, products, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
-      <RuleIndex rules={rules} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} />
+      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} />
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
@@ -69,7 +72,7 @@ export function RulesPage(props: {
               </a>
             )}
             {notice && <NoticeView notice={notice} context={context} open={open} />}
-            {open ? <RuleView {...open} context={context} /> : rules.length === 0 ? <FirstSteps mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
+            {open ? <RuleView {...open} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
           </div>
         </section>
         {open && (
@@ -82,10 +85,20 @@ export function RulesPage(props: {
   );
 }
 
-function FirstSteps({ mcpUrl }: { mcpUrl: string }) {
+// Two products can each have an Area with the same name, so with several products it says which one.
+function areaName({ area, product }: Rule, products: Product[]): string {
+  return products.length > 1 ? `${productLabel(product, products)} · ${area}` : area;
+}
+
+function FirstSteps({ registered, mcpUrl }: { registered: boolean; mcpUrl: string }) {
   return (
     <div class="start">
       <h1>No Rules yet</h1>
+      {!registered && (
+        <p>
+          <a href="/products">Register your product</a>, with a name and the prefix of its Rules.
+        </p>
+      )}
       <p>Your agent writes Rules through Rulark's MCP server, and you approve them here. Connect Claude Code:</p>
       <pre>claude mcp add --transport http rulark {mcpUrl}</pre>
       <p>Then ask it, for example: "Write a Rule that a refund never exceeds what the customer paid."</p>
@@ -93,19 +106,23 @@ function FirstSteps({ mcpUrl }: { mcpUrl: string }) {
   );
 }
 
-function RuleIndex(props: { rules: Rule[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined }) {
-  const { rules, filter, openId, reading, selection } = props;
+function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined }) {
+  const { rules, products, filter, openId, reading, selection } = props;
   const found = rules.filter((r) => matches(r, filter));
+  const productName = filter.product && (products.find((p) => p.prefix === filter.product)?.name ?? filter.product);
   return (
     <nav id="index" class="index" aria-label="Rules">
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
       {!reading && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
+      {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
-        <FilterLink filter={filter} count={rules.reduce((n, r) => n + openQuestions(r), 0)} />
+        <FilterLink filter={filter} count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r), 0)} />
       </p>
       {found.length === 0 && isFiltering(filter) && (
         <p class="soft">
-          No Rule matches{filter.text && ` “${filter.text}”`}. <a href="/">Show all Rules</a>
+          No Rule{isFiltering({ ...filter, product: "" }) && " matches"}
+          {filter.text && ` “${filter.text}”`}
+          {productName && ` in ${productName}`}. <a href="/">Show all Rules</a>
         </p>
       )}
       {groups.map((group) => {
@@ -117,9 +134,9 @@ function RuleIndex(props: { rules: Rule[]; filter: Filter; openId: string | unde
               {group.name} <span>{inGroup.length}</span>
             </h2>
             {inGroup.length === 0 && <p>{group.empty}</p>}
-            {[...Map.groupBy(inGroup, (r) => r.area)].map(([area, inArea]) => (
+            {[...Map.groupBy(inGroup, (r) => `${r.product.prefix} ${r.area}`).values()].map((inArea) => (
               <>
-                <h3>{area}</h3>
+                <h3>{areaName(inArea[0]!, filter.product ? [] : products)}</h3>
                 <ul>
                   {inArea.map((r) => (
                     <li class="item">
@@ -283,7 +300,7 @@ function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntr
   return (
     <>
       <p class="meta">
-        <span class="id">{rule.id}</span> <span>{rule.area}</span> <State rule={rule} />
+        <span class="id">{rule.id}</span> <span>{areaName(rule, context.products)}</span> <State rule={rule} />
       </p>
       <MarksView rule={rule} />
       <h1 class="rule">

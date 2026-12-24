@@ -3,6 +3,7 @@ import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
+import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
 import { saveStatusReport } from "../src/core/status-report";
 import type { Db } from "../src/db/client";
@@ -73,18 +74,18 @@ async function openAll() {
 describe("web app accessibility", { timeout: 15_000 }, () => {
   it("has no axe violations on the list, empty and with Rules", async () => {
     await expectAccessible("/");
-    await createRule(db, { area: "Rules", sentence: "Only a person approves a Rule." });
-    await approvePending(db, (await createRule(db, { area: "Checkout", sentence: "Totals include tax." })).id);
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Only a person approves a Rule." });
+    await approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Totals include tax." })).id);
     // Area names are free text; one with a space must not share an accessible name with another.
-    await createRule(db, { area: "Checkout flow", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px" });
-    const change = await createRule(db, { area: "Rules", sentence: "Before.", examples: ["Given X, when Y, then Z."], reason: "Why." });
+    await createRule(db, { product: "SHOP", area: "Checkout flow", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px" });
+    const change = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Before.", examples: ["Given X, when Y, then Z."], reason: "Why." });
     await approvePending(db, change.id);
     await changeRule(db, change.id, { changeReason: "Because.", sentence: "After." });
     await askQuestion(db, change.id, { version: 1, by: "Beto", reason: "Why this?" });
     await askQuestion(db, change.id, { version: 2, by: "Beto", reason: "Why this?" });
     const aside = { by: "Beto", reason: "Not now." };
-    await moveRule(db, (await createRule(db, { area: "Rules", sentence: "Later." })).id, "put_in_icebox", aside);
-    await moveRule(db, (await createRule(db, { area: "Rules", sentence: "Never." })).id, "archive", aside);
+    await moveRule(db, (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Later." })).id, "put_in_icebox", aside);
+    await moveRule(db, (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Never." })).id, "archive", aside);
     await expectAccessible("/");
     await openAll();
     await expectNoViolations();
@@ -96,9 +97,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
   it("has no axe violations on the Rule page in each state", async () => {
     const rule = await createRule(db, {
+      product: "SHOP",
       area: "Rules",
       sentence: "Only a person approves a Rule.",
-      examples: ["Given RULE-001 is pending, when the agent calls MCP, then no tool approves it."],
+      examples: ["Given SHOP-001 is pending, when the agent calls MCP, then no tool approves it."],
       reason: "Approval is the PO's decision.",
     });
     await expectAccessible(`/rules/${rule.id}`);
@@ -120,7 +122,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
   it("has no axe violations on the list and the Rule page with marks, current and Outdated", async () => {
     const ids: string[] = [];
-    for (const sentence of ["Refunds take 5 days.", "Totals include tax."]) ids.push((await approvePending(db, (await createRule(db, { area: "Checkout", sentence })).id)).id);
+    for (const sentence of ["Refunds take 5 days.", "Totals include tax."]) ids.push((await approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence })).id)).id);
     await saveStatusReport(
       db,
       { repositoryId: 42, repository: "acme/shop", runId: 77 },
@@ -144,7 +146,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
   it("has no axe violations on the Rule page with questions, Deltas and moves, and on the error pages", async () => {
     const by = "Beto";
-    const rule = await createRule(db, { area: "Rules", sentence: "Draft." });
+    const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Draft." });
     await moveRule(db, rule.id, "archive", { by, reason: "Not wanted." });
     await expectAccessible(`/rules/${rule.id}?result=archive`);
     await moveRule(db, rule.id, "unarchive", { by, reason: "Wanted." });
@@ -160,8 +162,33 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await openAll();
     await expectNoViolations();
     await expectContrastInDark();
-    await expectAccessible("/rules/RULE-999");
+    await expectAccessible("/rules/SHOP-999");
     await expectAccessible("/nope");
+  });
+
+  it("has no axe violations on the products page, refused forms included, and on the list with several products", async () => {
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Totals include tax." });
+    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+    await createRule(db, { product: "MAIL", area: "Rules", sentence: "Mail goes out." });
+    await registerProduct(db, { name: "Maps", prefix: "MAPS" });
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      for (const path of ["/products?saved=MAIL", "/", "/?product=MAIL", "/?product=MAPS", "/rules/MAIL-001"]) {
+        await expectAccessible(path);
+        await expectContrastInDark();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+      await page.goto(`${base}/products`);
+      await openAll();
+      await expectNoViolations();
+      await page.locator("#new-name").fill("Other");
+      await page.locator("#new-prefix").fill("shop");
+      await page.keyboard.press("Enter");
+      await page.getByText("Bookshop has the prefix SHOP.").waitFor();
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("new-prefix");
+      await expectNoViolations();
+      await expectContrastInDark();
+    }
   });
 
   it("has no axe violations on the error page", async () => {
@@ -186,7 +213,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
   it("shows the whole outcome on a small viewport", async () => {
     const ids: string[] = [];
-    for (let i = 0; i < 3; i++) ids.push((await createRule(db, { area: "Rules", sentence: `Rule number ${i}.`, examples: ["Given X, when Y, then Z."] })).id);
+    for (let i = 0; i < 3; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples: ["Given X, when Y, then Z."] })).id);
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto(`${base}/rules/${ids[1]}?result=pending-changed`);
     const box = (await page.getByRole("status").boundingBox())!;
@@ -195,7 +222,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("reflows at 320 px without horizontal scrolling", async () => {
-    const rule = await createRule(db, { area: "Rules", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px/without/scrolling" });
+    const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "See https://example.com/a/very/long/path/that/must/wrap/at/320px/without/scrolling" });
     await page.setViewportSize({ width: 320, height: 640 });
     for (const path of ["/", `/rules/${rule.id}`]) {
       await page.goto(base + path);
@@ -206,7 +233,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   it("approves Rule after Rule with the button in one place, and ignores the second click of a double click", async () => {
     const examples = Array.from({ length: 12 }, (_, i) => `Given case ${i}, when the PO reads the Rule, then its text is long enough to need scrolling.`);
     const ids: string[] = [];
-    for (let i = 0; i < 3; i++) ids.push((await createRule(db, { area: "Rules", sentence: `Rule number ${i}.`, examples, reason: "Why." })).id);
+    for (let i = 0; i < 3; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples, reason: "Why." })).id);
     await page.goto(base);
 
     const approve = (id: string) => page.getByRole("button", { name: `Approve ${id} v1` });
@@ -228,7 +255,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
-    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(base);
     await page.locator("summary", { hasText: "Archive" }).focus();
     await page.keyboard.press("Enter");
@@ -241,7 +268,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
   it("archives the picked Rules, which stay picked while the person searches and reads", async () => {
     const ids: string[] = [];
-    for (const sentence of ["Refunds are free.", "Gift cards expire.", "Totals include tax."]) ids.push((await createRule(db, { area: "Rules", sentence })).id);
+    for (const sentence of ["Refunds are free.", "Gift cards expire.", "Totals include tax."]) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence })).id);
     const pick = (id: string) => page.getByLabel(`Select ${id} to archive`);
     const reason = page.getByLabel(/^Why archive the/);
     const bar = (count: string) => page.getByRole("link", { name: `Archive ${count}` });
@@ -270,7 +297,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await pick(ids[2]!).isChecked()).toBe(false);
     await page.getByRole("button", { name: "Archive selected" }).click();
     await expectOutcome("2 Rules are archived.");
-    expect((await listRules(db)).map((r) => r.id)).toEqual([ids[2]]);
+    expect((await listRules(db, { product: "SHOP" })).map((r) => r.id)).toEqual([ids[2]]);
 
     await page.goto(base);
     expect(await reason.isVisible()).toBe(false);
@@ -279,7 +306,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expect.poll(() => pick(ids[2]!).isChecked()).toBe(false);
 
     // Someone takes one of the picked Rules, and the person opens another page before sending: Rulark still refuses.
-    const other = await createRule(db, { area: "Rules", sentence: "Coupons add up." });
+    const other = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Coupons add up." });
     await approvePending(db, ids[2]!);
     await page.goto(base);
     await pick(ids[2]!).check();
@@ -295,7 +322,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome("1 Rule is archived.");
 
     // With many Rules on a small screen, every row that gets the focus stays above the bar.
-    for (let i = 0; i < 12; i++) await createRule(db, { area: "Rules", sentence: `Rule number ${i}.` });
+    for (let i = 0; i < 12; i++) await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.` });
     await page.setViewportSize({ width: 320, height: 568 });
     await page.goto(base);
     await page.locator(".pick input").first().check();
@@ -317,8 +344,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("unpicks a Rule archived from its own page, and keeps the others picked", async () => {
-    const { id } = await createRule(db, { area: "Rules", sentence: "Points expire." });
-    const other = await createRule(db, { area: "Rules", sentence: "Points add up." });
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." });
+    const other = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." });
     await page.goto(base);
     for (const picked of [id, other.id]) await page.getByLabel(`Select ${picked} to archive`).check();
     await page.goto(`${base}/rules/${id}`);
@@ -332,7 +359,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("asks and approves without the browser script", async () => {
-    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     page = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
     await page.goto(`${base}/rules/${rule.id}`);
     await page.locator("summary", { hasText: "Ask" }).click();
@@ -347,7 +374,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("keeps a typed text and its version until it is sent or cancelled", async () => {
-    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await approvePending(db, rule.id);
     await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Gift cards never expire." });
     const path = `${base}/rules/${rule.id}`;
@@ -383,8 +410,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("narrows the list while the person types, and keeps the open Rule", async () => {
-    const open = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
-    await createRule(db, { area: "Rules", sentence: "Refunds are free." });
+    const open = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds are free." });
     await page.goto(`${base}/rules/${open.id}`);
     await page.keyboard.press("Control+k");
     await page.keyboard.type("refund");
@@ -397,6 +424,19 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome(`${open.id} v1 is approved.`);
     expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Refunds are free.");
     expect(new URL(page.url()).search).toBe("?q=refund");
+  });
+
+  it("keeps the product filter while the person searches", async () => {
+    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+    for (const product of ["SHOP", "MAIL"]) for (const sentence of ["Refunds are free.", "Gifts expire."]) await createRule(db, { product, area: "Rules", sentence });
+    await page.goto(base);
+    await page.getByRole("link", { name: "Mail", exact: true }).click();
+    await page.getByRole("searchbox").fill("refund");
+    await page.getByText("1 Rule found").waitFor({ state: "attached" });
+    expect(await page.locator(".row .id").allInnerTexts()).toEqual(["MAIL-001"]);
+    await page.getByRole("link", { name: "All products" }).click();
+    await page.waitForURL(`${base}/?q=refund`);
+    expect(await page.locator(".row .id").allInnerTexts()).toEqual(["SHOP-001", "MAIL-001"]);
   });
 
   it("keeps the theme the person chose", async () => {
@@ -412,7 +452,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("shows the list, then the open Rule in its place, on a narrow screen", async () => {
-    const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.setViewportSize({ width: 375, height: 740 });
     await page.goto(base);
     const approve = page.getByRole("button", { name: `Approve ${rule.id} v1` });
@@ -425,7 +465,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {
-    const rule = await createRule(db, { area: "Rules", sentence: "Only a person approves a Rule." });
+    const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Only a person approves a Rule." });
     await page.goto(`${base}/rules/${rule.id}`);
 
     const button = page.getByRole("button", { name: `Approve ${rule.id} v1` });

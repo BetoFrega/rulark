@@ -4,7 +4,11 @@ import type { Rule, RuleVersion } from "../core/rules";
 export interface Filter {
   text: string;
   openQuestions: boolean;
+  // The prefix of the only product to show; empty for all of them.
+  product: string;
 }
+
+export const noFilter: Filter = { text: "", openQuestions: false, product: "" };
 
 export const groups = [
   { id: "waiting", name: "Waiting for approval", empty: "No Rule waits for approval.", holds: (r: Rule) => r.place === "active" && r.pending !== null },
@@ -25,10 +29,16 @@ export function openQuestions(rule: Rule): number {
 }
 
 export function isFiltering(filter: Filter): boolean {
-  return filter.text !== "" || filter.openQuestions;
+  return filter.text !== "" || filter.openQuestions || filter.product !== "";
 }
 
-export function matches(rule: Rule, { text, openQuestions: onlyOpen }: Filter): boolean {
+export function ofProduct(rule: Rule, { product }: Filter): boolean {
+  return product === "" || rule.product.prefix === product;
+}
+
+export function matches(rule: Rule, filter: Filter): boolean {
+  const { text, openQuestions: onlyOpen } = filter;
+  if (!ofProduct(rule, filter)) return false;
   if (onlyOpen && openQuestions(rule) === 0) return false;
   const searched = [rule.id, rule.area, ...currentVersions(rule).flatMap((v) => [v.sentence, v.reason ?? "", ...v.examples])];
   return searched.some((s) => s.toLowerCase().includes(text.toLowerCase()));
@@ -54,10 +64,11 @@ export function withQuery(path: string, filter: Filter, extra: Record<string, st
   return query ? `${path}?${query}` : path;
 }
 
-export function filterFields({ text, openQuestions: onlyOpen }: Filter): Record<string, string> {
-  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }) };
+export function filterFields({ text, openQuestions: onlyOpen, product }: Filter): Record<string, string> {
+  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(product && { product }) };
 }
 
 export function readFilter(fields: Record<string, unknown>): Filter {
-  return { text: typeof fields.q === "string" ? fields.q.trim() : "", openQuestions: fields.questions === "open" };
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  return { text: text(fields.q), openQuestions: fields.questions === "open", product: text(fields.product).toUpperCase() };
 }

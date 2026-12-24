@@ -13,7 +13,7 @@ Current versions of Chrome, Firefox and Safari on desktop. Keyboard only. Screen
 - Every journey works without the browser script, which only adds comfort.
 - Use native HTML elements (links, buttons, forms, tables, headings) before custom widgets.
 - Every action works with the keyboard. Focus is visible, follows reading order, and returns to a sensible place after an action (for example after Approve).
-- Every control has an accessible name that says what it does ("Approve RULE-012 v3", not "OK").
+- Every control has an accessible name that says what it does ("Approve SHOP-012 v3", not "OK").
 
 ## 4. Visual, content and state
 

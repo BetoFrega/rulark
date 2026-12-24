@@ -24,6 +24,10 @@ claude mcp add --transport http rulark http://127.0.0.1:8787/mcp
 
 The server listens on 127.0.0.1 only, because the Node entries have no login.
 
+## Products
+
+One Rulark holds the Rules of several products. Register each one at `/products` or through an agent, with a name and a prefix. The prefix starts the ids of its Rules, as in `SHOP-001`, and cannot change once the product has a Rule.
+
 ## Sign-in on the Workers entry
 
 Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). There, every page and the MCP endpoint need a GitHub account on an allowlist; the Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
@@ -48,7 +52,7 @@ The marks Merged, Deployed and Tested come from the GitHub Actions of each conne
 2. Copy [scripts/send-status.ts](scripts/send-status.ts) and the `send-status` job of [.github/workflows/ci.yml](.github/workflows/ci.yml) to the repository, with `RULARK_URL` set to that Rulark's `BETTER_AUTH_URL`. The job reads Vitest's JSON report.
 3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, and run the script after it. [deployment.yml](.github/workflows/deployment.yml) does both for Workers Builds.
 
-A mark needs a merged pull request with a line such as `Implements RULE-005 v1, RULE-006 v2` in its description, or one recorded over MCP with `record_pull_request`; for Tested, tests with `RULE-005 v1` in their names. The CI log lists the Implements lines Rulark cannot use.
+A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, SHOP-006 v2` in its description, or one recorded over MCP with `record_pull_request`; for Tested, tests with `SHOP-005 v1` in their names. The CI log lists the Implements lines Rulark cannot use.
 
 ### Deploying Rulark's own Rulark
 
@@ -74,7 +78,7 @@ npm run check   # lint, typecheck, tests on Node and inside the Workers runtime,
 
 The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.jsonc`).
 
-Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-3/issues](.scratch/slice-3/issues).
+Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-4/issues](.scratch/slice-4/issues).
 
 ## License
 

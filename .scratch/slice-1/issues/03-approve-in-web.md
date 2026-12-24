@@ -10,7 +10,7 @@ Local web app: list of Rules grouped by Area with status (pending / approved); R
 - [x] Fitness function in CI: the MCP tool list has no tool that approves (done in 02).
 
 ## Validation
-End-to-end test: create through MCP, approve in the web app, read through MCP. Demo: the PO opens the list, approves RULE-001, and the agent reads the approved version.
+End-to-end test: create through MCP, approve in the web app, read through MCP. Demo: the PO opens the list, approves RULARK-001, and the agent reads the approved version.
 
 ## References
 Slice 1, acceptance 1 and 2. Decision: approval only in the web app.
