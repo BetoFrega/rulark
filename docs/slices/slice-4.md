@@ -37,7 +37,7 @@ The Rules do not cover these cases. Each is easy to change.
 - The three tickets go in one pull request: without 02, a new Rulark could not create its first Rule.
 
 ## Exposure
-No flag. Merging to `main` updates Rulark's own Rulark. The deploy migrates the database before it publishes the Worker, so the previous Worker runs on the new schema until the new one is live, and longer if publishing fails. It keeps working: the migration only adds, and a trigger gives the Rules that Worker creates their product and number. Ticket 04 removes the trigger.
+No flag. Merging to `main` updates Rulark's own Rulark. The deploy migrates the database before it publishes the Worker, so the previous Worker ran on the new schema until the new one was live. The migration only added, and a trigger gave the Rules that Worker created their product and number. Ticket 04 removed the trigger.
 
 Before it finishes, the migration compares every table that Rules and marks are read from with what it held at the start, and checks that each Rule kept its number. A difference undoes all of it and stops the deploy, with the previous Worker still live. This does not check how the new Worker shows the data, so read the marks back after the deploy.
 

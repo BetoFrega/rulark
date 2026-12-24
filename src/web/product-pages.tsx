@@ -36,7 +36,7 @@ export function ProductsPage({ products, saved, refused }: { products: ProductRo
                 <summary class="button small" aria-label={`Change ${productLabel(product, products)}`}>
                   Change
                 </summary>
-                <ProductForm action={`/products/${product.prefix}`} id={product.prefix} values={product} fixedPrefix={product.rules > 0} refused={refused?.product === product.prefix ? refused : undefined} send="Save" />
+                <ProductForm action={`/products/${product.prefix}`} id={product.prefix} values={product} about={productLabel(product, products)} fixedPrefix={product.rules > 0} refused={refused?.product === product.prefix ? refused : undefined} send="Save" />
               </details>
             </li>
           ))}
@@ -53,8 +53,8 @@ export function ProductsPage({ products, saved, refused }: { products: ProductRo
   );
 }
 
-function ProductForm(props: { action: string; id: string; values?: Product; fixedPrefix?: boolean; refused: RefusedProduct | undefined; send: string }) {
-  const { action, id, values, fixedPrefix, refused, send } = props;
+function ProductForm(props: { action: string; id: string; values?: Product; about?: string; fixedPrefix?: boolean; refused: RefusedProduct | undefined; send: string }) {
+  const { action, id, values, about, fixedPrefix, refused, send } = props;
   const shown = refused?.typed ?? values;
   const input = (field: keyof Product, label: string, hint?: string) => {
     const error = refused?.field === field ? refused.text : undefined;
@@ -92,7 +92,7 @@ function ProductForm(props: { action: string; id: string; values?: Product; fixe
         input("prefix", "Prefix", "2 to 10 letters. It starts the id of each Rule, as in SHOP-001, and cannot change after the first Rule.")
       )}
       <div class="send">
-        <button type="submit" class="button main">
+        <button type="submit" class="button main" aria-label={about && `${send}: ${about}`}>
           {send}
         </button>
       </div>
