@@ -17,7 +17,7 @@ Web and MCP tests on Node and inside the Workers runtime, then the path above on
 [Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [003](https://rulark.frega.workers.dev/rules/RULE-003).
 
 ## Prerequisites
-01 to 09. RULE-003 v2 approved.
+01 to 09 and 11. RULE-003 v2 approved.
 
 ## Readiness
-Blocked by 01, 02, 03, 04, 05, 06, 07, 08 and 09.
+Blocked by 01, 02, 03, 04, 05, 06, 07, 08, 09 and 11.

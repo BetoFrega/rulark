@@ -1,6 +1,6 @@
 # Slice 5: Anyone can create a space and bring their team
 
-Status: proposed (2026-12-24) · Waits for: slice 4, and Beto Frega's approval of the Rules below · Architecture: [ADR 0005](../adr/0005-spaces-in-separate-schemas.md)
+Status: proposed (2026-12-24) · Waits for: slice 4, and Beto Frega's approval of the Rules below · Architecture: [ADR 0005](../adr/0005-spaces-in-separate-schemas.md) and [ADR 0006](../adr/0006-encrypted-text-per-space.md)
 
 ## Usable result
 A person who never used Rulark signs in with GitHub, creates a space, registers a product and invites the team. The PO writes and approves, the tech lead builds, a client only reads and asks, and another team on the same Rulark sees none of it.
@@ -20,8 +20,9 @@ The Rules are the contract; read them in Rulark. This table says which ticket bu
 | [08](../../.scratch/slice-5/issues/08-delete-a-space.md): An administrator deletes a space | [054](https://rulark.frega.workers.dev/rules/RULE-054), [055](https://rulark.frega.workers.dev/rules/RULE-055), [056](https://rulark.frega.workers.dev/rules/RULE-056), [057](https://rulark.frega.workers.dev/rules/RULE-057), [058](https://rulark.frega.workers.dev/rules/RULE-058) |
 | [09](../../.scratch/slice-5/issues/09-quota-warning.md): The operator hears before the database quota ends | None: it protects the operation, not a behavior of the product |
 | [10](../../.scratch/slice-5/issues/10-open-sign-up.md): Anyone with a GitHub account can use Rulark | [003](https://rulark.frega.workers.dev/rules/RULE-003) |
+| [11](../../.scratch/slice-5/issues/11-encrypt-text.md): Reading the database does not show the text of a space | [073](https://rulark.frega.workers.dev/rules/RULE-073) |
 
-01 comes first, then 02. After 02, the path 03 → 06 and 07 and the path 04 → 05 and 08 can be built side by side. 09 can start at any time. 10 is last.
+01 comes first, then 02 and 11. The path 03 → 06 and 07 starts after both, and the path 04 → 05 and 08 after 02; they can be built side by side. 09 can start at any time. 10 is last.
 
 ## Out of this slice
 Billing and paid plans; groups inside a space; sign-in with anything but GitHub; moving Rules or products between spaces; managing people through an agent; separate databases per space.
