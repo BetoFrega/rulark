@@ -12,5 +12,5 @@
     "types": ["node", "@cloudflare/vitest-plugin/types"],
     "paths": { "#test-env": ["./test/env.node.ts"] }
   },
-  "include": ["src", "test", "scripts", "*.ts"]
+  "include": ["src", "test", "scripts", "send-status", "*.ts"]
 }

@@ -5,12 +5,12 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
-import { saveStatusReport } from "../src/core/status-report";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
 import { homeResponse } from "../src/web/home-page";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
+import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 
 // ACCESSIBILITY.md §5: an axe check for each web page in each state, in a real browser so that
@@ -136,9 +136,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   it("has no axe violations on the list and the Rule page with marks, current and Outdated", async () => {
     const ids: string[] = [];
     for (const sentence of ["Refunds take 5 days.", "Totals include tax."]) ids.push((await approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence })).id)).id);
-    await saveStatusReport(
+    await connect(db);
+    await send(
       db,
-      { repositoryId: 42, repository: "acme/shop", runId: 77 },
       {
         pullRequests: [{ number: 12, mergedAt: "2026-12-20T10:00:00Z", description: `Implements ${ids[0]} v1, ${ids[1]} v1` }],
         deployment: { id: 501, pullRequests: [12] },
@@ -179,7 +179,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/nope");
   });
 
-  it("has no axe violations on the products page, refused forms included, and on the list with several products", async () => {
+  it("has no axe violations on the products page and on the list with several products", async () => {
     await createRule(db, { product: "SHOP", area: "Rules", sentence: "Totals include tax." });
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await createRule(db, { product: "MAIL", area: "Rules", sentence: "Mail goes out." });
@@ -191,9 +191,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await expectContrastInDark();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
+    }
+  });
+
+  it("has no axe violations on the products page with its forms open or refused, and moves the focus to the refused field", async () => {
+    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+    await connect(db);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 740 });
       await page.goto(`${base}/products`);
       await openAll();
       await expectNoViolations();
+      await page.locator("#MAIL-repository").fill("acme/shop");
+      await page.keyboard.press("Enter");
+      await page.getByText("acme/shop is already connected to Bookshop").waitFor();
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("MAIL-repository");
+      await expectNoViolations();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.locator("#new-name").fill("Other");
       await page.locator("#new-prefix").fill("shop");
       await page.keyboard.press("Enter");
@@ -311,6 +325,22 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("button", { name: `Archive: ${rule.id}` }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("connects a repository and disconnects it with the keyboard, and moves focus to each announced outcome", async () => {
+    await page.goto(`${base}/products`);
+    await tabTo(page.getByLabel("Connect a repository to Bookshop"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByLabel("GitHub repository"));
+    await page.keyboard.type("acme/shop");
+    await tabTo(page.getByRole("button", { name: "Connect to Bookshop" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("acme/shop is connected to Bookshop.");
+    await tabTo(page.getByLabel("Change repository of Bookshop"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByRole("button", { name: "Disconnect acme/shop" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("Bookshop has no repository now.");
   });
 
   it("archives the picked Rules, which stay picked while the person searches and reads", async () => {

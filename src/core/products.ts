@@ -1,6 +1,6 @@
 import { and, asc, count, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { formerPrefixes, products, rules } from "../db/schema";
+import { formerPrefixes, productRepositories, products, rules } from "../db/schema";
 import type { Tx } from "./rules";
 
 export interface Product {
@@ -9,20 +9,34 @@ export interface Product {
   prefix: string;
 }
 
+export interface ConnectedRepository {
+  // owner/name on GitHub.
+  name: string;
+  connectedBy: string;
+  connectedAt: Date;
+}
+
+export type ProductWithRepository = Product & { repository: ConnectedRepository | null };
+
 export class InvalidProduct extends Error {
   // field: what to correct; undefined when the call names no product or one that does not exist.
   constructor(
     message: string,
-    readonly field?: keyof Product,
+    readonly field?: keyof Product | "repository",
   ) {
     super(message);
   }
 }
 
+const repositoryColumns = { name: productRepositories.name, connectedBy: productRepositories.connectedBy, connectedAt: productRepositories.connectedAt };
 const productColumns = { name: products.name, prefix: products.prefix };
 
-export async function listProducts(q: Db | Tx): Promise<Product[]> {
-  return q.select(productColumns).from(products).orderBy(asc(sql`lower(${products.name})`), asc(products.prefix));
+export async function listProducts(q: Db | Tx): Promise<ProductWithRepository[]> {
+  return q
+    .select({ ...productColumns, repository: repositoryColumns })
+    .from(products)
+    .leftJoin(productRepositories, eq(productRepositories.productId, products.id))
+    .orderBy(asc(sql`lower(${products.name})`), asc(products.prefix));
 }
 
 export async function countRules(db: Db): Promise<Map<string, number>> {
@@ -80,7 +94,55 @@ export async function changeProduct(db: Db, prefix: string | undefined, change: 
   });
 }
 
-// Registering products and changing them run one at a time, so the checks see each other.
+// Replaces the repository the product had. Its evidence counts once its own workflow names the product too (acceptEvidence).
+export async function connectRepository(db: Db, prefix: string | undefined, { repository, by }: { repository: string; by: string }): Promise<ProductWithRepository> {
+  return db.transaction(async (tx) => {
+    await lockProducts(tx);
+    const { id, ...product } = await findProduct(tx, prefix);
+    const name = validRepository(repository);
+    const [holder] = await tx
+      .select(productColumns)
+      .from(productRepositories)
+      .innerJoin(products, eq(products.id, productRepositories.productId))
+      .where(and(ne(products.id, id), eq(sql`lower(${productRepositories.name})`, name.toLowerCase())));
+    if (holder) throw new InvalidProduct(`${name} is already connected to ${holder.name} (${holder.prefix}). Disconnect it there first.`, "repository");
+    const connection = { name, connectedBy: by, connectedAt: new Date() };
+    // Connecting the one it already has keeps its id, and so the marks.
+    const githubId = sql`case when lower(${productRepositories.name}) = ${name.toLowerCase()} then ${productRepositories.githubId} end`;
+    await tx.insert(productRepositories).values({ productId: id, ...connection }).onConflictDoUpdate({ target: productRepositories.productId, set: { ...connection, githubId } });
+    return { ...product, repository: connection };
+  });
+}
+
+// The stored evidence stays, and counts again once the same repository is connected and sends evidence.
+export async function disconnectRepository(db: Db, prefix: string | undefined): Promise<ProductWithRepository> {
+  const { id, ...product } = await findProduct(db, prefix);
+  await db.delete(productRepositories).where(eq(productRepositories.productId, id));
+  return { ...product, repository: null };
+}
+
+// The product, when the repository that speaks is the one connected to it; undefined otherwise. The first time, the name
+// decides and GitHub's id is stored; after that, only the id does.
+export async function acceptEvidence(db: Db, prefix: string, from: { githubId: number; name: string }): Promise<(Product & { id: number }) | undefined> {
+  return db.transaction(async (tx) => {
+    await lockProducts(tx);
+    const connections = await tx
+      .select({ id: products.id, ...productColumns, repository: { name: productRepositories.name, githubId: productRepositories.githubId } })
+      .from(productRepositories)
+      .innerJoin(products, eq(products.id, productRepositories.productId));
+    const own = connections.find((c) => c.prefix === prefix.trim().toUpperCase());
+    if (!own) return undefined;
+    const { repository, ...product } = own;
+    const known = connections.find((c) => c.repository.githubId === from.githubId);
+    const matches = known ? known === own : repository.githubId === null && repository.name.toLowerCase() === from.name.toLowerCase();
+    if (!matches) return undefined;
+    await tx.update(productRepositories).set(from).where(eq(productRepositories.productId, product.id));
+    return product;
+  });
+}
+
+// Registering products, changing them and connecting their repositories run one at a time, so
+// the checks see each other.
 async function lockProducts(tx: Tx): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('products'))`);
 }
@@ -104,4 +166,10 @@ function validPrefix(value: string): string {
   const prefix = value.trim().toUpperCase();
   if (!/^[A-Z]{2,10}$/.test(prefix)) throw new InvalidProduct("The prefix must have 2 to 10 letters from A to Z, such as SHOP.", "prefix");
   return prefix;
+}
+
+function validRepository(value: string): string {
+  const name = /^(?:https:\/\/github\.com\/)?([\w-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(value.trim())?.[1];
+  if (!name) throw new InvalidProduct("Write the repository as owner/name, such as acme/shop.", "repository");
+  return name;
 }

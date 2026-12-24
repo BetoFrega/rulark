@@ -1,0 +1,17 @@
+name: Send status to Rulark
+description: Sends a Rulark which of a product's Rules are merged, deployed and tested. Run it on main, in a job of its own.
+inputs:
+  rulark-url:
+    description: The address of the Rulark, without a slash at the end.
+    required: true
+  product:
+    description: The prefix of the product that this repository is connected to, such as SHOP.
+    required: true
+  test-reports:
+    description: The paths of the JSON reports of Vitest or Playwright, one per line. Leave it out in a job that runs after a deployment, not after the tests.
+  github-token:
+    description: Reads the pull requests and deployments of this repository.
+    default: ${{ github.token }}
+runs:
+  using: node24
+  main: send-status.ts

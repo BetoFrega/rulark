@@ -1,6 +1,6 @@
 # Slice 5: Anyone can create a space and bring their team
 
-Status: accepted (2026-12-24) · Waits for: slice 4, and the delivery that connects repositories, planned right after slice 4 · Architecture: [ADR 0005](../adr/0005-spaces-in-separate-schemas.md) and [ADR 0006](../adr/0006-encrypted-text-per-space.md)
+Status: accepted (2026-12-24) · Waits for: slice 4, and [slice 6](slice-6.md), which connects repositories · Architecture: [ADR 0005](../adr/0005-spaces-in-separate-schemas.md) and [ADR 0006](../adr/0006-encrypted-text-per-space.md)
 
 ## Usable result
 A person who never used Rulark signs in with GitHub, creates a space, registers a product and invites the team. The PO writes and approves, the tech lead builds, a client only reads and asks, and another team on the same Rulark sees none of it.
@@ -22,7 +22,7 @@ The Rules are the contract; read them in Rulark. This table says which ticket bu
 | [10](../../.scratch/slice-5/issues/10-open-sign-up.md): Anyone with a GitHub account can use Rulark | [003](https://rulark.frega.workers.dev/rules/RULARK-003) |
 | [11](../../.scratch/slice-5/issues/11-encrypt-text.md): Reading the database does not show the text of a space | [073](https://rulark.frega.workers.dev/rules/RULARK-073) |
 
-01 comes first, then 02 and 11. 03 starts after both, and 06 and 07 after 03. 04 starts after 02, and 05 after 04. 08 needs 03 and 04. 09 can start at any time. 10 is last. 01 and 11 need only slice 4; the examples of 02, 03 and 05 about connected repositories need the delivery that connects them.
+01 comes first, then 02 and 11. 03 starts after both, and 06 and 07 after 03. 04 starts after 02, and 05 after 04. 08 needs 03 and 04. 09 can start at any time. 10 is last. 01 and 11 need only slice 4; the examples of 02, 03 and 05 about connected repositories need [slice 6](slice-6.md).
 
 ## Out of this slice
 Billing and paid plans; groups inside a space; sign-in with anything but GitHub; moving Rules or products between spaces; managing people through an agent; separate databases per space.
