@@ -84,8 +84,9 @@ summary::-webkit-details-marker { display: none; }
 .index:has(.pick :checked) { scroll-padding-bottom: 76px; padding-bottom: 0; }
 .index:has(.pick :checked) #archive { padding-bottom: 24px; }
 .waiting .icon.state-icon { color: var(--link); }
-/* The edge markers of the brand symbol: they bracket the Rule that is open. */
-.item:has(> [aria-current])::before, .item:has(> [aria-current])::after { content: ""; position: absolute; top: 6px; bottom: 6px; width: 6px; border: 2px solid var(--accent); }
+/* The edge markers of the brand symbol: they bracket the Rule that is open, and let presses through to
+   the checkbox under them. */
+.item:has(> [aria-current])::before, .item:has(> [aria-current])::after { content: ""; position: absolute; top: 6px; bottom: 6px; width: 6px; border: 2px solid var(--accent); pointer-events: none; }
 .item:has(> [aria-current])::before { left: 0; border-right: 0; }
 .item:has(> [aria-current])::after { right: 0; border-left: 0; }
 

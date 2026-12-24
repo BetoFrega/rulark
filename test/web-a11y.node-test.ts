@@ -323,12 +323,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const box = (await page.getByLabel(`Select ${id} to archive`).boundingBox())!;
     const [around, press, link] = [(await item.boundingBox())!, (await item.locator(".pick").boundingBox())!, (await item.locator(".row").boundingBox())!];
     const focusRing = 4;
-    const marker = 6;
+    const marker = 8;
     expect(box.x + box.width + focusRing).toBeLessThan(around.x + around.width - marker);
     expect(link.x + link.width + focusRing).toBeLessThan(box.x - focusRing);
     expect(press).toMatchObject({ width: 44, height: 44 });
     const name = (await item.locator(".id").boundingBox())!;
     expect(Math.abs(name.y + name.height / 2 - (box.y + box.height / 2))).toBeLessThanOrEqual(2);
+    await page.mouse.click(press.x + press.width - 2, press.y + press.height / 2);
+    expect(await page.getByLabel(`Select ${id} to archive`).isChecked()).toBe(true);
   });
 
   it("unpicks a Rule archived from its own page, and keeps the others picked", async () => {
