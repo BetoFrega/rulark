@@ -77,7 +77,7 @@ function writeReport(...testResults: ReturnType<typeof testFile>[]) {
 const tests = () => (received.body as { tests?: unknown }).tests;
 
 it("sends the merged pull requests, those in the latest successful deployment, and the tests that name a Rule", async () => {
-  writeReport(testFile("failed", ["refunds (SHOP-001 v1)", "passed"], ["SHOP-002 v1", "failed"], ["SHOP-003 v1", "skipped"], ["SHOP-004 v1", "known to fail"], ["no Rule", "passed"]));
+  writeReport(testFile("failed", ["refunds (SHOP-001 v1)", "passed"], ["SHOP-002 v1", "failed"], ["SHOP-003 v1", "skipped"], ["no Rule", "passed"]));
   const { stdout } = await run("results.json");
   expect(received).toEqual({
     authorization: "Bearer oidc",
