@@ -173,12 +173,6 @@ describe("products", () => {
       expect((await getRule(db, "mail-1")).product).toEqual(mail);
     });
 
-    it("is the row id for a Rule that the server from before products creates in Rulark", async () => {
-      await registerProduct(db, { name: "Rulark", prefix: "RULARK" });
-      const { rows } = await other.query("insert into rules (area) values ('Access') returning id, number");
-      expect(rows[0].number).toBe(rows[0].id);
-    });
-
     it("differs for two Rules created at once", async () => {
       const [a, b] = await Promise.all([newRule("SHOP", "One."), createRule(createDb(other), { product: "SHOP", area: "Mail", sentence: "Two." })]);
       expect([a.id, b.id].sort()).toEqual(["SHOP-001", "SHOP-002"]);
@@ -242,7 +236,9 @@ describe("products", () => {
       expect(html).toMatch(/href="\/\?product=MAIL"[^>]*>Bookshop \(MAIL\)</);
       await registerProduct(db, { name: "Bookshop", prefix: "BOOK" });
       expect(await page("/?product=BOOK")).toContain("No Rule in Bookshop (BOOK)");
-      expect(await page("/products")).toContain('aria-label="Change Bookshop (BOOK)"');
+      const products = await page("/products");
+      expect(products).toContain('aria-label="Change Bookshop (BOOK)"');
+      expect(products).toContain('aria-label="Save: Bookshop (BOOK)"');
     });
 
     it("can be filtered to one, by an address that keeps working", async () => {

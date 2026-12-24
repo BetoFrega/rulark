@@ -23,4 +23,4 @@ Web tests; axe on the list with two products, on a wide screen and on a phone.
 In one pull request with 01 and 02.
 
 ## Readiness
-Blocked by 02.
+Done.

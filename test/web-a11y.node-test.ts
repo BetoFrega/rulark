@@ -70,7 +70,10 @@ async function tabTo(control: Locator) {
   const focused = () => control.evaluate((el) => el === document.activeElement);
   for (let i = 0; i < 20 && !(await focused()); i++) {
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).not.toBe("none");
+    expect(await page.evaluate(() => {
+      const { outlineStyle, outlineWidth } = getComputedStyle(document.activeElement!);
+      return outlineStyle !== "none" && parseFloat(outlineWidth) > 0;
+    }), "the focused element has an outline").toBe(true);
   }
   expect(await focused()).toBe(true);
 }
@@ -280,9 +283,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(base);
-    await tabTo(page.locator("summary", { hasText: "Archive" }));
+    await tabTo(page.locator("summary").and(page.getByLabel(`Archive: ${rule.id}`)));
     await page.keyboard.press("Enter");
-    await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
+    await expect.poll(() => page.getByLabel(`Why archive ${rule.id}`).evaluate((el) => el === document.activeElement)).toBe(true);
     await page.keyboard.type("Not wanted.");
     await tabTo(page.getByRole("button", { name: `Archive: ${rule.id}` }));
     await page.keyboard.press("Enter");

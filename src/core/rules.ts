@@ -320,6 +320,7 @@ export async function loadAll(q: Db | Tx, where?: SQL): Promise<RuleRecord[]> {
     .innerJoin(products, eq(products.id, rules.productId))
     .where(where)
     .orderBy(asc(rules.id));
+  if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const versions = await q
     .select({ ruleId: ruleVersions.ruleId, rowId: ruleVersions.id, version: versionColumns })
