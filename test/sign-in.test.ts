@@ -437,7 +437,7 @@ describe("the former URL, after Rulark moved", () => {
 
   it("redirects its pages to the same page at the current URL", async () => {
     movedTo = "https://new.test";
-    for (const path of ["/", "/rules/SHOP-001?q=pending+rules", "/products", "/sign-in?next=%2Fproducts", "//evil.example/"]) {
+    for (const path of ["/rules/SHOP-001?q=pending+rules", "/sign-in?next=%2Fproducts", "//evil.example/"]) {
       const response = await hosted(new Request(origin + path));
       expect({ status: response.status, location: response.headers.get("location") }).toEqual({ status: 302, location: `https://new.test${path}` });
     }

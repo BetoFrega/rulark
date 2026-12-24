@@ -47,15 +47,15 @@ export function atRequestedUrl(request: Request, signIn: SignInConfig, formerUrl
   const url = new URL(request.url);
   if (!formerUrl || url.origin !== baseUrl(formerUrl)) return signIn;
   // A form sent from a page opened before the move still saves; the page after it is at the current URL.
-  const isPage = request.method === "GET" && !AGENT_PATHS.test(url.pathname) && !(url.pathname === "/sign-in" && url.searchParams.has("sig"));
+  const isPage = ["GET", "HEAD"].includes(request.method) && !AGENT_PATHS.test(url.pathname) && !(url.pathname === "/sign-in" && url.searchParams.has("sig"));
   // Temporary, because browsers keep a permanent redirect even after a rollback.
   if (isPage) return new Response(null, { status: 302, headers: { location: signIn.baseUrl + url.pathname + url.search } });
   return { ...signIn, baseUrl: url.origin };
 }
 
-// What MCP clients and CI runs call, and the consent page an authorization request leads to; /sign-in is on that way
+// What MCP clients call, and the consent page an authorization request leads to; /sign-in is on that way
 // only with a signed request.
-const AGENT_PATHS = /^\/(mcp|status-evidence|consent|api\/auth\/.*|\.well-known\/.*)$/;
+const AGENT_PATHS = /^\/(mcp|consent|api\/auth\/.*|\.well-known\/.*)$/;
 
 // No id connects no repository, and then Rulark refuses all evidence.
 export function connectedRepositories(env: Pick<Env, "CONNECTED_REPOSITORY_IDS">): ConnectedRepositories {
