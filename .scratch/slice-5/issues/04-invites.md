@@ -5,6 +5,7 @@ An administrator chooses the roles, then has Rulark email a single-use link or c
 
 ## Expected output and done criteria
 - [ ] The examples of these Rules hold, for access to a whole space. Access to single products is ticket 05.
+- [ ] The examples of RULE-036 and RULE-044 about a person who joined through an invite hold, and the one of RULE-043 about leaving.
 - [ ] The database stores a hash of the invite token, never the token, and no log line has it.
 - [ ] When two people open the same link at the same time, only one joins.
 - [ ] The invite email, in text and in HTML, escapes the name of the space, and Gmail does not turn the name into a link.
@@ -15,7 +16,7 @@ An administrator chooses the roles, then has Rulark email a single-use link or c
 Core and web tests on Node and inside the Workers runtime, with a fake email service; one real email received from the deployed Rulark and read in Gmail; axe on the new pages.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [031](https://rulark.frega.workers.dev/rules/RULE-031), [032](https://rulark.frega.workers.dev/rules/RULE-032), [045](https://rulark.frega.workers.dev/rules/RULE-045), [046](https://rulark.frega.workers.dev/rules/RULE-046), [047](https://rulark.frega.workers.dev/rules/RULE-047), [048](https://rulark.frega.workers.dev/rules/RULE-048).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [031](https://rulark.frega.workers.dev/rules/RULE-031), [032](https://rulark.frega.workers.dev/rules/RULE-032), [036](https://rulark.frega.workers.dev/rules/RULE-036), [043](https://rulark.frega.workers.dev/rules/RULE-043), [044](https://rulark.frega.workers.dev/rules/RULE-044), [045](https://rulark.frega.workers.dev/rules/RULE-045), [046](https://rulark.frega.workers.dev/rules/RULE-046), [047](https://rulark.frega.workers.dev/rules/RULE-047), [048](https://rulark.frega.workers.dev/rules/RULE-048).
 
 ## Prerequisites
 02. The Rules above and RULE-059, the limits of a space's name, approved. The operator chooses the address that sends the emails.

@@ -5,10 +5,12 @@ Rulark keeps each space's products, Rules, questions, Deltas and marks in the sp
 
 ## Expected output and done criteria
 - [ ] The examples of RULE-028 hold.
+- [ ] Before any data moves, a test through the deployed Hyperdrive and Neon switches role and schema inside a transaction, and creates a space with the database function of ADR 0005.
 - [ ] Every id, version, question, move, take and mark that existed before the migration reads the same after it.
 - [ ] With the database role of one space, a query on another space's tables is refused by PostgreSQL.
 - [ ] The database still refuses to change an approved, withdrawn or replaced version, in every space.
 - [ ] Each deploy applies the migrations to the shared schema and to every space, and a failure in one of them stops the deploy.
+- [ ] `npm run deploy` migrates before it publishes, so the Worker already in production keeps working on the migrated database, also when publishing fails.
 - [ ] A fitness function requests every web route and calls every MCP tool as a person outside the space, and fails when a new route or tool is not covered.
 - [ ] The Node entries, without sign-in, work in one local space.
 

@@ -9,7 +9,7 @@ Status: accepted · Date: 2026-12-24 · Decided by: Beto Frega
 Facts considered:
 - The server needs the readable text to build the web pages, compare versions and answer agents over MCP, and the operator publishes the server's code.
 - The value of a Worker secret cannot be read in Wrangler or the dashboard after it is set ([secrets](https://developers.cloudflare.com/workers/configuration/secrets/)). Code published to the Worker can read it.
-- Rulark compares text in the database only to refuse a repeated sentence in an Area (`refuseDuplicate` in `src/core/rules.ts`). Search and the comparison of versions already run outside it.
+- Rulark compares text in the database only to refuse a repeated sentence in an Area and to find the Rule an idempotency key already created (`refuseDuplicate` and `createRule` in `src/core/rules.ts`). Search and the comparison of versions already run outside it.
 - Rule text is never logged ([OBSERVABILITY.md](../../OBSERVABILITY.md)).
 - Decrypting 500 texts of 1,500 bytes with AES-GCM took about 20 ms of CPU on Node (2026-12-24). It is not measured on Workers yet.
 
@@ -17,8 +17,9 @@ Facts considered:
 
 1. **The core encrypts the text that people write in a space** before storing it, and decrypts it after reading: sentences, examples, reasons, questions and answers, with AES-256-GCM from Web Crypto, which Workers and Node both have. Each text is bound to its space and its place, so it cannot be moved to another one.
 2. **Each space has its own key**, stored only encrypted by a master key. The master key is a secret of the Worker, or an environment variable on Node, and never enters the database, the repository or the logs.
-3. **The operator keeps a copy of the master key** outside Cloudflare and Neon.
-4. **Names, logins, emails, dates, numbers, statuses and pull request addresses stay readable**, because the database filters, orders or constrains them. Names include those of spaces, products and Areas.
+3. **An idempotency key is stored as a hash keyed with the space's key**, because the database has to compare it and the caller can write anything in it.
+4. **The operator keeps a copy of the master key** outside Cloudflare and Neon.
+5. **Names, logins, emails, dates, numbers, statuses and pull request addresses stay readable**, because the database filters, orders or constrains them. Names include those of spaces, products and Areas.
 
 ## Alternatives considered
 

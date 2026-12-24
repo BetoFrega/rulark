@@ -8,7 +8,7 @@ Status: accepted · Date: 2026-12-24 · Decided by: Beto Frega
 
 Facts considered:
 - One person can be in several spaces, so people, sessions and membership cannot belong to a single space.
-- The address of a Rule names its product and not its space, and the CI names only its repository ([ADR 0004](0004-status-evidence-from-ci.md)). Both need a lookup outside the spaces.
+- After slice 4, the address of a Rule names its product and not its space, and the CI names only its repository ([ADR 0004](0004-status-evidence-from-ci.md)). Both need a lookup outside the spaces.
 - In a local test on PostgreSQL 16 (2026-12-24), two schemas created from today's migrations, without the sign-in tables, lived in one database. The role of one could not read the other, and a query that chose no space was refused.
 - Hyperdrive accepts `SET` inside a transaction and resets the connection afterwards ([how Hyperdrive works](https://developers.cloudflare.com/hyperdrive/concepts/how-hyperdrive-works/)). Not tested yet with Rulark.
 
@@ -17,7 +17,7 @@ Facts considered:
 1. **One database, one schema and one database role per space.** The space's schema holds its products, Rules, versions, questions, moves, Deltas and evidence.
 2. **A shared schema** holds people, sessions, agent authorizations, spaces, members, roles, invites, and the space of each product prefix and connected repository.
 3. **Each operation** checks the person in the shared schema, then opens a transaction with the role and the schema of one space.
-4. **Creating a space** goes through a database function that only creates spaces. The role the Worker uses cannot create schemas or roles otherwise.
+4. **Creating and erasing a space** go through two database functions: one only creates spaces, and the other erases only a space whose deletion is due or confirmed. The role the Worker uses cannot create or drop schemas and roles otherwise.
 5. **No foreign key** crosses between the shared schema and a space, and one module knows where each space is, so a space can move to its own database later.
 
 ## Alternatives considered
