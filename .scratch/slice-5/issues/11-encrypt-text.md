@@ -6,7 +6,7 @@ Rulark encrypts the text that people write in a space with that space's key, as 
 ## Expected output and done criteria
 - [ ] The examples of RULE-073 hold.
 - [ ] A fitness function writes a known text in every field where people write, reads every column of the space's schema directly, and fails when it finds that text or meets a text column that is neither encrypted nor listed as readable.
-- [ ] Every Rule, version, question, answer and reason reads the same after the existing text is encrypted.
+- [ ] Every Rule, version, question, answer and reason reads the same after the existing text is encrypted, and the database again refuses to change an approved, withdrawn or replaced version.
 - [ ] A Rule that repeats a sentence in its Area is still refused, also when two agents send it at the same time.
 - [ ] A missing or wrong master key stops the app with a clear message, and never stores readable text.
 - [ ] The README says how to create the master key without showing it, keep a copy, restore from it and replace it.

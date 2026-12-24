@@ -8,7 +8,6 @@ An administrator asks to delete a space and confirms by email. The space is froz
 - [ ] A frozen space refuses every core action that changes data, and evidence from its repository's CI.
 - [ ] The confirmation links work once, only for the person who asked, and expire after one hour.
 - [ ] A deletion that fails halfway is finished by the next run, and never touches another space.
-- [ ] The product prefixes of a deleted space stay reserved, so an old link never opens a Rule of another team.
 - [ ] A Rulark without an email service does not offer to delete a space, and the README gives the operator a command for it.
 
 ## Validation

@@ -1,6 +1,6 @@
 # Slice 5: Anyone can create a space and bring their team
 
-Status: proposed (2026-12-24) · Waits for: slice 4, and Beto Frega's approval of RULE-062 v2 · Architecture: [ADR 0005](../adr/0005-spaces-in-separate-schemas.md) and [ADR 0006](../adr/0006-encrypted-text-per-space.md)
+Status: accepted (2026-12-24) · Waits for: slice 4 · Architecture: [ADR 0005](../adr/0005-spaces-in-separate-schemas.md) and [ADR 0006](../adr/0006-encrypted-text-per-space.md)
 
 ## Usable result
 A person who never used Rulark signs in with GitHub, creates a space, registers a product and invites the team. The PO writes and approves, the tech lead builds, a client only reads and asks, and another team on the same Rulark sees none of it.

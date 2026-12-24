@@ -31,4 +31,4 @@ Facts considered:
 - It does not separate the products inside a space. The core does that, and a fitness function checks every route and tool.
 - Migrations run once on the shared schema and once per space on each deploy. The existing ones name the `public` schema and need adjusting.
 - Every space shares the quota, the outages and the backups of one database. On Neon Free, the end of the monthly quota stops all of them.
-- Erasing a space is dropping its schema and role, and deleting its rows from the shared schema.
+- Erasing a space is dropping its schema and role, and deleting its rows from the shared schema, except the prefixes of its products, which stay reserved.
