@@ -165,7 +165,7 @@ const requiredText = (error: string) => z.string({ error });
 
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
-// webOrigin: the origin of the Rulark the agent called, so each url opens that Rulark's web app.
+// webOrigin: the origin of this Rulark's web app, which each url opens.
 // login: the person signed in to this MCP session, who signs what the agent does.
 export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach; log: Log; webOrigin: string; login: string }): McpServer {
   const server = new McpServer({ name: "rulark", version: "0.0.0" });

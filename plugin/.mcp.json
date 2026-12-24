@@ -2,7 +2,7 @@
   "mcpServers": {
     "rulark": {
       "type": "http",
-      "url": "https://rulark.frega.workers.dev/mcp"
+      "url": "https://rulark.frega.dev/mcp"
     }
   }
 }
