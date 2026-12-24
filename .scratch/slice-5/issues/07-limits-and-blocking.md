@@ -7,6 +7,7 @@ Each person has a limit of requests per minute, shared by the web app and their 
 - [ ] The examples of these Rules hold.
 - [ ] The limit counts all the requests of a person together, whatever the Cloudflare location they reach. The rate limit binding that the open routes use counts per location; a Durable Object per person is the candidate that counts strictly ([strict limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)). The entry file passes the counter into the app, so the Node entries do not depend on Cloudflare.
 - [ ] A refused request stops before the query it asked for.
+- [ ] A blocked space refuses the evidence its repository's CI sends.
 - [ ] The README has the commands to block and unblock.
 
 ## Validation
