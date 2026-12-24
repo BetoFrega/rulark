@@ -2,11 +2,13 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { sql } from "drizzle-orm";
 import { Hono } from "hono";
+import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { connectRepository, listProducts, registerProduct } from "../src/core/products";
+import { clientConfig } from "#test-env";
+import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { askQuestion, createRule, getRule, listRuleRecords } from "../src/core/rules";
 import { type Person, reachOf } from "../src/core/spaces";
-import type { Db } from "../src/db/client";
+import { createDb, type Db } from "../src/db/client";
 import { spaceMembers, users } from "../src/db/schema";
 import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
@@ -168,6 +170,20 @@ describe("spaces", () => {
     const text = "You are not in any space of this Rulark, so there is no product or Rule to show or change.";
     for (const path of ["/", "/products", "/rules/SHOP-001"]) expect(await web(beto, "GET", path)).toMatch(new RegExp(`^403 [^]*${text}`));
     expect(await call(await agentOf(beto), "list_products", {})).toContain(text);
+  });
+
+  it("a change to a product in one space does not wait for one in another", async () => {
+    const other = new pg.Client(clientConfig());
+    await other.connect();
+    try {
+      await other.query("set lock_timeout = '1s'");
+      await reachOf(db, beto).own(async (tx) => {
+        await changeProduct(tx, "SHOP", { name: "Bookstore" });
+        await reachOf(createDb(other), ana).own((elsewhere) => changeProduct(elsewhere, "MAIL", { name: "Letters" }));
+      });
+    } finally {
+      await other.end();
+    }
   });
 
   it("requests of one person at the same moment on one connection each stay in their space", async () => {

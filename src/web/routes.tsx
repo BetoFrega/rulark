@@ -26,6 +26,7 @@ import { changeProduct, connectRepository, countRules, disconnectRepository, Inv
 import { NoSpace, type Person, type Reach } from "../core/spaces";
 import { describeError, type Log } from "../log";
 import { MessagePage } from "./layout";
+import { NoSpacePage } from "./sign-in-pages";
 import { ProductsPage, type RefusedProduct, type RefusedRepository } from "./product-pages";
 import { type Filter, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
@@ -222,7 +223,8 @@ export function createWebApp({ reachOf, log, canSignOut }: { reachOf: (person: P
     }
   });
 
-  web.onError(errorPage(log));
+  const otherErrors = errorPage(log);
+  web.onError((error, c) => (error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c)));
 
   return web;
 }
@@ -243,7 +245,6 @@ export function errorPage(log: Log): ErrorHandler {
     if (error instanceof RuleNotFound || error instanceof MalformedRuleId) {
       return c.html(<MessagePage title="Rule not found" message={`There is no Rule with the id ${c.req.param("id")}.`} />, 404);
     }
-    if (error instanceof NoSpace) return c.html(<MessagePage title="You are not in any space" message={error.message} />, 403);
     const ruleId = c.req.param("id");
     log("web.request_failed", { method: c.req.method, path: c.req.path, ruleId: ruleId ?? c.get("ruleIds"), error: describeError(error) });
     const message =
