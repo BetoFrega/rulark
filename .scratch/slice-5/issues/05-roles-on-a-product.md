@@ -1,0 +1,24 @@
+# 05: A person can have access to only some products of a space
+
+## Action and scope
+An administrator gives a role on one product, or invites a person to only some products. An administrator can also mark a product as restricted, so that only the people included in it and those who administer the whole space see it. Whoever does not see a product does not learn that it exists.
+
+## Expected output and done criteria
+- [ ] The examples of these Rules hold, with those of RULE-036 about a restricted product, of RULE-040 about a role on only one product, and of RULE-048 about an invite to only one product.
+- [ ] The fitness function of ticket 01 also runs as a guest of one product and as a member of the whole space left out of a restricted product, over every web route and MCP tool, including search, Areas, Deltas and refusal messages.
+- [ ] An administrator of one product cannot give access to another one, also when the request is sent by hand.
+- [ ] The page with the members does not show a role on a product, or its name, to a person who cannot see that product.
+- [ ] A product registered as restricted is never visible to the other members, not even for a moment.
+- [ ] The refusal of a repeated sentence never names a Rule of a product the person cannot see.
+
+## Validation
+Core, web and MCP tests on Node and inside the Workers runtime; axe on each new or changed page, in each state.
+
+## References
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [036](https://rulark.frega.workers.dev/rules/RULE-036), [040](https://rulark.frega.workers.dev/rules/RULE-040), [041](https://rulark.frega.workers.dev/rules/RULE-041), [042](https://rulark.frega.workers.dev/rules/RULE-042), [048](https://rulark.frega.workers.dev/rules/RULE-048), [061](https://rulark.frega.workers.dev/rules/RULE-061).
+
+## Prerequisites
+04, and the delivery that connects repositories, planned right after slice 4, for the RULE-040 example that connects one. The Rules above approved.
+
+## Readiness
+Blocked by 04 and the delivery that connects repositories.
