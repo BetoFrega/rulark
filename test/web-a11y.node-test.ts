@@ -8,6 +8,7 @@ import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules
 import { saveStatusReport } from "../src/core/status-report";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
+import { homeResponse } from "../src/web/home-page";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { approvePending, withTestDb } from "./db";
@@ -221,6 +222,40 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.setContent(String(html));
       await expectNoViolations();
     }
+  });
+
+  describe("home page of the Workers entry", () => {
+    const origin = "https://rulark.test";
+    beforeEach(async () => {
+      // The Node server has no home page, so the browser gets it from the function the Workers entry calls.
+      await page.route(`${origin}/**`, async (route) => {
+        const response = homeResponse(new Request(route.request().url()), `${origin}/mcp`);
+        await route.fulfill({ status: response ? 200 : 404, contentType: "text/html", body: (await response?.text()) ?? "" });
+      });
+    });
+
+    it("has no axe violations on a wide and on a narrow screen", async () => {
+      await expectAccessible("/", origin);
+      await page.setViewportSize({ width: 375, height: 740 });
+      await expectAccessible("/", origin);
+    });
+
+    it("reflows at 320 px without horizontal scrolling", async () => {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto(origin);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+    });
+
+    it("leads to GitHub sign-in with the keyboard, past the sample screen", async () => {
+      await page.goto(origin);
+      await tabTo(page.getByRole("link", { name: "Start on Rulark Cloud" }));
+      await page.keyboard.press("Enter");
+      const signIn = page.getByRole("button", { name: "Sign in with GitHub" });
+      await tabTo(signIn);
+      const sent = page.waitForRequest(`${origin}/sign-in/github`);
+      await page.keyboard.press("Enter");
+      expect((await sent).method()).toBe("POST");
+    });
   });
 
   it("shows the whole outcome on a small viewport", async () => {

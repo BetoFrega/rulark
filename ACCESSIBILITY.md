@@ -2,7 +2,7 @@
 
 ## 1. Scope and standard
 
-The Rulark web app: the list of Rules, the open Rule with its diff and actions, sign-in and consent. Target: [WCAG 2.2](https://www.w3.org/TR/WCAG22/) Level AA for every complete journey, including loading, empty, error and recovery states. The MCP server and the CLI have no visual surface; their text output must be plain and self-explanatory.
+The Rulark web app: the home page, the list of Rules, the open Rule with its diff and actions, sign-in and consent. Target: [WCAG 2.2](https://www.w3.org/TR/WCAG22/) Level AA for every complete journey, including loading, empty, error and recovery states. The MCP server and the CLI have no visual surface; their text output must be plain and self-explanatory.
 
 ## 2. Supported platforms
 
@@ -19,7 +19,7 @@ Current versions of Chrome, Firefox and Safari on desktop. Keyboard only. Screen
 
 - Status (pending, approved) is never shown by color alone; it has text.
 - Diffs mark additions with an underline and removals with a strikethrough, as well as color, and name both in text for screen readers.
-- Contrast meets AA in the light and the dark theme. Text reflows at 320 px and 200% zoom without loss.
+- Contrast meets AA in the light and the dark theme; the home page has only the dark one. Text reflows at 320 px and 200% zoom without loss.
 - Errors and confirmations are announced (for example with a live region) and say what to do next.
 
 ## 5. Verification

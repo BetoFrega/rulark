@@ -1,0 +1,264 @@
+import { getSessionCookie } from "better-auth/cookies";
+import { raw } from "hono/html";
+import type { Child } from "hono/jsx";
+import { delta } from "../core/rules";
+import { refundPeriod, refundPeriodBefore, refundRule, sampleRules } from "./home-sample";
+import { homeCss } from "./home-styles";
+import { Brand } from "./layout";
+import { isFiltering, noFilter, readFilter } from "./rule-index";
+import { ChangeReason, MarksView, RuleIndex, RuleView, Text } from "./rule-pages";
+import { css } from "./styles";
+
+const REPOSITORY = "https://github.com/BetoFrega/rulark";
+
+// The home page, when this request is a visitor's to Rulark's address. A browser with a session cookie goes to the
+// list of Rules, or to sign-in when that session ended, and so does the link of a filtered list.
+export function homeResponse(request: Request, mcpUrl: string): Response | undefined {
+  const { pathname, searchParams } = new URL(request.url);
+  if (!["GET", "HEAD"].includes(request.method) || pathname !== "/") return undefined;
+  if (getSessionCookie(request) || isFiltering(readFilter(Object.fromEntries(searchParams)))) return undefined;
+  // Not stored, because the same address shows the list of Rules after sign-in.
+  return new Response(String(<HomePage mcpUrl={mcpUrl} />), { headers: { "content-type": "text/html; charset=UTF-8", "cache-control": "no-store" } });
+}
+
+export function HomePage({ mcpUrl }: { mcpUrl: string }) {
+  return (
+    <>
+      {raw("<!DOCTYPE html>")}
+      <html lang="en">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <title>Rulark: what does your product do today?</title>
+          <meta name="description" content="Rulark keeps every rule of your product, with its versions, and shows which version production runs." />
+          <style>{raw(css + homeCss)}</style>
+        </head>
+        <body class="home">
+          <header class="wrap nav">
+            <Brand label="Rulark" />
+            <nav aria-label="Page">
+              <a href="#how" class="wide">
+                How it works
+              </a>
+              <a href="#cloud" class="wide">
+                Get started
+              </a>
+              <a href={REPOSITORY}>GitHub</a>
+              <a href="/sign-in">Sign in</a>
+            </nav>
+          </header>
+          <main>
+            <Opening />
+            <Questions />
+            <Proofs />
+            <Limits />
+            <Cloud mcpUrl={mcpUrl} />
+            <RunYourOwn />
+          </main>
+          <footer class="wrap foot">
+            <p>Rulark is open source, AGPL-3.0</p>
+            <nav aria-label="Footer">
+              <a href={REPOSITORY}>GitHub</a>
+              <a href={`${REPOSITORY}/tree/main/docs/adr`}>Architecture decisions</a>
+              <a href="/sign-in">Sign in</a>
+            </nav>
+          </footer>
+        </body>
+      </html>
+    </>
+  );
+}
+
+function Opening() {
+  return (
+    <section class="wrap opening">
+      <h1>What does your product do today?</h1>
+      <div class="intro">
+        <p class="lead">Rulark keeps every rule of your product, with its versions, and shows which version production runs.</p>
+        <p class="start-links">
+          <a class="button main" href="#cloud">
+            Start on Rulark Cloud
+          </a>
+          <a class="button" href="#run">
+            Run your own
+          </a>
+          <a class="code-link" href={REPOSITORY}>
+            Code on GitHub
+          </a>
+        </p>
+      </div>
+      <div class="frame" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged, and the version deployed and tested is still version 1.">
+        <div inert>
+          <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} />
+          <div class="screen">
+            <RuleView rule={refundRule} history={[]} context={{ filter: noFilter, products: [refundRule.product] }} />
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Questions() {
+  return (
+    <div id="how" class="questions-answered">
+      <Question
+        question="Which refund period is in production?"
+        document="14 days. Someone edited the page last week."
+        ticket="Closed. It was closed when the code was merged."
+      >
+        <p class="answer">30 days. The 14-day version is merged, and production still runs v1.</p>
+        <div inert>
+          <MarksView rule={refundRule} />
+        </div>
+      </Question>
+      <Question question="What exactly changed?" document="Only the new text. The old one is somewhere in the page history." ticket="What someone typed when they opened it.">
+        <p class="rule">
+          <Text text={refundPeriod.sentence} change={delta(refundPeriodBefore, refundPeriod).sentence} />
+        </p>
+        <ChangeReason reason={refundPeriod.changeReason!} pending={false} />
+      </Question>
+      <Question question="Who decided, and who is building it?" document="Only who edited the page last." ticket="Who it is assigned to.">
+        <p class="answer">marina approved v2 on Dec 14. theo took it to build on Dec 15.</p>
+      </Question>
+      <Question
+        question="What should the coding agent build?"
+        document="The newest text, approved or still under discussion."
+        ticket="The text copied into it on the day it was opened."
+      >
+        <p class="answer">The approved version, read from Rulark over MCP. A change that waits for approval is marked as pending.</p>
+      </Question>
+      <p class="wrap soft sample">Rulark's answers and screens come from the app, with a sample bookshop.</p>
+    </div>
+  );
+}
+
+function Question({ question, document, ticket, children }: { question: string; document: string; ticket: string; children: Child }) {
+  return (
+    <section class="wrap asked">
+      <h2>{question}</h2>
+      <dl>
+        <div>
+          <dt>The requirement document says:</dt>
+          <dd>{document}</dd>
+        </div>
+        <div>
+          <dt>The ticket says:</dt>
+          <dd>{ticket}</dd>
+        </div>
+        <div class="rulark-says">
+          <dt>Rulark says:</dt>
+          <dd>{children}</dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+const proofs = [
+  { mark: "Merged", when: "A pull request merged into main says it implements this version.", proof: "Implements SHOP-004 v2" },
+  { mark: "Deployed", when: "The latest successful production deployment on GitHub has that code.", proof: "environment: production" },
+  { mark: "Tested", when: "Every test that names this version passed in the last finished CI run on main.", proof: 'test("SHOP-004 v2: refuses day 15")' },
+  { mark: "Outdated", when: "You approved a newer version than the one this mark proves.", proof: "Deployed v1, Outdated" },
+];
+
+function Proofs() {
+  return (
+    <section class="wrap proofs">
+      <h2>A mark appears when GitHub has the proof, and links to it</h2>
+      <dl>
+        {proofs.map(({ mark, when, proof }) => (
+          <div>
+            <dt>{mark}</dt>
+            <dd>{when}</dd>
+            <dd>
+              <code>{proof}</code>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function Limits() {
+  return (
+    <div class="ruled">
+      <div class="wrap two-parts">
+        <section>
+          <h2>When a Markdown file is enough</h2>
+          <p>For a prototype you build alone and throw away, keep the rules in a Markdown file. Rulark helps when several people and agents change the same product.</p>
+        </section>
+        <section>
+          <h2>What it does not do yet</h2>
+          <ul>
+            <li>Rules are written by your agent. The web app is where you review, question and approve them.</li>
+            <li>Code, deployments and test results come from GitHub. Test results are read from Vitest.</li>
+            <li>It does not create tickets in Jira or any other tracker.</li>
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Cloud({ mcpUrl }: { mcpUrl: string }) {
+  return (
+    <section id="cloud" class="cloud">
+      <div class="wrap">
+        <h2>Start on Rulark Cloud</h2>
+        <p class="lead">Nothing to install. Sign in, connect your agent and approve your first rule.</p>
+        <ol>
+          <li>
+            <h3>Sign in with GitHub</h3>
+            <p>Your GitHub login is the name Rulark records on each approval.</p>
+            <form method="post" action="/sign-in/github">
+              <button type="submit" class="button main">
+                Sign in with GitHub
+              </button>
+            </form>
+          </li>
+          <li>
+            <h3>Connect your agent</h3>
+            <p>In Claude Code, run:</p>
+            <pre class="code">claude mcp add --transport http rulark {mcpUrl}</pre>
+          </li>
+          <li>
+            <h3>Ask for your first rule</h3>
+            <p>For example: “Write a Rule that a refund never exceeds what the customer paid.” Then open Rulark and approve it.</p>
+          </li>
+        </ol>
+        <p class="who">Rulark Cloud will open to any GitHub account. Today it lets in only the accounts on its list.</p>
+      </div>
+    </section>
+  );
+}
+
+function RunYourOwn() {
+  return (
+    <section id="run" class="wrap two-parts">
+      <div>
+        <h2>Or run your own</h2>
+        <p>Rulark is open source. You need Node 22 and Docker. Then open http://127.0.0.1:8787, connect your agent and ask it to write your first rule.</p>
+        <p>
+          On your machine, Rulark has no sign-in and serves one person: you write, change and approve rules. For a team, and for the Merged, Deployed and Tested marks, deploy it to your own Cloudflare account.{" "}
+          <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>How to deploy it</a>
+        </p>
+      </div>
+      <pre class="code">
+        {`git clone ${REPOSITORY}
+cd rulark
+docker compose up -d
+npm install
+export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/rulark
+npm run db:migrate
+npm start
+
+`}
+        <span class="soft"># in another terminal</span>
+        {`
+claude mcp add --transport http rulark http://127.0.0.1:8787/mcp`}
+      </pre>
+    </section>
+  );
+}

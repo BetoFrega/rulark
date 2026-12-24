@@ -59,6 +59,22 @@ function hosted(request: Request): Promise<Response> {
   return Promise.resolve(createApp({ db, log: failOnLog, signIn: config, connected }).fetch(request));
 }
 
+// A request to the Worker itself, which fails with DATABASE_ASKED when it goes on to the app, since that needs a database.
+const DATABASE_ASKED = "the app needs a database";
+async function visit(path: string, init?: RequestInit): Promise<Response> {
+  const env = {
+    BETTER_AUTH_URL: origin,
+    BETTER_AUTH_SECRET: "test-secret",
+    GITHUB_CLIENT_ID: "test-github-client-id",
+    GITHUB_CLIENT_SECRET: "test-github-client-secret",
+    ALLOWED_GITHUB_IDS: "1",
+    get HYPERDRIVE(): Env["HYPERDRIVE"] {
+      throw new Error(DATABASE_ASKED);
+    },
+  };
+  return worker.fetch(new Request(origin + path, init), env as Env, { waitUntil: () => {} });
+}
+
 // A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
 // as githubLogin and comes back through the callback; it stops at any other site and returns that response.
 class Browser {
@@ -356,6 +372,38 @@ describe("sign-in on the Workers entry", () => {
       expect({ type: font.headers.get("content-type"), cache: font.headers.get("cache-control") }).toEqual({ type: "font/woff2", cache: "public, max-age=31536000, immutable" });
       expect(new TextDecoder().decode((await font.arrayBuffer()).slice(0, 4))).toBe("wOF2");
     }
+  });
+
+  it("RULARK-087 v1: shows a visitor the home page, without a database", async () => {
+    // Links shared on other sites arrive with parameters of their own.
+    for (const path of ["/", "/?utm_source=newsletter"]) {
+      const response = await visit(path);
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).toContain("What does your product do today?");
+      expect(html).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
+    }
+  });
+
+  it("RULARK-087 v1: shows a signed-in person the list of Rules at the same address", async () => {
+    const browser = await signedIn("Beto");
+    const cookie = [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
+    await expect(visit("/", { headers: { cookie } })).rejects.toThrow(DATABASE_ASKED);
+    expect(await (await browser.open("/")).text()).toContain("No Rules yet");
+  });
+
+  it("RULARK-087 v1: asks a visitor to sign in for the link of a Rule or of a filtered list", async () => {
+    for (const path of ["/rules/SHOP-001", "/?q=refund", "/?product=SHOP", "/?questions=open"]) {
+      await expect(visit(path)).rejects.toThrow(DATABASE_ASKED);
+      expect((await hosted(new Request(origin + path))).headers.get("location")).toBe(`/sign-in?${new URLSearchParams({ next: path })}`);
+    }
+  });
+
+  it("starts GitHub sign-in from the home page, and leads to the list of Rules", async () => {
+    const browser = new Browser();
+    const page = await browser.submit(await visit("/"));
+    expect(browser.url).toBe(`${origin}/`);
+    expect(await page.text()).toContain('action="/sign-out"');
   });
 
   it("logs a database fault in the sign-in check once and shows the error page (OBSERVABILITY.md §3)", async () => {

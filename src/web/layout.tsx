@@ -32,9 +32,9 @@ function Document({ title, children }: { title: string; children: Child }) {
   );
 }
 
-function Brand() {
+export function Brand({ label = "Rulark: all Rules" }: { label?: string }) {
   return (
-    <a class="brand" href="/" aria-label="Rulark: all Rules">
+    <a class="brand" href="/" aria-label={label}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
         <path d="M6 3H2.5v18H6M18 3h3.5v18H18" stroke="var(--accent)" />
         <path d="M8 18v-7.5L12 6l4 4.5V18" />

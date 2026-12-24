@@ -30,7 +30,7 @@ One Rulark holds the Rules of several products. Register each one at `/products`
 
 ## Sign-in on the Workers entry
 
-Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). There, every page and the MCP endpoint need a GitHub account on an allowlist; the Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
+Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). There, every page and the MCP endpoint need a GitHub account on an allowlist, except the home page: a visitor who opens `/` without a session sees what Rulark does and how to start ([src/web/home-page.tsx](src/web/home-page.tsx)), and a signed-in person sees the list of Rules. The Node entries above have no login and no home page. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
 
 The Worker reads its sign-in settings from its environment ([src/entry/worker.ts](src/entry/worker.ts)):
 
@@ -82,4 +82,4 @@ Architecture decisions live in [docs/adr](docs/adr). Work for the current slice 
 
 ## License
 
-Server and web app: AGPL-3.0. CLI, GitHub Action, SDK, MCP client and export format: Apache-2.0 (when they exist).
+Server and web app: AGPL-3.0 ([LICENSE](LICENSE)). The Claude Code plugin in [plugin](plugin), and the CLI, GitHub Action, SDK, MCP client and export format when they exist: Apache-2.0, so `LICENSE` does not cover their folders.

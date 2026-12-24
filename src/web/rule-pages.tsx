@@ -106,7 +106,7 @@ function FirstSteps({ registered, mcpUrl }: { registered: boolean; mcpUrl: strin
   );
 }
 
-function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined }) {
+export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined }) {
   const { rules, products, filter, openId, reading, selection } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
@@ -240,7 +240,7 @@ const markLabels: Record<MarkName, string> = { merged: "Merged", deployed: "Depl
 const markProofs: Record<MarkName, string> = { merged: "pull request", deployed: "deployment", tested: "CI run" };
 
 // Whether the code has the Rule, production runs it and tests cover it, each with a link to the proof on GitHub.
-function MarksView({ rule }: { rule: Rule }) {
+export function MarksView({ rule }: { rule: Rule }) {
   const shown = markNames.flatMap((name) => (rule.marks[name] ? [{ name, ...rule.marks[name] }] : []));
   if (shown.length === 0) return null;
   return (
@@ -294,7 +294,7 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
   );
 }
 
-function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
+export function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
   const { pending, approved } = rule;
   const version = (pending ?? approved)!;
   const changes = pending && approved ? delta(approved, pending) : null;
@@ -351,7 +351,7 @@ function State({ rule }: { rule: Rule }) {
   );
 }
 
-function ChangeReason({ reason, pending }: { reason: string; pending: boolean }) {
+export function ChangeReason({ reason, pending }: { reason: string; pending: boolean }) {
   return (
     <p class="why">
       <span class="soft">{pending ? "Why this change:" : "Why it changed:"}</span> {reason}
@@ -360,7 +360,7 @@ function ChangeReason({ reason, pending }: { reason: string; pending: boolean })
 }
 
 // The text of a version, with what the change does to it marked in place.
-function Text({ text, change }: { text: string; change?: { from: string | null; to: string | null } | null }) {
+export function Text({ text, change }: { text: string; change?: { from: string | null; to: string | null } | null }) {
   if (!change) return <>{text}</>;
   const { from, to } = change;
   const parts = from && to ? wordDiff(from, to) : null;
