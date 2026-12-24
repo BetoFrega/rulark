@@ -4,7 +4,7 @@
 An administrator gives a role on one product, or invites a person to only some products. An administrator can also mark a product as restricted, so that only the people included in it and those who administer the whole space see it. Whoever does not see a product does not learn that it exists.
 
 ## Expected output and done criteria
-- [ ] The examples of these Rules hold.
+- [ ] The examples of these Rules hold, and those of RULE-040 about a role on only one product.
 - [ ] The fitness function of ticket 01 also runs as a guest of one product and as a member of the whole space left out of a restricted product, over every web route and MCP tool, including search, Areas, Deltas and refusal messages.
 - [ ] An administrator of one product cannot give access to another one, also when the request is sent by hand.
 - [ ] The page with the members does not show a role on a product, or its name, to a person who cannot see that product.

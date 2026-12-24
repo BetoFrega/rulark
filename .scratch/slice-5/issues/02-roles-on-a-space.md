@@ -4,7 +4,7 @@
 A member of a space has any combination of the roles Writes, Approves, Builds and Administers, or none. The core checks the role on each action, so the web app and MCP refuse the same things. A page lists the members with their roles, who gave each one and when, and lets an administrator change them.
 
 ## Expected output and done criteria
-- [ ] The examples of these Rules hold, except joining through an invite, which is ticket 04.
+- [ ] The examples of these Rules hold, except joining through an invite, which is ticket 04, and having a role on only one product, which is ticket 05.
 - [ ] A test goes through every action of the core with each role alone and with none, and fails when a new action has no role assigned.
 - [ ] The web app hides what a person cannot do, and the server refuses it anyway.
 - [ ] The plugin's skills and version tell agents what to do when a role is missing.
