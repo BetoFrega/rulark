@@ -486,6 +486,15 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(new URL(page.url()).search).toBe("?q=refund");
   });
 
+  it("narrows the list again after a search that found nothing, and keeps the focus in it", async () => {
+    for (const sentence of ["Gift cards expire.", "Gifts are wrapped."]) await createRule(db, { product: "SHOP", area: "Rules", sentence });
+    await page.goto(`${base}/?q=nothing`);
+    const search = page.getByRole("searchbox");
+    await search.fill("gift");
+    await page.getByText("2 Rules found").waitFor({ state: "attached" });
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
+  });
+
   it("keeps the product filter while the person searches", async () => {
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     for (const product of ["SHOP", "MAIL"]) for (const sentence of ["Refunds are free.", "Gifts expire."]) await createRule(db, { product, area: "Rules", sentence });
@@ -535,6 +544,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.getByRole("heading", { level: 1, name: "Refunds are free." }).waitFor();
     expect(await page.getByRole("link", { name: /^Next Rule/ }).count()).toBe(0);
     expect((await listRules(db, { product: "SHOP" })).map((r) => r.status)).toEqual(["pending"]);
+  });
+
+  it("does not approve the Rule that opens when the person clicks Next Rule twice", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const first = await create("Gift cards expire.");
+    const second = await create("Refunds are free.");
+    await askQuestion(db, second.id, { version: 1, by: "Beto", reason: "Always?" });
+    const bar = async (id: string, control: Locator) => {
+      await page.goto(`${base}/rules/${id}`);
+      return (await control.boundingBox())!;
+    };
+    for (const width of [1280, 900, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      const next = await bar(first.id, page.getByRole("link", { name: /^Next Rule/ }));
+      const approve = await bar(second.id, page.getByRole("button", { name: `Approve ${second.id} v1` }));
+      expect(next.x, `at ${width}px`).toBeGreaterThan(approve.x + approve.width);
+    }
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {

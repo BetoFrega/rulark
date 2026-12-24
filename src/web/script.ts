@@ -172,7 +172,7 @@ export const pageScript = `(() => {
         for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
         $(".next")?.remove();
         const next = $(".next", page);
-        if (next) $(".actions").append(next);
+        if (next) $(".actions")?.append(next);
         history.replaceState(null, "", url);
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
         $("#found").textContent = rules === 1 ? "1 Rule found" : rules + " Rules found";
