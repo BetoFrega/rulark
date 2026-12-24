@@ -495,6 +495,33 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
   });
 
+  it("keeps the focus of the person who moves on to Next Rule before the search answers", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const open = await create("Gift cards expire.");
+    await create("Points never expire.");
+    const refunds = await create("Refunds are free.");
+    await page.goto(`${base}/rules/${open.id}`);
+    const search = page.getByRole("searchbox");
+    const next = page.getByRole("link", { name: /^Next Rule/ });
+    const searchThenTabToNext = async (text: string, found: string) => {
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => { answer = resolve; });
+      await page.route("**/rules/*?q=*", async (route) => { await held; await route.continue(); });
+      await search.fill(text);
+      await tabTo(next);
+      answer();
+      await page.getByText(found).waitFor({ state: "attached" });
+      await page.unroute("**/rules/*?q=*");
+    };
+    await searchThenTabToNext("refund", "1 Rule found");
+    expect(await next.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await next.getAttribute("aria-label")).toBe(`Next Rule: ${refunds.id}`);
+
+    await searchThenTabToNext("nothing", "0 Rules found");
+    expect(await next.count()).toBe(0);
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
+  });
+
   it("keeps the product filter while the person searches", async () => {
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     for (const product of ["SHOP", "MAIL"]) for (const sentence of ["Refunds are free.", "Gifts expire."]) await createRule(db, { product, area: "Rules", sentence });
