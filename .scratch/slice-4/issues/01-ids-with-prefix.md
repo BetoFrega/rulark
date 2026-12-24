@@ -22,4 +22,4 @@ Core, web and MCP tests on Node and inside the Workers runtime. Rehearse the mig
 RULE-082 approved.
 
 ## Readiness
-Needs info. Waits for Beto Frega to approve RULE-082.
+Ready. RULE-082 is approved.

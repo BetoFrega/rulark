@@ -1,6 +1,6 @@
 # Slice 4: One Rulark holds the Rules of several products
 
-Status: proposed, waits for the approval of RULE-079 to RULE-084 · Decided by: Beto Frega (2026-12-23 and 2026-12-24)
+Status: accepted (2026-12-24) · Decided by: Beto Frega, who approved RULE-079 to RULE-084
 
 ## Usable result
 The PO registers Tudo Macaé next to Rulark and writes its Rules, without a change to the server. Each id says which product the Rule belongs to, the Rule list shows what waits for approval in both, and an agent working on one product never lists the Rules or Deltas of the other.
