@@ -1,6 +1,6 @@
 # Slice 5: Anyone can create a space and bring their team
 
-Status: proposed (2026-12-24) · Waits for: slice 4, and Beto Frega's approval of the Rules below · Architecture: [ADR 0005](../adr/0005-spaces-in-separate-schemas.md) and [ADR 0006](../adr/0006-encrypted-text-per-space.md)
+Status: proposed (2026-12-24) · Waits for: slice 4, and Beto Frega's approval of RULE-062 v2 · Architecture: [ADR 0005](../adr/0005-spaces-in-separate-schemas.md) and [ADR 0006](../adr/0006-encrypted-text-per-space.md)
 
 ## Usable result
 A person who never used Rulark signs in with GitHub, creates a space, registers a product and invites the team. The PO writes and approves, the tech lead builds, a client only reads and asks, and another team on the same Rulark sees none of it.
@@ -30,7 +30,7 @@ Billing and paid plans; groups inside a space; sign-in with anything but GitHub;
 ## Assumptions
 The Rules do not cover these cases. Each is easy to change.
 
-- The Rules that say "a signed-in person" (RULE-002, RULE-013 and RULE-015 to RULE-019) keep their text. The role each action needs comes from RULE-036 to RULE-040 and RULE-062.
+- The Rules that say "a signed-in person" (RULE-002, RULE-013, RULE-015 to RULE-019 and RULE-078) keep their text. The role each action needs comes from RULE-036 to RULE-040 and RULE-062.
 - A pending Rule counts as active, as in the Rule list today.
 - A space's limit of Rules is a setting that the operator can raise.
 - The limit of requests is counted in each Cloudflare location, as the limit of the open routes already is ([ADR 0003](../adr/0003-hosted-rulark-for-rulark.md)), so a person who uses two locations at once can pass 60.
