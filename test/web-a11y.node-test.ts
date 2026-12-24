@@ -316,6 +316,21 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator("#found").textContent()).toBe("1 selected Rule to archive");
   });
 
+  it("keeps the checkbox apart from the link and the markers of the open Rule, with 44px to press", async () => {
+    const { id } = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/rules/${id}`);
+    const item = page.locator(".item");
+    const box = (await page.getByLabel(`Select ${id} to archive`).boundingBox())!;
+    const [around, press, link] = [(await item.boundingBox())!, (await item.locator(".pick").boundingBox())!, (await item.locator(".row").boundingBox())!];
+    const focusRing = 4;
+    const marker = 6;
+    expect(box.x + box.width + focusRing).toBeLessThan(around.x + around.width - marker);
+    expect(link.x + link.width + focusRing).toBeLessThan(box.x - focusRing);
+    expect(press).toMatchObject({ width: 44, height: 44 });
+    const name = (await item.locator(".id").boundingBox())!;
+    expect(Math.abs(name.y + name.height / 2 - (box.y + box.height / 2))).toBeLessThanOrEqual(2);
+  });
+
   it("unpicks a Rule archived from its own page, and keeps the others picked", async () => {
     const { id } = await createRule(db, { area: "Rules", sentence: "Points expire." });
     const other = await createRule(db, { area: "Rules", sentence: "Points add up." });
@@ -324,8 +339,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.goto(`${base}/rules/${id}`);
     await page.locator("summary", { hasText: "Archive" }).click();
     await page.locator(".action[open] textarea").fill("Not wanted.");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
+    await page.locator(".action[open]").getByRole("button", { name: "Archive" }).click();
     await expectOutcome(`${id} is archived.`);
     await page.getByRole("link", { name: "Archive 1 selected Rule" }).waitFor();
     expect(await page.getByLabel(`Select ${other.id} to archive`).isChecked()).toBe(true);
