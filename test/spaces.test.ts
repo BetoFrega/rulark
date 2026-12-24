@@ -53,7 +53,7 @@ describe("spaces", () => {
     app.route("/", webApp());
     const form = { method, headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() };
     const response = await app.fetch(new Request(origin + path, method === "GET" ? {} : form));
-    return `${response.status} ${response.headers.get("location")}\n${(await response.text()).replace(/<(style|script)[^]*?<\/\1>/g, "")}`;
+    return `${response.status} ${response.headers.get("location")}\n${await response.text()}`;
   };
 
   const agentOf = async (person: Person): Promise<Client> => {
