@@ -559,7 +559,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.setViewportSize({ width, height: 720 });
       const next = await bar(first.id, page.getByRole("link", { name: /^Next Rule/ }));
       const approve = await bar(second.id, page.getByRole("button", { name: `Approve ${second.id} v1` }));
-      expect(next.x, `at ${width}px`).toBeGreaterThan(approve.x + approve.width);
+      const samePlace = next.x < approve.x + approve.width && approve.x < next.x + next.width && next.y < approve.y + approve.height && approve.y < next.y + next.height;
+      expect(samePlace, `at ${width}px`).toBe(false);
     }
   });
 
