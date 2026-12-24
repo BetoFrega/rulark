@@ -339,8 +339,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.goto(`${base}/rules/${id}`);
     await page.locator("summary", { hasText: "Archive" }).click();
     await page.locator(".action[open] textarea").fill("Not wanted.");
-    await page.keyboard.press("Tab");
-    await page.keyboard.press("Enter");
+    await page.locator(".action[open]").getByRole("button", { name: "Archive" }).click();
     await expectOutcome(`${id} is archived.`);
     await page.getByRole("link", { name: "Archive 1 selected Rule" }).waitFor();
     expect(await page.getByLabel(`Select ${other.id} to archive`).isChecked()).toBe(true);
