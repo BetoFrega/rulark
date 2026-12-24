@@ -24,8 +24,11 @@ Current versions of Chrome, Firefox and Safari on desktop. Keyboard only. Screen
 
 ## 5. Verification
 
-- Automated: an axe check in the tests for each web page, in each state the page has.
-- Manual, for each PR that changes the web app: complete the changed journey with the keyboard only, and with VoiceOver or NVDA. Note in the PR what was checked.
+The tests in `test/web-a11y.node-test.ts` run in CI, and no PR needs a check by a person.
+
+- Each web page has an axe check in each state the page has.
+- Each journey that a PR adds or changes has a browser test, new or existing, that completes it with the keyboard only: it moves with `tabTo`, which also checks that the focus is visible, finds controls by accessible name, and checks that the outcome is in a live region and where the focus lands (`expectOutcome`).
+- Not verified: what VoiceOver and NVDA say, and Firefox and Safari. The tests read roles, names, focus and live regions in Chromium only.
 - Automated checks alone do not support a conformance claim.
 
 ## 6. Ownership and exceptions

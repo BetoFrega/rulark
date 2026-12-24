@@ -1,6 +1,6 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import type { AddressInfo } from "node:net";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
@@ -63,6 +63,15 @@ async function expectOutcome(text: string) {
   const status = page.getByRole("status").filter({ hasText: text });
   await status.waitFor();
   expect(await status.evaluate((el) => el === document.activeElement)).toBe(true);
+}
+
+async function tabTo(control: Locator) {
+  const focused = () => control.evaluate((el) => el === document.activeElement);
+  for (let i = 0; i < 20 && !(await focused()); i++) {
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).not.toBe("none");
+  }
+  expect(await focused()).toBe(true);
 }
 
 // Opening every form at once is not possible: they close each other.
@@ -230,11 +239,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
     const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
     await page.goto(base);
-    await page.locator("summary", { hasText: "Archive" }).focus();
+    await tabTo(page.locator("summary", { hasText: "Archive" }));
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.activeElement?.tagName === "TEXTAREA");
     await page.keyboard.type("Not wanted.");
-    await page.keyboard.press("Tab");
+    await tabTo(page.getByRole("button", { name: `Archive: ${rule.id}` }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
   });
@@ -428,10 +437,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const rule = await createRule(db, { area: "Rules", sentence: "Only a person approves a Rule." });
     await page.goto(`${base}/rules/${rule.id}`);
 
-    const button = page.getByRole("button", { name: `Approve ${rule.id} v1` });
-    const focused = () => button.evaluate((b) => b === document.activeElement);
-    for (let i = 0; i < 12 && !(await focused()); i++) await page.keyboard.press("Tab");
-    expect(await focused()).toBe(true);
+    await tabTo(page.getByRole("button", { name: `Approve ${rule.id} v1` }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} v1 is approved.`);
   });
