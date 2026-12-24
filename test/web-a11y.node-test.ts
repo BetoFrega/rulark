@@ -316,6 +316,21 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator("#found").textContent()).toBe("1 selected Rule to archive");
   });
 
+  it("unpicks a Rule archived from its own page, and keeps the others picked", async () => {
+    const { id } = await createRule(db, { area: "Rules", sentence: "Points expire." });
+    const other = await createRule(db, { area: "Rules", sentence: "Points add up." });
+    await page.goto(base);
+    for (const picked of [id, other.id]) await page.getByLabel(`Select ${picked} to archive`).check();
+    await page.goto(`${base}/rules/${id}`);
+    await page.locator("summary", { hasText: "Archive" }).click();
+    await page.locator(".action[open] textarea").fill("Not wanted.");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} is archived.`);
+    await page.getByRole("link", { name: "Archive 1 selected Rule" }).waitFor();
+    expect(await page.getByLabel(`Select ${other.id} to archive`).isChecked()).toBe(true);
+  });
+
   it("asks and approves without the browser script", async () => {
     const rule = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
     page = await (await browser.newContext({ javaScriptEnabled: false })).newPage();

@@ -250,6 +250,8 @@ describe("archiving several Rules at once (RULE-078 v1)", () => {
 
     const refused = archiveRules(db, [taken.id, draft.id, gone.id, "RULE-99999", "R1"], { by, reason: "We gave up" });
     await expect(refused).rejects.toThrow(/^R1 is not a Rule id\. .* RULE-99999 does not exist\. ana took the Delta of (RULE-\d+) up to v1\. .* (?!\1)RULE-\d+ is archived, not among the active Rules or in the icebox\.$/);
+    await expect(archiveRules(db, [taken.id, draft.id], { by, reason: " " })).rejects.toThrow(/^reason must not be blank\. ana took the Delta of /);
+    await expect(archiveRules(db, [draft.id], { by, reason: " " })).rejects.toThrow(/^reason must not be blank\.$/);
     expect(await listRules(db)).toMatchObject([{ id: taken.id }, { id: draft.id }]);
     await expect(archiveRules(db, [], { by, reason: "We gave up" })).rejects.toThrow("Name at least one Rule to archive.");
   });
