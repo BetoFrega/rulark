@@ -3,12 +3,13 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
+import { type Person, reachOf } from "./core/spaces";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
 import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence";
 import { fontResponse } from "./web/font-response";
-import { createWebApp, errorPage, LOCAL_LOGIN, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
+import { createWebApp, errorPage, LOCAL_PERSON, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
 import { createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
@@ -33,8 +34,8 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
 export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
   const { db, log, signIn, githubActionsKeys, limitOpenRoutes } = options;
-  const serveMcp = (request: Request, login: string) =>
-    createMcpHandler(() => createMcpServer({ db, log, webOrigin: new URL(request.url).origin, login })).fetch(request);
+  const serveMcp = (request: Request, person: Person) =>
+    createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log, webOrigin: new URL(request.url).origin, login: person.login })).fetch(request);
   const app = new Hono<WebEnv>();
   if (signIn) {
     const auth = createAuth(db, signIn, log);
@@ -59,8 +60,8 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; gi
       async (request, claims) => {
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
         const login = allowedLogin(signIn, user);
-        if (!login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
-        return serveMcp(request, login);
+        if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
+        return serveMcp(request, { login, userId: user.id });
       },
       { resource: mcpResource(signIn) },
     );
@@ -71,13 +72,13 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; gi
     app.route("/", createSignedInApp(auth, log));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
-    app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_LOGIN));
+    app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
     app.use(async (c, next) => {
-      c.set("login", LOCAL_LOGIN);
+      c.set("person", LOCAL_PERSON);
       await next();
     });
   }
-  app.route("/", createWebApp({ db, log, canSignOut: signIn !== undefined }));
+  app.route("/", createWebApp({ reachOf: (person) => reachOf(db, person), log, canSignOut: signIn !== undefined }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

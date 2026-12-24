@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import pg from "pg";
+import type pg from "pg";
 import { createApp } from "../src/app";
 import { listUntakenDeltas } from "../src/core/deltas";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { createRule, getRule, listAreas, listRules, moveRule } from "../src/core/rules";
 import { createDb, type Db } from "../src/db/client";
-import { clientConfig } from "#test-env";
 import { connect } from "./ci";
-import { approvePending, withTestDb } from "./db";
+import { approvePending, connectInFirstSpace, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
 // A block of its own: in the Workers runtime every test file shares one top level, and so its hooks.
@@ -19,8 +18,7 @@ describe("products", () => {
 
   beforeEach(async () => {
     ({ db, close } = await withTestDb());
-    other = new pg.Client(clientConfig());
-    await other.connect();
+    other = await connectInFirstSpace();
   });
   afterEach(async () => {
     await other.end();

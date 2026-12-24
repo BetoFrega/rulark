@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
 import type { SignInConfig } from "../src/auth";
+import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
 import { clientConfig } from "#test-env";
@@ -116,7 +117,13 @@ async function signedIn(login: string, id = 1): Promise<Browser> {
   githubId = id;
   const browser = new Browser();
   await browser.submit(await browser.open("/sign-in"));
+  await joinFirstSpace();
   return browser;
+}
+
+// Puts everybody who signed in so far in the first space.
+async function joinFirstSpace(): Promise<void> {
+  await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users on conflict do nothing`);
 }
 
 // An MCP client using the MCP SDK's OAuth flow; it keeps what the flow gives it in memory.
@@ -243,6 +250,7 @@ describe("sign-in on the Workers entry", () => {
     expect(new URL(browser.url).pathname).toBe("/sign-in");
 
     const consent = await browser.submit(signIn);
+    await joinFirstSpace();
     const consentPage = await consent.clone().text();
     expect(consentPage).toContain("<h1>Allow Test Agent to use Rulark?</h1>");
     expect(consentPage).toContain("An app that calls itself Test Agent asks to use Rulark as you, Beto.");

@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "tsx watch src/entry/node-main.ts",
     "start": "tsx src/entry/node-main.ts",
-    "db:generate": "drizzle-kit generate",
+    "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.space.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

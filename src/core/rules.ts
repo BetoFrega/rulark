@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client";
-import { deltaTakes, places, products, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/schema";
+import { deltaTakes, places, products, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
 import { loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
 
@@ -159,6 +159,11 @@ function parseRuleId(id: string): { prefix: string; number: number } {
   return { prefix: match[1]!.toUpperCase(), number };
 }
 
+// The prefix in an id, or undefined when the text is not one.
+export function prefixOf(id: string): string | undefined {
+  return /^([A-Z]{2,10})-\d/i.exec(id.trim())?.[1];
+}
+
 // The id as Rulark writes it, for one typed as shop-1.
 export function normalizeRuleId(id: string): string {
   const { prefix, number } = parseRuleId(id);
@@ -180,7 +185,7 @@ function requiredExamples(examples: string[]): string[] {
   return examples.map((e, i) => required(e, `example ${i + 1}`));
 }
 
-export async function createRule(db: Db, input: NewRule): Promise<Rule> {
+export async function createRule(db: Db | Tx, input: NewRule): Promise<Rule> {
   const area = required(input.area, "area");
   const content = {
     sentence: required(input.sentence, "sentence"),
@@ -370,7 +375,7 @@ export function requireActive(rule: Rule): void {
   if (rule.place === "archived") throw new InvalidRule(`${rule.id} is archived. Unarchive it first.`);
 }
 
-export async function getRule(db: Db, id: string): Promise<Rule> {
+export async function getRule(db: Db | Tx, id: string): Promise<Rule> {
   return (await load(db, id)).rule;
 }
 
@@ -401,7 +406,7 @@ function sameReviewed(a: ReviewedVersion, b: ReviewedVersion): boolean {
 // See RuleChange for how fields are kept or cleared. On an approved Rule this creates a pending version and
 // readers keep the approved one. An existing pending version is overwritten, unless someone questioned it: then
 // it stays in the history and the change becomes the next version.
-export async function changeRule(db: Db, id: string, change: RuleChange): Promise<Rule> {
+export async function changeRule(db: Db | Tx, id: string, change: RuleChange): Promise<Rule> {
   return db.transaction(async (tx) => {
     const { row, rule, versions } = await load(tx, id, { lock: true });
     requireActive(rule);
@@ -461,7 +466,7 @@ export function delta(from: VersionContent, to: VersionContent): Delta {
 
 // Approval happens only in the web app; no MCP tool calls this. The approver passes the content
 // they reviewed, so a pending version replaced after they opened it is not approved in their name.
-export async function approveRule(db: Db, id: string, { by, reviewed }: { by: string; reviewed: ReviewedVersion | undefined }): Promise<Rule> {
+export async function approveRule(db: Db | Tx, id: string, { by, reviewed }: { by: string; reviewed: ReviewedVersion | undefined }): Promise<Rule> {
   const approver = required(by, "approver");
   return db.transaction(async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
@@ -477,7 +482,7 @@ export async function approveRule(db: Db, id: string, { by, reviewed }: { by: st
 // stays in the history. Like the actions below, repeating it with the same text, as a double click or a retry
 // does, changes nothing. A Rule never approved has no version to fall back to, so it is refused.
 // reviewed: what the person saw, when they act from a page that may be stale (see approveRule).
-export async function withdrawPending(db: Db, id: string, input: { by: string; reason: string; reviewed?: ReviewedVersion }): Promise<Rule> {
+export async function withdrawPending(db: Db | Tx, id: string, input: { by: string; reason: string; reviewed?: ReviewedVersion }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return db.transaction(async (tx) => {
     const { row, rule, versions } = await load(tx, id, { lock: true });
@@ -495,7 +500,7 @@ export async function withdrawPending(db: Db, id: string, input: { by: string; r
 }
 
 // Records a doubt about the pending version or the approved one in effect, without changing its status.
-export async function askQuestion(db: Db, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
+export async function askQuestion(db: Db | Tx, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return db.transaction(async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
@@ -516,7 +521,7 @@ export async function askQuestion(db: Db, id: string, input: { version: number; 
 }
 
 // Answers an open question on any version of the Rule, including one in the history.
-export async function answerQuestion(db: Db, id: string, input: { question: number; by: string; answer: string }): Promise<Rule> {
+export async function answerQuestion(db: Db | Tx, id: string, input: { question: number; by: string; answer: string }): Promise<Rule> {
   const answer = required(input.answer, "answer");
   return db.transaction(async (tx) => {
     const { rule, versions } = await load(tx, id, { lock: true });
@@ -556,7 +561,7 @@ export function moveRefusal(rule: Rule, kind: MoveKind): string | null {
   return null;
 }
 
-export async function moveRule(db: Db, id: string, kind: MoveKind, input: { by: string; reason: string }): Promise<Rule> {
+export async function moveRule(db: Db | Tx, id: string, kind: MoveKind, input: { by: string; reason: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return db.transaction(async (tx) => {
     const record = await load(tx, id, { lock: true });
@@ -566,7 +571,7 @@ export async function moveRule(db: Db, id: string, kind: MoveKind, input: { by: 
 }
 
 // Archives every Rule named, or none of them. Answers their ids, in the order they were created and without repeats.
-export async function archiveRules(db: Db, ids: string[], input: { by: string; reason: string }): Promise<string[]> {
+export async function archiveRules(db: Db | Tx, ids: string[], input: { by: string; reason: string }): Promise<string[]> {
   if (ids.length === 0) throw new InvalidRule("Name at least one Rule to archive.");
   const reason = input.reason.trim();
   // Refused together with the Rules that cannot be archived, so one answer names everything to fix.
@@ -605,14 +610,14 @@ async function moveAll(tx: Tx, found: RuleRecord[], kind: MoveKind, { by, reason
 }
 
 // product: the prefix of one. Left out, the call is refused with the products to choose from.
-export async function listAreas(db: Db, product: string | undefined): Promise<string[]> {
+export async function listAreas(db: Db | Tx, product: string | undefined): Promise<string[]> {
   const { id } = await findProduct(db, product);
   const rows = await db.selectDistinct({ area: rules.area }).from(rules).where(eq(rules.productId, id)).orderBy(asc(rules.area));
   return rows.map((r) => r.area);
 }
 
 // Every Rule in every place, with all its versions, by product, then by Area and then by id.
-export async function listRuleRecords(db: Db): Promise<RuleRecord[]> {
+export async function listRuleRecords(db: Db | Tx): Promise<RuleRecord[]> {
   const order = ({ rule: { product, area } }: RuleRecord) => [product.name.toLowerCase(), product.prefix, area];
   return (await loadAll(db)).sort((a, b) => {
     const [first, second] = [order(a), order(b)];
@@ -622,7 +627,7 @@ export async function listRuleRecords(db: Db): Promise<RuleRecord[]> {
 }
 
 // The Rules of a product in one place, by id, with the sentence in effect: the approved one, or the pending one of a Rule never approved.
-export async function listRules(db: Db, { product, area, place = "active" }: { product: string | undefined; area?: string; place?: Place }): Promise<RuleSummary[]> {
+export async function listRules(db: Db | Tx, { product, area, place = "active" }: { product: string | undefined; area?: string; place?: Place }): Promise<RuleSummary[]> {
   const { id } = await findProduct(db, product);
   const records = await loadAll(db, and(eq(rules.productId, id), area ? eq(rules.area, area) : undefined));
   return records

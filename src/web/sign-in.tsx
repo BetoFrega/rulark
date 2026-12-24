@@ -65,7 +65,7 @@ export function createSignedInApp(auth: Auth, log: Log): Hono<WebEnv> {
       if (!(error instanceof APIError)) throw error;
       return notContinued(error.statusCode);
     }
-    return c.html(<ConsentPage clientName={client.client_name ?? clientId} redirectHost={new URL(redirectUri).host} login={c.get("login")} oauthQuery={oauthQuery} />);
+    return c.html(<ConsentPage clientName={client.client_name ?? clientId} redirectHost={new URL(redirectUri).host} login={c.get("person").login} oauthQuery={oauthQuery} />);
   });
 
   app.post("/consent", async (c) => {
@@ -94,7 +94,7 @@ export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandl
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
     const login = allowedLogin(config, session.user);
     if (!login) return c.html(<NotAllowedPage next="/" />, 403);
-    c.set("login", login);
+    c.set("person", { login, userId: session.user.id });
     await next();
   };
 }
