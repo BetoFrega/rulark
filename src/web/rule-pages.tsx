@@ -5,7 +5,7 @@ import { type Product, productLabel } from "../core/products";
 import { type Delta, delta, type HistoryEntry, moveRefusal, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, ofProduct, openQuestions, rulePath, withQuery } from "./rule-index";
+import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, openQuestions, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -77,7 +77,7 @@ export function RulesPage(props: {
         </section>
         {open && (
           <div class={`bar ${notice ? "just-acted" : ""}`}>
-            <Actions rule={open.rule} context={context} />
+            <Actions rule={open.rule} next={nextWaiting(rules, open.rule.id, filter)} context={context} />
           </div>
         )}
       </div>
@@ -638,8 +638,8 @@ function allows(rule: Rule, action: FormAction, questionOpen = false): boolean {
   }
 }
 
-// Every action on the Rule itself; answering is next to each question.
-function Actions({ rule, context }: { rule: Rule; context: Context }) {
+// Every action on the Rule itself, and the way to the next one waiting; answering is next to each question.
+function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; context: Context }) {
   const { id, place, pending, approved } = rule;
   const forms: { action: FormAction; name: string; label: string; send: string }[] = [
     { action: "question", name: "Ask", label: "Your question", send: "Ask" },
@@ -669,6 +669,11 @@ function Actions({ rule, context }: { rule: Rule; context: Context }) {
           <TextAction rule={rule} context={context} about={id} {...form} />
         ))}
       {hint && <span class={`hint ${questions === 0 ? "optional" : ""}`}>{hint}</span>}
+      {next && (
+        <a class="button next" href={rulePath(next.id, context.filter)} aria-label={`Next Rule: ${next.id}`}>
+          Next Rule
+        </a>
+      )}
     </div>
   );
 }

@@ -110,7 +110,7 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
     try {
       // A form that does not say what was reviewed approves nothing; the page then shows the change to review.
       const { id } = await approveRule(db, c.req.param("id"), { by: c.get("login"), reviewed: readReviewed(form.reviewed) });
-      const next = nextWaiting((await listRuleRecords(db)).map((r) => r.rule).filter((r) => r.id === id || matches(r, filter)), id);
+      const next = nextWaiting((await listRuleRecords(db)).map((r) => r.rule), id, filter);
       return c.redirect(next ? rulePath(next.id, filter, { result: "approved", about: id }) : rulePath(id, filter, { result: "approved" }), 303);
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);

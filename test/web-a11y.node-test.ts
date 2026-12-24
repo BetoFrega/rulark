@@ -327,7 +327,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.type("gift");
     await pick(ids[0]!).waitFor({ state: "detached" });
     await pick(ids[1]!).check();
-    await page.getByRole("link", { name: ids[1]! }).click();
+    await page.locator("#index").getByRole("link", { name: ids[1]! }).click();
     await bar("2 selected Rules").waitFor();
     // Unpicked here, a Rule stays unpicked on the page the person goes back to.
     await page.goto(base);
@@ -469,7 +469,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
   it("narrows the list while the person types, and keeps the open Rule", async () => {
     const open = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
-    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds are free." });
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points never expire." });
+    const refunds = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds are free." });
     await page.goto(`${base}/rules/${open.id}`);
     await page.keyboard.press("Control+k");
     await page.keyboard.type("refund");
@@ -478,6 +479,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Gift cards expire.");
     expect(new URL(page.url()).search).toBe("?q=refund");
     // The next Rule comes from the narrowed list, which stays narrowed.
+    expect(await page.getByRole("link", { name: `Next Rule: ${refunds.id}` }).getAttribute("href")).toBe(`/rules/${refunds.id}?q=refund`);
     await page.getByRole("button", { name: `Approve ${open.id} v1` }).click();
     await expectOutcome(`${open.id} v1 is approved.`);
     expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Refunds are free.");
@@ -520,6 +522,19 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator(".row").isVisible()).toBe(false);
     await page.getByRole("link", { name: "All Rules", exact: true }).click();
     await page.locator(".row").waitFor();
+  });
+
+  it("goes to the next Rule with the keyboard, without deciding any", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const aside = await create("Gift cards expire.");
+    const next = await create("Refunds are free.");
+    await moveRule(db, aside.id, "put_in_icebox", { by: "Beto", reason: "Not now." });
+    await page.goto(`${base}/rules/${aside.id}`);
+    await tabTo(page.getByRole("link", { name: `Next Rule: ${next.id}` }));
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { level: 1, name: "Refunds are free." }).waitFor();
+    expect(await page.getByRole("link", { name: /^Next Rule/ }).count()).toBe(0);
+    expect((await listRules(db, { product: "SHOP" })).map((r) => r.status)).toEqual(["pending"]);
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {
