@@ -115,7 +115,10 @@ export const pageScript = `(() => {
     keepPicks();
   };
   const keptPicks = () => JSON.parse(store.get("picks"));
-  if (keptPicks()) restorePicks(keptPicks());
+  const stored = keptPicks();
+  // A Rule just archived with the form on its own page is no longer picked.
+  if (stored && saved) stored.ids = stored.ids.filter((id) => sent !== "draft:/rules/" + id + "/archive:");
+  if (stored) restorePicks(stored);
   else showCount();
   index.addEventListener("input", (event) => {
     keepPicks();
