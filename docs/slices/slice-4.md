@@ -32,7 +32,8 @@ The Rules do not cover these cases. Each is easy to change.
 - The name of a product can change at any time, and two products can have the same name.
 - Two products can each have an Area with the same name. A repeated sentence is refused only inside the same Area of the same product.
 - Numbers above 999 take a fourth digit.
-- Until products can be deleted, no prefix is ever freed, so the "once had" of RULE-080 has nothing to build here.
+- A prefix corrected before the first Rule stays reserved for its product. RULE is reserved for Rulark, whose ids started with it, so an old link never opens the Rule of another product.
+- The three tickets ship together: without 02, a new Rulark could not create its first Rule.
 
 ## Exposure
 No flag. Merging to `main` updates Rulark's own Rulark. Between the deploy of ticket 01 and the first evidence sent after it, marks can be missing. The migration of the ids is undone only by another migration, so ticket 01 rehearses it first.

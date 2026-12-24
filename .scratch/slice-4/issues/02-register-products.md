@@ -4,7 +4,7 @@
 A page in the web app and an MCP tool register a product with its name and prefix. An MCP tool lists the products. Creating a Rule and listing Rules, Areas or Deltas take the product's prefix; tools that take a Rule id do not change.
 
 ## Expected output and done criteria
-- [ ] The examples of RULE-079, RULE-080, RULE-081 and RULE-084 hold, except keeping the prefix of a deleted product, since no product can be deleted yet.
+- [ ] The examples of RULE-079, RULE-080, RULE-081 and RULE-084 hold.
 - [ ] Two people who register the same prefix at the same time get one product and one refusal.
 - [ ] Retrying `create_rule` with the same idempotency key still returns the Rule already created.
 - [ ] Two Rules created in the same product at the same time get different numbers.
