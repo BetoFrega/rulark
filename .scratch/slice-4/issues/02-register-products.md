@@ -26,4 +26,4 @@ Core, web and MCP tests on Node and inside the Workers runtime; axe on the page.
 In one pull request with 01 and 03.
 
 ## Readiness
-Blocked by 01.
+Done.

@@ -9,9 +9,9 @@ Rulark gains products, and every existing Rule moves to the product Rulark, pref
 - [x] An Implements line or a test name with an unknown prefix changes no mark, and the CI log lists the unknown id of an Implements line.
 - [x] A product other than Rulark with a Rule of the same number does not change the marks of the Rule in Rulark, and the reverse.
 - [x] The tests, documents, tickets and plugin skills of this repository name Rules by their new ids, and the plugin has a new version.
-- [ ] The descriptions of the merged pull requests with an Implements line (15, 26, 30 and 33, and any merged since) name the new ids. Add a line with them right before the merge and keep the old line until the new Worker is live, so the Merged and Deployed marks hold whichever Worker reads the next evidence. Tested comes from the test names: run the CI of the merge commit again if it sent its tests before the new Worker was live.
+- [x] The descriptions of the merged pull requests with an Implements line (15, 26, 30 and 33, and any merged since) name the new ids. Add a line with them right before the merge and keep the old line until the new Worker is live, so the Merged and Deployed marks hold whichever Worker reads the next evidence. Tested comes from the test names: run the CI of the merge commit again if it sent its tests before the new Worker was live.
 - [x] The Worker in production before the deploy keeps reading, changing and creating Rules on the migrated database, also when publishing the new one fails.
-- [ ] After the deploy and a CI run on `main`, every Rule that was Merged, Deployed or Tested before the migration still is, on https://rulark.frega.workers.dev.
+- [x] After the deploy and a CI run on `main`, every Rule that was Merged, Deployed or Tested before the migration still is, on https://rulark.frega.workers.dev.
 
 ## Validation
 Core, web and MCP tests on Node and inside the Workers runtime. Rehearse the migration on a copy of the production data and compare it before and after; that copy never enters the repository. After the deploy, read the marks back.
@@ -26,4 +26,4 @@ RULARK-082 approved.
 In one pull request with 02 and 03.
 
 ## Readiness
-Ready. RULARK-082 is approved.
+Done. The 84 Rules and the marks of the 28 built ones read back with their new ids on https://rulark.frega.workers.dev on 2026-12-24, after pull request 37.
