@@ -537,9 +537,10 @@ export async function moveRule(db: Db, id: string, kind: MoveKind, input: { by: 
 
 // Archives every Rule named, or none of them. Answers their ids, in order and without repeats.
 export async function archiveRules(db: Db, ids: string[], input: { by: string; reason: string }): Promise<string[]> {
-  const reason = required(input.reason, "reason");
   if (ids.length === 0) throw new InvalidRule("Name at least one Rule to archive.");
-  const refusals: string[] = [];
+  const reason = input.reason.trim();
+  // Refused together with the Rules that cannot be archived, so one answer names everything to fix.
+  const refusals = reason ? [] : ["reason must not be blank."];
   const parsed = ids.flatMap((id) => {
     try {
       return parseRuleId(id);
