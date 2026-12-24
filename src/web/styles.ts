@@ -70,9 +70,11 @@ summary::-webkit-details-marker { display: none; }
 .row .questions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .row .sentence { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.45; margin-top: 2px; }
 .row .moved { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; }
-.pick { position: absolute; top: 4px; right: 4px; width: 28px; height: 28px; display: grid; place-items: center; cursor: pointer; }
-.pick input { width: 24px; height: 24px; margin: 0; accent-color: var(--accent); cursor: pointer; }
-.item:has(> .pick) .state { margin-right: 26px; }
+/* The checkbox has a column of its own, level with the id: it never touches the markers of the open Rule or the focus
+   ring of the link, and a finger can press all 44px around it. */
+.pick { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding-top: 9px; display: grid; place-items: start center; cursor: pointer; }
+.pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.item:has(> .pick) > .row { margin-right: 44px; padding-right: 4px; }
 .picked { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; background: var(--surface); border-top: 1px solid var(--edge); }
 .index > .picked { padding: 10px 20px; color: var(--ink); }
 #archive { padding: 4px 20px 0; }
