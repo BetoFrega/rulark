@@ -10,8 +10,10 @@ import { fontResponse } from "../web/font-response";
 // Variables and secrets of Rulark's own Rulark (ADR 0003). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET.
 export interface Env {
   HYPERDRIVE: { connectionString: string };
-  // Public URL of the Worker, for example https://rulark.example.workers.dev.
+  // Public URL of the Worker, for example https://rulark.example.com.
   BETTER_AUTH_URL: string;
+  // A public URL the Worker had before and still answers at, when it moved.
+  FORMER_URL?: string;
   BETTER_AUTH_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
@@ -26,12 +28,33 @@ export function signInConfig(env: Env): SignInConfig {
   const missing = names.filter((name) => !env[name]?.trim());
   if (missing.length) throw new Error(`Rulark's sign-in is not configured: ${missing.join(", ")} not set`);
   return {
-    baseUrl: env.BETTER_AUTH_URL.trim().replace(/\/+$/, ""),
+    baseUrl: baseUrl(env.BETTER_AUTH_URL),
     secret: env.BETTER_AUTH_SECRET,
     github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET },
     allowedGithubIds: idSet(env.ALLOWED_GITHUB_IDS),
   };
 }
+
+function baseUrl(setting: string): string {
+  return setting.trim().replace(/\/+$/, "");
+}
+
+// The sign-in configuration at the URL this request came to, or the redirect for a page asked for at the former URL.
+// Agents and CI runs hold tokens made for the URL they connected to, and MCP clients drop their token on a redirect to
+// another host, so what they call keeps answering at the former URL, with that URL as its own.
+export function atRequestedUrl(request: Request, signIn: SignInConfig, formerUrl: string | undefined): SignInConfig | Response {
+  const url = new URL(request.url);
+  if (!formerUrl || url.origin !== baseUrl(formerUrl)) return signIn;
+  // A form sent from a page opened before the move still saves; the page after it is at the current URL.
+  const isPage = ["GET", "HEAD"].includes(request.method) && !AGENT_PATHS.test(url.pathname) && !(url.pathname === "/sign-in" && url.searchParams.has("sig"));
+  // Temporary, because browsers keep a permanent redirect even after a rollback.
+  if (isPage) return new Response(null, { status: 302, headers: { location: signIn.baseUrl + url.pathname + url.search } });
+  return { ...signIn, baseUrl: url.origin };
+}
+
+// What MCP clients call, and the consent page an authorization request leads to; /sign-in is on that way
+// only with a signed request.
+const AGENT_PATHS = /^\/(mcp|consent|api\/auth\/.*|\.well-known\/.*)$/;
 
 function idSet(list: string): Set<string> {
   return new Set(
@@ -58,7 +81,9 @@ export default {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
     if (font) return font;
-    const signIn = signInConfig(env);
+    const configured = signInConfig(env);
+    const signIn = atRequestedUrl(request, configured, env.FORMER_URL);
+    if (signIn instanceof Response) return signIn;
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
     if (new URL(request.url).pathname === SPACE_PROBE_PATH && (await mayProbe(request))) {
@@ -68,7 +93,7 @@ export default {
       return Response.json(await probe);
     }
     const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, githubActionsKeys: githubActionsKeys(), limitOpenRoutes }).fetch(request);
+    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes }).fetch(request);
     ctx.waitUntil(client.end());
     return response;
   },

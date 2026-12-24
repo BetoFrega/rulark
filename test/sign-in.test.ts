@@ -8,7 +8,7 @@ import { clientConfig } from "#test-env";
 import { createRule, getRule } from "../src/core/rules";
 import { createDb, type Db } from "../src/db/client";
 import { users } from "../src/db/schema";
-import worker, { type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
+import worker, { atRequestedUrl, type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -28,11 +28,14 @@ let close: () => Promise<void>;
 // The GitHub account the stub signs in as.
 let githubLogin: string;
 let githubId: number;
+// Rulark's current URL in the tests where it moved there from origin.
+let movedTo: string | undefined;
 
 beforeEach(async () => {
   ({ db, close } = await withTestDb());
   githubLogin = "Beto";
   githubId = 1;
+  movedTo = undefined;
   config.allowedGithubIds = new Set(["1"]);
   vi.stubGlobal("fetch", stubGitHub(globalThis.fetch));
 });
@@ -56,7 +59,9 @@ function stubGitHub(realFetch: typeof fetch): typeof fetch {
 
 // Each request goes to a new app instance (ADR 0002, portability fitness function).
 function hosted(request: Request): Promise<Response> {
-  return Promise.resolve(createApp({ db, log: failOnLog, signIn: config, githubActionsKeys }).fetch(request));
+  const signIn = movedTo ? atRequestedUrl(request, { ...config, baseUrl: movedTo }, origin) : config;
+  if (signIn instanceof Response) return Promise.resolve(signIn);
+  return Promise.resolve(createApp({ db, log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys }).fetch(request));
 }
 
 // A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
@@ -409,6 +414,34 @@ describe("sign-in on the Workers entry", () => {
     expect(page.status).toBe(403);
     expect(await page.text()).toContain("Your GitHub account is not on this Rulark&#39;s allowlist");
     await expect(agent.listTools()).rejects.toThrow("This GitHub account is not on Rulark's allowlist.");
+  });
+});
+
+describe("the former URL, after Rulark moved", () => {
+  it("keeps connected agents working and lets new ones connect, with links to the current URL", async () => {
+    const connect = async () => {
+      const browser = new Browser();
+      const provider = new TestOAuthClient();
+      const { page: signIn, transport } = await startAuthorization(browser, provider);
+      return allow(browser, await browser.submit(signIn), provider, transport);
+    };
+    const before = await connect();
+
+    movedTo = "https://new.test";
+    const { id } = await tool(before, "create_rule", { product: "SHOP", area: "Rules", sentence: "Pending." });
+    expect(await tool(before, "get_rule", { id })).toMatchObject({ url: `https://new.test/rules/${id}` });
+
+    const after = await connect();
+    expect(await tool(after, "get_rule", { id })).toMatchObject({ url: `https://new.test/rules/${id}` });
+  });
+
+  it("redirects its pages to the same page at the current URL", async () => {
+    movedTo = "https://new.test";
+    for (const path of ["/rules/SHOP-001?q=pending+rules", "/sign-in?next=%2Fproducts", "//evil.example/"]) {
+      const response = await hosted(new Request(origin + path));
+      expect({ status: response.status, location: response.headers.get("location") }).toEqual({ status: 302, location: `https://new.test${path}` });
+    }
+    expect(new URL((await hosted(new Request("https://new.test/"))).headers.get("location")!, "https://new.test").href).toBe("https://new.test/sign-in");
   });
 });
 
