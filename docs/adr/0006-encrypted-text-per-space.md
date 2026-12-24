@@ -32,4 +32,5 @@ Facts considered:
 - Losing the master key and its copy loses the text of every space.
 - A team that cannot accept an operator with access runs its own Rulark.
 - The database can no longer check that a sentence is not blank or find a repeated one. The core does both, under the lock of the Area that it already takes.
+- The key of a space does not fit a secret that belongs to a person, such as the token of their notice address. The feature that stores one decides its key; a key per person under the same master key is the candidate.
 - Text stored before this change stays readable in the database's history until Neon discards it.
