@@ -30,7 +30,7 @@ Billing and paid plans; groups inside a space; sign-in with anything but GitHub;
 ## Assumptions
 The Rules do not cover these cases. Each is easy to change.
 
-- The Rules that say "a signed-in person" (RULE-002, RULE-013, RULE-015 to RULE-019 and RULE-078) keep their text. The role each action needs comes from RULE-036 to RULE-040 and RULE-062.
+- The Rules that say "a signed-in person" (RULE-002, RULE-013, RULE-015 to RULE-019, RULE-078 and RULE-079) keep their text. The role each action needs comes from RULE-036 to RULE-040 and RULE-062.
 - A pending Rule counts as active, as in the Rule list today.
 - A space's limit of Rules is a setting that the operator can raise.
 - A person with the Administers role on the whole space renames it, in the web app.
