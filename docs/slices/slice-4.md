@@ -21,7 +21,7 @@ The Rules are the contract; read them in Rulark. This table says which ticket bu
 Every existing Rule keeps its number: RULE-005 becomes RULARK-005. The RULE ids stop working, with no redirect (Beto Frega, 2026-12-23). Ticket 01 rewrites the ids in the tests and documents, and in the Implements lines of the merged pull requests.
 
 ## Out of this slice
-- Connecting a repository to a product, in the web app and over MCP. It is the next delivery, and until then only Rulark's repository sends evidence. The connected repository stays in the Worker's configuration. Anyone could name a repository that is not theirs, so the repository also has to say which product it sends evidence to.
+- Connecting a repository to a product, in the web app and over MCP. That is [slice 6](slice-6.md), and until then only Rulark's repository sends evidence. The connected repository stays in the Worker's configuration. Anyone could name a repository that is not theirs, so the repository also has to say which product it sends evidence to.
 - Several repositories for one product.
 - Spaces, roles and access per product. Everyone on the allowlist reaches every product.
 - Moving a Rule to another product; deleting a product; creating Rules in the web app.
