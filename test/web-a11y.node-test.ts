@@ -344,7 +344,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("keeps the checkbox apart from the link and the markers of the open Rule, with 44px to press", async () => {
-    const { id } = await createRule(db, { area: "Rules", sentence: "Gift cards expire." });
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(`${base}/rules/${id}`);
     const item = page.locator(".item");
     const box = (await page.getByLabel(`Select ${id} to archive`).boundingBox())!;

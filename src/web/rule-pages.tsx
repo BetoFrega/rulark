@@ -109,7 +109,8 @@ function FirstSteps({ registered, mcpUrl }: { registered: boolean; mcpUrl: strin
 function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined }) {
   const { rules, products, filter, openId, reading, selection } = props;
   const found = rules.filter((r) => matches(r, filter));
-  const productName = filter.product && (products.find((p) => p.prefix === filter.product)?.name ?? filter.product);
+  const filtered = products.find((p) => p.prefix === filter.product);
+  const productName = filtered ? productLabel(filtered, products) : filter.product;
   return (
     <nav id="index" class="index" aria-label="Rules">
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}

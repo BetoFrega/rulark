@@ -157,8 +157,8 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
   }
 
   async function showProducts({ saved, refused }: { saved?: string; refused?: RefusedProduct } = {}) {
-    const [registered, rules] = await Promise.all([listProducts(db), countRules(db)]);
-    const products = registered.map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0 }));
+    const rules = await countRules(db);
+    const products = (await listProducts(db)).map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0 }));
     // The address reports what was saved, so it is said only of a product that exists.
     const product = products.find((p) => p.prefix === saved);
     return <ProductsPage products={products} saved={product && `${product.name} is saved, with the prefix ${product.prefix}.`} refused={refused} />;

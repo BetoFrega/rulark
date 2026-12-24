@@ -197,6 +197,9 @@ describe("products", () => {
       const html = await page("/");
       expect(headings(html)).toEqual(["Bookshop (MAIL) · Checkout", "Bookshop (SHOP) · Checkout"]);
       expect(html).toMatch(/href="\/\?product=MAIL"[^>]*>Bookshop \(MAIL\)</);
+      await registerProduct(db, { name: "Bookshop", prefix: "BOOK" });
+      expect(await page("/?product=BOOK")).toContain("No Rule in Bookshop (BOOK)");
+      expect(await page("/products")).toContain('aria-label="Change Bookshop (BOOK)"');
     });
 
     it("can be filtered to one, by an address that keeps working", async () => {

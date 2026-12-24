@@ -39,7 +39,7 @@ export const pageScript = `(() => {
   const message = $(".message[data-url]");
   if (message) history.replaceState(null, "", message.dataset.url);
 
-  // What was typed in a form stays until it is saved, so an expired session or a closed form does not lose it.
+  // What was typed in a Rule's form stays until it is saved, so an expired session or a closed form does not lose it.
   const draftKey = (form) => "draft:" + new URL(form.action).pathname + ":" + (form.dataset.question || "");
   const sent = $("#index") && store.get("sent");
   if (sent) store.remove("sent");

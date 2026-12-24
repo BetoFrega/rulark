@@ -1,4 +1,4 @@
-import type { Product } from "../core/products";
+import { type Product, productLabel } from "../core/products";
 import { Icon, SinglePage } from "./layout";
 import { noFilter, withQuery } from "./rule-index";
 
@@ -33,7 +33,7 @@ export function ProductsPage({ products, saved, refused }: { products: ProductRo
                 <span class="id">{product.prefix}</span> · {product.rules === 0 ? "No Rules yet" : <a href={withQuery("/", { ...noFilter, product: product.prefix })}>{product.rules === 1 ? "1 Rule" : `${product.rules} Rules`}</a>}
               </p>
               <details open={refused?.product === product.prefix}>
-                <summary class="button small" aria-label={`Change ${product.name}`}>
+                <summary class="button small" aria-label={`Change ${productLabel(product, products)}`}>
                   Change
                 </summary>
                 <ProductForm action={`/products/${product.prefix}`} id={product.prefix} values={product} fixedPrefix={product.rules > 0} refused={refused?.product === product.prefix ? refused : undefined} send="Save" />
