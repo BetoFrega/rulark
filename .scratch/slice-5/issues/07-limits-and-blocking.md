@@ -14,7 +14,7 @@ Each person has a limit of requests per minute, shared by the web app and their 
 Web and MCP tests on Node and inside the Workers runtime; axe on the page of a blocked space and on the page that refuses a request over the limit.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [033](https://rulark.frega.workers.dev/rules/RULE-033), [034](https://rulark.frega.workers.dev/rules/RULE-034), [035](https://rulark.frega.workers.dev/rules/RULE-035).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [033](https://rulark.frega.workers.dev/rules/RULARK-033), [034](https://rulark.frega.workers.dev/rules/RULARK-034), [035](https://rulark.frega.workers.dev/rules/RULARK-035).
 
 ## Prerequisites
 03. The Rules above approved.

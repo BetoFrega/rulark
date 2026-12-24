@@ -4,7 +4,7 @@
 Rulark keeps each space's products, Rules, questions, Deltas and marks in the space's own PostgreSQL schema, as [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md) decides. The existing products move to a first space, whose only member is Rulark's operator. Every web route and MCP tool finds the caller's space before it reads or writes.
 
 ## Expected output and done criteria
-- [ ] The examples of RULE-028 hold.
+- [ ] The examples of RULARK-028 hold.
 - [ ] Before any data moves, a test through the deployed Hyperdrive and Neon switches role and schema inside a transaction, and creates a space with the database function of ADR 0005.
 - [ ] Every id, version, question, move, take and mark that existed before the migration reads the same after it.
 - [ ] With the database role of one space, a query on another space's tables is refused by PostgreSQL.
@@ -18,10 +18,10 @@ Rulark keeps each space's products, Rules, questions, Deltas and marks in the sp
 Core, web and MCP tests on Node and inside the Workers runtime, with two spaces. Rehearse the migration on a copy of the production data and compare it before and after; that copy never enters the repository.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [028](https://rulark.frega.workers.dev/rules/RULE-028).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [028](https://rulark.frega.workers.dev/rules/RULARK-028).
 
 ## Prerequisites
-Slice 4 merged. RULE-028 approved.
+Slice 4 merged. RULARK-028 approved.
 
 ## Readiness
 Blocked by slice 4.

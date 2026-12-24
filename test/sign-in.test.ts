@@ -166,7 +166,7 @@ async function tool(client: Client, name: string, args: Record<string, unknown>)
 
 describe("sign-in on the Workers entry", () => {
   it("refuses every route to a request without a session or token, except the sign-in routes (fitness function)", async () => {
-    const { id } = await createRule(db, { area: "Rules", sentence: "Pending." });
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Pending." });
     const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config, connected }).routes.map((r) => `${r.method} ${r.path}`))];
     // Every other route, including any added later, must refuse. A route that may answer anyone joins this list.
     const open = [
@@ -249,7 +249,7 @@ describe("sign-in on the Workers entry", () => {
     expect(consentPage).toContain("<b>127.0.0.1:33418</b>");
 
     const agent = await allow(browser, consent, provider, transport);
-    const { id } = await tool(agent, "create_rule", { area: "Rules", sentence: "Only a person approves a Rule." });
+    const { id } = await tool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Only a person approves a Rule." });
     const approved = await browser.submit(await browser.open(`/rules/${id}`));
     expect(await approved.text()).toContain(`${id} v1 is approved.`);
     expect(await tool(agent, "get_rule", { id })).toMatchObject({ approved: { number: 1, approvedBy: "Beto" } });
@@ -289,13 +289,14 @@ describe("sign-in on the Workers entry", () => {
   });
 
   it("brings the person back to the page they asked for, and never to another site", async () => {
-    const { id } = await createRule(db, { area: "Rules", sentence: "Pending." });
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Pending." });
     const signInFrom = async (path: string) => {
       const browser = new Browser();
       await browser.submit(await browser.open(path));
       return browser.url;
     };
     expect(await signInFrom(`/rules/${id}?q=pending+rules&questions=open`)).toBe(`${origin}/rules/${id}?q=pending+rules&questions=open`);
+    for (const path of [`/rules/${id}?product=SHOP`, "/products"]) expect(await signInFrom(path)).toBe(origin + path);
     for (const q of ["a*b", "a/b: 'c'", "ação & 50%"]) {
       const path = `/?${new URLSearchParams({ q })}`;
       expect(await signInFrom(path)).toBe(origin + path);
@@ -306,7 +307,7 @@ describe("sign-in on the Workers entry", () => {
   });
 
   it("says nothing was saved when a form arrives after the session ended, and goes back to its Rule or to the list", async () => {
-    const { id } = await createRule(db, { area: "Rules", sentence: "Pending." });
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Pending." });
     const browser = await signedIn("Beto");
     const page = await browser.open(`/rules/${id}?q=pending`);
     browser.cookies.clear();
@@ -323,6 +324,10 @@ describe("sign-in on the Workers entry", () => {
     expect((await getRule(db, id)).place).toBe("active");
     await browser.submit(again);
     expect(browser.url).toBe(`${origin}/?q=pending`);
+
+    browser.cookies.clear();
+    await browser.submit(await browser.open("/products/SHOP", { method: "POST", headers, body: "name=Books" }));
+    expect(browser.url).toBe(`${origin}/products`);
   });
 
   it("signs out: the page offers it, and the session then opens nothing", async () => {
@@ -369,7 +374,7 @@ describe("sign-in on the Workers entry", () => {
     expect(logs.filter((event) => event === "web.request_failed")).toHaveLength(1);
   });
 
-  it("refuses a GitHub account off the allowlist with a clear page, and keeps no account for it, even when it now holds an allowed account's old login (RULE-003 v1)", async () => {
+  it("refuses a GitHub account off the allowlist with a clear page, and keeps no account for it, even when it now holds an allowed account's old login (RULARK-003 v1)", async () => {
     for (const [login, id] of [["stranger", 2], ["Beto", 3]] as const) {
       githubLogin = login;
       githubId = id;
@@ -393,7 +398,7 @@ describe("sign-in on the Workers entry", () => {
     expect(await db.select({ login: users.githubLogin }).from(users)).toEqual([{ login: "Beto-renamed" }]);
   });
 
-  it("refuses an account taken off the allowlist after it signed in, on the web and through MCP (RULE-003 v1)", async () => {
+  it("refuses an account taken off the allowlist after it signed in, on the web and through MCP (RULARK-003 v1)", async () => {
     const browser = await signedIn("Beto");
     const provider = new TestOAuthClient();
     const { page: consent, transport } = await startAuthorization(browser, provider);

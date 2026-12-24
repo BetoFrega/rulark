@@ -41,7 +41,7 @@ export async function loadEvidence(q: Db | Tx): Promise<RepositoryEvidence[]> {
   });
 }
 
-export function marksOf(rule: { number: number; versions: RuleVersion[]; takes: Take[] }, evidence: RepositoryEvidence[]): Marks {
+export function marksOf(rule: { row: number; versions: RuleVersion[]; takes: Take[] }, evidence: RepositoryEvidence[]): Marks {
   const approved = rule.versions.filter((v) => v.approvedAt !== null).map((v) => v.number).sort((a, b) => b - a);
   const newest = (proof: (version: number) => string | undefined): Mark | null => {
     for (const version of approved) {
@@ -56,7 +56,7 @@ export function marksOf(rule: { number: number; versions: RuleVersion[]; takes: 
     return evidence.flatMap((repository) =>
       repository.pullRequests
         .map((pr) => ({ ...pr, repository, url: `${repository.url}/pull/${pr.number}` }))
-        .filter((pr) => pr.url.toLowerCase() === recorded || pr.implements.some((i) => i.rule === rule.number && i.version === version)),
+        .filter((pr) => pr.url.toLowerCase() === recorded || pr.implements.some((i) => i.rule === rule.row && i.version === version)),
     );
   };
   return {
@@ -67,7 +67,7 @@ export function marksOf(rule: { number: number; versions: RuleVersion[]; takes: 
     }),
     tested: newest((version) => {
       const runs = evidence.flatMap(({ url, tests }) =>
-        (tests?.versions ?? []).filter((v) => v.rule === rule.number && v.version === version).map(({ passed }) => ({ passed, url: `${url}/actions/runs/${tests!.runId}` })),
+        (tests?.versions ?? []).filter((v) => v.rule === rule.row && v.version === version).map(({ passed }) => ({ passed, url: `${url}/actions/runs/${tests!.runId}` })),
       );
       return runs.every((r) => r.passed) ? runs[0]?.url : undefined;
     }),

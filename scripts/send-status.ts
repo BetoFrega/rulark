@@ -15,12 +15,12 @@ interface VitestReport {
   testResults: { status: string; assertionResults: { fullName: string; status: string }[] }[];
 }
 
-// The outcome of each test that names a Rule. A test file that did not load could name any of them, so then none passed.
+// The outcome of each test that names a version of a Rule, as in SHOP-005 v1. A test file that did not load could name any of them, so then none passed.
 export function namedTests({ testResults }: VitestReport): { name: string; passed: boolean }[] {
   const allLoaded = testResults.every((file) => file.status === "passed" || file.assertionResults.length > 0);
   return testResults
     .flatMap((file) => file.assertionResults)
-    .filter((test) => /\bRULE-\d/i.test(test.fullName))
+    .filter((test) => /\b[A-Z]{2,10}-\d+ v\d/i.test(test.fullName))
     .map((test) => ({ name: test.fullName, passed: allLoaded && test.status === "passed" }));
 }
 

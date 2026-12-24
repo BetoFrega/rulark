@@ -1,5 +1,6 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
+import { type Product, productLabel } from "../core/products";
 import { type Filter, filterFields, withQuery } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
@@ -72,6 +73,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
               <p class="soft">
                 {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
               </p>
+              <a href="/products">Products</a>
               <label hidden>
                 Theme
                 <select name="theme" autocomplete="off">
@@ -167,6 +169,21 @@ export function Icon({ name, class: extra = "" }: { name: IconName; class?: stri
     <svg class={`icon ${extra}`} viewBox="0 0 16 16" aria-hidden="true">
       {iconPaths[name]}
     </svg>
+  );
+}
+
+// Shows the Rules of one product or of all of them.
+export function ProductFilter({ filter, products }: { filter: Filter; products: Product[] }) {
+  return (
+    <ul class="filters" aria-label="Product">
+      {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
+        <li>
+          <a href={withQuery("/", { ...filter, product: prefix })} aria-current={filter.product === prefix ? "true" : undefined}>
+            {label}
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 

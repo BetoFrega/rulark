@@ -15,7 +15,7 @@ An administrator asks to delete a space and confirms by email. The space is froz
 Core and web tests on Node and inside the Workers runtime, with a controlled clock and a fake email service; axe on the new pages. On the deployed Rulark, delete only a space created for the test.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [054](https://rulark.frega.workers.dev/rules/RULE-054), [055](https://rulark.frega.workers.dev/rules/RULE-055), [056](https://rulark.frega.workers.dev/rules/RULE-056), [057](https://rulark.frega.workers.dev/rules/RULE-057), [058](https://rulark.frega.workers.dev/rules/RULE-058).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [054](https://rulark.frega.workers.dev/rules/RULARK-054), [055](https://rulark.frega.workers.dev/rules/RULARK-055), [056](https://rulark.frega.workers.dev/rules/RULARK-056), [057](https://rulark.frega.workers.dev/rules/RULARK-057), [058](https://rulark.frega.workers.dev/rules/RULARK-058).
 
 ## Prerequisites
 03 and 04. The Rules above approved.

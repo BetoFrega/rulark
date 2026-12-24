@@ -55,6 +55,7 @@ summary::-webkit-details-marker { display: none; }
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
 .index { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 24px; scrollbar-color: var(--edge) transparent; scroll-padding-top: 48px; }
 .filters { padding: 14px 20px 0; }
+ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: none; }
 .filters a { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); color: var(--ink); padding: 5px 12px; font-size: 14px; text-decoration: none; }
 .filters a[aria-current] { background: var(--tint); border-color: var(--accent); }
 .group > h2 { position: sticky; top: 0; z-index: 1; background: var(--surface); display: flex; justify-content: space-between; font: 600 14px/1.4 var(--sans); padding: 14px 20px 8px; }
@@ -161,6 +162,17 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .page .message { margin: 0; }
 .page ul { padding-left: 20px; }
 .page form { display: flex; flex-wrap: wrap; gap: 10px; }
+.page form.fields { display: grid; gap: 14px; }
+.page .fields input { display: block; width: 100%; height: 40px; margin: 4px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 12px; }
+.page .fields input[aria-invalid] { border: 2px solid var(--ink); }
+.fields .soft, .fields .error { font-size: 14px; }
+.error { display: flex; gap: 8px; font-weight: 500; }
+.error .icon { margin-top: 3px; }
+.page .products { list-style: none; padding: 0; }
+.products > li { border-top: 1px solid var(--line); padding: 14px 0; }
+.products details { margin-top: 8px; }
+.products form { margin-top: 12px; }
+.register { border-top: 1px solid var(--line); padding-top: 20px; display: grid; gap: 8px; }
 .page .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px 32px; }
 .page .where { border: 1px solid var(--edge); border-radius: 8px; padding: 12px 16px; }
 .page .where b { display: block; font: 500 17px/1.5 var(--mono); }

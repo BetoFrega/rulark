@@ -32,7 +32,7 @@ beforeEach(async () => {
   });
   received = {};
   rularkStatus = 200;
-  const pull = (number: number, merged_at: string | null) => ({ number, merged_at, merge_commit_sha: shas[number - 1], body: number === 1 ? "Implements RULE-001 v1" : null });
+  const pull = (number: number, merged_at: string | null) => ({ number, merged_at, merge_commit_sha: shas[number - 1], body: number === 1 ? "Implements SHOP-001 v1" : null });
   const answers: Record<string, unknown> = {
     "/repos/acme/shop/pulls?state=closed&base=main&per_page=100&page=1": [pull(3, "2026-12-03T00:00:00Z"), pull(2, null), pull(1, "2026-12-01T00:00:00Z")],
     "/repos/acme/shop/deployments?environment=production&per_page=100&page=1": [
@@ -47,7 +47,7 @@ beforeEach(async () => {
     if (request.url === "/status-evidence") {
       received = { authorization: request.headers.authorization, body: JSON.parse(await text(request)) };
       response.statusCode = rularkStatus;
-      return response.end(JSON.stringify({ ignored: ["Pull request #3: RULE-009 does not exist."] }));
+      return response.end(JSON.stringify({ ignored: ["Pull request #3: SHOP-009 does not exist."] }));
     }
     if (request.url === `/token?v=1&audience=${encodeURIComponent(origin)}`) return response.end(JSON.stringify({ value: "oidc" }));
     const answer = answers[request.url!];
@@ -77,30 +77,30 @@ function writeReport(...testResults: ReturnType<typeof testFile>[]) {
 const tests = () => (received.body as { tests?: unknown }).tests;
 
 it("sends the merged pull requests, those in the latest successful deployment, and the tests that name a Rule", async () => {
-  writeReport(testFile("failed", ["refunds (RULE-001 v1)", "passed"], ["RULE-002 v1", "failed"], ["RULE-003 v1", "skipped"], ["no Rule", "passed"]));
+  writeReport(testFile("failed", ["refunds (SHOP-001 v1)", "passed"], ["SHOP-002 v1", "failed"], ["SHOP-003 v1", "skipped"], ["no Rule", "passed"]));
   const { stdout } = await run("results.json");
   expect(received).toEqual({
     authorization: "Bearer oidc",
     body: {
       pullRequests: [
         { number: 3, mergedAt: "2026-12-03T00:00:00Z", description: "" },
-        { number: 1, mergedAt: "2026-12-01T00:00:00Z", description: "Implements RULE-001 v1" },
+        { number: 1, mergedAt: "2026-12-01T00:00:00Z", description: "Implements SHOP-001 v1" },
       ],
       deployment: { id: 8, pullRequests: [1] },
       tests: [
-        { name: "refunds (RULE-001 v1)", passed: true },
-        { name: "RULE-002 v1", passed: false },
-        { name: "RULE-003 v1", passed: false },
+        { name: "refunds (SHOP-001 v1)", passed: true },
+        { name: "SHOP-002 v1", passed: false },
+        { name: "SHOP-003 v1", passed: false },
       ],
     },
   });
-  expect(stdout).toContain("::warning::Implements line ignored. Pull request #3: RULE-009 does not exist.");
+  expect(stdout).toContain("::warning::Implements line ignored. Pull request #3: SHOP-009 does not exist.");
 });
 
 it("counts no test as passed when a test file did not load or the tests did not run, and sends none from a job that does not test", async () => {
-  writeReport(testFile("passed", ["RULE-001 v1", "passed"]), testFile("failed"));
+  writeReport(testFile("passed", ["SHOP-001 v1", "passed"]), testFile("failed"));
   await run("results.json");
-  expect(tests()).toEqual([{ name: "RULE-001 v1", passed: false }]);
+  expect(tests()).toEqual([{ name: "SHOP-001 v1", passed: false }]);
   await run("missing.json");
   expect(tests()).toEqual([]);
   await run();

@@ -1,12 +1,36 @@
 import { sql } from "drizzle-orm";
 import { bigint, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
-export const rules = pgTable("rules", {
-  id: serial("id").primaryKey(),
-  area: text("area").notNull(),
-  idempotencyKey: text("idempotency_key").unique(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+export const products = pgTable(
+  "products",
+  {
+    id: serial("id").primaryKey(),
+    name: text("name").notNull(),
+    prefix: text("prefix").notNull().unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("products_name_not_blank", sql`btrim(${t.name}) <> ''`), check("products_prefix_letters", sql`${t.prefix} ~ '^[A-Z]{2,10}$'`)],
+);
+
+// The prefixes a product had before its current one. They stay reserved, so an old id never points to another product.
+export const formerPrefixes = pgTable("former_prefixes", {
+  prefix: text("prefix").primaryKey(),
+  productId: integer("product_id").notNull().references(() => products.id),
 });
+
+export const rules = pgTable(
+  "rules",
+  {
+    // Only for the other tables, the evidence included. People and agents name a Rule by its product's prefix and its number.
+    id: serial("id").primaryKey(),
+    productId: integer("product_id").notNull().references(() => products.id),
+    number: integer("number").notNull(),
+    area: text("area").notNull(),
+    idempotencyKey: text("idempotency_key").unique(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number)],
+);
 
 export const ruleVersions = pgTable(
   "rule_versions",
@@ -94,6 +118,7 @@ export const deltaTakes = pgTable(
   ],
 );
 
+// rule: the id of its row in rules.
 export type RuleVersionRef = { rule: number; version: number };
 
 export type StatusEvidence =

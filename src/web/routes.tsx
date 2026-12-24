@@ -7,23 +7,24 @@ import {
   approveRule,
   archiveRules,
   askQuestion,
-  formatRuleId,
   historyOf,
   InvalidRule,
   listRuleRecords,
   MalformedRuleId,
   moveRule,
+  normalizeRuleId,
   NothingToApprove,
-  parseRuleId,
   PendingChanged,
   type ReviewedVersion,
   type Rule,
   RuleNotFound,
   withdrawPending,
 } from "../core/rules";
+import { changeProduct, countRules, InvalidProduct, listProducts, type Product, registerProduct } from "../core/products";
 import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 import { MessagePage } from "./layout";
+import { ProductsPage, type RefusedProduct } from "./product-pages";
 import { type Filter, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 
@@ -63,13 +64,15 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
     { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice; selection?: Selection } = {},
   ) {
     const records = await listRuleRecords(db);
+    const products = await listProducts(db);
     const rules = records.map((r) => r.rule);
-    const ruleId = id === undefined ? firstListed(rules.filter((r) => matches(r, filter)))?.id : formatRuleId(parseRuleId(id));
+    const ruleId = id === undefined ? firstListed(rules.filter((r) => matches(r, filter)))?.id : normalizeRuleId(id);
     const open = records.find((r) => r.rule.id === ruleId);
     if (!open && id !== undefined) throw new RuleNotFound(id);
     return (
       <RulesPage
         rules={rules}
+        products={products}
         open={open && { ...open, history: historyOf(open) }}
         reading={id !== undefined}
         filter={filter}
@@ -98,7 +101,7 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
     const id = c.req.param("id");
     const { result, about, archived } = c.req.query();
     if (archived) return c.html(await showRules(c, readFilter(c.req.query()), { id, notice: { archived: archived.split(",") } }));
-    return c.html(await showRules(c, readFilter(c.req.query()), { id, notice: isActionResult(result) ? { result, about: about ?? formatRuleId(parseRuleId(id)) } : undefined }));
+    return c.html(await showRules(c, readFilter(c.req.query()), { id, notice: isActionResult(result) ? { result, about: about ?? normalizeRuleId(id) } : undefined }));
   });
 
   web.post("/rules/:id/approve", async (c) => {
@@ -152,6 +155,31 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
       }
     });
   }
+
+  async function showProducts({ saved, refused }: { saved?: string; refused?: RefusedProduct } = {}) {
+    const rules = await countRules(db);
+    const products = (await listProducts(db)).map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0 }));
+    // The address reports what was saved, so it is said only of a product that exists.
+    const product = products.find((p) => p.prefix === saved);
+    return <ProductsPage products={products} saved={product && `${product.name} is saved, with the prefix ${product.prefix}.`} refused={refused} />;
+  }
+
+  web.get("/products", async (c) => c.html(await showProducts({ saved: c.req.query("saved") })));
+
+  // Registers a product, or changes the one the address names. A form without the prefix keeps it.
+  web.post("/products/:product?", async (c) => {
+    const product = c.req.param("product");
+    const { name, prefix } = await c.req.parseBody();
+    const typed = { name: typeof name === "string" ? name : "", prefix: typeof prefix === "string" ? prefix : "" };
+    try {
+      const saved: Product = await (product === undefined ? registerProduct(db, typed) : changeProduct(db, product, { name: typed.name, prefix: prefix === undefined ? undefined : typed.prefix }));
+      return c.redirect(`/products?${new URLSearchParams({ saved: saved.prefix })}`, 303);
+    } catch (error) {
+      if (error instanceof InvalidProduct && error.field) return c.html(await showProducts({ refused: { product, typed, field: error.field, text: error.message } }), 422);
+      if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
+      throw error;
+    }
+  });
 
   web.onError(errorPage(log));
 

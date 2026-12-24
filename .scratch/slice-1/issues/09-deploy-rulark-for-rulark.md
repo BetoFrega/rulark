@@ -31,4 +31,4 @@ ADR 0003. Decisions: Beto, 2026-12-10 (Cloudflare, Neon Free, OAuth inside Rular
 Done.
 
 ## Comments
-- 2026-12-23: evidence for the three criteria that were still open. The PO approved RULE-001 to RULE-019 in the deployed web app on 2026-12-22. All 19 were still approved when read through MCP after the deploy of 2026-12-23 (PR 26). The README covers the deploy in "Deploying Rulark's own Rulark" and access in "Claude Code plugin".
+- 2026-12-23: evidence for the three criteria that were still open. The PO approved RULARK-001 to RULARK-019 in the deployed web app on 2026-12-22. All 19 were still approved when read through MCP after the deploy of 2026-12-23 (PR 26). The README covers the deploy in "Deploying Rulark's own Rulark" and access in "Claude Code plugin".
