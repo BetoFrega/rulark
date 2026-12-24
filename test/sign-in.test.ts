@@ -374,7 +374,7 @@ describe("sign-in on the Workers entry", () => {
     }
   });
 
-  it("RULARK-087 v1: shows a visitor the home page, without a database", async () => {
+  it("RULARK-087 v2: shows a visitor the home page, without a database", async () => {
     // Links shared on other sites arrive with parameters of their own.
     for (const path of ["/", "/?utm_source=newsletter"]) {
       const response = await visit(path);
@@ -385,14 +385,14 @@ describe("sign-in on the Workers entry", () => {
     }
   });
 
-  it("RULARK-087 v1: shows a signed-in person the list of Rules at the same address", async () => {
+  it("RULARK-087 v2: shows a signed-in person the list of Rules at the same address", async () => {
     const browser = await signedIn("Beto");
     const cookie = [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
     await expect(visit("/", { headers: { cookie } })).rejects.toThrow(DATABASE_ASKED);
     expect(await (await browser.open("/")).text()).toContain("No Rules yet");
   });
 
-  it("RULARK-087 v1: asks a visitor to sign in for the link of a Rule or of a filtered list", async () => {
+  it("RULARK-087 v2: asks a visitor to sign in for the link of a Rule or of a filtered list", async () => {
     for (const path of ["/rules/SHOP-001", "/?q=refund", "/?product=SHOP", "/?questions=open"]) {
       await expect(visit(path)).rejects.toThrow(DATABASE_ASKED);
       expect((await hosted(new Request(origin + path))).headers.get("location")).toBe(`/sign-in?${new URLSearchParams({ next: path })}`);
