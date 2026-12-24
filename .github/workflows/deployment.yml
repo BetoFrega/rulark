@@ -59,8 +59,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
       - name: Send the evidence to Rulark
-        run: node scripts/send-status.ts
+        uses: ./send-status
+        with:
+          rulark-url: ${{ env.RULARK_URL }}
+          product: RULARK

@@ -18,7 +18,7 @@ Facts considered:
 - **Hono** serves the pages (server-rendered JSX) and the MCP endpoint (Streamable HTTP) in one process, listening on localhost only.
 - **Official TypeScript MCP SDK.**
 - **PostgreSQL** via Docker Compose; **Drizzle** for schema and migrations.
-- The CLI and the GitHub Action, when they come, will be written in **Rust**.
+- The CLI and the GitHub Action, when they come, will be written in **Rust**. [ADR 0007](0007-send-status-action.md) replaces this for the Action, which is in TypeScript.
 
 ## Alternatives considered
 

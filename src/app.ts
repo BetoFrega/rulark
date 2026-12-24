@@ -1,11 +1,12 @@
 import { Hono } from "hono";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler } from "@modelcontextprotocol/server";
+import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
-import { type ConnectedRepositories, createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence";
+import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence";
 import { fontResponse } from "./web/font-response";
 import { createWebApp, errorPage, LOCAL_LOGIN, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
 import { createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
@@ -30,8 +31,8 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in, allowlisted GitHub login, except the sign-in pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; connected?: ConnectedRepositories; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
-  const { db, log, signIn, connected, limitOpenRoutes } = options;
+export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
+  const { db, log, signIn, githubActionsKeys, limitOpenRoutes } = options;
   const serveMcp = (request: Request, login: string) =>
     createMcpHandler(() => createMcpServer({ db, log, webOrigin: new URL(request.url).origin, login })).fetch(request);
   const app = new Hono<WebEnv>();
@@ -65,7 +66,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; co
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
     app.route("/", createSignInApp(auth, log));
-    if (connected) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, connected }));
+    if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
     app.use(requireSignIn(auth, signIn));
     app.route("/", createSignedInApp(auth, log));
   } else {
