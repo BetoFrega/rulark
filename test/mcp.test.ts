@@ -33,6 +33,7 @@ describe("MCP", () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       "answer_question",
       "archive_rule",
+      "archive_rules",
       "change_rule",
       "create_rule",
       "get_rule",
@@ -145,6 +146,20 @@ describe("MCP", () => {
     expect(await call("take_out_of_icebox", { id, reason: "Now" })).toMatchObject({ place: "active" });
     expect(await call("archive_rule", { id, reason: "Never" })).toMatchObject({ place: "archived" });
     expect(await call("unarchive_rule", { id, reason: "Again" })).toMatchObject({ place: "active", moves: [{}, {}, {}, { reason: "Again" }] });
+  });
+
+  it("archives several Rules in one call, or none of them (RULE-078 v1)", async () => {
+    const client = await connect();
+    const ids: string[] = [];
+    for (const sentence of ["Refunds.", "Gift cards."]) ids.push((data(await client.callTool({ name: "create_rule", arguments: { area: "Rules", sentence } })) as { id: string }).id);
+    await approvePending(db, ids[0]!);
+
+    const refused = await client.callTool({ name: "archive_rules", arguments: { ids: [...ids, "RULE-99999"], reason: "We gave up" } });
+    expect(refused).toMatchObject({ isError: true, content: [{ text: "RULE-99999 does not exist." }] });
+    expect(data(await client.callTool({ name: "archive_rules", arguments: { ids, reason: "We gave up" } }))).toEqual({
+      archived: ids.map((id) => ({ id, url: `http://rulark.test/rules/${id}` })),
+    });
+    expect(data(await client.callTool({ name: "get_rule", arguments: { id: ids[0]! } }))).toMatchObject({ place: "archived", note: "This Rule is archived. Do not build it." });
   });
 
   it("lists, takes and releases a Delta", async () => {

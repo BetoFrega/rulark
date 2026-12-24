@@ -305,7 +305,7 @@ describe("sign-in on the Workers entry", () => {
     }
   });
 
-  it("says nothing was saved when a form arrives after the session ended, and goes back to its Rule", async () => {
+  it("says nothing was saved when a form arrives after the session ended, and goes back to its Rule or to the list", async () => {
     const { id } = await createRule(db, { area: "Rules", sentence: "Pending." });
     const browser = await signedIn("Beto");
     const page = await browser.open(`/rules/${id}?q=pending`);
@@ -315,6 +315,14 @@ describe("sign-in on the Workers entry", () => {
     expect((await getRule(db, id)).status).toBe("pending");
     await browser.submit(signIn);
     expect(browser.url).toBe(`${origin}/rules/${id}?q=pending`);
+
+    browser.cookies.clear();
+    const headers = { origin, "content-type": "application/x-www-form-urlencoded" };
+    const again = await browser.open("/archive", { method: "POST", headers, body: `id=${id}&text=Why&q=pending` });
+    expect(await again.clone().text()).toContain("Your session ended before Rulark could save. Nothing was changed.");
+    expect((await getRule(db, id)).place).toBe("active");
+    await browser.submit(again);
+    expect(browser.url).toBe(`${origin}/?q=pending`);
   });
 
   it("signs out: the page offers it, and the session then opens nothing", async () => {

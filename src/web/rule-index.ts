@@ -9,7 +9,7 @@ export interface Filter {
 export const groups = [
   { id: "waiting", name: "Waiting for approval", empty: "No Rule waits for approval.", holds: (r: Rule) => r.place === "active" && r.pending !== null },
   // A Rule with a pending change is here too, since its approved version stays in effect.
-  { id: "in-effect", name: "In effect", empty: "No Rule is in effect yet.", holds: (r: Rule) => r.approved !== null },
+  { id: "in-effect", name: "In effect", empty: "No Rule is in effect yet.", holds: (r: Rule) => r.place === "active" && r.approved !== null },
   { id: "icebox", name: "Icebox", empty: "No Rule is in the icebox.", holds: (r: Rule) => r.place === "icebox" },
   { id: "archived", name: "Archived", empty: "No Rule is archived.", holds: (r: Rule) => r.place === "archived" },
 ] as const;

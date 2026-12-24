@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
-import { answerQuestion, askQuestion, changeRule, createRule, getRule, moveRule, withdrawPending } from "../src/core/rules";
+import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
 import { saveStatusReport } from "../src/core/status-report";
 import type { Db } from "../src/db/client";
 import { start } from "../src/entry/node";
@@ -237,6 +237,83 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Tab");
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("archives the picked Rules, which stay picked while the person searches and reads", async () => {
+    const ids: string[] = [];
+    for (const sentence of ["Refunds are free.", "Gift cards expire.", "Totals include tax."]) ids.push((await createRule(db, { area: "Rules", sentence })).id);
+    const pick = (id: string) => page.getByLabel(`Select ${id} to archive`);
+    const reason = page.getByLabel(/^Why archive the/);
+    const bar = (count: string) => page.getByRole("link", { name: `Archive ${count}` });
+    await page.goto(base);
+    expect(await reason.isVisible()).toBe(false);
+    await pick(ids[0]!).check();
+    await bar("1 selected Rule").click();
+    expect(await reason.evaluate((el) => el === document.activeElement)).toBe(true);
+    await reason.fill("We gave up");
+    await expectNoViolations();
+    await expectContrastInDark();
+
+    await page.keyboard.press("Control+k");
+    await page.keyboard.type("gift");
+    await pick(ids[0]!).waitFor({ state: "detached" });
+    await pick(ids[1]!).check();
+    await page.getByRole("link", { name: ids[1]! }).click();
+    await bar("2 selected Rules").waitFor();
+    // Unpicked here, a Rule stays unpicked on the page the person goes back to.
+    await page.goto(base);
+    await pick(ids[2]!).check();
+    await page.goto(`${base}/rules/${ids[0]}`);
+    await pick(ids[2]!).uncheck();
+    await page.goBack();
+    await bar("2 selected Rules").waitFor();
+    expect(await pick(ids[2]!).isChecked()).toBe(false);
+    await page.getByRole("button", { name: "Archive selected" }).click();
+    await expectOutcome("2 Rules are archived.");
+    expect((await listRules(db)).map((r) => r.id)).toEqual([ids[2]]);
+
+    await page.goto(base);
+    expect(await reason.isVisible()).toBe(false);
+    await pick(ids[2]!).check();
+    await page.getByRole("link", { name: "Cancel" }).click();
+    await expect.poll(() => pick(ids[2]!).isChecked()).toBe(false);
+
+    // Someone takes one of the picked Rules, and the person opens another page before sending: Rulark still refuses.
+    const other = await createRule(db, { area: "Rules", sentence: "Coupons add up." });
+    await approvePending(db, ids[2]!);
+    await page.goto(base);
+    await pick(ids[2]!).check();
+    await pick(other.id).check();
+    await reason.fill("We gave up");
+    await takeDelta(db, ids[2]!, { version: 1, by: "ana" });
+    await page.goto(`${base}/rules/${other.id}`);
+    await page.getByRole("button", { name: "Archive selected" }).click();
+    await expectOutcome("ana took the Delta");
+    await bar("1 selected Rule").waitFor();
+    await expectNoViolations();
+    await page.getByRole("button", { name: "Archive selected" }).click();
+    await expectOutcome("1 Rule is archived.");
+
+    // With many Rules on a small screen, every row that gets the focus stays above the bar.
+    for (let i = 0; i < 12; i++) await createRule(db, { area: "Rules", sentence: `Rule number ${i}.` });
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto(base);
+    await page.locator(".pick input").first().check();
+    for (let i = 0; i < 20; i++) {
+      await page.keyboard.press("Tab");
+      expect(await page.evaluate(() => {
+        const { left, right, top, bottom } = document.activeElement!.getBoundingClientRect();
+        return document.activeElement!.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+      })).toBe(true);
+    }
+
+    // On a small screen, Cancel after a search stays on the list.
+    await page.getByRole("searchbox").fill("number 3");
+    await page.locator(".row", { hasText: "Rule number 4." }).waitFor({ state: "detached" });
+    await page.getByRole("link", { name: "Cancel" }).click();
+    await page.waitForURL(`${base}/?q=number+3`);
+    await page.locator(".pick input").first().check();
+    expect(await page.locator("#found").textContent()).toBe("1 selected Rule to archive");
   });
 
   it("asks and approves without the browser script", async () => {
