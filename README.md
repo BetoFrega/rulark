@@ -112,4 +112,4 @@ Architecture decisions live in [docs/adr](docs/adr). Work for the current slice 
 
 ## License
 
-Server and web app: AGPL-3.0 ([LICENSE](LICENSE)). The Claude Code plugin in [plugin](plugin), and the CLI, GitHub Action, SDK, MCP client and export format when they exist: Apache-2.0, so `LICENSE` does not cover their folders.
+Server and web app: AGPL-3.0 ([LICENSE](LICENSE)). The Claude Code plugin in [plugin](plugin), the GitHub Action in [send-status](send-status), and the CLI, SDK, MCP client and export format when they exist: Apache-2.0, so `LICENSE` does not cover their folders.
