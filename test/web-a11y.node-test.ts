@@ -175,7 +175,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/nope");
   });
 
-  it("has no axe violations on the products page, refused forms included, and on the list with several products", async () => {
+  it("has no axe violations on the products page and on the list with several products", async () => {
     await createRule(db, { product: "SHOP", area: "Rules", sentence: "Totals include tax." });
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await createRule(db, { product: "MAIL", area: "Rules", sentence: "Mail goes out." });
@@ -187,9 +187,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await expectContrastInDark();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       }
+    }
+  });
+
+  it("has no axe violations on the products page with its forms open or refused, and moves the focus to the refused field", async () => {
+    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+    await connect(db);
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 740 });
       await page.goto(`${base}/products`);
       await openAll();
       await expectNoViolations();
+      await page.locator("#MAIL-repository").fill("acme/shop");
+      await page.keyboard.press("Enter");
+      await page.getByText("acme/shop is already connected to Bookshop").waitFor();
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe("MAIL-repository");
+      await expectNoViolations();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.locator("#new-name").fill("Other");
       await page.locator("#new-prefix").fill("shop");
       await page.keyboard.press("Enter");
@@ -197,22 +211,6 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       expect(await page.evaluate(() => document.activeElement?.id)).toBe("new-prefix");
       await expectNoViolations();
       await expectContrastInDark();
-    }
-  });
-
-  it("has no axe violations on the products page with a repository, or with one refused, which takes the focus", async () => {
-    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
-    await connect(db);
-    for (const width of [1280, 320]) {
-      await page.setViewportSize({ width, height: 740 });
-      await page.goto(`${base}/products`);
-      await openAll();
-      await page.locator("#MAIL-repository").fill("acme/shop");
-      await page.keyboard.press("Enter");
-      await page.getByText("acme/shop is already connected to Bookshop").waitFor();
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe("MAIL-repository");
-      await expectNoViolations();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
   });
 
