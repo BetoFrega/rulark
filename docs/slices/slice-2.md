@@ -21,7 +21,7 @@ Slice 1 already delivers [RULE-003](https://rulark.frega.workers.dev/rules/RULE-
 Every action on a Rule works in the web app, beside the list of all Rules, and through MCP. Two exceptions: approving is web only, one Rule at a time, and Deltas are listed, taken and released only through MCP.
 
 ## Out of this slice
-Any tracker, and with it the status Ticketed; GitHub/CI and Merged, Deployed, Tested (slice 3); duplicating an old version; archiving an approved Rule; creating or editing Rules in the web app.
+Any tracker, and with it the status Ticketed; GitHub/CI and Merged, Deployed, Tested (slice 3); duplicating an old version; archiving an approved Rule, which [RULE-016](https://rulark.frega.workers.dev/rules/RULE-016) v2 and [RULE-078](https://rulark.frega.workers.dev/rules/RULE-078) add later; creating or editing Rules in the web app.
 
 ## Assumptions
 The approved Rules do not cover these cases. Each is easy to change.

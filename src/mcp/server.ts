@@ -3,6 +3,7 @@ import { z } from "zod";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "../core/deltas";
 import {
   answerQuestion,
+  archiveRules,
   askQuestion,
   changeRule,
   createRule,
@@ -119,7 +120,7 @@ const deltaShape = z.object({
 // Agents must not mistake a pending version, or a Rule set aside, for the rule in effect.
 function withNote(rule: Rule): Rule & { note?: string } {
   if (rule.place !== "active") {
-    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"} and was never approved. Do not build it.` };
+    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : " and was never approved"}. Do not build it.` };
   }
   if (!rule.approved || !rule.pending) return rule;
   return {
@@ -267,8 +268,8 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
   );
 
   const moveTools: [name: string, kind: MoveKind, description: string][] = [
-    ["archive_rule", "archive", "Archive a Rule that was never approved and is not wanted, from the active Rules or the icebox. It can be unarchived."],
-    ["unarchive_rule", "unarchive", "Bring an archived Rule back to the active Rules, pending, with the same version and questions."],
+    ["archive_rule", "archive", "Archive a Rule nobody wants, from the active Rules or the icebox. An approved Rule leaves the Deltas to build; it is refused when a version is Merged or someone holds its Delta. It can be unarchived."],
+    ["unarchive_rule", "unarchive", "Bring an archived Rule back to the active Rules as it was, pending or approved, with the same versions and questions. An approved one is in effect again."],
     [
       "put_in_icebox",
       "put_in_icebox",
@@ -283,6 +284,21 @@ export function createMcpServer({ db, log, webOrigin, login }: { db: Db; log: Lo
       ({ id, reason }) => respond(name, id, async () => withUrl(withNote(await moveRule(db, id, kind, { by: login, reason })))),
     );
   }
+
+  server.registerTool(
+    "archive_rules",
+    {
+      description:
+        "Archive several Rules at once with one reason, for example when the person gives up on a feature. " +
+        "If any of them cannot be archived, none is, and the error names each one that cannot and why. See archive_rule for which Rules can be archived.",
+      inputSchema: z.object({
+        ids: z.array(z.string()).describe("The Rule ids, e.g. RULE-042."),
+        reason: requiredText("reason is missing: say why the Rules are archived.").describe("Why the Rules are archived."),
+      }),
+      outputSchema: z.object({ archived: z.array(z.object({ id: z.string(), url: urlField })) }),
+    },
+    ({ ids, reason }) => respond("archive_rules", ids.join(", "), async () => ({ archived: (await archiveRules(db, ids, { by: login, reason })).map((id) => withUrl({ id })) })),
+  );
 
   server.registerTool(
     "list_deltas",

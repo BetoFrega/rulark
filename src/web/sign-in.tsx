@@ -99,10 +99,10 @@ export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandl
   };
 }
 
-// Signing in brings the person back to the page they asked for, or to the Rule whose form they sent.
+// Signing in brings the person back to the page they asked for, or to the Rule or the list whose form they sent.
 async function pathToSignIn(req: HonoRequest): Promise<string> {
   if (req.method === "GET") return signInPath({ next: returnPath(req.path + new URL(req.url).search) });
-  const sentFrom = /^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
+  const sentFrom = req.path === "/archive" ? "/" : /^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
   if (!sentFrom) return "/sign-in";
   return signInPath({ next: returnPath(withQuery(sentFrom, readFilter(await req.parseBody()))), unsaved: true });
 }

@@ -336,6 +336,40 @@ describe("web app", () => {
     expect((await read(`${path}?result=archive`)).rule).toContain("someone moved it again since then");
   });
 
+  it("archives the Rules picked in the list with one reason, or none of them (RULE-016 v2, RULE-078 v1)", async () => {
+    const agent = await mcp();
+    const ids: string[] = [];
+    for (const sentence of ["Refunds.", "Gift cards.", "Taxes."]) ids.push((await callTool(agent, "create_rule", { area: "Rules", sentence })).id as string);
+    const archive = (picked: string[]) =>
+      request("/archive", {
+        method: "POST",
+        headers: { "content-type": "application/x-www-form-urlencoded", origin },
+        body: new URLSearchParams([...picked.map((id) => ["id", id]), ["text", "We gave up"]]).toString(),
+      });
+    const offered = (html: string) => [...html.matchAll(/<input type="checkbox" name="id" value="([^"]+)"( form="archive")( checked="")?/g)].map((m) => [m[1], m[3] !== undefined]);
+
+    await approve(ids[0]!);
+    await approve(ids[2]!);
+    await callTool(agent, "take_delta", { id: ids[2]!, version: 1 });
+    const refused = await archive(ids);
+    expect(refused.status).toBe(422);
+    const page = await refused.text();
+    expect(parts(page).list).toContain(`Nothing was changed: local user took the Delta of ${ids[2]} up to v1.`);
+    expect(parts(page).list).toContain("We gave up");
+    // What can be archived stays picked; the taken Rule is no longer offered.
+    expect(offered(page)).toEqual([[ids[1], true], [ids[0], true]]);
+
+    const done = await archive(ids.slice(0, 2));
+    const { rule, list } = await read(done.headers.get("location")!);
+    expect(rule).toContain("2 Rules are archived. You can unarchive each one at any time.");
+    expect(rule).toMatch(/Archived by local user on .* : We gave up/);
+    expect(rule).not.toContain("Nobody took v1");
+    expect(list).toMatch(/In effect 1 .* Archived 2 .* local user: We gave up .* local user: We gave up/);
+
+    const back = await act(`/rules/${ids[0]}`, ids[0]!, "unarchive", "We want it");
+    expect(back.rule).toContain(`${ids[0]} v1 is in effect again.`);
+  });
+
   it("says nothing changed, and why, when the Rule refuses the action, and keeps the text", async () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { area: "Rules", sentence: "Draft." })).id as string;
@@ -406,5 +440,9 @@ describe("web app", () => {
     expect(logs).toEqual([
       { event: "web.request_failed", fields: { method: "GET", path: "/rules/RULE-001", ruleId: "RULE-001", error: expect.objectContaining({ stack: expect.any(String) }) } },
     ]);
+
+    const form = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin }, body: "id=RULE-001&id=RULE-002&text=Why" };
+    await request("/archive", form, { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) });
+    expect(logs[1]).toMatchObject({ event: "web.request_failed", fields: { path: "/archive", ruleId: "RULE-001, RULE-002" } });
   });
 });

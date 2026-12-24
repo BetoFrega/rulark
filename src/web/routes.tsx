@@ -5,6 +5,7 @@ import { z } from "zod";
 import {
   answerQuestion,
   approveRule,
+  archiveRules,
   askQuestion,
   formatRuleId,
   historyOf,
@@ -24,13 +25,14 @@ import type { Db } from "../db/client";
 import { describeError, type Log } from "../log";
 import { MessagePage } from "./layout";
 import { type Filter, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
-import { type ActionResult, actionResults, type FormAction, type Notice, outcomeText, RulesPage } from "./rule-pages";
+import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 
 // The Node entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
 export const LOCAL_LOGIN = "local user";
 
 // login: who signs what this request does, set by app.ts for every request that reaches the web app.
-export type WebEnv = { Variables: { login: string } };
+// ruleIds: the Rules a request acts on when its path does not name one, for the log.
+export type WebEnv = { Variables: { login: string; ruleIds?: string } };
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
 const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null };
@@ -55,7 +57,11 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
   web.use(csrf());
 
   // The list of Rules with one of them open: the Rule named, or else the first one listed.
-  async function showRules(c: Context<WebEnv>, filter: Filter, id?: string, notice?: { result: ActionResult; about: string } | Notice) {
+  async function showRules(
+    c: Context<WebEnv>,
+    filter: Filter,
+    { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice; selection?: Selection } = {},
+  ) {
     const records = await listRuleRecords(db);
     const rules = records.map((r) => r.rule);
     const ruleId = id === undefined ? firstListed(rules.filter((r) => matches(r, filter)))?.id : formatRuleId(parseRuleId(id));
@@ -68,10 +74,16 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
         reading={id !== undefined}
         filter={filter}
         viewer={{ login: c.get("login"), canSignOut }}
-        notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : notice)}
+        selection={selection}
+        notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
       />
     );
+
+    function archivedNotice(ids: string[]): Notice | undefined {
+      const text = archivedText(rules, ids);
+      return text ? { text } : undefined;
+    }
 
     function outcome(result: ActionResult, about: string): Notice | undefined {
       const record = records.find((r) => r.rule.id === about);
@@ -84,8 +96,9 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
 
   web.get("/rules/:id", async (c) => {
     const id = c.req.param("id");
-    const { result, about } = c.req.query();
-    return c.html(await showRules(c, readFilter(c.req.query()), id, isActionResult(result) ? { result, about: about ?? formatRuleId(parseRuleId(id)) } : undefined));
+    const { result, about, archived } = c.req.query();
+    if (archived) return c.html(await showRules(c, readFilter(c.req.query()), { id, notice: { archived: archived.split(",") } }));
+    return c.html(await showRules(c, readFilter(c.req.query()), { id, notice: isActionResult(result) ? { result, about: about ?? formatRuleId(parseRuleId(id)) } : undefined }));
   });
 
   web.post("/rules/:id/approve", async (c) => {
@@ -99,7 +112,22 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
       if (error instanceof PendingChanged) return c.redirect(rulePath(error.ruleId, filter, { result: "pending-changed" }), 303);
-      if (isRefusal(error)) return c.html(await showRules(c, filter, c.req.param("id"), { refused: true, text: refusalText(error) }), 422);
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { id: c.req.param("id"), notice: { refused: true, text: refusalText(error) } }), 422);
+      throw error;
+    }
+  });
+
+  web.post("/archive", async (c) => {
+    const form = await c.req.parseBody({ all: true });
+    const filter = readFilter(form);
+    const ids = [form.id ?? []].flat().filter((id) => typeof id === "string");
+    const text = typeof form.text === "string" ? form.text : "";
+    c.set("ruleIds", ids.join(", "));
+    try {
+      const archived = await archiveRules(db, ids, { by: c.get("login"), reason: text });
+      return c.redirect(rulePath(archived[0]!, filter, { archived: archived.join(",") }), 303);
+    } catch (error) {
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { selection: { ids, text, refused: refusalText(error) } }), 422);
       throw error;
     }
   });
@@ -117,9 +145,9 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
       } catch (error) {
         const refused = { action, target, text };
         if (error instanceof PendingChanged) {
-          return c.html(await showRules(c, filter, id, { refused, text: `Nothing was withdrawn: ${error.ruleId} changed after you opened it. Read it again below, then decide.` }), 409);
+          return c.html(await showRules(c, filter, { id, notice: { refused, text: `Nothing was withdrawn: ${error.ruleId} changed after you opened it. Read it again below, then decide.` } }), 409);
         }
-        if (isRefusal(error)) return c.html(await showRules(c, filter, id, { refused, text: refusalText(error) }), 422);
+        if (isRefusal(error)) return c.html(await showRules(c, filter, { id, notice: { refused, text: refusalText(error) } }), 422);
         throw error;
       }
     });
@@ -147,7 +175,7 @@ export function errorPage(log: Log): ErrorHandler {
       return c.html(<MessagePage title="Rule not found" message={`There is no Rule with the id ${c.req.param("id")}.`} />, 404);
     }
     const ruleId = c.req.param("id");
-    log("web.request_failed", { method: c.req.method, path: c.req.path, ruleId, error: describeError(error) });
+    log("web.request_failed", { method: c.req.method, path: c.req.path, ruleId: ruleId ?? c.get("ruleIds"), error: describeError(error) });
     const message =
       c.req.method === "GET"
         ? "The server could not show this page, and its log has the details. Try again."
