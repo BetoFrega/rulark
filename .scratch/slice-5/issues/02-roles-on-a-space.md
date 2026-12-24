@@ -13,7 +13,7 @@ A member of a space has any combination of the roles Writes, Approves, Builds an
 Core, web and MCP tests on Node and inside the Workers runtime; axe on the members page.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [011](https://rulark.frega.workers.dev/rules/RULE-011), [030](https://rulark.frega.workers.dev/rules/RULE-030), [036](https://rulark.frega.workers.dev/rules/RULE-036), [037](https://rulark.frega.workers.dev/rules/RULE-037), [038](https://rulark.frega.workers.dev/rules/RULE-038), [039](https://rulark.frega.workers.dev/rules/RULE-039), [040](https://rulark.frega.workers.dev/rules/RULE-040), [043](https://rulark.frega.workers.dev/rules/RULE-043), [044](https://rulark.frega.workers.dev/rules/RULE-044).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [011](https://rulark.frega.workers.dev/rules/RULE-011), [030](https://rulark.frega.workers.dev/rules/RULE-030), [036](https://rulark.frega.workers.dev/rules/RULE-036), [037](https://rulark.frega.workers.dev/rules/RULE-037), [038](https://rulark.frega.workers.dev/rules/RULE-038), [039](https://rulark.frega.workers.dev/rules/RULE-039), [040](https://rulark.frega.workers.dev/rules/RULE-040), [043](https://rulark.frega.workers.dev/rules/RULE-043), [044](https://rulark.frega.workers.dev/rules/RULE-044), [062](https://rulark.frega.workers.dev/rules/RULE-062).
 
 ## Prerequisites
 01. The Rules above approved.
