@@ -117,7 +117,11 @@ export const pageScript = `(() => {
   const keptPicks = () => JSON.parse(store.get("picks"));
   if (keptPicks()) restorePicks(keptPicks());
   else showCount();
-  index.addEventListener("input", keepPicks);
+  index.addEventListener("input", (event) => {
+    keepPicks();
+    // The bar is hidden until a Rule is picked, and a screen reader announces only a region that was already there.
+    if (event.target.name === "id") $("#found").textContent = $("[data-count]", index).textContent + " to archive";
+  });
   index.addEventListener("submit", () => store.set("sent", "picks"));
   index.addEventListener("click", (event) => { if (event.target.closest("[data-clear]")) store.remove("picks"); });
   // Going back can show the page as it was left, with picks that changed since then.
@@ -154,6 +158,8 @@ export const pageScript = `(() => {
         const picked = { ids: picks(), text: $("textarea", several()).value };
         index.replaceChildren(...found.childNodes);
         restorePicks(picked);
+        // The list came from a Rule's page; Cancel stays on the page the person is on.
+        $("[data-clear]", index).href = location.pathname + url.search;
         index.scrollTop = 0;
         // The open Rule's forms and links carry the filter too.
         for (const form of all(".pane form")) {

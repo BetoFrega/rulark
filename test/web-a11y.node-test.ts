@@ -306,6 +306,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         return document.activeElement!.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
       })).toBe(true);
     }
+
+    // On a small screen, Cancel after a search stays on the list.
+    await page.getByRole("searchbox").fill("number 3");
+    await page.locator(".row", { hasText: "Rule number 4." }).waitFor({ state: "detached" });
+    await page.getByRole("link", { name: "Cancel" }).click();
+    await page.waitForURL(`${base}/?q=number+3`);
+    await page.locator(".pick input").first().check();
+    expect(await page.locator("#found").textContent()).toBe("1 selected Rule to archive");
   });
 
   it("asks and approves without the browser script", async () => {

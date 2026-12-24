@@ -31,7 +31,8 @@ import { type ActionResult, actionResults, archivedText, type FormAction, type N
 export const LOCAL_LOGIN = "local user";
 
 // login: who signs what this request does, set by app.ts for every request that reaches the web app.
-export type WebEnv = { Variables: { login: string } };
+// ruleIds: the Rules a request acts on when its path does not name one, for the log.
+export type WebEnv = { Variables: { login: string; ruleIds?: string } };
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
 const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null };
@@ -121,6 +122,7 @@ export function createWebApp({ db, log, canSignOut }: { db: Db; log: Log; canSig
     const filter = readFilter(form);
     const ids = [form.id ?? []].flat().filter((id) => typeof id === "string");
     const text = typeof form.text === "string" ? form.text : "";
+    c.set("ruleIds", ids.join(", "));
     try {
       const archived = await archiveRules(db, ids, { by: c.get("login"), reason: text });
       return c.redirect(rulePath(archived[0]!, filter, { archived: archived.join(",") }), 303);
@@ -173,7 +175,7 @@ export function errorPage(log: Log): ErrorHandler {
       return c.html(<MessagePage title="Rule not found" message={`There is no Rule with the id ${c.req.param("id")}.`} />, 404);
     }
     const ruleId = c.req.param("id");
-    log("web.request_failed", { method: c.req.method, path: c.req.path, ruleId, error: describeError(error) });
+    log("web.request_failed", { method: c.req.method, path: c.req.path, ruleId: ruleId ?? c.get("ruleIds"), error: describeError(error) });
     const message =
       c.req.method === "GET"
         ? "The server could not show this page, and its log has the details. Try again."

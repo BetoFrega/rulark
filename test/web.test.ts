@@ -440,5 +440,9 @@ describe("web app", () => {
     expect(logs).toEqual([
       { event: "web.request_failed", fields: { method: "GET", path: "/rules/RULE-001", ruleId: "RULE-001", error: expect.objectContaining({ stack: expect.any(String) }) } },
     ]);
+
+    const form = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin }, body: "id=RULE-001&id=RULE-002&text=Why" };
+    await request("/archive", form, { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) });
+    expect(logs[1]).toMatchObject({ event: "web.request_failed", fields: { path: "/archive", ruleId: "RULE-001, RULE-002" } });
   });
 });

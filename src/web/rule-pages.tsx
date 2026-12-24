@@ -150,7 +150,7 @@ function RuleIndex(props: { rules: Rule[]; filter: Filter; openId: string | unde
 function ArchiveSelected({ archivable, filter, selection, cancel }: { archivable: Rule[]; filter: Filter; selection: Selection | undefined; cancel: string }) {
   return (
     <>
-      <p class="picked" aria-live="polite">
+      <p class="picked">
         <a class="button main" href="#archive-reason">
           <span>
             Archive <span data-count>selected Rules</span>
