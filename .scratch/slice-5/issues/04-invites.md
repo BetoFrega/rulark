@@ -1,0 +1,23 @@
+# 04: An administrator invites a person by email or with a link
+
+## Action and scope
+An administrator chooses the roles, then has Rulark email a single-use link or copies it. The person opens the link, signs in with GitHub and joins the space. Administrators see the open invites and can cancel them, remove people, and any member can leave.
+
+## Expected output and done criteria
+- [ ] The examples of these Rules hold, for access to a whole space. Access to single products is ticket 05.
+- [ ] The database stores a hash of the invite token, never the token, and no log line has it.
+- [ ] When two people open the same link at the same time, only one joins.
+- [ ] The entry file passes the email service into the app, as it does with the rate limit, so the core and the Node entries do not depend on Cloudflare.
+- [ ] The README says how an operator sets up sending.
+
+## Validation
+Core and web tests on Node and inside the Workers runtime, with a fake email service; one real email received from the deployed Rulark; axe on the new pages.
+
+## References
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [031](https://rulark.frega.workers.dev/rules/RULE-031), [032](https://rulark.frega.workers.dev/rules/RULE-032), [045](https://rulark.frega.workers.dev/rules/RULE-045), [046](https://rulark.frega.workers.dev/rules/RULE-046), [047](https://rulark.frega.workers.dev/rules/RULE-047), [048](https://rulark.frega.workers.dev/rules/RULE-048).
+
+## Prerequisites
+02. The Rules above approved. The operator chooses the address that sends the emails.
+
+## Readiness
+Blocked by 02.

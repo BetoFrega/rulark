@@ -1,0 +1,23 @@
+# 03: A person creates a space and works in it alone
+
+## Action and scope
+A signed-in person creates a space from the web app, after reading where the data is kept and who can read it, and switches between their spaces. Each space accepts up to 100 active Rules, and a repository connects in only one space.
+
+## Expected output and done criteria
+- [ ] The examples of these Rules hold.
+- [ ] Creating a space needs no deploy, and the Worker's database role can create spaces only through the database function of ADR 0005.
+- [ ] A creation that fails halfway leaves no space behind.
+- [ ] Two agents creating Rules at the same time cannot take a space past its limit.
+- [ ] The operator can raise the limit of one space; the README says how.
+
+## Validation
+Core, web and MCP tests on Node and inside the Workers runtime; axe on the new pages.
+
+## References
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [049](https://rulark.frega.workers.dev/rules/RULE-049), [050](https://rulark.frega.workers.dev/rules/RULE-050), [051](https://rulark.frega.workers.dev/rules/RULE-051), [052](https://rulark.frega.workers.dev/rules/RULE-052), [053](https://rulark.frega.workers.dev/rules/RULE-053).
+
+## Prerequisites
+02. The Rules above approved. RULE-053 also needs repositories to be connected from the web app or over MCP (slice 4 or the slice after it).
+
+## Readiness
+Blocked by 02.
