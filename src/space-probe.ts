@@ -31,6 +31,8 @@ export async function probeSpaces(client: pg.Client): Promise<Record<string, unk
       checks[name] = { refused: code ?? null, message };
     }
   };
+  // Ends a transaction. Never rejects, so a lost connection still returns the answers so far.
+  const end = (how: "commit" | "rollback") => client.query(how).catch((error: Error) => void (checks[`${how} failed`] = error.message));
   const inSpace = (role: string, space: string, sql: string) =>
     `begin; set local role ${role}; set local search_path = ${space}; set local rulark.space = '${space}'; ${sql}`;
 
@@ -56,26 +58,26 @@ export async function probeSpaces(client: pg.Client): Promise<Record<string, unk
       revoke execute on function public.${run}(text) from public;
       commit`,
     );
-    if (failed("define")) await client.query("rollback");
+    // Changes nothing when all of it was committed.
+    await end("rollback");
     await check("createSpaces", `select public.${run}('${a}'), public.${run}('${b}')`);
     // A row to find: without it, reading the other space would answer 0 with or without a policy.
     await check("seed the other space", `insert into ${b}.notes (body) values ('b')`);
     for (const [kind, role] of [["ownRole", a], ["sharedRole", shared]] as const) {
       await check(`${kind}: writes and reads its space`, inSpace(role, a, "insert into notes (body) values ('a'); select count(*)::int as notes, current_user as role, pg_backend_pid() as connection from notes"));
-      await client.query("commit").catch(() => client.query("rollback"));
+      await end("commit");
       await check(`${kind}: reads the other space`, inSpace(role, a, `select count(*)::int as notes from ${b}.notes`));
-      await client.query("rollback");
+      await end("rollback");
       await check(`${kind}: writes the other space`, inSpace(role, a, `insert into ${b}.notes (body) values ('x')`));
-      await client.query("rollback");
+      await end("rollback");
       await check(`${kind}: reads people`, inSpace(role, a, "select count(*)::int as users from public.users"));
-      await client.query("rollback");
+      await end("rollback");
       await check(`${kind}: creates a schema`, inSpace(role, a, `create schema ${run}_c`));
-      await client.query("rollback");
+      await end("rollback");
     }
     await check("no space chosen", "select count(*) from notes");
     await check("after the transactions", "select current_user as role, current_setting('search_path') as search_path, current_setting('rulark.space', true) as space, pg_backend_pid() as connection");
   } finally {
-    // Through check, so a lost connection still returns the answers so far.
     await check("cleanup: rollback", "rollback");
     for (const sql of [
       `drop schema if exists ${a} cascade`,
@@ -96,9 +98,4 @@ export async function probeSpaces(client: pg.Client): Promise<Record<string, unk
     );
   }
   return checks;
-
-  function failed(name: string): boolean {
-    const result = checks[name];
-    return typeof result === "object" && result !== null && "refused" in result;
-  }
 }

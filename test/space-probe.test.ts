@@ -27,6 +27,15 @@ it("keeps two spaces apart and leaves nothing behind", async () => {
   expect(Object.entries(checks).filter(([name]) => name.startsWith("cleanup")).map(([, answer]) => answer)).toEqual(Array(7).fill("done"));
 });
 
+it("returns the answers so far when the connection is lost halfway", async () => {
+  let left = 7;
+  const lost = { query: async () => (left-- > 0 ? { rows: [{ ok: 1 }] } : Promise.reject(new Error("connection lost"))) } as unknown as pg.Client;
+  const checks = await probeSpaces(lost);
+  expect(checks["ownRole: writes and reads its space"]).toEqual({ ok: 1 });
+  expect(checks["sharedRole: creates a schema"]).toEqual({ refused: null, message: "connection lost" });
+  expect(checks["rollback failed"]).toBe("connection lost");
+});
+
 it("runs only for who has the key", async () => {
   const request = (key?: string) => new Request(`https://rulark.test${SPACE_PROBE_PATH}`, { headers: key ? { "x-probe-key": key } : {} });
   const sha256OfAbc = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
