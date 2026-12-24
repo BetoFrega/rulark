@@ -52,7 +52,7 @@ export const refundRule: Rule = {
   marks: {
     merged: { version: 2, url: `${proofs}/pull/214`, outdated: false },
     deployed: { ...live.deployed!, outdated: true },
-    tested: { ...live.tested!, outdated: true },
+    tested: { ...live.tested!, version: 2 },
   },
 };
 

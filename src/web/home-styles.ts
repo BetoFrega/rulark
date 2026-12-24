@@ -28,8 +28,8 @@ export const homeCss = `
 .frame .history { display: none; }
 
 .questions-answered { border-top: 1px solid var(--edge); padding-top: clamp(24px, 3vw, 40px); }
-.asked { padding-block: clamp(48px, 6vw, 88px); position: relative; }
-.asked + .asked::before { content: ""; position: absolute; top: 0; left: 50%; width: 100vw; translate: -50%; border-top: 1px solid var(--line); }
+.asked { padding-block: clamp(48px, 6vw, 88px); }
+.asked + .asked { border-top: 1px solid var(--line); }
 .asked h2 { font-size: clamp(30px, 4.4vw, 56px); letter-spacing: -.032em; line-height: 1.06; max-width: 16em; }
 .asked dl { margin: 36px 0 0; display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 3fr) minmax(0, 6fr); gap: 20px 40px; }
 .asked dt { font-size: 15px; color: var(--soft); margin-bottom: 8px; }
@@ -63,7 +63,7 @@ export const homeCss = `
 .cloud li p { margin-top: 10px; }
 .cloud form { margin-top: 18px; }
 .cloud .code { margin-top: 12px; padding: 18px; background: var(--canvas); }
-.cloud .who { margin-top: 44px; font-size: 16px; max-width: 40em; }
+.cloud .who { margin-top: 10px; max-width: 40em; }
 
 @media (max-width: 900px) {
   .intro, .asked dl, .frame > div { grid-template-columns: minmax(0, 1fr); }

@@ -21,7 +21,7 @@ export function homeResponse(request: Request, mcpUrl: string): Response | undef
   return new Response(String(<HomePage mcpUrl={mcpUrl} />), { headers: { "content-type": "text/html; charset=UTF-8", "cache-control": "no-store" } });
 }
 
-export function HomePage({ mcpUrl }: { mcpUrl: string }) {
+function HomePage({ mcpUrl }: { mcpUrl: string }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
@@ -87,7 +87,7 @@ function Opening() {
           </a>
         </p>
       </div>
-      <div class="frame" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged, and the version deployed and tested is still version 1.">
+      <div class="frame" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged and tested, and production still runs version 1.">
         <div inert>
           <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} />
           <div class="screen">
@@ -128,29 +128,31 @@ function Questions() {
       >
         <p class="answer">The approved version, read from Rulark over MCP. A change that waits for approval is marked as pending.</p>
       </Question>
-      <p class="wrap soft sample">Rulark's answers and screens come from the app, with a sample bookshop.</p>
+      <p class="wrap soft sample">The screens come from the app, with a sample bookshop. The answers sum up what it shows.</p>
     </div>
   );
 }
 
 function Question({ question, document, ticket, children }: { question: string; document: string; ticket: string; children: Child }) {
   return (
-    <section class="wrap asked">
-      <h2>{question}</h2>
-      <dl>
-        <div>
-          <dt>The requirement document says:</dt>
-          <dd>{document}</dd>
-        </div>
-        <div>
-          <dt>The ticket says:</dt>
-          <dd>{ticket}</dd>
-        </div>
-        <div class="rulark-says">
-          <dt>Rulark says:</dt>
-          <dd>{children}</dd>
-        </div>
-      </dl>
+    <section class="asked">
+      <div class="wrap">
+        <h2>{question}</h2>
+        <dl>
+          <div>
+            <dt>The requirement document says:</dt>
+            <dd>{document}</dd>
+          </div>
+          <div>
+            <dt>The ticket says:</dt>
+            <dd>{ticket}</dd>
+          </div>
+          <div class="rulark-says">
+            <dt>Rulark says:</dt>
+            <dd>{children}</dd>
+          </div>
+        </dl>
+      </div>
     </section>
   );
 }
@@ -208,6 +210,7 @@ function Cloud({ mcpUrl }: { mcpUrl: string }) {
       <div class="wrap">
         <h2>Start on Rulark Cloud</h2>
         <p class="lead">Nothing to install. Sign in, connect your agent and approve your first rule.</p>
+        <p class="who">Rulark Cloud will open to any GitHub account. Today it lets in only the accounts on its list.</p>
         <ol>
           <li>
             <h3>Sign in with GitHub</h3>
@@ -220,15 +223,15 @@ function Cloud({ mcpUrl }: { mcpUrl: string }) {
           </li>
           <li>
             <h3>Connect your agent</h3>
-            <p>In Claude Code, run:</p>
+            <p>In a terminal, run:</p>
             <pre class="code">claude mcp add --transport http rulark {mcpUrl}</pre>
+            <p>Then open Claude Code, type /mcp and sign in to Rulark.</p>
           </li>
           <li>
             <h3>Ask for your first rule</h3>
-            <p>For example: “Write a Rule that a refund never exceeds what the customer paid.” Then open Rulark and approve it.</p>
+            <p>For example: “Register my product Bookshop in Rulark with the prefix SHOP, and write a Rule that a refund never exceeds what the customer paid.” Then open Rulark and approve it.</p>
           </li>
         </ol>
-        <p class="who">Rulark Cloud will open to any GitHub account. Today it lets in only the accounts on its list.</p>
       </div>
     </section>
   );
@@ -239,10 +242,10 @@ function RunYourOwn() {
     <section id="run" class="wrap two-parts">
       <div>
         <h2>Or run your own</h2>
-        <p>Rulark is open source. You need Node 22 and Docker. Then open http://127.0.0.1:8787, connect your agent and ask it to write your first rule.</p>
+        <p>Rulark is open source. You need Node 22 and Docker. Then open http://127.0.0.1:8787, connect your agent and ask for your first rule in the same way.</p>
         <p>
           On your machine, Rulark has no sign-in and serves one person: you write, change and approve rules. For a team, and for the Merged, Deployed and Tested marks, deploy it to your own Cloudflare account.{" "}
-          <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>How to deploy it</a>
+          <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>The settings it needs</a>
         </p>
       </div>
       <pre class="code">
