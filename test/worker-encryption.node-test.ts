@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createRule } from "../src/core/rules";
 import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import worker, { type Env } from "../src/entry/worker";
@@ -44,7 +45,8 @@ async function request(path: string, init: RequestInit = {}, settings = env): Pr
 
 const cookies = (response: Response) => response.headers.getSetCookie().map((cookie) => cookie.split(";")[0]).join("; ");
 
-it("the Workers entry opens encrypted text with its master key", async () => {
+// Signs in as a member of the first space and answers their cookies.
+async function signIn(): Promise<string> {
   vi.stubGlobal("fetch", async (input: string | URL | Request) => {
     const { pathname } = new URL(new Request(input).url);
     if (pathname === "/login/oauth/access_token") return Response.json({ access_token: "gho_test", token_type: "bearer" });
@@ -55,14 +57,25 @@ it("the Workers entry opens encrypted text with its master key", async () => {
   const state = new URL(toGitHub.headers.get("location")!).searchParams.get("state")!;
   const back = await request(`/api/auth/callback/github?${new URLSearchParams({ code: "test", state })}`, { headers: { cookie: cookies(toGitHub) } });
   await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
+  return cookies(back);
+}
+
+it("the Workers entry opens encrypted text with its master key", async () => {
+  const cookie = await signIn();
   await reachOf(db, { login: "Beto", userId: null }, { masterKey, sealing: true }).own((space) => space.createRule({ product: "SHOP", area: "Checkout", sentence: "Stored encrypted." }));
 
-  const page = await request("/rules/SHOP-001", { headers: { cookie: cookies(back) } });
+  const page = await request("/rules/SHOP-001", { headers: { cookie } });
   expect(await page.text()).toContain("Stored encrypted.");
   expect(logged()).toEqual([]);
 });
 
-it("the Workers entry works without a master key while no space has a key, and logs it once", async () => {
-  for (let i = 0; i < 2; i++) expect((await request("/sign-in", {}, { ...env, RULARK_MASTER_KEY: "short" })).status).toBe(200);
+it("the Workers entry reads and logs once that it has no master key, while no space has a key", async () => {
+  // The sign-in opens no space, so the space still has no key.
+  const cookie = await signIn();
+  await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Stored readable." });
+  for (let i = 0; i < 2; i++) {
+    const page = await request("/rules/SHOP-001", { headers: { cookie } }, { ...env, RULARK_MASTER_KEY: "short" });
+    expect(await page.text()).toContain("Stored readable.");
+  }
   expect(logged()).toEqual([expect.objectContaining({ event: "encryption.no_master_key" })]);
 });

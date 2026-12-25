@@ -1,7 +1,8 @@
 import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Person, reachOf } from "../src/core/spaces";
-import { type Encryption, isSealed, type SpaceDb, textsOf } from "../src/core/texts";
+import { type Encryption, isSealed, readableTexts, type SpaceDb, textsOf, withTexts } from "../src/core/texts";
+import { createRule } from "../src/core/rules";
 import { createDb } from "../src/db/client";
 import { spaces } from "../src/db/schema";
 import { connectInFirstSpace, newSpace, withTestDb } from "./db";
@@ -153,6 +154,13 @@ describe("the text of a space", () => {
     await expect(repeat).rejects.toThrow("MAIL-002 in Area Sending already has this sentence.");
     await own(sealing)((space) => space.createRule({ product: "MAIL", area: "Sending", sentence: "Encrypted." }));
     await expect(own(sealing)((space) => space.createRule({ product: "MAIL", area: "Sending", sentence: "Encrypted." }))).rejects.toThrow("already has this sentence.");
+  });
+
+  it("leaves the comparison of readable sentences to the database", async () => {
+    await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Another one." });
+    const open = vi.fn(readableTexts.open);
+    await createRule(withTexts(db, { ...readableTexts, open }), { product: "SHOP", area: "Checkout", sentence: "A new one." });
+    expect(new Set(open.mock.calls.map(([stored]) => stored))).toEqual(new Set(["A new one."]));
   });
 
   it("stays closed without the master key or with a wrong one, and moves to a new one", async () => {

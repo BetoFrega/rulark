@@ -1,10 +1,10 @@
-import { and, asc, eq, inArray, max, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client";
 import { deltaTakes, places, products, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
 import { loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
-import { type SpaceDb, type SpaceTx, type Texts, transaction } from "./texts";
+import { SEALED, type SpaceDb, type SpaceTx, type Texts, transaction } from "./texts";
 
 export const ruleStatuses = ["pending", "approved"] as const;
 export type RuleStatus = (typeof ruleStatuses)[number];
@@ -228,7 +228,7 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 // Two Rules in one Area of a product must not say the same thing. Compares with each other Rule's sentence in effect and its
 // pending one, not with superseded versions. Callers hold the product's lock.
 async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, sentence: string, except?: number): Promise<void> {
-  // The sentences are compared here because the database cannot compare encrypted ones.
+  // The database compares the readable sentences. The encrypted ones are compared here.
   const candidates = await tx
     .select({ row: rules.id, rule: rules.number, number: ruleVersions.number, sentence: ruleVersions.sentence })
     .from(rules)
@@ -238,6 +238,7 @@ async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, senten
       and(
         eq(products.prefix, prefix),
         eq(rules.area, area),
+        or(eq(ruleVersions.sentence, sentence), like(ruleVersions.sentence, `${SEALED}%`)),
         except === undefined ? undefined : ne(rules.id, except),
         sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null) or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
       ),
