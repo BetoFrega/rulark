@@ -304,12 +304,12 @@ function versionPlace(version: { row: number; number: number }, column: string):
   return `rule_versions.${column} ${version.row} v${version.number}`;
 }
 
-export const questionPlace = (versionId: number) => `version_questions.reason of version ${versionId}`;
-export const answerPlace = (question: number) => `version_questions.answer ${question}`;
-export const movePlace = (row: number) => `rule_moves.reason ${row}`;
+const questionPlace = (versionId: number) => `version_questions.reason of version ${versionId}`;
+const answerPlace = (question: number) => `version_questions.answer ${question}`;
+const movePlace = (row: number) => `rule_moves.reason ${row}`;
 export const releasePlace = (row: number) => `delta_takes.release_reason ${row}`;
 
-export async function sealVersion<T extends Partial<VersionTexts>>(texts: Texts, version: { row: number; number: number }, values: T): Promise<Stored<T>> {
+async function sealVersion<T extends Partial<VersionTexts>>(texts: Texts, version: { row: number; number: number }, values: T): Promise<Stored<T>> {
   const sealed: Partial<Stored<VersionTexts>> = {};
   for (const column of ["sentence", "reason", "changeReason", "withdrawnReason"] as const) {
     const text = values[column];

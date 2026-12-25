@@ -20,8 +20,8 @@ Facts considered:
 3. **An idempotency key is stored as a hash keyed with the space's key**, because the database has to compare it and the caller can write anything in it.
 4. **The operator keeps a copy of the master key** outside Cloudflare and Neon.
 5. **Names, logins, emails, dates, numbers, statuses and pull request addresses stay readable**, because the database filters, orders or constrains them. Names include those of spaces, products and Areas.
-6. **A Rulark on the person's own machine keeps its text readable.** That is the Node entry (`src/entry/node-main.ts`), which has no sign-in and answers only on localhost. Every hosted Rulark runs the Worker, which encrypts.
-7. **While the text from before encryption is being encrypted, the database accepts one change to an approved, withdrawn or replaced version:** encrypted text in the place of readable text, with everything else equal, and only in the transaction that does this work. It cannot check that both say the same; the core opens each encrypted text before it stores it. [Ticket 12](../../.scratch/slice-5/issues/12-remove-first-encryption.md) removes the exception.
+6. **A Rulark on the person's own machine keeps its text readable.** That is the Node entry (`src/entry/node-main.ts`), which has no sign-in and answers only on localhost. Every hosted Rulark runs the Worker, which encrypts. Nothing encrypts the database of such a Rulark if it later moves to a hosted one.
+7. **The database refuses every change to an approved, withdrawn or replaced version**, encrypted or not. While the text from before encryption was being encrypted, it accepted encrypted text in the place of readable text. That exception ended with the migration `0009_settled_versions`, which refuses to run in a Rulark with accounts while any text is readable.
 
 ## Alternatives considered
 
