@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
-import { InvalidRule, type MoveKind, places, prefixOf, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
+import { InvalidRule, type MoveKind, places, prefixOf, priorities, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import { NoSpace, type Reach } from "../core/spaces";
 import { describeError, type Log } from "../log";
 
@@ -38,6 +38,8 @@ const moveShape = z.object({ to: z.enum(places), reason: z.string(), movedBy: z.
 
 const placeField = z.enum(places).describe("active, or set aside in the icebox or the archive, where a Rule can only be read or moved.");
 
+const priorityField = z.enum(priorities).describe("How soon the Rule should be built, set by a person: high comes before normal, and normal before low.");
+
 const urlField = z.string().describe("The Rule's page in the Rulark web app, where a person reviews and approves it.");
 
 const markShape = z
@@ -69,6 +71,7 @@ const ruleShape = z.object({
   id: z.string(),
   product: productShape,
   area: z.string(),
+  priority: priorityField,
   url: urlField,
   status: z.enum(ruleStatuses),
   place: placeField,
@@ -96,6 +99,7 @@ const ruleShape = z.object({
 const deltaShape = z.object({
   ruleId: z.string(),
   area: z.string(),
+  priority: priorityField,
   url: urlField,
   fromVersion: z.number().nullable().describe("The last version someone took; null when nobody took any, so the whole Rule is new to build."),
   toVersion: z.number().describe("The latest approved version, the one to build."),
@@ -129,6 +133,7 @@ const summaryShape = z.object({
   sentence: z.string(),
   status: z.enum(ruleStatuses),
   place: placeField,
+  priority: priorityField,
   marks: marksField,
   lastMove: moveShape.nullable().describe("The latest time the Rule was set aside or brought back, with who and why."),
   url: urlField,
@@ -326,6 +331,18 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
       outputSchema: ruleShape,
     },
     ({ id, question, answer }) => respond("answer_question", id, async () => withUrl(withNote(await atRule(id)((space) => space.answerQuestion(id, { question, answer }))))),
+  );
+
+  server.registerTool(
+    "set_priority",
+    {
+      description:
+        "Set how soon a Rule should be built. Do it only when the person asked. The Rule's versions stay as they are, so nothing waits for a new approval, " +
+        "and the Rule keeps the priority until someone sets another. A Rule in the icebox or archived is refused.",
+      inputSchema: z.object({ id: idField, priority: z.enum(priorities).describe("A Rule nobody prioritized is normal.") }),
+      outputSchema: ruleShape,
+    },
+    ({ id, priority }) => respond("set_priority", id, async () => withUrl(withNote(await atRule(id)((space) => space.setPriority(id, priority))))),
   );
 
   const moveTools: [name: string, kind: MoveKind, description: string][] = [

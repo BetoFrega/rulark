@@ -2,7 +2,7 @@ import { type Context, type ErrorHandler, Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { historyOf, InvalidRule, MalformedRuleId, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
+import { historyOf, InvalidRule, MalformedRuleId, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
 import { InvalidMember } from "../core/members";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
 import { MissingRole, roles } from "../core/roles";
@@ -113,6 +113,21 @@ export function createWebApp({ reachOf, log, canSignOut }: { reachOf: (person: P
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
       if (error instanceof PendingChanged) return c.redirect(rulePath(error.ruleId, filter, { result: "pending-changed" }), 303);
       if (isRefusal(error)) return c.html(await showRules(c, filter, { id: c.req.param("id"), notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
+      throw error;
+    }
+  });
+
+  web.post("/rules/:id/priority", async (c) => {
+    const form = await c.req.parseBody();
+    const filter = readFilter(form);
+    const id = c.req.param("id");
+    try {
+      const priority = priorities.find((p) => p === form.priority);
+      if (!priority) throw new InvalidRule("Choose High, Normal or Low.");
+      const rule = await atRule(c, id)((space) => space.setPriority(id, priority));
+      return c.redirect(rulePath(rule.id, filter, { result: "priority" }), 303);
+    } catch (error) {
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { id, notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
       throw error;
     }
   });

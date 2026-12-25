@@ -50,6 +50,7 @@ describe("MCP", () => {
       "record_pull_request",
       "register_product",
       "release_delta",
+      "set_priority",
       "take_delta",
       "take_out_of_icebox",
       "unarchive_rule",
@@ -90,7 +91,7 @@ describe("MCP", () => {
 
     expect(data(await client.callTool({ name: "list_areas", arguments: { product: "SHOP" } }))).toEqual({ areas: ["Rules"] });
     expect(data(await client.callTool({ name: "list_rules", arguments: { product: "SHOP", area: "Rules" } }))).toEqual({
-      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
+      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", priority: "normal", lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
     });
   });
 
@@ -127,6 +128,7 @@ describe("MCP", () => {
       url: `http://rulark.test/rules/${id}`,
       status: "approved",
       place: "active",
+      priority: "normal",
       approved: expect.objectContaining({ number: 1, reason: "Why." }),
       pending: null,
       moves: [],
@@ -181,6 +183,26 @@ describe("MCP", () => {
     expect(await call("list_deltas", { product: "SHOP" })).toEqual({ deltas: [] });
     await call("release_delta", { id, version: 1, reason: "Later" });
     expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
+  });
+
+  it("sets the priority of a Rule, which its Delta then has, also after a change (RULARK-096 v1)", async () => {
+    const client = await connect();
+    const call = async (name: string, args: object) => data(await client.callTool({ name, arguments: { ...args } }));
+    const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })) as { id: string };
+    const delta = async () => ((await call("list_deltas", { product: "SHOP" })) as { deltas: object[] }).deltas;
+    expect(await call("get_rule", { id })).toMatchObject({ priority: "normal" });
+
+    expect(await call("set_priority", { id, priority: "high" })).toMatchObject({ priority: "high", status: "pending" });
+    await approvePending(db, id);
+    expect(await delta()).toMatchObject([{ toVersion: 1, priority: "high" }]);
+
+    await call("take_delta", { id, version: 1 });
+    await call("change_rule", { id, sentence: "Faster refunds.", changeReason: "Why" });
+    await approvePending(db, id);
+    expect(await delta()).toMatchObject([{ toVersion: 2, priority: "high" }]);
+
+    expect(await call("set_priority", { id, priority: "low" })).toMatchObject({ priority: "low", status: "approved", pending: null, approved: { number: 2 } });
+    expect(await call("list_rules", { product: "SHOP" })).toMatchObject({ rules: [{ id, priority: "low" }] });
   });
 
   it("asks for the reason when a call leaves it out", async () => {

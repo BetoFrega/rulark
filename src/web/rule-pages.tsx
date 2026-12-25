@@ -3,16 +3,16 @@ import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
-import { type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
+import { type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, ofProduct, openQuestions, rulePath, withQuery } from "./rule-index";
+import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, ofProduct, openQuestions, priorityNames, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
-export const actionResults = ["approved", "nothing-to-approve", "pending-changed", ...formActionNames] as const;
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", ...formActionNames] as const;
 export type ActionResult = (typeof actionResults)[number];
 
 // A form Rulark refused, with what the person typed, so they can send it again.
@@ -225,7 +225,7 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
     <a class="row" href={rulePath(rule.id, filter)} aria-current={open ? "page" : undefined}>
       <span class="state">
         <Icon name={inEffect ? "in-effect" : stateIcon(rule)} class="state-icon" />
-        <span class="id">{rule.id}</span> {state && <span>{state}</span>}{" "}
+        <span class="id">{rule.id}</span> <PriorityText rule={rule} /> {state && <span>{state}</span>}{" "}
         {questions > 0 && (
           <span class="questions">
             <Icon name="question" />
@@ -303,13 +303,14 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
 }
 
 function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
+  const canPrioritize = rule.place === "active" && context.roles.has("approves");
   const { pending, approved } = rule;
   const version = (pending ?? approved)!;
   const changes = pending && approved ? delta(approved, pending) : null;
   return (
     <>
       <p class="meta">
-        <span class="id">{rule.id}</span> <span>{areaName(rule, context.products)}</span> <State rule={rule} />
+        <span class="id">{rule.id}</span> <span>{areaName(rule, context.products)}</span> <State rule={rule} /> {!canPrioritize && <PriorityText rule={rule} />}
       </p>
       <MarksView rule={rule} />
       <h1 class="rule">
@@ -319,8 +320,31 @@ function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntr
       <Details version={version} changes={changes} heading="h2" />
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
+      {canPrioritize && <PriorityForm rule={rule} context={context} />}
       <History rule={rule} history={history} context={context} />
     </>
+  );
+}
+
+// Normal is where every Rule starts, so only the others are worth a word.
+function PriorityText({ rule: { priority } }: { rule: Rule }) {
+  if (priority === "normal") return null;
+  const text = `${priorityNames[priority]} priority`;
+  return priority === "high" ? <b>{text}</b> : <span>{text}</span>;
+}
+
+function PriorityForm({ rule: { id, priority }, context }: { rule: Rule; context: Context }) {
+  return (
+    <form class="priority" method="post" action={`/rules/${id}/priority`}>
+      <HiddenFields fields={filterFields(context.filter)} />
+      <span>Build priority</span>
+      {priorities.map((p) => (
+        <button type="submit" class="button small" name="priority" value={p} aria-pressed={p === priority ? "true" : "false"} aria-label={`${priorityNames[p]} priority: ${id}`}>
+          {p === priority && <Icon name="done" />}
+          {priorityNames[p]}
+        </button>
+      ))}
+    </form>
   );
 }
 
@@ -775,6 +799,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return approved ? `${id} v${approved.number} is approved. Agents reading ${id} now get this version.${nowWaiting}` : undefined;
     case "nothing-to-approve":
       return approved && !pending ? `${id} v${approved.number} was already approved, so there was nothing left to approve.` : undefined;
+    case "priority":
+      return `${id} has ${priorityNames[rule.priority]} priority.`;
     case "withdraw":
       return approved && versions.some((v) => v.withdrawnAt) ? `The change to ${id} is withdrawn. v${approved.number} stays in effect.${nowWaiting}` : undefined;
     case "question":

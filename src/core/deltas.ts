@@ -1,13 +1,14 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { deltaTakes, rules } from "../db/space-schema";
 import { findProduct } from "./products";
-import { type Delta, delta, InvalidRule, load, loadAll, releasePlace, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
+import { type Delta, delta, InvalidRule, load, loadAll, type Priority, releasePlace, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
 import { type SpaceDb, transaction } from "./texts";
 
 // The approved change of a Rule that nobody has taken, which someone still has to build.
 export interface UntakenDelta {
   ruleId: string;
   area: string;
+  priority: Priority;
   // null when nobody took any version of the Rule yet: the Delta runs from nothing.
   fromVersion: number | null;
   toVersion: number;
@@ -43,6 +44,7 @@ function untakenDelta({ rule, versions }: RuleRecord): UntakenDelta | null {
   return {
     ruleId: rule.id,
     area: rule.area,
+    priority: rule.priority,
     fromVersion: from,
     toVersion: to,
     target: rule.approved!,

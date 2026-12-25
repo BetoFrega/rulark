@@ -44,6 +44,7 @@ describe("moving the products to the first space", () => {
   let client: pg.Client;
   // Before the migration, the tables are in public.
   let db: SpaceDb;
+  let before: Awaited<ReturnType<typeof kept>>;
   const merged = { number: 1, mergedAt: "2026-12-20T10:00:00Z", description: "Implements SHOP-001 v1" };
   const beto = { login: "Beto", userId: "beto" };
 
@@ -54,6 +55,8 @@ describe("moving the products to the first space", () => {
     await client.connect();
     db = spaceDb(client);
     await migrate(db, { migrationsFolder: folder });
+    // The core writes and reads this column, which a later migration of each space adds.
+    await client.query("alter table rules add column priority text not null default 'normal'");
 
     await db.insert(users).values({ id: "beto", name: "Beto", email: "beto@example.com" });
     await registerProduct(db, { name: "Mail", prefix: "POST" });
@@ -72,6 +75,8 @@ describe("moving the products to the first space", () => {
     const from = { githubId: Number(shop.id), name: shop.name };
     const product = (await acceptEvidence(db, "SHOP", from))!;
     await saveStatusReport(db, { product, repositoryId: from.githubId, repository: from.name, runId: 1 }, { pullRequests: [merged], deployment: null });
+    before = await kept(db);
+    await client.query("alter table rules drop column priority");
   });
   afterEach(() => client.end());
 
@@ -79,7 +84,6 @@ describe("moving the products to the first space", () => {
   const inFirstSpace = () => inReadableSpace(db, 1, kept);
 
   it("keeps every product, Rule, version, question, move, take and mark, for the people who could sign in", async () => {
-    const before = await kept(db);
     expect(before.rules.map((r) => r.rule.marks.merged !== null)).toContain(true);
     await migrateDatabase(url);
     const { rows } = await client.query<{ name: string }>("select relname as name from pg_class where relnamespace = 'space_1'::regnamespace and relkind = 'r'");
@@ -108,13 +112,14 @@ describe("moving the products to the first space", () => {
     await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
     await client.query("select rulark_create_space('Globex', 'ana')");
     const next = join(folder, "space");
-    writeFileSync(join(next, "0001_next.sql"), 'CREATE TABLE "added" ("rule" integer REFERENCES "public"."rules"("id"));');
     const journal = JSON.parse(readFileSync(join(next, "meta/_journal.json"), "utf8")) as { entries: { when: number }[] };
-    writeFileSync(join(next, "meta/_journal.json"), JSON.stringify({ ...journal, entries: [...journal.entries, { idx: 1, version: "7", when: journal.entries[0]!.when + 1, tag: "0001_next", breakpoints: true }] }));
+    const idx = journal.entries.length;
+    writeFileSync(join(next, "next.sql"), 'CREATE TABLE "added" ("rule" integer REFERENCES "public"."rules"("id"));');
+    writeFileSync(join(next, "meta/_journal.json"), JSON.stringify({ ...journal, entries: [...journal.entries, { idx, version: "7", when: journal.entries.at(-1)!.when + 1, tag: "next", breakpoints: true }] }));
     const added = async () => (await client.query("select c.relnamespace::regnamespace::text as space, relrowsecurity as closed from pg_class c where relname = 'added' and relkind = 'r' order by 1")).rows;
 
     await client.query("create view space_2.added as select 1");
-    await expect(migrateDatabase(url, next)).rejects.toMatchObject({ cause: { message: expect.stringContaining("Migration 1 of space 2 failed") } });
+    await expect(migrateDatabase(url, next)).rejects.toMatchObject({ cause: { message: expect.stringContaining(`Migration ${idx} of space 2 failed`) } });
     expect(await added()).toEqual([]);
 
     await client.query("drop view space_2.added");
