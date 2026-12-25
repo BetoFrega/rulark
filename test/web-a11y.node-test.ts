@@ -12,6 +12,7 @@ import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules
 import type { Db } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
+import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
@@ -84,6 +85,28 @@ async function tabTo(control: Locator) {
     }), "the focused element has an outline").toBe(true);
   }
   expect(await focused()).toBe(true);
+}
+
+const giveAna = (role: Role) => db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'ana', ${role})`);
+
+// Serves the web app to Ana, a member of the first space with these roles. The server of the other tests has no login.
+async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
+  await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
+  await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
+  for (const role of own) await giveAna(role);
+  const app = new Hono<WebEnv>();
+  app.use(async (c, next) => {
+    c.set("person", { login: "Ana", userId: "ana" });
+    await next();
+  });
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true }));
+  const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+  try {
+    await new Promise((resolve) => server.once("listening", resolve));
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
 }
 
 // Opening every form at once is not possible: they close each other.
@@ -526,25 +549,24 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const mine = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." });
     const theirs = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." });
     await approvePending(db, theirs.id);
-    await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
-    await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
-    const give = (role: string) => db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'ana', ${role})`);
-    for (const role of ["writes", "approves"]) await give(role);
-    const app = new Hono<WebEnv>();
-    app.use(async (c, next) => {
-      c.set("person", { login: "Ana", userId: "ana" });
-      await next();
-    });
-    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true }));
-    const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
-    try {
-      await new Promise((resolve) => server.once("listening", resolve));
-      const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    await asAna(["writes", "approves"], async (origin) => {
       const bar = (count: string) => page.getByRole("link", { name: `Archive ${count}` });
       const unpicked = (text: string) => page.locator("#index").getByText(`No longer selected, because you do not have the role to archive ${text}`).waitFor();
-      await page.goto(origin);
-      for (const { id } of [mine, theirs]) await page.getByLabel(`Select ${id} to archive`).check();
-      await bar("2 selected Rules").waitFor();
+      const pickBoth = async () => {
+        await page.goto(origin);
+        for (const { id } of [mine, theirs]) await page.getByLabel(`Select ${id} to archive`).check();
+        await bar("2 selected Rules").waitFor();
+      };
+      // On a narrow screen the open Rule hides the list, and going back shows the page as it was left.
+      await page.setViewportSize({ width: 320, height: 640 });
+      await pickBoth();
+      await db.execute(sql`delete from space_roles where role = 'approves'`);
+      await page.goto(`${origin}/rules/${mine.id}`);
+      await page.goBack();
+      await unpicked(`it: ${theirs.id}`);
+      await giveAna("approves");
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await pickBoth();
 
       await db.execute(sql`delete from space_roles where role = 'approves'`);
       await page.reload();
@@ -558,11 +580,27 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.getByRole("searchbox").fill("points");
       await unpicked(`it: ${mine.id}`);
       expect(await bar("").count()).toBe(0);
+      // It stays while the person keeps typing.
+      await page.getByRole("searchbox").fill("points expire");
+      await page.locator(".row", { hasText: "Points add up." }).waitFor({ state: "detached" });
+      await unpicked(`it: ${mine.id}`);
       await expectAccessible("/members", origin);
       await page.getByText("Only a person with the Administers role changes roles.").waitFor();
-    } finally {
-      await new Promise((resolve) => server.close(resolve));
-    }
+    });
+  });
+
+  it("still sends a picked Rule that someone approved meanwhile, so none is archived (RULARK-062 v2, RULARK-078 v1)", async () => {
+    const [mine, theirs] = [await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." }), await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." })];
+    await asAna(["writes"], async (origin) => {
+      await page.goto(origin);
+      for (const { id } of [mine, theirs]) await page.getByLabel(`Select ${id} to archive`).check();
+      await approvePending(db, theirs.id);
+      await page.reload();
+      await page.getByLabel(/^Why archive the/).fill("We gave up");
+      await page.getByRole("button", { name: "Archive selected" }).click();
+      await expectOutcome(theirs.id);
+      expect((await listRules(db, { product: "SHOP" })).map((r) => r.id).sort()).toEqual([mine.id, theirs.id]);
+    });
   });
 
   it("asks and approves without the browser script", async () => {

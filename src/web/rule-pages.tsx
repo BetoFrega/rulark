@@ -171,7 +171,8 @@ function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; 
 function ArchiveSelected({ rules, roles, filter, selection, cancel }: { rules: Rule[]; roles: ReadonlySet<Role>; filter: Filter; selection: Selection | undefined; cancel: string }) {
   const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
   const archivable = ids(rules.filter((r) => canMove(r, "archive", roles)));
-  // The script stops keeping these picked, when the person lost the role after picking them.
+  // With these two, the script unpicks what the person can no longer archive because they lost a role.
+  const own = [...roles].join(" ");
   const barred = ids(rules.filter((r) => !hasAny(roles, rolesToMove(r, "archive"))));
   return (
     <>
@@ -186,7 +187,7 @@ function ArchiveSelected({ rules, roles, filter, selection, cancel }: { rules: R
         </a>
       </p>
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
-      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable} data-barred={barred}>
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable} data-roles={own} data-barred={barred}>
         <HiddenFields fields={filterFields(filter)} />
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
