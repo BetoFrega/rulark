@@ -23,7 +23,7 @@ Read what each question touches: the Rule's versions, the other Rules of its Are
 
 - **Fact:** something you can check answers it, such as another approved Rule or how the product behaves today. Draft the answer with its source. What the code does shows today's behavior, not what the person wants: when the question is about what should happen, it is a decision.
 - **Decision:** the answer changes or fixes what the product does. Prepare the options and a recommendation.
-- **Waiting for approval:** the question is on the approved version, and the pending version already settles it. It needs the person's approval, not an answer.
+- **Waiting for approval:** the question is on the approved version, and the pending version already settles it.
 
 ## Show
 
@@ -39,8 +39,6 @@ Record each one as soon as it is settled, after reading the Rule again with `get
 
 - The wording stays: `answer_question`, with the decision and why.
 - The wording changes: `change_rule`. The new version is the answer to this question, so do not call `answer_question` for it too. Settle the other open questions of the version first: `get_rule` stops returning a questioned version once the new one replaces it or is approved. Record any that the person leaves open on the new version with `question_version`.
-
-A question the person does not want to settle now stays open.
 
 ## Finish
 
