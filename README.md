@@ -58,7 +58,7 @@ INSERT INTO space_roles (space_id, user_id, role, given_by)
 
 It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no account has this login, or that the person already has every role.
 
-Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
+Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `/join`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
 
 ### The master key
 

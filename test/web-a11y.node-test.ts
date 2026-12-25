@@ -245,6 +245,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await expectAccessible("/join", origin);
         await page.getByRole("heading", { name: heading }).waitFor();
       }
+      // The link closes while the page is open.
+      await db.execute(sql`update space_invites set closed_at = now()`);
+      await press(page.getByRole("button", { name: "Join Rulark" }));
+      await expectOutcome("This invite is no longer valid. Ask the person who sent it for a new one.");
+      await expectNoViolations();
+      await expectContrastInDark();
+      await db.execute(sql`update space_invites set closed_at = null where id = (select max(id) from space_invites)`);
+      await expectAccessible("/join", origin);
       await press(page.getByRole("button", { name: "Join Rulark" }));
       await expectOutcome("You are in Rulark");
       await expectNoViolations();

@@ -44,20 +44,20 @@ describe("invites", () => {
     await close();
   });
 
-  const web = async (person: Person, method: string, path: string, fields: [string, string][] = [], cookie = "") => {
+  const web = async (person: Person, method: string, path: string, fields: [string, string][] = [], { cookie = "", space = 1 } = {}) => {
     const app = new Hono<WebEnv>();
     app.use(async (c, next) => {
       c.set("person", person);
       await next();
     });
     app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log, canSignOut: true, sendEmail }));
-    const form = { method, headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() };
+    const form = { method, headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams([["space", String(space)], ...fields]).toString() };
     const response = await app.fetch(new Request(origin + path, method === "GET" ? { headers: { cookie } } : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&") };
   };
   const invite = (by: Person, own: Role[], email = "") => web(by, "POST", "/invites", [...own.map((r): [string, string] => ["role", r]), ["email", email]]);
   const tokenIn = (text: string) => /\/join\?token=([0-9a-f]{64})/.exec(text)![1]!;
-  const open = (person: Person, token: string) => web(person, "GET", "/join", [], `rulark_invite=${token}`);
+  const open = (person: Person, token: string) => web(person, "GET", "/join", [], { cookie: `rulark_invite=${token}` });
   const join = (person: Person, token: string) => web(person, "POST", "/join", [["token", token]]);
   const membersOf = async (space = 1) => (await db.select({ id: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, space))).map((m) => m.id).sort();
   const NOT_VALID = "This invite is no longer valid.";
@@ -189,6 +189,55 @@ describe("invites", () => {
     expect((await open(ana, token)).html).toContain("You are in Acme");
     await join(ana, token);
     expect((await join(bruno, token)).html).toContain("You joined Acme");
+  });
+
+  it("a person who accepts two invites at the same moment gets the roles of one, and the other stays open (RULARK-046 v1)", async () => {
+    const tokens = [tokenIn((await invite(ana, ["writes"])).html), tokenIn((await invite(ana, ["approves"])).html)] as const;
+    const others = [await connectInFirstSpace(), await connectInFirstSpace()] as const;
+    try {
+      // Holds both until each has read its invite, when Bruno is in no space yet.
+      await db.execute(sql`begin`);
+      await db.execute(sql`select from spaces where id = 1 for update`);
+      const joining = tokens.map((token, i) => acceptInvite(createDb(others[i]!), token, "bruno"));
+      await vi.waitFor(async () => expect((await db.execute(sql`select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`)).rowCount).toBe(2));
+      await db.execute(sql`commit`);
+      expect(await Promise.all(joining)).toEqual(["Acme", "Acme"]);
+    } finally {
+      for (const other of others) await other.end();
+    }
+    expect(await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "bruno"))).toHaveLength(1);
+    expect(await db.select().from(spaceInvites).where(sql`closed_at is null`)).toHaveLength(1);
+  });
+
+  it("a form of the Members page changes only the space it names, also when it is sent again", async () => {
+    const { id: globex } = await newSpace(db, "Globex", "dora");
+    const inBoth = async (person: string) => {
+      for (const spaceId of [1, globex]) {
+        await db.insert(spaceMembers).values({ spaceId, userId: person }).onConflictDoNothing();
+        await db.insert(spaceRoles).values({ spaceId, userId: person, role: "administers" }).onConflictDoNothing();
+      }
+    };
+    await inBoth("ana");
+    await inBoth("bruno");
+    const inGlobex = { space: globex };
+    expect((await web(ana, "GET", `/members?space=${globex}`)).html).toContain("Members of Globex");
+    expect((await web(ana, "POST", "/invites", [], inGlobex)).html).toMatch(/Members of Globex[^]*The invite is ready/);
+    const [made] = await db.select().from(spaceInvites);
+    expect(made).toMatchObject({ spaceId: globex });
+    expect((await web(ana, "POST", `/invites/${made!.id}/cancel`)).html).toContain("This invite is not open.");
+    expect((await web(ana, "POST", "/members/bruno/remove", [], inGlobex)).html).toMatch(/Members of Globex[^]*Bruno is no longer in this space/);
+    expect(await membersOf()).toContain("bruno");
+
+    await invite(ana, []);
+    expect((await web(ana, "POST", "/members/leave", [], inGlobex)).html).toContain("You left Globex");
+    for (const [path, fields] of [["/members/leave", []], ["/members/bruno/remove", []], ["/members/bruno/roles", [["shown", "administers"]]], ["/invites", []], [`/invites/${made!.id}/cancel`, []]] as [string, [string, string][]][]) {
+      const again = await web(ana, "POST", path, fields, inGlobex);
+      expect({ path, ...again }).toMatchObject({ path, status: 422, html: expect.stringMatching(/Members of Acme[^]*Nothing was changed: you are not a member of the space that this page was for\./) });
+      expect(again.html).not.toContain("Globex");
+    }
+    expect(await membersOf()).toEqual(["ana", "bruno"]);
+    expect(await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "bruno"))).toHaveLength(1);
+    expect(await db.select().from(spaceInvites).where(sql`closed_at is null`)).toHaveLength(1);
   });
 
   it("refuses the 21st invite of a person in 24 hours, in all their spaces, and says when they can invite again (RULARK-047 v1)", async () => {

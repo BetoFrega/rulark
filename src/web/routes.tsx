@@ -14,7 +14,7 @@ import { describeError, type Log } from "../log";
 import { inviteEmail, type SendEmail } from "./invite-email";
 import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage } from "./layout";
-import { MembersPage, type MembersPageProps, type RefusedMembersForm } from "./member-page";
+import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
 import { NoSpacePage } from "./sign-in-pages";
 import { ProductsPage, type RefusedProduct, type RefusedRepository } from "./product-pages";
 import { type Filter, filterInQuery, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
@@ -230,83 +230,102 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     }
   });
 
-  async function showMembers(c: Context<WebEnv>, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
-    const { roles, ...space } = await c.get("reach").members.list();
-    return <MembersPage {...space} you={c.get("person").userId} administers={roles.has("administers")} canEmail={sendEmail !== undefined} {...outcome} />;
+  type MembersView = Awaited<ReturnType<Reach["members"]["list"]>>;
+
+  function membersPage(c: Context<WebEnv>, { roles, ...view }: MembersView, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
+    return <MembersPage {...view} you={c.get("person").userId} administers={roles.has("administers")} canEmail={sendEmail !== undefined} {...outcome} />;
   }
 
-  // Answers what the person asked for, or the page with the reason Rulark refused it.
-  async function changeMembers(c: Context<WebEnv>, change: () => Promise<Response>, refused?: Omit<RefusedMembersForm, "text">) {
+  // Answers what the person asked for, or the page with the reason Rulark refused it: of the space they acted in, or of their own when
+  // they are not in that one.
+  async function atMembers(c: Context<WebEnv>, space: number | undefined, answer: () => Promise<Response>, refused?: Omit<RefusedMembersForm, "text">) {
+    const { list } = c.get("reach").members;
     try {
-      return await change();
+      return await answer();
     } catch (error) {
       if (!(error instanceof InvalidMember || error instanceof InvalidInvite)) throw error;
-      const { members } = await c.get("reach").members.list();
-      const hasForm = refused && (refused.member === null || members.some((m) => m.userId === refused.member));
-      return c.html(await showMembers(c, hasForm ? { refused: { ...refused, text: error.message } } : { notice: { text: error.message, refused: true } }), 422);
+      const view = await list(space).catch((e: unknown) => {
+        if (e instanceof InvalidMember) return list();
+        throw e;
+      });
+      const hasForm = refused && view.id === space && (refused.member === null || view.members.some((m) => m.userId === refused.member));
+      return c.html(membersPage(c, view, hasForm ? { refused: { ...refused, text: error.message } } : { notice: { text: error.message, refused: true } }), 422);
     }
   }
 
-  web.get("/members", async (c) => {
-    const { members } = await c.get("reach").members.list();
-    // The address reports whose roles were saved, so it is said only of a member.
-    const member = members.find((m) => m.userId === c.req.query("saved"));
-    return c.html(await showMembers(c, { notice: member && { text: `The roles of ${member.login} are saved.` } }));
+  // The page after a change in the space.
+  async function changedMembers(c: Context<WebEnv>, space: number, notice: MembersNotice) {
+    return c.html(membersPage(c, await c.get("reach").members.list(space), { notice }));
+  }
+
+  web.get("/members", (c) => {
+    const space = c.req.query("space") === undefined ? undefined : readSpace(c.req.query("space"));
+    return atMembers(c, space, async () => {
+      const view = await c.get("reach").members.list(space);
+      // The address reports whose roles were saved, so it is said only of a member.
+      const member = view.members.find((m) => m.userId === c.req.query("saved"));
+      return c.html(membersPage(c, view, { notice: member && { text: `The roles of ${member.login} are saved.` } }));
+    });
   });
 
   web.post("/members/:member/roles", async (c) => {
     const member = c.req.param("member");
     const form = await c.req.parseBody({ all: true });
+    const space = readSpace(form.space);
     const ticked = readRoles(form.role);
     const change = async () => {
-      await c.get("reach").members.setRoles(member, { roles: ticked, shown: readRoles(form.shown) });
-      return c.redirect(`/members?${new URLSearchParams({ saved: member })}`, 303);
+      await c.get("reach").members.setRoles(space, member, { roles: ticked, shown: readRoles(form.shown) });
+      return c.redirect(`/members?${new URLSearchParams({ space: String(space), saved: member })}`, 303);
     };
-    return changeMembers(c, change, { member, ticked });
+    return atMembers(c, space, change, { member, ticked });
   });
 
-  web.post("/members/:member/remove", (c) =>
-    changeMembers(c, async () => {
-      const login = await c.get("reach").members.remove(c.req.param("member"));
-      return c.html(await showMembers(c, { notice: { text: `${login} is no longer in this space.` } }));
-    }),
-  );
+  web.post("/members/:member/remove", async (c) => {
+    const space = readSpace((await c.req.parseBody()).space);
+    return atMembers(c, space, async () => {
+      const login = await c.get("reach").members.remove(space, c.req.param("member"));
+      return changedMembers(c, space, { text: `${login} is no longer in this space.` });
+    });
+  });
 
-  web.post("/members/leave", (c) =>
-    changeMembers(c, async () => {
-      const space = await c.get("reach").members.leave();
-      return c.html(<OutcomePage title={`You left ${space}`} message={`You and your agents no longer see the products and Rules of ${space}.`} />);
-    }),
-  );
+  web.post("/members/leave", async (c) => {
+    const space = readSpace((await c.req.parseBody()).space);
+    return atMembers(c, space, async () => {
+      const name = await c.get("reach").members.leave(space);
+      return c.html(<OutcomePage title={`You left ${name}`} message={`You and your agents no longer see the products and Rules of ${name}.`} />);
+    });
+  });
 
   web.post("/invites", async (c) => {
     const form = await c.req.parseBody({ all: true });
+    const space = readSpace(form.space);
     const ticked = readRoles(form.role);
     const email = typeof form.email === "string" ? form.email.trim() : "";
     const change = async () => {
       if (email && !z.email().safeParse(email).success) throw new InvalidInvite("This is not an email address. Correct it, or leave it empty to only copy the link.");
       const to = sendEmail && email ? email : null;
-      const { token, space } = await c.get("reach").members.invite({ roles: ticked, email: to });
+      const { token, space: name } = await c.get("reach").members.invite(space, { roles: ticked, email: to });
       const link = `${new URL(c.req.url).origin}/join?${new URLSearchParams({ token })}`;
-      if (!sendEmail || !to) return c.html(await showMembers(c, { notice: { text: "The invite is ready. Send this link to the person.", link } }));
+      if (!sendEmail || !to) return changedMembers(c, space, { text: "The invite is ready. Send this link to the person.", link });
       try {
-        await sendEmail(inviteEmail({ to, invitedBy: c.get("person").login, space, roles: ticked, link }));
+        await sendEmail(inviteEmail({ to, invitedBy: c.get("person").login, space: name, roles: ticked, link }));
       } catch (error) {
         // Without the message, which can quote the address (OBSERVABILITY.md §4).
         log("invite.email_failed", { error: { code: error instanceof Error && "code" in error ? error.code : undefined, name: error instanceof Error ? error.name : typeof error } });
-        return c.html(await showMembers(c, { notice: { text: `Rulark could not send the email to ${to}. The invite is open: send this link yourself.`, link, refused: true } }));
+        return changedMembers(c, space, { text: `Rulark could not send the email to ${to}. The invite is open: send this link yourself.`, link, refused: true });
       }
-      return c.html(await showMembers(c, { notice: { text: `The invite is on its way to ${to}. You can also send this link yourself.`, link } }));
+      return changedMembers(c, space, { text: `The invite is on its way to ${to}. You can also send this link yourself.`, link });
     };
-    return changeMembers(c, change, { member: null, ticked, email });
+    return atMembers(c, space, change, { member: null, ticked, email });
   });
 
-  web.post("/invites/:invite{[0-9]{1,9}}/cancel", (c) =>
-    changeMembers(c, async () => {
-      await c.get("reach").members.cancelInvite(Number(c.req.param("invite")));
-      return c.html(await showMembers(c, { notice: { text: "The invite is cancelled, and its link no longer works." } }));
-    }),
-  );
+  web.post("/invites/:invite{[0-9]{1,9}}/cancel", async (c) => {
+    const space = readSpace((await c.req.parseBody()).space);
+    return atMembers(c, space, async () => {
+      await c.get("reach").members.cancelInvite(space, Number(c.req.param("invite")));
+      return changedMembers(c, space, { text: "The invite is cancelled, and its link no longer works." });
+    });
+  });
 
   // The page of an invite link, whose token waits in a cookie while the person signs in (src/web/sign-in.tsx).
   web.get("/join", (c) =>
@@ -331,9 +350,10 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     try {
       return await run();
     } catch (error) {
-      if (error instanceof InvalidInvite) return c.html(<MessagePage title="Invite not valid" message={error.message} />, 404);
-      if (error instanceof InvalidMember) return c.html(<MessagePage title="Nobody to join" message={error.message} />, 422);
-      throw error;
+      if (!(error instanceof InvalidInvite || error instanceof InvalidMember)) throw error;
+      const [title, status] = error instanceof InvalidInvite ? (["Invite not valid", 404] as const) : (["Nobody to join", 422] as const);
+      // After the form, the person hears why they did not join.
+      return c.html(c.req.method === "POST" ? <OutcomePage title={title} message={error.message} refused /> : <MessagePage title={title} message={error.message} />, status);
     }
   }
 
@@ -384,6 +404,11 @@ export function tooManyRequestsPage(c: Context) {
 // For the whole app: a sub-app's notFound handler does not apply once it is mounted.
 export function notFoundPage(c: Context) {
   return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);
+}
+
+// The space a form of the Members page is for. 0 is no space, so a form that names none changes nothing.
+function readSpace(field: unknown): number {
+  return typeof field === "string" && /^\d{1,9}$/.test(field) ? Number(field) : 0;
 }
 
 function readRoles(field: string | File | (string | File)[] | undefined): Role[] {

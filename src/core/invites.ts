@@ -80,14 +80,16 @@ export async function readInvitation(db: Db, token: string, userId: string): Pro
 // Puts the person in the space of the invite, with its roles. Returns the name of the space.
 export async function acceptInvite(db: Db, token: string, userId: string): Promise<string> {
   return db.transaction(async (tx) => {
-    const { id, space, spaceId, roles, invitedBy, member } = await findInvite(tx, token, userId);
-    if (member) return space;
+    const { id, space, spaceId, roles, invitedBy } = await findInvite(tx, token, userId);
     // The space first and then the invite, as every change to its members does, or the two could wait for each other.
     await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for("key share");
-    // Of two people who join at the same moment, the second one waits here and then finds it closed.
+    // A member keeps the roles they have, and the invite stays open. Of two invites that one person accepts at the same moment, the
+    // second one waits here and then finds a member.
+    const joined = await tx.insert(spaceMembers).values({ spaceId, userId }).onConflictDoNothing().returning({ userId: spaceMembers.userId });
+    if (joined.length === 0) return space;
+    // Of two people who join at the same moment, the second one waits here and then finds it closed, and does not join.
     if (!(await close(tx, eq(spaceInvites.id, id)))) throw new InvalidInvite(NO_LONGER_VALID);
-    await tx.insert(spaceMembers).values({ spaceId, userId }).onConflictDoNothing();
-    if (roles.length > 0) await tx.insert(spaceRoles).values(roles.map((role) => ({ spaceId, userId, role, givenBy: invitedBy }))).onConflictDoNothing();
+    if (roles.length > 0) await tx.insert(spaceRoles).values(roles.map((role) => ({ spaceId, userId, role, givenBy: invitedBy })));
     return space;
   });
 }

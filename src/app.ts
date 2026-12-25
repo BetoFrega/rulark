@@ -26,7 +26,7 @@ const AUTH_ROUTES = [
 ] as const;
 
 // The routes anyone can call on the Workers entry; several of them write to the database.
-const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/github", STATUS_EVIDENCE_PATH];
+const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/github", "/join", STATUS_EVIDENCE_PATH];
 
 // Answers whether this request may go on, for example within a per-IP rate limit; the entry provides it.
 export type RequestLimit = (request: Request) => Promise<boolean>;
@@ -61,7 +61,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       for (const pattern of OPEN_ROUTE_PATTERNS) {
         app.use(pattern, async (c, next) => {
           if (await limitOpenRoutes(c.req.raw)) return next();
-          return c.req.path === "/sign-in/github" ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
+          return ["/sign-in/github", "/join"].includes(c.req.path) ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
         });
       }
     }

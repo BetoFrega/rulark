@@ -250,13 +250,14 @@ describe("sign-in on the Workers entry", () => {
       ["POST", "/api/auth/oauth2/register"],
       ["POST", "/api/auth/oauth2/token"],
       ["POST", "/sign-in/github"],
+      ["GET", "/join?token=abc"],
       ["POST", "/status-evidence"],
     ];
     for (const [method, path] of open) {
       const response = await app.fetch(new Request(origin + path!, { method, headers: { origin } }));
       expect({ path, status: response.status }).toEqual({ path, status: 429 });
       expect(response.headers.get("retry-after")).toBe("60");
-      if (path === "/sign-in/github") expect(await response.text()).toContain("<title>Too many requests");
+      if (/^\/(sign-in|join)/.test(path!)) expect(await response.text()).toContain("<title>Too many requests");
     }
     const limited = vi.fn(async () => false);
     const signInPage = await createApp({ db, log: failOnLog, signIn: config, limitOpenRoutes: limited }).fetch(new Request(`${origin}/sign-in`));

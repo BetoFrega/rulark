@@ -12,7 +12,6 @@ A signed-in person creates a space from the web app, after reading where the dat
 - [ ] The core receives the limit of a space from the Worker's entry, so what only Rulark Cloud limits stays in `src/cloud` ([ADR 0008](../../../docs/adr/0008-cloud-code-in-its-own-folder.md)). Whether a hosted Rulark has a limit follows RULARK-052 until [CLOUD-003](https://rulark.frega.dev/rules/CLOUD-003), which gives it none, is approved and replaces it.
 - [ ] Two agents creating Rules at the same time cannot take a space past its limit.
 - [ ] The operator can raise the limit of one space; the README says how.
-- [ ] The forms of the Members page say which space they are for, and Rulark refuses one sent for another space. Without it, sending "Leave" twice leaves two spaces.
 
 ## Validation
 Core, web and MCP tests on Node and inside the Workers runtime; axe on the new pages.
