@@ -29,6 +29,13 @@
       "when": 1798239942742,
       "tag": "0003_evidence_product",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798254699377,
+      "tag": "0004_restricted_products",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { roles } from "../core/roles";
 import { users } from "./auth-schema";
 
@@ -21,9 +21,48 @@ export const spaceMembers = pgTable(
   {
     spaceId: integer("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
     userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    // false: the person reaches only the products in product_members, and has no role on the space.
+    whole: boolean("whole").notNull().default(true),
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.spaceId, t.userId] })],
+);
+
+// The products a person was included in: the only ones for who is not in the whole space, and restricted ones for who is.
+// productId: a row of the space's own schema, so no foreign key reaches it (ADR 0005).
+export const productMembers = pgTable(
+  "product_members",
+  {
+    spaceId: integer("space_id").notNull(),
+    userId: text("user_id").notNull(),
+    productId: integer("product_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.spaceId, t.userId, t.productId] }),
+    foreignKey({ name: "product_members_member_fk", columns: [t.spaceId, t.userId], foreignColumns: [spaceMembers.spaceId, spaceMembers.userId] }).onDelete("cascade"),
+  ],
+);
+
+// The roles that hold for one product only.
+export const productRoles = pgTable(
+  "product_roles",
+  {
+    spaceId: integer("space_id").notNull(),
+    userId: text("user_id").notNull(),
+    productId: integer("product_id").notNull(),
+    role: text("role", { enum: roles }).notNull(),
+    givenBy: text("given_by").notNull(),
+    givenAt: timestamp("given_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.spaceId, t.userId, t.productId, t.role] }),
+    foreignKey({
+      name: "product_roles_member_fk",
+      columns: [t.spaceId, t.userId, t.productId],
+      foreignColumns: [productMembers.spaceId, productMembers.userId, productMembers.productId],
+    }).onDelete("cascade"),
+    check("product_roles_role", sql`${t.role} in ('writes', 'approves', 'builds', 'administers')`),
+  ],
 );
 
 // The roles a member has. givenBy is null for the ones from before roles existed, when every member could do everything.
@@ -50,6 +89,8 @@ export const spaceInvites = pgTable("space_invites", {
   // The SHA-256 of the token in the link. The token itself is never stored.
   tokenHash: text("token_hash").notNull().unique(),
   roles: text("roles", { enum: roles }).array().notNull(),
+  // The products it gives access to, with those roles on each one; null for the whole space.
+  productIds: integer("product_ids").array(),
   // Where Rulark sent the link, while the invite is open.
   email: text("email"),
   invitedBy: text("invited_by").notNull().references(() => users.id, { onDelete: "cascade" }),

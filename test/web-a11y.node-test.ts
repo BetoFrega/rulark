@@ -226,6 +226,22 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       expect(new URL(page.url()).pathname).toBe("/members");
       await press(page.getByRole("button", { name: "Cancel the invite to lead@example.com" }));
       await expectOutcome("The invite is cancelled");
+      await press(page.getByText("Invite a person"));
+      await tabTo(page.getByRole("radio", { name: "The whole space" }));
+      await page.keyboard.press("ArrowDown");
+      await tabTo(page.getByRole("checkbox", { name: "Bookshop" }));
+      await page.keyboard.press("Space");
+      await press(page.getByRole("button", { name: "Make the invite" }));
+      await page.getByText("only on Bookshop").waitFor();
+      await press(page.getByLabel("Change roles on a product: Bruno"));
+      const onBookshop = page.getByRole("group", { name: "Roles of Bruno on Bookshop" });
+      await tabTo(onBookshop.getByRole("checkbox", { name: "Builds" }));
+      await page.keyboard.press("Space");
+      await expectNoViolations();
+      await expectContrastInDark();
+      await press(page.getByRole("button", { name: "Save roles of Bruno on Bookshop" }));
+      await expectOutcome("The roles of Bruno are saved.");
+      await expectNoViolations();
       await press(page.getByLabel("Remove Bruno"));
       await expectNoViolations();
       await press(page.getByRole("button", { name: "Remove Bruno" }));
@@ -238,7 +254,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
       // The cancelled link, and then an open one, for Ana after she left.
-      const { token } = await makeInvite(db, 1, { roles: ["builds"], email: null, by: "ana" });
+      const { token } = await makeInvite(db, 1, { roles: ["builds"], products: null, email: null, by: "ana" });
       await db.execute(sql`delete from space_members where user_id = 'ana'`);
       for (const [opened, heading] of [[link.searchParams.get("token")!, "Invite not valid"], [token, "Join the space Rulark?"]] as const) {
         await page.context().addCookies([{ name: INVITE_COOKIE, value: opened, url: `${origin}/join` }]);
@@ -259,7 +275,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       // A member opens an invite that gives a role they do not have.
       await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'bruno') on conflict do nothing`);
       await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'bruno', 'administers') on conflict do nothing`);
-      const more = await makeInvite(db, 1, { roles: ["approves"], email: null, by: "bruno" });
+      const more = await makeInvite(db, 1, { roles: ["approves"], products: null, email: null, by: "bruno" });
       await page.context().addCookies([{ name: INVITE_COOKIE, value: more.token, url: `${origin}/join` }]);
       await expectAccessible("/join", origin);
       await press(page.getByRole("button", { name: "Add to my roles" }));
@@ -583,6 +599,31 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("button", { name: "Disconnect acme/shop" }));
     await page.keyboard.press("Enter");
     await expectOutcome("Bookshop has no repository now.");
+  });
+
+  it("restricts a product and opens it again with the keyboard, and moves focus to each announced outcome", async () => {
+    await page.goto(`${base}/products`);
+    await tabTo(page.getByLabel("Restrict Bookshop"));
+    await page.keyboard.press("Enter");
+    await expectNoViolations();
+    await tabTo(page.getByRole("button", { name: "Restrict Bookshop" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("Bookshop is restricted");
+    await tabTo(page.getByLabel("Remove restriction of Bookshop"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByRole("button", { name: "Show Bookshop to everyone" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("Everyone in the whole space sees Bookshop.");
+    await tabTo(page.getByRole("textbox", { name: "Name" }));
+    await page.keyboard.type("Toys");
+    await tabTo(page.getByRole("textbox", { name: "Prefix" }));
+    await page.keyboard.type("TOYS");
+    await tabTo(page.getByRole("checkbox", { name: "Restricted" }));
+    await page.keyboard.press("Space");
+    await tabTo(page.getByRole("button", { name: "Register" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("Toys is saved, with the prefix TOYS.");
+    await page.getByLabel("Remove restriction of Toys").waitFor();
   });
 
   it("archives the picked Rules, which stay picked while the person searches and reads", async () => {

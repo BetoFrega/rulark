@@ -19,17 +19,21 @@ const abilities: Record<Role, string> = {
   administers: "invite people, give roles, and manage products and repositories",
 };
 
-export function abilitiesOf(roles: readonly Role[]): string[] {
-  return ["read the Rules and ask questions", ...roles.map((r) => abilities[r])];
+// partial: the access is to only some products of the space, where who administers registers none.
+export function abilitiesOf({ roles, partial }: { roles: readonly Role[]; partial: boolean }): string[] {
+  return ["read the Rules and ask questions", ...roles.map((r) => (partial && r === "administers" ? "invite people, give roles, and connect repositories" : abilities[r]))];
 }
 
-// Anyone can have Rulark send this to a stranger, so the login and the name of the space are the only text a user chose (RULARK-048).
-export function inviteEmail({ to, invitedBy, space, roles, link }: { to: string; invitedBy: string; space: string; roles: readonly Role[]; link: string }): Email {
+export const placeOf = (partial: boolean) => (partial ? "In some products of this space" : "In this space");
+
+// Anyone can have Rulark send this to a stranger, so the login and the name of the space are the only text a user chose. An
+// invite to some products does not name them (RULARK-048).
+export function inviteEmail({ to, invitedBy, space, partial, roles, link }: { to: string; invitedBy: string; space: string; partial: boolean; roles: readonly Role[]; link: string }): Email {
   const invited = `${invitedBy} invited you to the space ${space} on Rulark.`;
   const what = "Rulark keeps a product's Rules: what the product must do, who approved it, and whether it is built and tested.";
-  const can = "In this space you will be able to:";
+  const can = `${placeOf(partial)} you will be able to:`;
   const until = `The link works once, for ${INVITE_DAYS} days, and you sign in with GitHub. If you do not know who invited you, ignore this email.`;
-  const own = abilitiesOf(roles);
+  const own = abilitiesOf({ roles, partial });
   return {
     to,
     subject: `${invitedBy} invited you to the space ${space} on Rulark`,

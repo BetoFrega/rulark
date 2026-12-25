@@ -1,7 +1,7 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { type Product, productLabel } from "../core/products";
-import type { Role } from "../core/roles";
+import type { RolesIn } from "../core/access";
 import { type Filter, filterFields, withQuery } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
@@ -11,7 +11,7 @@ export interface Viewer {
   login: string;
   canSignOut: boolean;
   // What the person can do in the space on the page.
-  roles: ReadonlySet<Role>;
+  rolesIn: RolesIn;
 }
 
 function Document({ title, children }: { title: string; children: Child }) {

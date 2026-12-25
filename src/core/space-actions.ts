@@ -1,5 +1,6 @@
+import type { RolesIn } from "./access";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "./deltas";
-import { changeProduct, connectRepository, countRules, disconnectRepository, listProducts, type Product, registerProduct } from "./products";
+import { changeProduct, connectRepository, countRules, disconnectRepository, findProduct, listProducts, type Product, registerProduct, restrictProduct } from "./products";
 import { hasAny, missingRoleText, MissingRole, type Role, rolesToMove } from "./roles";
 import {
   answerQuestion,
@@ -16,6 +17,7 @@ import {
   type MoveKind,
   moveRule,
   type NewRule,
+  prefixOf,
   type Priority,
   type ReviewedVersion,
   type Rule,
@@ -25,25 +27,35 @@ import {
 } from "./rules";
 import type { SpaceTx } from "./texts";
 
-// What a person is in one space.
+// Who acts in one space, and with which roles in each product.
 export interface Membership {
   login: string;
-  roles: ReadonlySet<Role>;
+  rolesIn: RolesIn;
 }
 
 export type SpaceActions = ReturnType<typeof spaceActions>;
 
 // Everything a person, or their agent, can do with the products and Rules of a space, signed with their login. The web app and
-// MCP get a space only as this, so each action says here which role it needs.
-export function spaceActions(tx: SpaceTx, { login: by, roles }: Membership) {
-  const only = <A extends unknown[], T>(role: Role, action: string, run: (...args: A) => Promise<T>) => async (...args: A): Promise<T> => {
-    if (!roles.has(role)) throw new MissingRole(missingRoleText([role], action));
-    return run(...args);
+// MCP get a space only as this, so each action says here which role it needs, and in which product.
+export function spaceActions(tx: SpaceTx, { login: by, rolesIn }: Membership) {
+  const only = <F, R extends unknown[], T>(role: Role, action: string, productOf: (first: NoInfer<F>) => string | undefined, run: (first: F, ...rest: R) => Promise<T>) => async (first: F, ...rest: R): Promise<T> => {
+    if (!rolesIn(productOf(first)).has(role)) throw new MissingRole(missingRoleText([role], action));
+    return run(first, ...rest);
   };
+  const ofRule = (id: string) => prefixOf(id);
+  // For an action that names its product: a wrong prefix gets the products to choose from, not the lack of a role in it.
+  const inProduct = <F, R extends unknown[], T>(role: Role, action: string, productOf: (first: NoInfer<F>) => string | undefined, run: (first: F, ...rest: R) => Promise<T>) => {
+    const allowed = only(role, action, productOf, run);
+    return async (first: F, ...rest: R): Promise<T> => {
+      if (!rolesIn(productOf(first)).has(role)) await findProduct(tx, productOf(first));
+      return allowed(first, ...rest);
+    };
+  };
+  const named = (prefix: string | undefined) => prefix;
   // Which role a move needs depends on the Rule, so the move asks this once it holds the Rule.
   const refuse = (rule: Rule, kind: MoveKind) => {
     const needed = rolesToMove(rule, kind);
-    return hasAny(roles, needed) ? null : `${rule.id} ${rule.approved ? "has an approved version" : rule.place === "icebox" ? "is in the icebox" : "was never approved"}. ${missingRoleText(needed, "move it")}`;
+    return hasAny(rolesIn(rule.product.prefix), needed) ? null : `${rule.id} ${rule.approved ? "has an approved version" : rule.place === "icebox" ? "is in the icebox" : "was never approved"}. ${missingRoleText(needed, "move it")}`;
   };
   return {
     listProducts: () => listProducts(tx),
@@ -56,23 +68,25 @@ export function spaceActions(tx: SpaceTx, { login: by, roles }: Membership) {
     listUntakenDeltas: (product: string | undefined) => listUntakenDeltas(tx, product),
     askQuestion: (id: string, input: { version: number; reason: string }) => askQuestion(tx, id, { ...input, by }),
 
-    createRule: only("writes", "create a Rule", (input: NewRule) => createRule(tx, input)),
-    changeRule: only("writes", "change a Rule", (id: string, change: RuleChange) => changeRule(tx, id, change)),
-    withdrawPending: only("writes", "withdraw a change", (id: string, input: { reason: string; reviewed?: ReviewedVersion }) => withdrawPending(tx, id, { ...input, by })),
-    answerQuestion: only("writes", "answer a question", (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, by })),
+    createRule: inProduct("writes", "create a Rule", ({ product }: NewRule) => product, (input: NewRule) => createRule(tx, input)),
+    changeRule: only("writes", "change a Rule", ofRule, (id: string, change: RuleChange) => changeRule(tx, id, change)),
+    withdrawPending: only("writes", "withdraw a change", ofRule, (id: string, input: { reason: string; reviewed?: ReviewedVersion }) => withdrawPending(tx, id, { ...input, by })),
+    answerQuestion: only("writes", "answer a question", ofRule, (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, by })),
 
-    approveRule: only("approves", "approve a version", (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
-    setPriority: only("approves", "set the priority of a Rule", (id: string, priority: Priority) => setPriority(tx, id, priority)),
+    approveRule: only("approves", "approve a version", ofRule, (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
+    setPriority: only("approves", "set the priority of a Rule", ofRule, (id: string, priority: Priority) => setPriority(tx, id, priority)),
     moveRule: (id: string, kind: MoveKind, reason: string) => moveRule(tx, id, kind, { by, reason, refuse }),
     archiveRules: (ids: string[], reason: string) => archiveRules(tx, ids, { by, reason, refuse }),
 
-    takeDelta: only("builds", "take a Delta", (id: string, version: number) => takeDelta(tx, id, { version, by })),
-    recordPullRequest: only("builds", "record a pull request", (id: string, input: { version: number; pullRequest: string }) => recordPullRequest(tx, id, input)),
-    releaseDelta: only("builds", "release a Delta", (id: string, input: { version: number; reason: string }) => releaseDelta(tx, id, { ...input, by })),
+    takeDelta: only("builds", "take a Delta", ofRule, (id: string, version: number) => takeDelta(tx, id, { version, by })),
+    recordPullRequest: only("builds", "record a pull request", ofRule, (id: string, input: { version: number; pullRequest: string }) => recordPullRequest(tx, id, input)),
+    releaseDelta: only("builds", "release a Delta", ofRule, (id: string, input: { version: number; reason: string }) => releaseDelta(tx, id, { ...input, by })),
 
-    registerProduct: only("administers", "register a product", (product: Product) => registerProduct(tx, product)),
-    changeProduct: only("administers", "change a product", (prefix: string | undefined, change: Partial<Product>) => changeProduct(tx, prefix, change)),
-    connectRepository: only("administers", "connect a repository", (prefix: string | undefined, repository: string) => connectRepository(tx, prefix, { repository, by })),
-    disconnectRepository: only("administers", "disconnect a repository", (prefix: string | undefined) => disconnectRepository(tx, prefix)),
+    registerProduct: only("administers", "register a product", () => undefined, (product: Product & { restricted?: boolean }) => registerProduct(tx, product)),
+    changeProduct: inProduct("administers", "change a product", named, (prefix: string | undefined, change: Partial<Product>) => changeProduct(tx, prefix, change)),
+    // Only the web app offers it (RULARK-061).
+    restrictProduct: inProduct("administers", "change who sees a product", named, (prefix: string | undefined, restricted: boolean) => restrictProduct(tx, prefix, restricted)),
+    connectRepository: inProduct("administers", "connect a repository", named, (prefix: string | undefined, repository: string) => connectRepository(tx, prefix, { repository, by })),
+    disconnectRepository: inProduct("administers", "disconnect a repository", named, (prefix: string | undefined) => disconnectRepository(tx, prefix)),
   };
 }

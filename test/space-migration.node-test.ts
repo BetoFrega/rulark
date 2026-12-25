@@ -58,6 +58,7 @@ describe("moving the products to the first space", () => {
     // The core writes and reads these columns, which later migrations of each space add.
     await client.query("alter table rules add column priority text not null default 'normal'");
     await client.query("alter table status_evidence add column product_id integer");
+    await client.query("alter table products add column restricted boolean not null default false");
 
     await db.insert(users).values({ id: "beto", name: "Beto", email: "beto@example.com" });
     await registerProduct(db, { name: "Mail", prefix: "POST" });
@@ -79,6 +80,7 @@ describe("moving the products to the first space", () => {
     before = await kept(db);
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
+    await client.query("alter table products drop column restricted");
   });
   afterEach(() => client.end());
 

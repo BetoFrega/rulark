@@ -25,4 +25,4 @@ Not done yet: the real email from the deployed Rulark, which needs the deploy.
 02. The Rules above and RULARK-059, the limits of a space's name, approved. The operator chooses the address that sends the emails.
 
 ## Readiness
-Built. RULARK-045 and RULARK-048 are complete only with ticket 05, which adds the invites to single products.
+Built. Ticket 05 completes RULARK-045 and RULARK-048 with the invites to single products.

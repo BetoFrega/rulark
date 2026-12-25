@@ -382,7 +382,7 @@ describe("sign-in on the Workers entry", () => {
   it("keeps an invite through GitHub's sign-in, without its token in an address or in the database (RULARK-046 v2)", async () => {
     await signedIn("Ana");
     const [ana] = await db.select({ id: users.id }).from(users);
-    const { token, space } = await makeInvite(db, 1, { roles: ["builds"], email: null, by: ana!.id });
+    const { token, space } = await makeInvite(db, 1, { roles: ["builds"], products: null, email: null, by: ana!.id });
     config.allowedGithubIds = new Set(["1", "2"]);
     githubLogin = "Bruno";
     githubId = 2;

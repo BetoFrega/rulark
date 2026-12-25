@@ -209,8 +209,10 @@ export async function createRule(db: SpaceDb, input: NewRule): Promise<Rule> {
     const product = await findProduct(tx, input.product, { lock: true });
 
     if (givenKey) {
-      const [existing] = await loadAll(tx, inArray(rules.idempotencyKey, keys));
-      if (existing) {
+      const [used] = await tx.select({ id: rules.id }).from(rules).where(inArray(rules.idempotencyKey, keys));
+      if (used) {
+        const [existing] = await loadAll(tx, eq(rules.id, used.id));
+        if (!existing) throw new InvalidRule(`The idempotency key ${givenKey} is already used. Use a new key for a new Rule.`);
         const { rule, versions } = existing;
         if (rule.product.prefix === product.prefix && rule.area === area && sameContent(versions[0]!, content)) return rule.id;
         throw new InvalidRule(
@@ -366,7 +368,7 @@ export async function load(q: SpaceDb, id: string, { lock = false } = {}): Promi
 
 // In the order the Rules were created, so two calls that share Rules wait for each other instead of deadlocking.
 async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
-  await q.select({ id: rules.id }).from(rules).innerJoin(products, eq(products.id, rules.productId)).where(where).orderBy(asc(rules.id)).for("update", { of: rules });
+  await q.select({ id: rules.id }).from(rules).innerJoin(products, eq(products.id, rules.productId)).where(and(where, q.visible)).orderBy(asc(rules.id)).for("update", { of: rules });
 }
 
 // In the order they were created. where can use the columns of rules and products.
@@ -375,7 +377,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
     .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
-    .where(where)
+    .where(and(where, q.visible))
     .orderBy(asc(rules.id));
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);

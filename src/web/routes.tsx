@@ -9,7 +9,7 @@ import { InvalidMember } from "../core/members";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
 import { MissingRole, type Role, roles } from "../core/roles";
 import type { SpaceActions } from "../core/space-actions";
-import { NoSpace, type Person, type Reach } from "../core/spaces";
+import { type MemberList, NoSpace, type Person, type Reach } from "../core/spaces";
 import { describeError, type Log } from "../log";
 import { inviteEmail, type SendEmail } from "./invite-email";
 import { JoinPage } from "./join-pages";
@@ -67,7 +67,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     filter: Filter,
     { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice; selection?: Selection } = {},
   ) {
-    const { records, products, roles } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), roles: space.roles }));
+    const { records, products, rolesIn } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn }));
     const rules = records.map((r) => r.rule);
     const ruleId = id === undefined ? firstListed(rules.filter((r) => matches(r, filter)))?.id : normalizeRuleId(id);
     const open = records.find((r) => r.rule.id === ruleId);
@@ -79,7 +79,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
         open={open && { ...open, history: historyOf(open) }}
         reading={id !== undefined}
         filter={filter}
-        viewer={{ login: c.get("person").login, canSignOut, roles }}
+        viewer={{ login: c.get("person").login, canSignOut, rolesIn }}
         selection={selection}
         notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
@@ -175,32 +175,48 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     });
   }
 
-  async function showProducts(c: Context<WebEnv>, { saved, repository, ...refusals }: { saved?: string; repository?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository } = {}) {
-    const { rules, listed, administers } = await c.get("reach").own(async (space) => ({ rules: await space.countRules(), listed: await space.listProducts(), administers: space.roles.has("administers") }));
-    const products = listed.map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0 }));
+  async function showProducts(c: Context<WebEnv>, { saved, repository, restriction, ...refusals }: { saved?: string; repository?: string; restriction?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository } = {}) {
+    const { rules, listed, rolesIn } = await c.get("reach").own(async (space) => ({ rules: await space.countRules(), listed: await space.listProducts(), rolesIn: space.rolesIn }));
+    const products = listed.map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0, administers: rolesIn(p.prefix).has("administers") }));
     // The address reports what was saved, so it is said only of a product that exists.
-    const product = products.find((p) => p.prefix === saved);
-    const connection = products.find((p) => p.prefix === repository);
-    const message = product
-      ? `${product.name} is saved, with the prefix ${product.prefix}.`
-      : connection && (connection.repository ? `${connection.repository.name} is connected to ${productLabel(connection, products)}.` : `${productLabel(connection, products)} has no repository now.`);
-    return <ProductsPage products={products} administers={administers} saved={message} {...refusals} />;
+    const said = (prefix: string | undefined, text: (product: (typeof products)[number], label: string) => string) => {
+      const product = products.find((p) => p.prefix === prefix);
+      return product && text(product, productLabel(product, products));
+    };
+    const message =
+      said(saved, ({ name, prefix }) => `${name} is saved, with the prefix ${prefix}.`) ??
+      said(repository, (product, label) => (product.repository ? `${product.repository.name} is connected to ${label}.` : `${label} has no repository now.`)) ??
+      said(restriction, ({ restricted }, label) => (restricted ? `${label} is restricted: only the people included in it, and whoever administers the whole space, see it.` : `Everyone in the whole space sees ${label}.`));
+    return <ProductsPage products={products} administers={rolesIn().has("administers")} saved={message} {...refusals} />;
   }
 
-  web.get("/products", async (c) => c.html(await showProducts(c, { saved: c.req.query("saved"), repository: c.req.query("repository") })));
+  web.get("/products", async (c) => c.html(await showProducts(c, { saved: c.req.query("saved"), repository: c.req.query("repository"), restriction: c.req.query("restriction") })));
 
   // Registers a product, or changes the one the address names. A form without the prefix keeps it.
   web.post("/products/:product?", async (c) => {
     const product = c.req.param("product");
-    const { name, prefix } = await c.req.parseBody();
+    const { name, prefix, restricted } = await c.req.parseBody();
     const typed = { name: typeof name === "string" ? name : "", prefix: typeof prefix === "string" ? prefix : "" };
     try {
       const saved: Product = await c.get("reach").at(product)((space) =>
-        product === undefined ? space.registerProduct(typed) : space.changeProduct(product, { name: typed.name, prefix: prefix === undefined ? undefined : typed.prefix }),
+        product === undefined ? space.registerProduct({ ...typed, restricted: restricted === "yes" }) : space.changeProduct(product, { name: typed.name, prefix: prefix === undefined ? undefined : typed.prefix }),
       );
       return c.redirect(`/products?${new URLSearchParams({ saved: saved.prefix })}`, 303);
     } catch (error) {
-      if (error instanceof InvalidProduct && (error.field === "name" || error.field === "prefix")) return c.html(await showProducts(c, { refused: { product, typed, field: error.field, text: error.message } }), 422);
+      if (error instanceof InvalidProduct && (error.field === "name" || error.field === "prefix")) return c.html(await showProducts(c, { refused: { product, typed, restricted: restricted === "yes", field: error.field, text: error.message } }), 422);
+      if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
+      throw error;
+    }
+  });
+
+  web.post("/products/:product/restriction", async (c) => {
+    const { restricted } = await c.req.parseBody();
+    // A form that says neither changes nothing, because opening a product cannot be taken back from who read it meanwhile.
+    if (restricted !== "yes" && restricted !== "no") return c.html(<MessagePage title="Nothing was changed" message="The form did not say whether to restrict the product." />, 422);
+    try {
+      const { prefix } = await c.get("reach").at(c.req.param("product"))((space) => space.restrictProduct(c.req.param("product"), restricted === "yes"));
+      return c.redirect(`/products?${new URLSearchParams({ restriction: prefix })}`, 303);
+    } catch (error) {
       if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
       throw error;
     }
@@ -230,10 +246,8 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     }
   });
 
-  type MembersView = Awaited<ReturnType<Reach["members"]["list"]>>;
-
-  function membersPage(c: Context<WebEnv>, { roles, ...view }: MembersView, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
-    return <MembersPage {...view} you={c.get("person").userId} administers={roles.has("administers")} canEmail={sendEmail !== undefined} {...outcome} />;
+  function membersPage(c: Context<WebEnv>, list: MemberList, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
+    return <MembersPage {...list} you={c.get("person").userId} canEmail={sendEmail !== undefined} {...outcome} />;
   }
 
   // Answers what the person asked for, or the page with the reason Rulark refused it: of the space they acted in, or of their own when
@@ -248,7 +262,11 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
         if (e instanceof InvalidMember) return list();
         throw e;
       });
-      const hasForm = refused && view.id === space && (refused.member === null || view.members.some((m) => m.userId === refused.member));
+      const hasForm =
+        refused &&
+        view.id === space &&
+        (refused.member === null || view.members.some((m) => m.userId === refused.member)) &&
+        (refused.product === undefined || view.administered.some((p) => p.prefix === refused.product));
       return c.html(membersPage(c, view, hasForm ? { refused: { ...refused, text: error.message } } : { notice: { text: error.message, refused: true } }), 422);
     }
   }
@@ -280,6 +298,25 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     return atMembers(c, space, change, { member, ticked });
   });
 
+  web.post("/members/:member/products/:product", async (c) => {
+    const { member, product } = c.req.param();
+    const form = await c.req.parseBody({ all: true });
+    const space = readSpace(form.space);
+    const ticked = readRoles(form.role);
+    // A role needs the product, so ticking one includes the person.
+    const included = form.included === "yes" || ticked.length > 0;
+    const change = async () => {
+      const { stays, login } = await c.get("reach").members.setProductRoles(space, member, product, { roles: included ? ticked : null, shown: form.was === "included" ? readRoles(form.shown) : null });
+      if (included) return c.redirect(`/members?${new URLSearchParams({ space: String(space), saved: member })}`, 303);
+      const list = await c.get("reach").members.list(space);
+      const from = list.administered.find((p) => p.prefix === product.toUpperCase());
+      // Who does not administer the whole space may not see the person's other products, so this does not say whether there are any.
+      const left = list.administers && !stays ? ` ${login} had access to no other product, and is no longer in this space.` : "";
+      return c.html(membersPage(c, list, { notice: { text: `${login} is no longer included in ${from ? productLabel(from, list.administered) : product}.${left}` } }));
+    };
+    return atMembers(c, space, change, { member, product: product.toUpperCase(), included, ticked });
+  });
+
   web.post("/members/:member/remove", async (c) => {
     const space = readSpace((await c.req.parseBody()).space);
     return atMembers(c, space, async () => {
@@ -301,14 +338,17 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const space = readSpace(form.space);
     const ticked = readRoles(form.role);
     const email = typeof form.email === "string" ? form.email.trim() : "";
+    const whole = form.access === "whole";
+    const products = [form.product ?? []].flat().filter((p) => typeof p === "string");
     const change = async () => {
       if (email && !z.email().safeParse(email).success) throw new InvalidInvite("This is not an email address. Correct it, or leave it empty to only copy the link.");
+      if (whole === products.length > 0) throw new InvalidInvite(whole ? "You chose the whole space and ticked products too. Choose one of the two." : "Say what the person gets access to: the whole space, or at least one product.");
       const to = sendEmail && email ? email : null;
-      const { token, space: name } = await c.get("reach").members.invite(space, { roles: ticked, email: to });
+      const { token, space: name } = await c.get("reach").members.invite(space, { roles: ticked, products: whole ? null : products, email: to });
       const link = `${new URL(c.req.url).origin}/join?${new URLSearchParams({ token })}`;
       if (!sendEmail || !to) return changedMembers(c, space, { text: "The invite is ready. Send this link to the person.", link });
       try {
-        await sendEmail(inviteEmail({ to, invitedBy: c.get("person").login, space: name, roles: ticked, link }));
+        await sendEmail(inviteEmail({ to, invitedBy: c.get("person").login, space: name, partial: !whole, roles: ticked, link }));
       } catch (error) {
         // Without the message, which can quote the address (OBSERVABILITY.md §4).
         log("invite.email_failed", { error: { code: error instanceof Error && "code" in error ? error.code : undefined, name: error instanceof Error ? error.name : typeof error } });
@@ -316,7 +356,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       }
       return changedMembers(c, space, { text: `The invite is on its way to ${to}. You can also send this link yourself.`, link });
     };
-    return atMembers(c, space, change, { member: null, ticked, email });
+    return atMembers(c, space, change, { member: null, ticked, email, access: form.access === undefined ? undefined : whole ? "whole" : "products", products });
   });
 
   web.post("/invites/:invite{[0-9]{1,9}}/cancel", async (c) => {
@@ -332,7 +372,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     join(c, async () => {
       const token = getCookie(c, INVITE_COOKIE) ?? "";
       const invitation = await c.get("reach").invitation(token).read();
-      if (invitation.member && invitation.roles.length === 0) return c.html(<MessagePage title={`You are in ${invitation.space}`} message="You already are a member of this space, and this invite would not give you anything new." />);
+      if (invitation.complete) return c.html(<MessagePage title={`You are in ${invitation.space}`} message="You already have everything this invite gives, so you do not need it." />);
       return c.html(<JoinPage invitation={invitation} login={c.get("person").login} token={token} />);
     }),
   );
@@ -342,7 +382,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       const { token, member } = await c.req.parseBody();
       const space = await c.get("reach").invitation(typeof token === "string" ? token : "").accept();
       deleteCookie(c, INVITE_COOKIE, { path: "/join" });
-      return c.html(<OutcomePage title={member ? `You are in ${space}` : `You joined ${space}`} message={`You are in ${space}, and you see its products and Rules.`} />);
+      return c.html(<OutcomePage title={member ? `You are in ${space}` : `You joined ${space}`} message={`You are in ${space}, and you see the products and Rules you were given access to.`} />);
     }),
   );
 
