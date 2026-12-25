@@ -134,6 +134,7 @@ async function signedIn(login: string, id = 1): Promise<Browser> {
 // Puts everybody who signed in so far in the first space.
 async function joinFirstSpace(): Promise<void> {
   await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users on conflict do nothing`);
+  await db.execute(sql`insert into space_roles (space_id, user_id, role) select 1, id, unnest(array['writes', 'approves', 'builds', 'administers']) from users on conflict do nothing`);
 }
 
 // An MCP client using the MCP SDK's OAuth flow; it keeps what the flow gives it in memory.

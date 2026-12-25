@@ -9,6 +9,7 @@ import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
 import type { Db } from "../src/db/client";
+import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
@@ -109,6 +110,29 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/?q=nothing");
     await page.setViewportSize({ width: 375, height: 740 });
     await expectAccessible("/");
+  });
+
+  it("has no axe violations on the members, and changes roles with the keyboard alone", async () => {
+    for (const login of ["Ana", "Beto"]) await db.insert(users).values({ id: login, name: login, email: `${login}@example.com` });
+    await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
+    await db.execute(sql`insert into space_roles (space_id, user_id, role, given_by) values (1, 'Beto', 'administers', null), (1, 'Beto', 'writes', 'Ana')`);
+    await expectAccessible("/members");
+    await expectContrastInDark();
+    await tabTo(page.getByLabel("Change roles of Ana"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByRole("checkbox", { name: "Approves" }).first());
+    await page.keyboard.press("Space");
+    await expectNoViolations();
+    await tabTo(page.getByRole("button", { name: "Save roles of Ana" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("The roles of Ana are saved.");
+    await page.getByLabel("Change roles of Beto").click();
+    await page.getByRole("group", { name: "Roles of Beto" }).getByRole("checkbox", { name: "Administers" }).uncheck();
+    await page.getByRole("button", { name: "Save roles of Beto" }).click();
+    await expectOutcome("Beto is the only person with the Administers role.");
+    await expectNoViolations();
+    await page.setViewportSize({ width: 320, height: 740 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 
   it("has no axe violations on the Rule page in each state", async () => {

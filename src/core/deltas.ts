@@ -94,7 +94,7 @@ function heldTake(row: number, toVersion: number) {
   return and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, toVersion), isNull(deltaTakes.releasedAt));
 }
 
-// Anyone may release a Delta, whoever took it. The latest one goes first: an earlier one alone would leave a gap
+// The person who releases a Delta need not be the one who took it. The latest one goes first: an earlier one alone would leave a gap
 // that the Delta up to the latest approved version cannot cover.
 export async function releaseDelta(db: Db | Tx, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");

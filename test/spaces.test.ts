@@ -1,15 +1,16 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { clientConfig } from "#test-env";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
-import { askQuestion, createRule, getRule, listRuleRecords } from "../src/core/rules";
-import { type Person, reachOf } from "../src/core/spaces";
+import { askQuestion, createRule, getRule, listRuleRecords, type Tx } from "../src/core/rules";
+import { roles } from "../src/core/roles";
+import { inSpace, type Person, reachOf } from "../src/core/spaces";
 import { createDb, type Db } from "../src/db/client";
-import { spaceMembers, users } from "../src/db/schema";
+import { spaceMembers, spaceRoles, users } from "../src/db/schema";
 import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { mail, merged, send, shop } from "./ci";
@@ -32,13 +33,14 @@ describe("spaces", () => {
     ({ db, close } = await withTestDb());
     await db.insert(users).values({ id: "beto", name: "Beto", email: "beto@example.com" });
     await db.insert(spaceMembers).values({ spaceId: 1, userId: "beto" });
+    await db.insert(spaceRoles).values(roles.map((role) => ({ spaceId: 1, userId: "beto", role })));
     await approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence: "A secret of Acme." })).id);
     const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Another secret of Acme." });
     await askQuestion(db, id, { version: 1, by: "Beto", reason: "Is it?" });
     await connectRepository(db, "SHOP", { repository: shop.name, by: "Beto" });
 
     ({ id: globex, person: ana } = await newSpace(db, "Globex", "ana"));
-    await reachOf(db, ana).own(async (tx) => {
+    await inSpace(db, globex, async (tx) => {
       await registerProduct(tx, { name: "Mail", prefix: "MAIL" });
       await createRule(tx, { product: "MAIL", area: "Sending", sentence: "Mail goes out." });
     });
@@ -60,7 +62,7 @@ describe("spaces", () => {
 
   const agentOf = async (person: Person): Promise<Client> => {
     const fetch = async (input: string | URL | Request, init?: RequestInit) =>
-      createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log: failOnLog, webOrigin: origin, login: person.login })).fetch(new Request(input, init));
+      createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log: failOnLog, webOrigin: origin })).fetch(new Request(input, init));
     const client = new Client({ name: "test", version: "0.0.0" });
     await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { fetch }));
     return client;
@@ -68,7 +70,7 @@ describe("spaces", () => {
   const call = async (agent: Client, name: string, args: Record<string, unknown>) => JSON.stringify(await agent.callTool({ name, arguments: args }));
 
   // Everything the first space keeps.
-  const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db)]);
+  const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db), await db.select().from(spaceRoles).where(eq(spaceRoles.spaceId, 1))]);
   // The same answer for a Rule or product that is in the other space and for one that nobody has.
   const sameName = (answer: string) => answer.replaceAll("NOBODY", "SHOP");
 
@@ -80,7 +82,7 @@ describe("spaces", () => {
       for (const route of routes) {
         const [method, path] = route.split(" ") as [string, string];
         const send = (person: Person, prefix: string) => {
-          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace("?", "");
+          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", prefix === "SHOP" ? "beto" : "nobody").replace("?", "");
           if (filled.includes(":")) throw new Error(`Say what to send in the new parameter of ${route}.`);
           return web(person, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", reviewed: "{}" });
         };
@@ -88,10 +90,10 @@ describe("spaces", () => {
         const answer = await send(ana, "SHOP");
         expect({ route, answer }).toEqual({ route, answer: sameName(await send(ana, "NOBODY")) });
         expect(await kept()).toBe(before);
-        expect(answer).not.toMatch(/secret|Bookshop|acme\/shop/i);
+        expect(answer).not.toMatch(/secret|Bookshop|acme\/shop|roles of Beto/i);
         // The same request reaches the Rule or the product of a member, so the comparison above can fail.
         if (/:|archive/.test(path)) expect({ route, answer: await send(beto, "SHOP") }).not.toEqual({ route, answer: sameName(await send(beto, "NOBODY")) });
-        else if (method === "GET") expect(await send(beto, "SHOP")).toMatch(/secret|Bookshop/);
+        else if (method === "GET") expect(await send(beto, "SHOP")).toMatch(path === "/members" ? /Change roles of Beto/ : /secret|Bookshop/);
       }
     });
 
@@ -144,7 +146,7 @@ describe("spaces", () => {
     it("the web and the agent refuse a prefix of another space without saying whose it is", async () => {
       const refusal = "The prefix SHOP is taken. Choose another one.";
       expect(await web(ana, "POST", "/products", { name: "Shoes", prefix: "SHOP" })).toContain(refusal);
-      await reachOf(db, ana).own((tx) => registerProduct(tx, { name: "Shoes", prefix: "SHOES" }));
+      await inSpace(db, globex, (tx) => registerProduct(tx, { name: "Shoes", prefix: "SHOES" }));
       expect(await call(await agentOf(ana), "change_product", { product: "SHOES", prefix: "SHOP" })).toContain(refusal);
     });
   });
@@ -157,12 +159,12 @@ describe("spaces", () => {
   });
 
   it("the CI of a repository marks the Rules of its product, in whichever space that is", async () => {
-    await reachOf(db, ana).own(async (tx) => {
+    await inSpace(db, globex, async (tx) => {
       await connectRepository(tx, "MAIL", { repository: mail.name, by: "Ana" });
       await approvePending(tx, "MAIL-001");
     });
     expect(await send(db, { pullRequests: [merged(1, "Implements MAIL-001 v1")] }, { repository: mail, product: "MAIL" })).toEqual([]);
-    expect((await reachOf(db, ana).own((tx) => getRule(tx, "MAIL-001"))).marks.merged).not.toBeNull();
+    expect((await inSpace(db, globex, (tx) => getRule(tx, "MAIL-001"))).marks.merged).not.toBeNull();
   });
 
   it("a person in no space is told so, on the web and through an agent", async () => {
@@ -177,9 +179,9 @@ describe("spaces", () => {
     await other.connect();
     try {
       await other.query("set lock_timeout = '1s'");
-      await reachOf(db, beto).own(async (tx) => {
+      await inSpace(db, 1, async (tx) => {
         await changeProduct(tx, "SHOP", { name: "Bookstore" });
-        await reachOf(createDb(other), ana).own((elsewhere) => changeProduct(elsewhere, "MAIL", { name: "Letters" }));
+        await inSpace(createDb(other), globex, (elsewhere) => changeProduct(elsewhere, "MAIL", { name: "Letters" }));
       });
     } finally {
       await other.end();
@@ -189,7 +191,7 @@ describe("spaces", () => {
   it("requests of one person at the same moment on one connection each stay in their space", async () => {
     await db.insert(spaceMembers).values({ spaceId: globex, userId: "beto" });
     const reach = reachOf(db, beto);
-    const names = await Promise.all(["SHOP", "MAIL", "SHOP", "MAIL"].map((prefix) => reach.at(prefix)(async (tx) => (await listProducts(tx)).map((p) => p.prefix).join())));
+    const names = await Promise.all(["SHOP", "MAIL", "SHOP", "MAIL"].map((prefix) => reach.at(prefix)(async (space) => (await space.listProducts()).map((p) => p.prefix).join())));
     expect(names).toEqual(["SHOP", "MAIL", "SHOP", "MAIL"]);
   });
 
@@ -201,7 +203,7 @@ describe("spaces", () => {
     it("shows and changes no row of another space, in any table, and gives a space no way to the shared tables", async () => {
       const names = await tables(1);
       expect(names).toContain("rule_versions");
-      const inGlobex = reachOf(db, ana).own;
+      const inGlobex = <T>(work: (tx: Tx) => Promise<T>) => inSpace(db, globex, work);
       for (const name of names) {
         const table = sql.raw(`space_1.${name}`);
         expect({ name, seen: (await inGlobex((tx) => tx.execute(sql`select 1 from ${table}`))).rows.length }).toEqual({ name, seen: 0 });
@@ -217,11 +219,11 @@ describe("spaces", () => {
     });
 
     it("refuses to change a settled version in every space", async () => {
-      const inGlobex = reachOf(db, ana).own;
+      const inGlobex = <T>(work: (tx: Tx) => Promise<T>) => inSpace(db, globex, work);
       await inGlobex((tx) => approvePending(tx, "MAIL-001"));
       for (const change of ["update rule_versions set sentence = 'Changed.'", "delete from rule_versions"]) {
         expect(await refusal(inGlobex((tx) => tx.execute(sql.raw(change))))).toBe("23000");
-        expect(await refusal(reachOf(db, beto).own((tx) => tx.execute(sql.raw(change))))).toBe("23000");
+        expect(await refusal(inSpace(db, 1, (tx) => tx.execute(sql.raw(change))))).toBe("23000");
       }
     });
 

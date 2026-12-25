@@ -8,7 +8,7 @@ import { migrateDatabase } from "../scripts/migrate-database";
 import { listUntakenDeltas, recordPullRequest, takeDelta } from "../src/core/deltas";
 import { acceptEvidence, changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { askQuestion, changeRule, createRule, listRuleRecords, moveRule, withdrawPending } from "../src/core/rules";
-import { reachOf } from "../src/core/spaces";
+import { inSpace, reachOf } from "../src/core/spaces";
 import { saveStatusReport } from "../src/core/status-report";
 import { createDb, type Db } from "../src/db/client";
 import { users } from "../src/db/schema";
@@ -76,7 +76,7 @@ describe("moving the products to the first space", () => {
   afterEach(() => client.end());
 
   const kept = async (q: Parameters<typeof listProducts>[0]) => ({ rules: await listRuleRecords(q), products: await listProducts(q), deltas: await listUntakenDeltas(q, "SHOP") });
-  const inFirstSpace = () => reachOf(db, beto).own(kept);
+  const inFirstSpace = () => inSpace(db, 1, kept);
 
   it("keeps every product, Rule, version, question, move, take and mark, for the people who could sign in", async () => {
     const before = await kept(db);
@@ -87,8 +87,11 @@ describe("moving the products to the first space", () => {
     expect(await inFirstSpace()).toEqual(before);
     expect(await send(db, { pullRequests: [merged], deployment: { id: 1, pullRequests: [1] } }, { runId: 2 })).toEqual([]);
     expect((await inFirstSpace()).rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks.deployed).not.toBeNull();
+    // Every member could do everything, and nobody gave them these roles.
+    const { members } = await reachOf(db, beto).members.list();
+    expect(members.map((m) => [m.login, m.roles.map((r) => r.role).sort(), m.roles.some((r) => r.givenBy !== null)])).toEqual([["Beto", ["administers", "approves", "builds", "writes"], false]]);
     // A former prefix stays reserved.
-    await expect(reachOf(db, beto).own((tx) => registerProduct(tx, { name: "Other", prefix: "POST" }))).rejects.toThrow("Mail once had the prefix POST.");
+    await expect(reachOf(db, beto).own((space) => space.registerProduct({ name: "Other", prefix: "POST" }))).rejects.toThrow("Mail once had the prefix POST.");
   });
 
   it("lets the server from before spaces read and write until the new one is published", async () => {
@@ -111,7 +114,7 @@ describe("moving the products to the first space", () => {
     await other.connect();
     try {
       await other.query("set lock_timeout = '200ms'");
-      const connectMail = () => reachOf(createDb(other), beto).own((tx) => connectRepository(tx, "MAIL", { repository: "ACME/late", by: "Beto" }));
+      const connectMail = () => inSpace(createDb(other), 1, (tx) => connectRepository(tx, "MAIL", { repository: "ACME/late", by: "Beto" }));
       await registerProduct(db, { name: "Late", prefix: "LATE" });
       // What that server runs to connect a repository, with its lock written out.
       await client.query(`begin; select pg_advisory_xact_lock(hashtext('products'));

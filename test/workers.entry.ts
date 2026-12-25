@@ -11,3 +11,4 @@ import "./sign-in.test";
 import "./status-evidence.test";
 import "./products.test";
 import "./spaces.test";
+import "./roles.test";

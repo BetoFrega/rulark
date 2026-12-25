@@ -43,13 +43,22 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
 | `BETTER_AUTH_SECRET` | secret | A random value of at least 32 characters, such as the output of `openssl rand -base64 32` |
 
+An account that signs in for the first time is in no space, and Rulark says so. Until invites exist, the maintainer adds it to the first space in the database, with every role:
+
+```sql
+WITH person AS (SELECT id FROM users WHERE github_login = '<login>'),
+  member AS (INSERT INTO space_members (space_id, user_id) SELECT 1, id FROM person ON CONFLICT DO NOTHING)
+INSERT INTO space_roles (space_id, user_id, role)
+  SELECT 1, id, unnest(ARRAY['writes', 'approves', 'builds', 'administers']) FROM person ON CONFLICT DO NOTHING;
+```
+
 Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one of these is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in `wrangler.jsonc`).
 
 ### Connecting a repository
 
 The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it:
 
-1. In a hosted Rulark, open **Products** and connect the repository to the product, or ask your agent, which uses `connect_repository`.
+1. In a hosted Rulark, open **Products** and connect the repository to the product, which needs the Administers role, or ask your agent, which uses `connect_repository`.
 2. In the repository, add a job that names the product. It runs on pushes to `main`, after the job that tests, and also when that one fails:
 
    ```yaml

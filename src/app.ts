@@ -36,7 +36,7 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
   const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes } = options;
   const serveMcp = async (request: Request, person: Person) => {
-    const handler = createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log, webOrigin: webOrigin ?? new URL(request.url).origin, login: person.login }));
+    const handler = createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
     const response = await handler.fetch(request);
     // To a client of a protocol before 2026-07-28, the SDK answers with a stream before the tool runs, and the Workers entry
