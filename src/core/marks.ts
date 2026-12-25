@@ -1,6 +1,6 @@
 import { desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { productRepositories, statusEvidence, type StatusEvidence } from "../db/schema";
+import { productRepositories, statusEvidence, type StatusEvidence } from "../db/space-schema";
 import type { RuleVersion, Take, Tx } from "./rules";
 
 export const markNames = ["merged", "deployed", "tested"] as const;

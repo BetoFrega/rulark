@@ -1,163 +1,37 @@
-import { sql } from "drizzle-orm";
-import { bigint, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { users } from "./auth-schema";
 
-export const products = pgTable(
-  "products",
-  {
-    id: serial("id").primaryKey(),
-    name: text("name").notNull(),
-    prefix: text("prefix").notNull().unique(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [check("products_name_not_blank", sql`btrim(${t.name}) <> ''`), check("products_prefix_letters", sql`${t.prefix} ~ '^[A-Z]{2,10}$'`)],
-);
+// What the spaces share, in the schema public (ADR 0005): people, their sign-in, the spaces and who is in each one.
 
-// The prefixes a product had before its current one. They stay reserved, so an old id never points to another product.
-export const formerPrefixes = pgTable("former_prefixes", {
-  prefix: text("prefix").primaryKey(),
-  productId: integer("product_id").notNull().references(() => products.id),
-});
-
-// The GitHub repository whose CI sends the evidence for the marks of a product. One product has one, and the other way round.
-export const productRepositories = pgTable("product_repositories", {
-  productId: integer("product_id").primaryKey().references(() => products.id),
-  // owner/name, as a person typed it or as GitHub gave it with the latest evidence.
+export const spaces = pgTable("spaces", {
+  // The schema of the space is space_<id>.
+  id: serial("id").primaryKey(),
   name: text("name").notNull(),
-  // GitHub's id, known from the first evidence accepted. From then on it decides, because someone else can take the name
-  // after a rename.
-  githubId: bigint("github_id", { mode: "number" }).unique(),
-  connectedBy: text("connected_by").notNull(),
-  connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
+  // How many migrations of drizzle/space its schema has.
+  migrations: integer("migrations").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const rules = pgTable(
-  "rules",
+export const spaceMembers = pgTable(
+  "space_members",
   {
-    // Only for the other tables, the evidence included. People and agents name a Rule by its product's prefix and its number.
-    id: serial("id").primaryKey(),
-    productId: integer("product_id").notNull().references(() => products.id),
-    number: integer("number").notNull(),
-    area: text("area").notNull(),
-    idempotencyKey: text("idempotency_key").unique(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    spaceId: integer("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number)],
+  (t) => [primaryKey({ columns: [t.spaceId, t.userId] })],
 );
 
-export const ruleVersions = pgTable(
-  "rule_versions",
-  {
-    id: serial("id").primaryKey(),
-    ruleId: integer("rule_id").notNull().references(() => rules.id),
-    number: integer("number").notNull(),
-    sentence: text("sentence").notNull(),
-    examples: jsonb("examples").$type<string[]>().notNull().default([]),
-    reason: text("reason"),
-    approvedAt: timestamp("approved_at", { withTimezone: true }),
-    approvedBy: text("approved_by"),
-    changeReason: text("change_reason"),
-    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
-    withdrawnBy: text("withdrawn_by"),
-    withdrawnReason: text("withdrawn_reason"),
-    replacedAt: timestamp("replaced_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [
-    uniqueIndex("rule_versions_rule_number").on(t.ruleId, t.number),
-    uniqueIndex("rule_versions_one_pending").on(t.ruleId).where(sql`${t.approvedAt} is null and ${t.withdrawnAt} is null and ${t.replacedAt} is null`),
-    check("rule_versions_sentence_not_blank", sql`btrim(${t.sentence}) <> ''`),
-    // Who approved and when are recorded together (ADR 0002).
-    check("rule_versions_approval_complete", sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
-    check("rule_versions_one_outcome", sql`num_nonnulls(${t.approvedAt}, ${t.withdrawnAt}, ${t.replacedAt}) <= 1`),
-    check("rule_versions_withdrawal_complete", sql`num_nonnulls(${t.withdrawnAt}, ${t.withdrawnBy}, ${t.withdrawnReason}) in (0, 3)`),
-  ],
-);
+// Every prefix that a product has or had, in any space. The database fills it when a product is saved.
+export const spacePrefixes = pgTable("space_prefixes", {
+  prefix: text("prefix").primaryKey(),
+  spaceId: integer("space_id").references(() => spaces.id, { onDelete: "set null" }),
+});
 
-export const versionQuestions = pgTable(
-  "version_questions",
-  {
-    id: serial("id").primaryKey(),
-    versionId: integer("version_id").notNull().references(() => ruleVersions.id),
-    reason: text("reason").notNull(),
-    askedBy: text("asked_by").notNull(),
-    askedAt: timestamp("asked_at", { withTimezone: true }).notNull().defaultNow(),
-    answer: text("answer"),
-    answeredBy: text("answered_by"),
-    answeredAt: timestamp("answered_at", { withTimezone: true }),
-  },
-  (t) => [
-    index("version_questions_version").on(t.versionId),
-    check("version_questions_answer_complete", sql`num_nonnulls(${t.answer}, ${t.answeredBy}, ${t.answeredAt}) in (0, 3)`),
-  ],
-);
-
-export const places = ["active", "icebox", "archived"] as const;
-
-// Append-only. A Rule is where its latest move put it, and active before any move.
-export const ruleMoves = pgTable(
-  "rule_moves",
-  {
-    id: serial("id").primaryKey(),
-    ruleId: integer("rule_id").notNull().references(() => rules.id),
-    to: text("to", { enum: places }).notNull(),
-    reason: text("reason").notNull(),
-    movedBy: text("moved_by").notNull(),
-    movedAt: timestamp("moved_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index("rule_moves_rule").on(t.ruleId)],
-);
-
-// One row each time someone takes a Delta; fromVersion is null for a Delta that starts from nothing.
-export const deltaTakes = pgTable(
-  "delta_takes",
-  {
-    id: serial("id").primaryKey(),
-    ruleId: integer("rule_id").notNull().references(() => rules.id),
-    fromVersion: integer("from_version"),
-    toVersion: integer("to_version").notNull(),
-    takenBy: text("taken_by").notNull(),
-    takenAt: timestamp("taken_at", { withTimezone: true }).notNull().defaultNow(),
-    releasedBy: text("released_by"),
-    releasedAt: timestamp("released_at", { withTimezone: true }),
-    releaseReason: text("release_reason"),
-    // The address of the pull request that builds the Delta.
-    pullRequest: text("pull_request"),
-  },
-  (t) => [
-    index("delta_takes_rule").on(t.ruleId),
-    uniqueIndex("delta_takes_one_holder").on(t.ruleId, t.toVersion).where(sql`${t.releasedAt} is null`),
-    check("delta_takes_release_complete", sql`num_nonnulls(${t.releasedAt}, ${t.releasedBy}, ${t.releaseReason}) in (0, 3)`),
-  ],
-);
-
-// rule: the id of its row in rules.
-export type RuleVersionRef = { rule: number; version: number };
-
-export type StatusEvidence =
-  // Every pull request merged into main.
-  | { kind: "pull_requests"; pullRequests: { number: number; mergedAt: string; implements: RuleVersionRef[] }[] }
-  // The latest successful production deployment, with the merged pull requests whose code it has.
-  | { kind: "deployment"; pullRequests: number[] }
-  // Each version the tests of a CI run name.
-  | { kind: "tests"; versions: (RuleVersionRef & { passed: boolean })[] };
-
-// Append-only: what the CI of each connected repository sent (ADR 0004). The latest row of a repository and kind counts.
-export const statusEvidence = pgTable(
-  "status_evidence",
-  {
-    id: serial("id").primaryKey(),
-    repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
-    // owner/name when the evidence was sent; the id above survives a rename.
-    repository: text("repository").notNull(),
-    // The GitHub Actions run that sent it.
-    runId: bigint("run_id", { mode: "number" }).notNull(),
-    kind: text("kind", { enum: ["pull_requests", "deployment", "tests"] }).notNull(),
-    // GitHub's id of the deployment or CI run, so evidence that arrives late does not count over newer evidence. 0 for pull requests.
-    sequence: bigint("sequence", { mode: "number" }).notNull(),
-    content: jsonb("content").$type<StatusEvidence>().notNull(),
-    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => [index("status_evidence_latest").on(t.repositoryId, t.kind, t.sequence, t.id)],
-);
+// The files of drizzle/space, which the database runs when a space is created. Each deploy writes them.
+export const spaceMigrations = pgTable("space_migrations", {
+  number: integer("number").primaryKey(),
+  statements: text("statements").array().notNull(),
+});
 
 export * from "./auth-schema";

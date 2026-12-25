@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
 import type { SignInConfig } from "../src/auth";
+import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
 import { clientConfig } from "#test-env";
@@ -57,11 +58,16 @@ function stubGitHub(realFetch: typeof fetch): typeof fetch {
   };
 }
 
-// Each request goes to a new app instance (ADR 0002, portability fitness function).
-function hosted(request: Request): Promise<Response> {
+// Each request goes to a new app instance (ADR 0002, portability fitness function) with its own database connection, closed
+// as soon as there is a response, as in the Workers entry.
+async function hosted(request: Request): Promise<Response> {
   const signIn = movedTo ? atRequestedUrl(request, { ...config, baseUrl: movedTo }, origin) : config;
-  if (signIn instanceof Response) return Promise.resolve(signIn);
-  return Promise.resolve(createApp({ db, log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys }).fetch(request));
+  if (signIn instanceof Response) return signIn;
+  const own = new pg.Client(clientConfig());
+  await own.connect();
+  const response = await createApp({ db: createDb(own), log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys }).fetch(request);
+  void own.end();
+  return response;
 }
 
 // A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
@@ -121,7 +127,13 @@ async function signedIn(login: string, id = 1): Promise<Browser> {
   githubId = id;
   const browser = new Browser();
   await browser.submit(await browser.open("/sign-in"));
+  await joinFirstSpace();
   return browser;
+}
+
+// Puts everybody who signed in so far in the first space.
+async function joinFirstSpace(): Promise<void> {
+  await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users on conflict do nothing`);
 }
 
 // An MCP client using the MCP SDK's OAuth flow; it keeps what the flow gives it in memory.
@@ -248,6 +260,7 @@ describe("sign-in on the Workers entry", () => {
     expect(new URL(browser.url).pathname).toBe("/sign-in");
 
     const consent = await browser.submit(signIn);
+    await joinFirstSpace();
     const consentPage = await consent.clone().text();
     expect(consentPage).toContain("<h1>Allow Test Agent to use Rulark?</h1>");
     expect(consentPage).toContain("An app that calls itself Test Agent asks to use Rulark as you, Beto.");
@@ -426,6 +439,7 @@ describe("the former URL, after Rulark moved", () => {
       return allow(browser, await browser.submit(signIn), provider, transport);
     };
     const before = await connect();
+    await joinFirstSpace();
 
     movedTo = "https://new.test";
     const { id } = await tool(before, "create_rule", { product: "SHOP", area: "Rules", sentence: "Pending." });

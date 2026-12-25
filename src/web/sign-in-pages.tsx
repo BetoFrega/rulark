@@ -43,6 +43,28 @@ export function NotAllowedPage({ next }: { next: string }) {
   );
 }
 
+export function NoSpacePage({ login, message }: { login: string; message: string }) {
+  return (
+    <SinglePage title="No space" heading="You are not in any space">
+      <p>{message}</p>
+      <p>You are signed in as {login}. If another GitHub account of yours is in a space, sign in with that one. Otherwise, ask the maintainer of this Rulark to add you to a space.</p>
+      <div class="actions">
+        <form method="post" action="/sign-in/github">
+          <HiddenFields fields={{ account: "choose", next: "/" }} />
+          <button type="submit" class="button main">
+            Choose another GitHub account
+          </button>
+        </form>
+        <form method="post" action="/sign-out">
+          <button type="submit" class="button">
+            Sign out
+          </button>
+        </form>
+      </div>
+    </SinglePage>
+  );
+}
+
 export function ConsentPage({ clientName, redirectHost, login, oauthQuery }: { clientName: string; redirectHost: string; login: string; oauthQuery: string }) {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(redirectHost);
   return (

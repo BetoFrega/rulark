@@ -3,7 +3,6 @@ import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
 import { createDb } from "../db/client";
 import { logToStderr } from "../log";
-import { mayProbe, probeSpaces, SPACE_PROBE_PATH } from "../space-probe";
 import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
 
@@ -86,12 +85,6 @@ export default {
     if (signIn instanceof Response) return signIn;
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
-    if (new URL(request.url).pathname === SPACE_PROBE_PATH && (await mayProbe(request))) {
-      // Runs to its cleanup even when the caller leaves.
-      const probe = probeSpaces(client).finally(() => client.end());
-      ctx.waitUntil(probe);
-      return Response.json(await probe);
-    }
     const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
     const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes }).fetch(request);
     ctx.waitUntil(client.end());
