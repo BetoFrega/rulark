@@ -382,7 +382,7 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
     "list_deltas",
     {
       description:
-        "List the Deltas of a product that nobody has taken: the approved changes that still lack someone to build them. " +
+        "List the Deltas of a product that nobody has taken: the approved changes that still lack someone to build them, most urgent first. " +
         "Each Rule has at most one, up to its latest approved version. Take one with take_delta before you build it.",
       inputSchema: z.object({ product: productField }),
       outputSchema: z.object({ deltas: z.array(deltaShape) }),

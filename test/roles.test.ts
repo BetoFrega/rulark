@@ -64,7 +64,7 @@ describe("roles", () => {
     return client;
   };
 
-  it("each action of the core asks for its role, whatever the others are (RULARK-036 v2, RULARK-037 v1, RULARK-038 v2, RULARK-039 v2, RULARK-040 v1) (fitness function)", async () => {
+  it("each action of the core asks for its role, whatever the others are (RULARK-036 v2, RULARK-037 v1, RULARK-038 v3, RULARK-039 v2, RULARK-040 v1) (fitness function)", async () => {
     const pending = await draft();
     const built = await approved("Totals include tax.");
     await takeDelta(db, built, { version: 1, by: "Beto" });
@@ -133,7 +133,7 @@ describe("roles", () => {
       expect(await as(["approves"], (s) => s.moveRule(id, "unarchive", "Why"))).toMatchObject({ place: "active", moves: [{ movedBy: "Ana" }, { movedBy: "Ana" }] });
     });
 
-    it("to the icebox and back belongs to who approves (RULARK-038 v2)", async () => {
+    it("to the icebox and back belongs to who approves (RULARK-038 v3)", async () => {
       const id = await draft();
       await expect(as(["writes"], (s) => s.moveRule(id, "put_in_icebox", "Why"))).rejects.toThrow("You need the Approves role");
       await as(["approves"], (s) => s.moveRule(id, "put_in_icebox", "Why"));
@@ -181,7 +181,7 @@ describe("roles", () => {
       expect(await both()).toEqual([["Approve", "Archive", "Ask"], ["Approve", "Archive", "Ask", "Icebox"]]);
     });
 
-    it("refuses what it does not offer, keeps what the person wrote, and changes nothing (RULARK-038 v2)", async () => {
+    it("refuses what it does not offer, keeps what the person wrote, and changes nothing (RULARK-038 v3)", async () => {
       const id = await draft();
       await give(ana, "writes");
       const { sentence, examples, reason, changeReason } = (await getRule(db, id)).pending!;

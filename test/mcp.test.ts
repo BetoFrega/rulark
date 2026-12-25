@@ -205,6 +205,23 @@ describe("MCP", () => {
     expect(await call("list_rules", { product: "SHOP" })).toMatchObject({ rules: [{ id, priority: "low" }] });
   });
 
+  it("lists the Deltas High first, then Normal, then Low, and lets an agent take any of them (RULARK-097 v1)", async () => {
+    const client = await connect();
+    const call = async (name: string, args: object) => data(await client.callTool({ name, arguments: { ...args } }));
+    const created: string[] = [];
+    for (const priority of ["low", "normal", "high", "normal"]) {
+      const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: `Rule ${created.length}.` })) as { id: string };
+      await call("set_priority", { id, priority });
+      await approvePending(db, id);
+      created.push(id);
+    }
+    const [low, normal, high, laterNormal] = created;
+
+    const { deltas } = (await call("list_deltas", { product: "SHOP" })) as { deltas: { ruleId: string; priority: string }[] };
+    expect(deltas.map((d) => [d.ruleId, d.priority])).toEqual([[high, "high"], [normal, "normal"], [laterNormal, "normal"], [low, "low"]]);
+    expect(await call("take_delta", { id: normal, version: 1 })).toMatchObject({ takes: [{ toVersion: 1 }] });
+  });
+
   it("asks for the reason when a call leaves it out", async () => {
     const client = await connect();
     const { id } = data(await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: "Refunds." } })) as { id: string };
