@@ -324,7 +324,7 @@ describe("web app", () => {
     const iced = await act(path, id, "put_in_icebox", "Not a priority");
     expect(iced.rule).toContain(`${id} is in the icebox. You can take it out at any time.`);
     expect(iced.rule).toMatch(/In the icebox by local user on .* : Not a priority/);
-    expect(iced.rule).toContain("To answer it, take the Rule out of the icebox.");
+    expect(iced.rule).toContain("It can be answered once the Rule is out of the icebox.");
     expect(iced.rule).not.toContain(`Approve ${id}`);
     expect(iced.list).toMatch(/Icebox 1 .* Gift cards expire\. local user: Not a priority/);
 

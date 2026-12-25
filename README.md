@@ -43,14 +43,34 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `GITHUB_CLIENT_ID` | variable | Client ID of the GitHub OAuth App, whose callback URL is `<BETTER_AUTH_URL>/api/auth/callback/github` |
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
 | `BETTER_AUTH_SECRET` | secret | A random value of at least 32 characters, such as the output of `openssl rand -base64 32` |
+| `RULARK_MASTER_KEY` | secret, optional until a space has its key | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
 
-Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one of these is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in `wrangler.jsonc`).
+An account that signs in for the first time is in no space, and Rulark says so. Until invites exist, the maintainer adds it to the first space in the database, with every role. The Members page shows `<your login>` as who gave them:
+
+```sql
+WITH person AS (SELECT id FROM users WHERE github_login = '<login>'),
+  member AS (INSERT INTO space_members (space_id, user_id) SELECT 1, id FROM person ON CONFLICT DO NOTHING)
+INSERT INTO space_roles (space_id, user_id, role, given_by)
+  SELECT 1, id, unnest(ARRAY['writes', 'approves', 'builds', 'administers']), '<your login>' FROM person ON CONFLICT DO NOTHING;
+```
+
+It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no account has this login, or that the person already has every role.
+
+Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in `wrangler.jsonc`).
+
+### The master key
+
+The master key encrypts the text of each space in the database ([ADR 0006](docs/adr/0006-encrypted-text-per-space.md)). This version opens encrypted text and still stores it readable, so that the version before it can run until it is replaced. A space gets its key the first time someone opens it with the master key set, and from then on opens only with that master key. Until then Rulark works without one; the log `encryption.no_master_key` says that it is missing or shorter than 32 characters. Check that the secret is the copy you kept, because no log can tell. Once text is encrypted, whoever loses the master key loses every sentence, example, reason, question and answer.
+
+- **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY`.
+- **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
+- **If the first key was the wrong one, or you want another one,** and no text is encrypted yet, nothing is lost: set the right one and, some minutes later, when no Worker still has the wrong one, run `UPDATE spaces SET text_key = NULL`. Never run it once text is encrypted, because it loses that text.
 
 ### Connecting a repository
 
 The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it:
 
-1. In a Rulark that requires sign-in, open **Products** and connect the repository to the product, or ask your agent, which uses `connect_repository`.
+1. In a Rulark that requires sign-in, open **Products** and connect the repository to the product, which needs the Administers role, or ask your agent, which uses `connect_repository`.
 2. In the repository, add a job that names the product. It runs on pushes to `main`, after the job that tests, and also when that one fails:
 
    ```yaml

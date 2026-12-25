@@ -1,6 +1,7 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { type Product, productLabel } from "../core/products";
+import type { Role } from "../core/roles";
 import { type Filter, filterFields, withQuery } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
@@ -9,6 +10,8 @@ import { css } from "./styles";
 export interface Viewer {
   login: string;
   canSignOut: boolean;
+  // What the person can do in the space on the page.
+  roles: ReadonlySet<Role>;
 }
 
 function Document({ title, children }: { title: string; children: Child }) {
@@ -74,6 +77,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
                 {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
               </p>
               <a href="/products">Products</a>
+              <a href="/members">Members</a>
               <label hidden>
                 Theme
                 <select name="theme" autocomplete="off">

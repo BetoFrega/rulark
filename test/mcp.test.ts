@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
 import type { Client } from "@modelcontextprotocol/client";
 import pg from "pg";
 import { createDb, type Db } from "../src/db/client";
@@ -8,7 +9,7 @@ import { clientConfig } from "#test-env";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
-let db: Db;
+let db: SpaceDb;
 let close: () => Promise<void>;
 
 beforeEach(async () => {

@@ -10,4 +10,6 @@ import "./example-diff.test";
 import "./sign-in.test";
 import "./status-evidence.test";
 import "./products.test";
-import "./space-probe.test";
+import "./spaces.test";
+import "./roles.test";
+import "./encryption.test";

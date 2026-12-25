@@ -1,6 +1,7 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
+import { roles } from "../core/roles";
 import { delta } from "../core/rules";
 import { refundPeriod, refundPeriodBefore, refundRule, sampleRules } from "./home-sample";
 import { homeCss } from "./home-styles";
@@ -10,6 +11,9 @@ import { ChangeReason, MarksView, RuleIndex, RuleView, Text } from "./rule-pages
 import { css } from "./styles";
 
 const REPOSITORY = "https://github.com/BetoFrega/rulark";
+
+// The sample screen shows what a person with every role sees.
+const everyRole = new Set(roles);
 
 // The home page, when this request is a visitor's to Rulark's address. A browser with a session cookie goes to the
 // list of Rules, or to sign-in when that session ended, and so does the link of a filtered list.
@@ -96,9 +100,9 @@ function Opening() {
         </div>
         <div class="held screen" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged and tested, and production still runs version 1.">
           <div inert>
-            <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} />
+            <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} roles={everyRole} />
             <div class="open-rule">
-              <RuleView rule={refundRule} history={[]} context={{ filter: noFilter, products: [refundRule.product] }} />
+              <RuleView rule={refundRule} history={[]} context={{ filter: noFilter, products: [refundRule.product], roles: everyRole }} />
             </div>
           </div>
         </div>

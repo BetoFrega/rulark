@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
 import { sql } from "drizzle-orm";
 import { answerQuestion, approveRule, archiveRules, askQuestion, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, type Rule, withdrawPending } from "../src/core/rules";
-import type { Db } from "../src/db/client";
 import { listUntakenDeltas, releaseDelta, takeDelta } from "../src/core/deltas";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 
-let db: Db;
+let db: SpaceDb;
 let close: () => Promise<void>;
 
 beforeEach(async () => {

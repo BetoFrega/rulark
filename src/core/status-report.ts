@@ -1,8 +1,8 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { rules, ruleVersions, statusEvidence, type StatusEvidence } from "../db/schema";
+import { rules, ruleVersions, statusEvidence, type StatusEvidence } from "../db/space-schema";
 import type { Product } from "./products";
-import { formatRuleId } from "./rules";
+import { formatRuleId, type Tx } from "./rules";
 
 // What the CI of a connected repository read on its main branch (ADR 0004).
 export interface StatusReport {
@@ -23,7 +23,7 @@ export interface ReportSource {
 }
 
 // Stores the evidence and returns, as text for the CI log, each version on an Implements line that Rulark cannot use.
-export async function saveStatusReport(db: Db, source: ReportSource, report: StatusReport): Promise<string[]> {
+export async function saveStatusReport(db: Db | Tx, source: ReportSource, report: StatusReport): Promise<string[]> {
   const versions = await db
     .select({ number: rules.number, rule: rules.id, version: ruleVersions.number })
     .from(ruleVersions)
