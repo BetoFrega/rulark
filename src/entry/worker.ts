@@ -40,7 +40,7 @@ export function signInConfig(env: Env): SignInConfig {
 }
 
 // sealing is false until every running version can open encrypted text; then a change of its own turns it on.
-// Without a usable master key, Rulark works while its text is readable, and refuses once some is encrypted (textsOf).
+// Without a usable master key, Rulark works while its text is readable, and refuses a space that has a key (textsOf).
 export function encryptionConfig(env: Env): Encryption | undefined {
   const masterKey = env.RULARK_MASTER_KEY?.trim() ?? "";
   if (masterKey.length < 32) return undefined;

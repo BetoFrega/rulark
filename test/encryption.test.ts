@@ -113,6 +113,20 @@ describe("the text of a space", () => {
     }
   });
 
+  it("reaches a request that was already reading when the first encrypted one is stored", async () => {
+    const client = await connectInFirstSpace();
+    try {
+      await own()((space) => space.registerProduct({ name: "Mail", prefix: "MAIL" }));
+      const found = await own({ ...sealing, sealing: false })(async (space) => {
+        await reachOf(createDb(client), ana, sealing).own((other) => other.createRule({ product: "MAIL", area: "Sending", sentence: secret, examples: [secret] }));
+        return space.listRuleRecords();
+      });
+      expect(found).toMatchObject([{ rule: { pending: { sentence: secret, examples: [secret] } } }]);
+    } finally {
+      await client.end();
+    }
+  });
+
   it("does not take a readable text for an encrypted one, also when a server from before stored it", async () => {
     const lookalike = "enc:1: marks encrypted text.";
     await own()((space) => space.registerProduct({ name: "Mail", prefix: "MAIL" }));
@@ -144,7 +158,7 @@ describe("the text of a space", () => {
   it("stays closed without the master key or with a wrong one, and moves to a new one", async () => {
     await writeEverywhere(sealing);
     const before = await read(sealing);
-    await expect(read()).rejects.toThrow("This Rulark has encrypted text, which only a Rulark with sign-in and the master key opens.");
+    await expect(read()).rejects.toThrow("This space has a key for its text, which only a Rulark with sign-in and the master key opens.");
     const next = { ...sealing, masterKey: "another-test-master-key-not-for-production" };
     await expect(read(next)).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
     // Nor does a wrong one make the key of a space that has none yet.

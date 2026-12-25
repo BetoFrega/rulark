@@ -11,7 +11,7 @@ export const spaces = pgTable("spaces", {
   name: text("name").notNull(),
   // How many migrations of drizzle/space its schema has.
   migrations: integer("migrations").notNull().default(0),
-  // The key that encrypts the text of the space, itself encrypted by the master key; null before the first encrypted text (ADR 0006).
+  // The key that encrypts the text of the space, itself encrypted by the master key; null until a Rulark with the master key opens the space (ADR 0006).
   textKey: text("text_key"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });

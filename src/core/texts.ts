@@ -47,14 +47,14 @@ export const readableTexts: Texts = {
   keyForms: async (key) => [key],
 };
 
-// sealedKey: the key of the space as its row in spaces keeps it, or null before the first encrypted text.
+// sealedKey: the key of the space as its row in spaces keeps it, or null before a Rulark with the master key opens the space for the first time. The key is
+// made before any text is encrypted, so a request that is reading when the first encrypted text arrives already has it.
 export async function textsOf(db: Db, space: number, sealedKey: string | null, encryption: Encryption | undefined): Promise<Texts> {
   if (!encryption) {
-    if (sealedKey !== null) throw new Error("This Rulark has encrypted text, which only a Rulark with sign-in and the master key opens.");
+    if (sealedKey !== null) throw new Error("This space has a key for its text, which only a Rulark with sign-in and the master key opens.");
     return readableTexts;
   }
   const { masterKey, formerMasterKey, sealing } = encryption;
-  if (sealedKey === null && !sealing) return readableTexts;
   const master = await masterCipher(masterKey);
   const openKey = async (id: number, stored: string): Promise<string> =>
     open(master, stored, keyPlace(id)).catch(async () => {

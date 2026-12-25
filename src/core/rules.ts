@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, max, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client";
 import { deltaTakes, places, products, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
@@ -228,10 +228,24 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 // Two Rules in one Area of a product must not say the same thing. Compares with each other Rule's sentence in effect and its
 // pending one, not with superseded versions. Callers hold the product's lock.
 async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, sentence: string, except?: number): Promise<void> {
-  const same = (v: RuleVersion | null) => v?.sentence === sentence;
-  const duplicate = (await loadAll(tx, and(eq(products.prefix, prefix), eq(rules.area, area)))).find((r) => r.row !== except && (same(r.rule.approved) || same(r.rule.pending)));
+  // The sentences are compared here because the database cannot compare encrypted ones.
+  const candidates = await tx
+    .select({ row: rules.id, rule: rules.number, number: ruleVersions.number, sentence: ruleVersions.sentence })
+    .from(rules)
+    .innerJoin(products, eq(products.id, rules.productId))
+    .innerJoin(ruleVersions, eq(ruleVersions.ruleId, rules.id))
+    .where(
+      and(
+        eq(products.prefix, prefix),
+        eq(rules.area, area),
+        except === undefined ? undefined : ne(rules.id, except),
+        sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null) or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
+      ),
+    );
+  const sentences = await Promise.all(candidates.map((c) => tx.texts.open(c.sentence, versionPlace(c, "sentence"))));
+  const duplicate = candidates[sentences.indexOf(sentence)];
   if (duplicate) {
-    const { rule } = duplicate;
+    const { rule } = await load(tx, formatRuleId(prefix, duplicate.rule));
     const next = {
       active: "Change that Rule with change_rule",
       icebox: "It is in the icebox: take it out",
@@ -245,8 +259,10 @@ function isPending(version: RuleVersion): boolean {
   return version.approvedAt === null && version.withdrawnAt === null && version.replacedAt === null;
 }
 
-// The columns of a version with text that people write. examples is a list, which is stored as one text.
-type VersionTexts = Partial<Pick<RuleVersion, "sentence" | "reason" | "changeReason" | "withdrawnReason" | "examples">>;
+// The columns of a version with text that people write.
+type VersionTexts = Pick<RuleVersion, "sentence" | "reason" | "changeReason" | "withdrawnReason" | "examples">;
+// examples is stored as a list of readable texts, or as one string with the encrypted list.
+type Stored<T> = { [K in keyof T]: K extends "examples" ? T[K] | string : T[K] };
 
 function versionPlace(version: { row: number; number: number }, column: string): string {
   return `rule_versions.${column} ${version.row} v${version.number}`;
@@ -256,27 +272,24 @@ export const questionPlace = (versionId: number, column: "reason" | "answer") =>
 export const movePlace = (row: number) => `rule_moves.reason ${row}`;
 export const releasePlace = (row: number) => `delta_takes.release_reason ${row}`;
 
-export async function sealVersion<T extends VersionTexts>(texts: Texts, version: { row: number; number: number }, values: T): Promise<T> {
-  const sealed: VersionTexts = {};
+export async function sealVersion<T extends Partial<VersionTexts>>(texts: Texts, version: { row: number; number: number }, values: T): Promise<Stored<T>> {
+  const sealed: Partial<Stored<VersionTexts>> = {};
   for (const column of ["sentence", "reason", "changeReason", "withdrawnReason"] as const) {
     const text = values[column];
     if (typeof text === "string") sealed[column] = await texts.seal(text, versionPlace(version, column));
   }
-  if (values.examples) sealed.examples = await sealList(texts, values.examples, versionPlace(version, "examples"));
-  return { ...values, ...sealed };
+  if (values.examples) {
+    const json = JSON.stringify(values.examples);
+    const stored = await texts.seal(json, versionPlace(version, "examples"));
+    sealed.examples = stored === json ? values.examples : stored;
+  }
+  return { ...(values as Stored<T>), ...sealed };
 }
 
-// The column holds JSON: a list of readable texts, or one string with the encrypted list.
-async function sealList(texts: Texts, list: string[], place: string): Promise<string[]> {
-  const json = JSON.stringify(list);
-  const sealed = await texts.seal(json, place);
-  return sealed === json ? list : (sealed as unknown as string[]);
-}
-
-async function openVersion<T extends Required<VersionTexts> & { number: number }>(texts: Texts, row: number, version: T): Promise<T> {
+async function openVersion(texts: Texts, row: number, version: Stored<Omit<RuleVersion, "questions">>): Promise<Omit<RuleVersion, "questions">> {
   const place = (column: string) => versionPlace({ row, number: version.number }, column);
   const open = async (column: "reason" | "changeReason" | "withdrawnReason") => (version[column] === null ? null : texts.open(version[column], place(column)));
-  const stored: string[] | string = version.examples;
+  const { examples: stored } = version;
   const [sentence, reason, changeReason, withdrawnReason, examples] = await Promise.all([
     texts.open(version.sentence, place("sentence")),
     open("reason"),
@@ -492,7 +505,7 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange): P
   });
 }
 
-async function updateVersion(tx: SpaceTx, row: number, version: RuleVersion, set: Omit<PgUpdateSetSource<typeof ruleVersions>, keyof VersionTexts> & VersionTexts): Promise<void> {
+async function updateVersion(tx: SpaceTx, row: number, version: RuleVersion, set: Omit<PgUpdateSetSource<typeof ruleVersions>, keyof VersionTexts> & Partial<VersionTexts>): Promise<void> {
   await tx
     .update(ruleVersions)
     .set(await sealVersion(tx.texts, { row, number: version.number }, set))

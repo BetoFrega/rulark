@@ -62,7 +62,7 @@ it("the Workers entry opens encrypted text with its master key", async () => {
   expect(logged()).toEqual([]);
 });
 
-it("the Workers entry works without a master key while no text is encrypted, and logs it once", async () => {
+it("the Workers entry works without a master key while no space has a key, and logs it once", async () => {
   for (let i = 0; i < 2; i++) expect((await request("/sign-in", {}, { ...env, RULARK_MASTER_KEY: "short" })).status).toBe(200);
   expect(logged()).toEqual([expect.objectContaining({ event: "encryption.no_master_key" })]);
 });

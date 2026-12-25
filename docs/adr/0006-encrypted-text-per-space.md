@@ -16,7 +16,7 @@ Facts considered:
 ## Decision
 
 1. **The core encrypts the text that people write in a space** before storing it, and decrypts it after reading: sentences, examples, reasons, questions and answers, with AES-256-GCM from Web Crypto, which Workers and Node both have. Each text is bound to its space, its column and its version or Rule, so it does not open anywhere else. Someone who can write in the database can still swap two questions of one version, or two moves or releases of one Rule.
-2. **Each space has its own key**, made the first time a server that encrypts opens the space, and stored only encrypted by a master key. The master key is a secret of the Worker and never enters the database, the repository or the logs.
+2. **Each space has its own key**, made the first time a server with the master key opens the space, before any text is encrypted, and stored only encrypted by a master key. The master key is a secret of the Worker and never enters the database, the repository or the logs.
 3. **An idempotency key is stored as a hash keyed with the space's key**, because the database has to compare it and the caller can write anything in it.
 4. **The operator keeps a copy of the master key** outside Cloudflare and Neon.
 5. **Names, logins, emails, dates, numbers, statuses and pull request addresses stay readable**, because the database filters, orders or constrains them. Names include those of spaces, products and Areas.

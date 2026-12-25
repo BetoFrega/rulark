@@ -52,7 +52,7 @@ export const ruleVersions = pgTable(
     ruleId: integer("rule_id").notNull().references(() => rules.id),
     number: integer("number").notNull(),
     sentence: text("sentence").notNull(),
-    examples: jsonb("examples").$type<string[]>().notNull().default([]),
+    examples: jsonb("examples").$type<string[] | string>().notNull().default([]),
     reason: text("reason"),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     approvedBy: text("approved_by"),
