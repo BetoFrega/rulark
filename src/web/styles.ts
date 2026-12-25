@@ -67,7 +67,8 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .item:has(> .row:hover), .item:has(> [aria-current]) { background: var(--selected); }
 .row { display: block; padding: 8px 12px; border-radius: 6px; color: var(--ink); text-decoration: none; }
 .item .marks { padding: 0 12px 6px; margin-top: -4px; }
-.row .state { display: flex; gap: 8px; align-items: center; color: var(--soft); font-size: 13px; }
+.row .state { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; color: var(--soft); font-size: 13px; }
+.row .state b { color: var(--ink); font-weight: 600; }
 .row .questions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .row .sentence { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.45; margin-top: 2px; }
 .row .moved { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; }
@@ -97,6 +98,11 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .marks a:hover { text-decoration-color: currentColor; }
 .marks a.outdated { color: var(--soft); }
 .meta + .marks { margin-top: 8px; font-size: 14px; }
+
+.priority { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 28px; }
+.build + .priority { margin-top: 12px; }
+.priority [aria-pressed=true] { background: var(--tint); border-color: var(--accent); }
+.priority .button { gap: 6px; }
 
 .pane { display: flex; flex-direction: column; min-height: 0; }
 .read:focus-visible { outline-offset: -2px; }
@@ -206,7 +212,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .page { padding-top: 32px; }
   .columns { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 420px) { .app .brand span { display: none; } }
+@media (max-width: 420px) { .app .brand span { display: none; } .priority span { flex-basis: 100%; } }
 /* Zoomed in, a fixed bar would cover most of the text. */
 @media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read { overflow: visible; } .bar { position: static; } }
 @media (prefers-reduced-motion: no-preference) {
