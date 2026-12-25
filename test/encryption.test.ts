@@ -1,7 +1,8 @@
 import { eq, sql } from "drizzle-orm";
+import type pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Person, reachOf } from "../src/core/spaces";
-import { type Encryption, isSealed, readableTexts, type SpaceDb, textsOf, withTexts } from "../src/core/texts";
+import { type Encryption, isSealed, type SpaceDb, textsOf } from "../src/core/texts";
 import { createRule } from "../src/core/rules";
 import { createDb } from "../src/db/client";
 import { spaces } from "../src/db/schema";
@@ -156,11 +157,21 @@ describe("the text of a space", () => {
     await expect(own(sealing)((space) => space.createRule({ product: "MAIL", area: "Sending", sentence: "Encrypted." }))).rejects.toThrow("already has this sentence.");
   });
 
-  it("leaves the comparison of readable sentences to the database", async () => {
-    await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Another one." });
-    const open = vi.fn(readableTexts.open);
-    await createRule(withTexts(db, { ...readableTexts, open }), { product: "SHOP", area: "Checkout", sentence: "A new one." });
-    expect(new Set(open.mock.calls.map(([stored]) => stored))).toEqual(new Set(["A new one."]));
+  it("gets from the database only the encrypted sentences of an Area to compare with a new one", async () => {
+    const candidates = async (sentence: string) => {
+      const query = vi.spyOn((db as unknown as { $client: pg.Client }).$client, "query");
+      await createRule(db, { product: "SHOP", area: "Checkout", sentence });
+      const lookups = query.mock.calls.flatMap(([q], i) => (/"sentence" like/.test((q as unknown as pg.QueryConfig).text) ? [query.mock.results[i]!.value as unknown as Promise<pg.QueryResult>] : []));
+      query.mockRestore();
+      expect(lookups).toHaveLength(1);
+      return (await lookups[0]!).rowCount;
+    };
+    for (const sentence of ["First.", "Second."]) expect(await candidates(sentence)).toBe(0);
+    const first: Person = { login: "Beto", userId: null };
+    const { id } = await reachOf(db, first, sealing).own((space) => space.createRule({ product: "SHOP", area: "Checkout", sentence: "Encrypted." }));
+    expect(id).toBe("SHOP-003");
+    db.texts = await textsOf(db, 1, (await db.select({ textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, 1)))[0]!.textKey, { ...sealing, sealing: false });
+    expect(await candidates("Fourth.")).toBe(1);
   });
 
   it("stays closed without the master key or with a wrong one, and moves to a new one", async () => {
@@ -175,5 +186,7 @@ describe("the text of a space", () => {
     expect(await read({ ...next, formerMasterKey: sealing.masterKey })).toEqual(before);
     expect(await read(next)).toEqual(before);
     await expect(read(sealing)).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
+    // While the new key replaces the old one, a Worker that still has the old one first reads too.
+    expect(await read({ ...sealing, formerMasterKey: next.masterKey })).toEqual(before);
   });
 });

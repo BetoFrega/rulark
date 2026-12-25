@@ -21,7 +21,7 @@ export interface Env {
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
   // Encrypts the key of each space, and so its text (ADR 0006). Losing it loses the text.
   RULARK_MASTER_KEY?: string;
-  // The master key before that one, only while it is being replaced.
+  // The other master key, only while one replaces the other (README).
   FORMER_MASTER_KEY?: string;
   // Comma-separated numeric ids of the GitHub accounts that may sign in (https://api.github.com/users/<login> shows one).
   ALLOWED_GITHUB_IDS: string;

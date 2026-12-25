@@ -26,7 +26,7 @@ export function transaction<T>(db: SpaceDb, work: (tx: SpaceTx) => Promise<T>): 
 
 export interface Encryption {
   masterKey: string;
-  // The master key before this one, while the keys of the spaces move to the new one.
+  // Another master key that opens the key of a space, while one replaces the other. The key of the space moves to masterKey.
   formerMasterKey?: string;
   // false: opens what is encrypted and stores new text readable, so that every running version can read it.
   sealing: boolean;

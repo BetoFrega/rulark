@@ -43,7 +43,7 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
 | `BETTER_AUTH_SECRET` | secret | A random value of at least 32 characters, such as the output of `openssl rand -base64 32` |
 | `RULARK_MASTER_KEY` | secret, optional until a space has its key | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
-| `FORMER_MASTER_KEY` | secret, optional | The previous master key, only while you replace it. The key of a space moves to the new one when someone opens the space, so keep this until all have moved |
+| `FORMER_MASTER_KEY` | secret, optional | A second master key that also opens the spaces, only while you [replace the master key](#the-master-key) |
 
 An account that signs in for the first time is in no space, and Rulark says so. Until invites exist, the maintainer adds it to the first space in the database, with every role. The Members page shows `<your login>` as who gave them:
 
@@ -64,6 +64,10 @@ The master key encrypts the text of each space in the database ([ADR 0006](docs/
 
 - **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY`.
 - **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
+- **Replace it** in three steps, some minutes apart, because Workers with the settings of the step before can still answer. Each one must know both keys before the key of any space moves.
+  1. Set `FORMER_MASTER_KEY` to the new key.
+  2. Swap both in one deploy, with `npx wrangler secret bulk`: `RULARK_MASTER_KEY` is the new key and `FORMER_MASTER_KEY` the old one. The key of a space moves to the new one when someone opens the space.
+  3. Remove `FORMER_MASTER_KEY` once `text_key` in every row of `spaces` differs from before step 2. A space that had not moved, or moved back while a Worker from step 1 still answered, then answers with an error, and nothing is lost: set `FORMER_MASTER_KEY` to the old key again.
 - **If the first key was the wrong one** and no text is encrypted yet, nothing is lost: set the right one and run `UPDATE spaces SET text_key = NULL`. Never run it once text is encrypted, because it loses that text.
 
 ### Connecting a repository
