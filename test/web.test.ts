@@ -337,6 +337,24 @@ describe("web app", () => {
     expect((await read(`${path}?result=archive`)).rule).toContain("someone moved it again since then");
   });
 
+  it("sets the priority of a Rule in effect, with nothing left to approve, and shows it in the list (RULARK-096 v1)", async () => {
+    const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
+    await approve(id);
+    expect((await read("/")).list).not.toContain("priority");
+
+    const set = await postForm(id, "priority", { priority: "high", q: "refunds" });
+    expect(set.headers.get("location")).toBe(`/rules/${id}?q=refunds&result=priority`);
+    const { html, list, rule } = await read(set.headers.get("location")!);
+    expect(rule).toContain(`${id} has High priority.`);
+    expect(rule).toContain("v1 in effect");
+    expect(list).toContain(`${id} High priority Not taken to build Refunds.`);
+    expect(html).toMatch(/value="high" aria-pressed="true"[^]*value="normal" aria-pressed="false"/);
+
+    const unknown = await postForm(id, "priority", { priority: "urgent" });
+    expect(unknown.status).toBe(422);
+    expect(parts(await unknown.text()).rule).toContain("Nothing was changed: Choose High, Normal or Low.");
+  });
+
   it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {
     const agent = await mcp();
     const ids: string[] = [];

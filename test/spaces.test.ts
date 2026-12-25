@@ -85,7 +85,7 @@ describe("spaces", () => {
         const send = (person: Person, prefix: string) => {
           const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", prefix === "SHOP" ? "beto" : "nobody").replace("?", "");
           if (filled.includes(":")) throw new Error(`Say what to send in the new parameter of ${route}.`);
-          return web(person, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", reviewed: "{}" });
+          return web(person, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}" });
         };
         const before = await kept();
         const answer = await send(ana, "SHOP");
@@ -115,6 +115,7 @@ describe("spaces", () => {
         withdraw_pending_change: byRule({ reason: "Why" }),
         question_version: byRule({ version: 1, reason: "Why" }),
         answer_question: byRule({ question: 1, answer: "So" }),
+        set_priority: byRule({ priority: "high" }),
         put_in_icebox: byRule({ reason: "Why" }),
         take_out_of_icebox: byRule({ reason: "Why" }),
         archive_rule: byRule({ reason: "Why" }),

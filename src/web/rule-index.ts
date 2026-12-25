@@ -1,4 +1,4 @@
-import { currentVersions, openQuestions, type Rule } from "../core/rules";
+import { currentVersions, openQuestions, type Priority, type Rule } from "../core/rules";
 
 // What the person narrowed the list of Rules to. It travels in the URL, so it survives opening a Rule or acting on one.
 export interface Filter {
@@ -18,6 +18,8 @@ export const groups = [
   { id: "archived", name: "Archived", empty: "No Rule is archived.", holds: (r: Rule) => r.place === "archived" },
 ] as const;
 export type Group = (typeof groups)[number];
+
+export const priorityNames: Record<Priority, string> = { high: "High", normal: "Normal", low: "Low" };
 
 export function isFiltering(filter: Filter): boolean {
   return filter.text !== "" || filter.openQuestions || filter.product !== "";

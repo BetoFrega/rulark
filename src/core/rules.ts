@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client";
-import { deltaTakes, places, products, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
+import { deltaTakes, places, priorities, products, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
 import { loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
 import { SEALED, type SpaceDb, type SpaceTx, type Texts, transaction } from "./texts";
@@ -12,6 +12,10 @@ export type RuleStatus = (typeof ruleStatuses)[number];
 // Where a Rule is: among the active Rules, or set aside.
 export { places };
 export type Place = (typeof places)[number];
+
+// How soon the Rule should be built.
+export { priorities };
+export type Priority = (typeof priorities)[number];
 
 export interface Question {
   id: number;
@@ -70,6 +74,7 @@ export interface Rule {
   area: string;
   status: RuleStatus;
   place: Place;
+  priority: Priority;
   approved: RuleVersion | null;
   pending: RuleVersion | null;
   // Oldest first.
@@ -84,6 +89,7 @@ export interface RuleSummary {
   sentence: string;
   status: RuleStatus;
   place: Place;
+  priority: Priority;
   lastMove: Move | null;
   marks: Marks;
 }
@@ -366,7 +372,7 @@ async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
 // In the order they were created. where can use the columns of rules and products.
 export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const rows = await q
-    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(where)
@@ -417,6 +423,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       area: row.area,
       status: pending ? "pending" : "approved",
       place: ownMoves.at(-1)?.to ?? "active",
+      priority: row.priority,
       approved: own.filter((v) => v.approvedAt !== null).at(-1) ?? null,
       pending,
       moves: ownMoves,
@@ -603,6 +610,16 @@ export async function answerQuestion(db: SpaceDb, id: string, input: { question:
   });
 }
 
+// Changes no version, so it needs no approval. The Rule keeps the priority after it is built, until someone sets another.
+export async function setPriority(db: SpaceDb, id: string, priority: Priority): Promise<Rule> {
+  return transaction(db, async (tx) => {
+    const { row, rule } = await load(tx, id, { lock: true });
+    requireActive(rule);
+    await tx.update(rules).set({ priority }).where(eq(rules.id, row));
+    return { ...rule, priority };
+  });
+}
+
 const moveKinds = {
   archive: { from: ["active", "icebox"], to: "archived" },
   unarchive: { from: ["archived"], to: "active" },
@@ -714,6 +731,7 @@ export async function listRules(db: SpaceDb, { product, area, place = "active" }
       sentence: (rule.approved ?? rule.pending)!.sentence,
       status: rule.status,
       place: rule.place,
+      priority: rule.priority,
       lastMove: rule.moves.at(-1) ?? null,
       marks: rule.marks,
     }));
