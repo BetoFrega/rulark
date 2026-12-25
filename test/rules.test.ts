@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
 import { sql } from "drizzle-orm";
-import pg from "pg";
+import type pg from "pg";
 import { approveRule, changeRule, createRule, delta, getRule, historyOf, InvalidRule, listAreas, listRules, load, NothingToApprove, PendingChanged, RuleNotFound, withdrawPending } from "../src/core/rules";
-import { createDb } from "../src/db/client";
-import { clientConfig } from "#test-env";
-import type { Db } from "../src/db/client";
-import { approvePending, withTestDb } from "./db";
+import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
 
-let db: Db;
+let db: SpaceDb;
 let close: () => Promise<void>;
 
 beforeEach(async () => {
@@ -108,8 +106,7 @@ describe("creating a rule twice", () => {
   describe("at the same moment", () => {
     let other: pg.Client;
     beforeEach(async () => {
-      other = new pg.Client(clientConfig());
-      await other.connect();
+      other = await connectInFirstSpace();
     });
     afterEach(async () => {
       await other.end();
@@ -118,7 +115,7 @@ describe("creating a rule twice", () => {
     it("creates one Rule from two identical calls, and the other call names it", async () => {
       const [a, b] = await Promise.allSettled([
         createRule(db, { product: "SHOP", area: "Rules", sentence: "Twice at once." }),
-        createRule(createDb(other), { product: "SHOP", area: "Rules", sentence: "Twice at once." }),
+        createRule(spaceDb(other), { product: "SHOP", area: "Rules", sentence: "Twice at once." }),
       ]);
       const created = [a, b].find((r) => r.status === "fulfilled")!.value;
       const refused = [a, b].find((r) => r.status === "rejected")!.reason as Error;
@@ -129,14 +126,14 @@ describe("creating a rule twice", () => {
 
     it("returns the same Rule to two calls with the same key", async () => {
       const input = { product: "SHOP", area: "Rules", sentence: "Keyed at once.", idempotencyKey: "same" };
-      const [a, b] = await Promise.all([createRule(db, input), createRule(createDb(other), input)]);
+      const [a, b] = await Promise.all([createRule(db, input), createRule(spaceDb(other), input)]);
       expect(b.id).toBe(a.id);
     });
 
     it("refuses the second of two calls with the same key in different Areas", async () => {
       const results = await Promise.allSettled([
         createRule(db, { product: "SHOP", area: "A", sentence: "Keyed.", idempotencyKey: "same" }),
-        createRule(createDb(other), { product: "SHOP", area: "B", sentence: "Keyed.", idempotencyKey: "same" }),
+        createRule(spaceDb(other), { product: "SHOP", area: "B", sentence: "Keyed.", idempotencyKey: "same" }),
       ]);
       const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
       expect(refused.reason).toBeInstanceOf(InvalidRule);
@@ -170,7 +167,7 @@ describe("reading rules", () => {
     expect(all.map((r) => r.sentence)).toEqual(["Totals include tax.", "Ids are never reused."]);
     const checkout = await listRules(db, { product: "SHOP", area: "Checkout" });
     expect(checkout).toEqual([
-      { id: all[0]!.id, area: "Checkout", sentence: "Totals include tax.", status: "pending", place: "active", lastMove: null, marks: { merged: null, deployed: null, tested: null } },
+      { id: all[0]!.id, area: "Checkout", sentence: "Totals include tax.", status: "pending", place: "active", priority: "normal", lastMove: null, marks: { merged: null, deployed: null, tested: null } },
     ]);
   });
 });
@@ -275,7 +272,7 @@ describe("changing a rule", () => {
   it("lists the approved sentence for a Rule with a pending change", async () => {
     const rule = await approvedRule();
     await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Not yet in effect." });
-    expect(await listRules(db, { product: "SHOP" })).toEqual([{ id: rule.id, area: "Rules", sentence: "Only a person approves a Rule.", status: "pending", place: "active", lastMove: null, marks: { merged: null, deployed: null, tested: null } }]);
+    expect(await listRules(db, { product: "SHOP" })).toEqual([{ id: rule.id, area: "Rules", sentence: "Only a person approves a Rule.", status: "pending", place: "active", priority: "normal", lastMove: null, marks: { merged: null, deployed: null, tested: null } }]);
   });
 
   it("refuses to approve a pending version that changed after it was reviewed", async () => {
@@ -290,13 +287,12 @@ describe("changing a rule", () => {
   it("runs a change and an approval of the same Rule one at a time", async () => {
     const rule = await approvedRule();
     const reviewed = (await changeRule(db, rule.id, { changeReason: "Because.", sentence: "P1." })).pending!;
-    const other = new pg.Client(clientConfig());
-    await other.connect();
+    const other = await connectInFirstSpace();
     try {
       // Whichever runs second sees the first one's result: either P1 is approved and P2 becomes a new
       // pending version, or P2 replaces P1 and the approval of P1 is refused. P2 is never lost.
       const [change, approval] = await Promise.allSettled([
-        changeRule(createDb(other), rule.id, { changeReason: "Because.", sentence: "P2." }),
+        changeRule(spaceDb(other), rule.id, { changeReason: "Because.", sentence: "P2." }),
         approveRule(db, rule.id, { by: "Beto", reviewed }),
       ]);
       expect(change.status).toBe("fulfilled");
@@ -348,7 +344,7 @@ describe("withdrawing a pending change", () => {
     const after = await withdrawPending(db, rule.id, { by: "Beto", reason: "Not wanted." });
 
     expect(after).toMatchObject({ status: "approved", pending: null, approved: { number: 1, sentence: "Approved wording." } });
-    expect(await listRules(db, { product: "SHOP" })).toEqual([{ id: rule.id, area: "Rules", sentence: "Approved wording.", status: "approved", place: "active", lastMove: null, marks: { merged: null, deployed: null, tested: null } }]);
+    expect(await listRules(db, { product: "SHOP" })).toEqual([{ id: rule.id, area: "Rules", sentence: "Approved wording.", status: "approved", place: "active", priority: "normal", lastMove: null, marks: { merged: null, deployed: null, tested: null } }]);
   });
 
   it("keeps the withdrawn version in the history, compared with the approved version it would have replaced", async () => {
@@ -400,11 +396,10 @@ describe("withdrawing a pending change", () => {
 
   it("runs a withdrawal and an approval of the same pending version one at a time", async () => {
     const rule = await ruleWithPendingChange();
-    const other = new pg.Client(clientConfig());
-    await other.connect();
+    const other = await connectInFirstSpace();
     try {
       const [withdrawal, approval] = await Promise.allSettled([
-        withdrawPending(createDb(other), rule.id, { by: "Beto", reason: "Not wanted." }),
+        withdrawPending(spaceDb(other), rule.id, { by: "Beto", reason: "Not wanted." }),
         approveRule(db, rule.id, { by: "Beto", reviewed: rule.pending! }),
       ]);
       expect([withdrawal.status, approval.status].sort()).toEqual(["fulfilled", "rejected"]);

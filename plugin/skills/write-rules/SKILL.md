@@ -17,6 +17,10 @@ One Rulark can hold several products. The id of a Rule starts with the prefix of
 
 Register a product with `register_product` only when the person asked, with the name and prefix they chose. The prefix cannot change once the product has a Rule; `change_product` corrects it before that.
 
+## When a role is missing
+
+You can do only what the person signed in can do in that space. Writes creates and changes Rules, Approves approves them, sets their priority and sets them aside, Builds takes Deltas, and Administers registers products and connects repositories. Anyone in the space reads and questions. When a tool answers that a role is missing, nothing was changed: tell the person which role it needs, and that someone who administers the space gives it on the Members page of the web app. Offer to record the doubt with `question_version` when the person wanted another wording. Do not try the same change another way.
+
 ## Creating
 
 - Call `list_rules` for the Area first. `create_rule` refuses a sentence that another Rule in the Area already has, but not a reworded duplicate or a Rule that contradicts this one. Bring a near duplicate or a conflict to the person.
@@ -29,6 +33,10 @@ Register a product with `register_product` only when the person asked, with the 
 - Read the Rule with `get_rule` first. On an approved Rule, `change_rule` creates a pending version and the approved one stays in effect. Send `changeReason`, why the behavior changes now; it is required on an approved Rule, and whoever approves and builds the change reads it. It is not the Rule's own `reason`, which says why the Rule exists. If a pending version exists, `change_rule` replaces it, and keeps it in the history only when someone questioned it: unless the person asked for exactly that change, show them the pending version you would replace and get their go-ahead.
 - `examples` replaces the whole list: send every example to keep. `reason: null` removes the reason.
 - When the person no longer wants a pending change on an approved Rule, call `withdraw_pending_change` with the reason. A Rule never approved cannot be withdrawn: change it, or set it aside.
+
+## Prioritizing
+
+`set_priority` says how soon a Rule should be built: `high`, `normal` (where every Rule starts) or `low`. It is the person's decision, so set it only when they ask. It needs no approval, and it stays on the Rule after it is built, so the next change to that Rule starts with the same priority.
 
 ## Questioning
 

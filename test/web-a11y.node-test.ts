@@ -1,16 +1,25 @@
 import { AxeBuilder } from "@axe-core/playwright";
+import { serve } from "@hono/node-server";
+import { sql } from "drizzle-orm";
+import { Hono } from "hono";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
+import { createApp } from "../src/app";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
-import type { Db } from "../src/db/client";
+import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
+import type { Role } from "../src/core/roles";
+import { reachOf } from "../src/core/spaces";
+import { createWebApp, type WebEnv } from "../src/web/routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
+import { failOnLog } from "./mcp-client";
 
 // ACCESSIBILITY.md §5: an axe check for each web page in each state, in a real browser so that
 // contrast and focus are checked too. Node only: the browser cannot run inside the Workers runtime.
@@ -18,7 +27,7 @@ let browser: Browser;
 let page: Page;
 let base: string;
 let stop: () => Promise<void>;
-let db: Db;
+let db: SpaceDb;
 let close: () => Promise<void>;
 
 beforeAll(async () => {
@@ -78,6 +87,28 @@ async function tabTo(control: Locator) {
   expect(await focused()).toBe(true);
 }
 
+const giveAna = (role: Role) => db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'ana', ${role})`);
+
+// Serves the web app to Ana, a member of the first space with these roles. The server of the other tests has no login.
+async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
+  await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
+  await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
+  for (const role of own) await giveAna(role);
+  const app = new Hono<WebEnv>();
+  app.use(async (c, next) => {
+    c.set("person", { login: "Ana", userId: "ana" });
+    await next();
+  });
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true }));
+  const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+  try {
+    await new Promise((resolve) => server.once("listening", resolve));
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
 // Opening every form at once is not possible: they close each other.
 async function openAll() {
   await page.locator("details").evaluateAll((all) => all.forEach((d) => { d.removeAttribute("name"); d.setAttribute("open", ""); }));
@@ -105,6 +136,34 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/?q=nothing");
     await page.setViewportSize({ width: 375, height: 740 });
     await expectAccessible("/");
+  });
+
+  it("has no axe violations on the members, and changes roles with the keyboard alone", async () => {
+    await expectAccessible("/members");
+    await page.getByText("Nobody signs in to this Rulark").waitFor();
+    for (const login of ["Ana", "Beto"]) await db.insert(users).values({ id: login, name: login, email: `${login}@example.com` });
+    await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
+    await db.execute(sql`insert into space_roles (space_id, user_id, role, given_by) values (1, 'Beto', 'administers', null), (1, 'Beto', 'writes', 'Ana')`);
+    await expectAccessible("/members");
+    await expectContrastInDark();
+    await tabTo(page.getByLabel("Change roles of Ana"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByRole("checkbox", { name: "Approves" }).first());
+    await page.keyboard.press("Space");
+    await expectNoViolations();
+    await tabTo(page.getByRole("button", { name: "Save roles of Ana" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("The roles of Ana are saved.");
+    await tabTo(page.getByLabel("Change roles of Beto"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByRole("group", { name: "Roles of Beto" }).getByRole("checkbox", { name: "Administers" }));
+    await page.keyboard.press("Space");
+    await tabTo(page.getByRole("button", { name: "Save roles of Beto" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("Beto is the only person with the Administers role.");
+    await expectNoViolations();
+    await page.setViewportSize({ width: 320, height: 740 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 
   it("has no axe violations on the Rule page in each state", async () => {
@@ -237,6 +296,76 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
+  it("lets a person in no space choose another GitHub account or sign out, with the keyboard", async () => {
+    // The server answers in GitHub's place: it signs in as this account, and its redirect to GitHub goes straight to the callback.
+    let account = { id: 1, login: "Beto" };
+    const askedToChoose: (string | null)[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      const { pathname } = new URL(new Request(input).url);
+      const email = `${account.login}@example.com`;
+      if (pathname === "/login/oauth/access_token") return Response.json({ access_token: "gho_test", token_type: "bearer" });
+      return Response.json(pathname === "/user" ? { ...account, name: account.login, email } : [{ email, primary: true, verified: true }]);
+    });
+    let app: ReturnType<typeof createApp>;
+    const server = serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: async (request) => {
+        const response = await app.fetch(request);
+        const to = response.headers.get("location");
+        if (!to?.startsWith("https://github.com/")) return response;
+        const github = new URL(to).searchParams;
+        askedToChoose.push(github.get("prompt"));
+        const headers = new Headers(response.headers);
+        headers.set("location", `/api/auth/callback/github?${new URLSearchParams({ code: "test", state: github.get("state")! })}`);
+        return new Response(null, { status: 303, headers });
+      },
+    });
+    try {
+      await new Promise((resolve) => server.once("listening", resolve));
+      const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const signIn = { baseUrl: origin, secret: "test-secret-not-for-production-0123456789abcdef", github: { clientId: "test", clientSecret: "test" }, allowedGithubIds: new Set(["1", "2"]) };
+      app = createApp({ db, log: failOnLog, signIn });
+      const signInAs = async (id: number, login: string) => {
+        account = { id, login };
+        await page.goto(`${origin}/sign-in`);
+        await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+      };
+      const noSpace = page.getByRole("heading", { name: "You are not in any space" });
+      const list = page.getByRole("searchbox", { name: "Find a Rule by id, text or Area" });
+      await signInAs(1, "Beto");
+      await noSpace.waitFor();
+      await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
+      await page.goto(origin);
+      await list.waitFor();
+
+      await signInAs(2, "Ana");
+      await noSpace.waitFor();
+      await page.getByText("You are signed in as Ana.").waitFor();
+      await expectNoViolations();
+      await expectContrastInDark();
+      await page.setViewportSize({ width: 320, height: 640 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+      account = { id: 1, login: "Beto" };
+      await tabTo(page.getByRole("button", { name: "Choose another GitHub account" }));
+      await page.keyboard.press("Enter");
+      await list.waitFor();
+      expect(askedToChoose.at(-1)).toBe("select_account");
+
+      await signInAs(2, "Ana");
+      await noSpace.waitFor();
+      await tabTo(page.getByRole("button", { name: "Sign out" }));
+      await page.keyboard.press("Enter");
+      await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
+      await page.goto(origin);
+      await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
+    } finally {
+      vi.unstubAllGlobals();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it("shows the whole outcome on a small viewport", async () => {
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples: ["Given X, when Y, then Z."] })).id);
@@ -290,6 +419,16 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("button", { name: `Archive: ${rule.id}` }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.getByRole("button", { name: `High priority: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} has High priority.`);
+    expect(await page.getByRole("button", { name: `High priority: ${id}` }).getAttribute("aria-pressed")).toBe("true");
+    await expectNoViolations();
   });
 
   it("connects a repository and disconnects it with the keyboard, and moves focus to each announced outcome", async () => {
@@ -414,6 +553,65 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome(`${id} is archived.`);
     await page.getByRole("link", { name: "Archive 1 selected Rule" }).waitFor();
     expect(await page.getByLabel(`Select ${other.id} to archive`).isChecked()).toBe(true);
+  });
+
+  it("unpicks what a person lost the role to archive, and says so (RULARK-062 v2)", async () => {
+    const mine = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." });
+    const theirs = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." });
+    await approvePending(db, theirs.id);
+    await asAna(["writes", "approves"], async (origin) => {
+      const bar = (count: string) => page.getByRole("link", { name: `Archive ${count}` });
+      const unpicked = (text: string) => page.locator("#index").getByText(`No longer selected, because you do not have the role to archive ${text}`).waitFor();
+      const pickBoth = async () => {
+        await page.goto(origin);
+        for (const { id } of [mine, theirs]) await page.getByLabel(`Select ${id} to archive`).check();
+        await bar("2 selected Rules").waitFor();
+      };
+      // On a narrow screen the open Rule hides the list, and going back shows the page as it was left.
+      await page.setViewportSize({ width: 320, height: 640 });
+      await pickBoth();
+      await db.execute(sql`delete from space_roles where role = 'approves'`);
+      await page.goto(`${origin}/rules/${mine.id}`);
+      await page.goBack();
+      await unpicked(`it: ${theirs.id}`);
+      await giveAna("approves");
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await pickBoth();
+
+      await db.execute(sql`delete from space_roles where role = 'approves'`);
+      await page.reload();
+      await unpicked(`it: ${theirs.id}`);
+      expect(await page.locator("#found").textContent()).toContain(theirs.id);
+      await bar("1 selected Rule").waitFor();
+      await expectNoViolations();
+      await expectContrastInDark();
+
+      await db.execute(sql`delete from space_roles`);
+      await page.getByRole("searchbox").fill("points");
+      await unpicked(`it: ${mine.id}`);
+      expect(await bar("").count()).toBe(0);
+      // It stays while the person keeps typing.
+      await page.getByRole("searchbox").fill("points expire");
+      await page.locator(".row", { hasText: "Points add up." }).waitFor({ state: "detached" });
+      await unpicked(`it: ${mine.id}`);
+      await expectAccessible("/products", origin);
+      await expectAccessible("/members", origin);
+      await page.getByText("Only a person with the Administers role changes roles.").waitFor();
+    });
+  });
+
+  it("still sends a picked Rule that someone approved meanwhile, so none is archived (RULARK-062 v2, RULARK-078 v1)", async () => {
+    const [mine, theirs] = [await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." }), await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." })];
+    await asAna(["writes"], async (origin) => {
+      await page.goto(origin);
+      for (const { id } of [mine, theirs]) await page.getByLabel(`Select ${id} to archive`).check();
+      await approvePending(db, theirs.id);
+      await page.reload();
+      await page.getByLabel(/^Why archive the/).fill("We gave up");
+      await page.getByRole("button", { name: "Archive selected" }).click();
+      await expectOutcome(theirs.id);
+      expect((await listRules(db, { product: "SHOP" })).map((r) => r.id).sort()).toEqual([mine.id, theirs.id]);
+    });
   });
 
   it("asks and approves without the browser script", async () => {

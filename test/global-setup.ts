@@ -1,15 +1,9 @@
-import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate } from "drizzle-orm/node-postgres/migrator";
-import pg from "pg";
+import { migrateDatabase } from "../scripts/migrate-database";
 import { databaseUrl } from "./env.node";
 
-// The Workers database is the Hyperdrive localConnectionString in wrangler.jsonc.
+// The Workers database is the Hyperdrive localConnectionString in wrangler.hosted.jsonc.
 const databases = [databaseUrl(), "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_workers"];
 
 export default async function setup() {
-  for (const connectionString of databases) {
-    const pool = new pg.Pool({ connectionString });
-    await migrate(drizzle(pool), { migrationsFolder: "drizzle" });
-    await pool.end();
-  }
+  for (const connectionString of databases) await migrateDatabase(connectionString);
 }

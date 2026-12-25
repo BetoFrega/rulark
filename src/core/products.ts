@@ -1,6 +1,6 @@
-import { and, asc, count, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, DrizzleQueryError, eq, inArray, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { formerPrefixes, productRepositories, products, rules } from "../db/schema";
+import { formerPrefixes, productRepositories, products, rules } from "../db/space-schema";
 import type { Tx } from "./rules";
 
 export interface Product {
@@ -39,7 +39,7 @@ export async function listProducts(q: Db | Tx): Promise<ProductWithRepository[]>
     .orderBy(asc(sql`lower(${products.name})`), asc(products.prefix));
 }
 
-export async function countRules(db: Db): Promise<Map<string, number>> {
+export async function countRules(db: Db | Tx): Promise<Map<string, number>> {
   const counted = await db.select({ prefix: products.prefix, rules: count() }).from(rules).innerJoin(products, eq(products.id, rules.productId)).groupBy(products.prefix);
   return new Map(counted.map((p) => [p.prefix, p.rules]));
 }
@@ -63,18 +63,18 @@ export async function findProduct(q: Db | Tx, prefix: string | undefined, { lock
   );
 }
 
-export async function registerProduct(db: Db, input: Product): Promise<Product> {
+export async function registerProduct(db: Db | Tx, input: Product): Promise<Product> {
   const product = { name: validName(input.name), prefix: validPrefix(input.prefix) };
   await db.transaction(async (tx) => {
     await lockProducts(tx);
     await refuseUsedPrefix(tx, product.prefix);
-    await tx.insert(products).values(product);
+    await savingPrefix(product.prefix, () => tx.insert(products).values(product));
   });
   return product;
 }
 
 // Fields left out keep their value. The prefix can change only before the first Rule, whose id starts with it.
-export async function changeProduct(db: Db, prefix: string | undefined, change: Partial<Product>): Promise<Product> {
+export async function changeProduct(db: Db | Tx, prefix: string | undefined, change: Partial<Product>): Promise<Product> {
   return db.transaction(async (tx) => {
     await lockProducts(tx);
     const product = await findProduct(tx, prefix, { lock: true });
@@ -89,13 +89,13 @@ export async function changeProduct(db: Db, prefix: string | undefined, change: 
       await tx.delete(formerPrefixes).where(eq(formerPrefixes.prefix, next.prefix));
       await tx.insert(formerPrefixes).values({ prefix: product.prefix, productId: product.id });
     }
-    await tx.update(products).set(next).where(eq(products.id, product.id));
+    await savingPrefix(next.prefix, () => tx.update(products).set(next).where(eq(products.id, product.id)));
     return next;
   });
 }
 
 // Replaces the repository the product had. Its evidence counts once its own workflow names the product too (acceptEvidence).
-export async function connectRepository(db: Db, prefix: string | undefined, { repository, by }: { repository: string; by: string }): Promise<ProductWithRepository> {
+export async function connectRepository(db: Db | Tx, prefix: string | undefined, { repository, by }: { repository: string; by: string }): Promise<ProductWithRepository> {
   return db.transaction(async (tx) => {
     await lockProducts(tx);
     const { id, ...product } = await findProduct(tx, prefix);
@@ -115,7 +115,7 @@ export async function connectRepository(db: Db, prefix: string | undefined, { re
 }
 
 // The stored evidence stays, and counts again once the same repository is connected and sends evidence.
-export async function disconnectRepository(db: Db, prefix: string | undefined): Promise<ProductWithRepository> {
+export async function disconnectRepository(db: Db | Tx, prefix: string | undefined): Promise<ProductWithRepository> {
   const { id, ...product } = await findProduct(db, prefix);
   await db.delete(productRepositories).where(eq(productRepositories.productId, id));
   return { ...product, repository: null };
@@ -123,7 +123,7 @@ export async function disconnectRepository(db: Db, prefix: string | undefined): 
 
 // The product, when the repository that speaks is the one connected to it; undefined otherwise. The first time, the name
 // decides and GitHub's id is stored; after that, only the id does.
-export async function acceptEvidence(db: Db, prefix: string, from: { githubId: number; name: string }): Promise<(Product & { id: number }) | undefined> {
+export async function acceptEvidence(db: Db | Tx, prefix: string, from: { githubId: number; name: string }): Promise<(Product & { id: number }) | undefined> {
   return db.transaction(async (tx) => {
     await lockProducts(tx);
     const connections = await tx
@@ -141,10 +141,11 @@ export async function acceptEvidence(db: Db, prefix: string, from: { githubId: n
   });
 }
 
-// Registering products, changing them and connecting their repositories run one at a time, so
-// the checks see each other.
+// In one space, registering products, changing them and connecting their repositories run one at a time, so the checks see each
+// other. Between spaces, the database keeps each prefix unique (savingPrefix).
 async function lockProducts(tx: Tx): Promise<void> {
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('products'))`);
+  // The first space keeps the key of the server from before spaces, so that no two versions running during a deploy have different ones.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(case current_schema() when 'space_1' then 'products' else 'products of ' || current_schema() end))`);
 }
 
 async function refuseUsedPrefix(tx: Tx, prefix: string, except = 0): Promise<void> {
@@ -154,6 +155,18 @@ async function refuseUsedPrefix(tx: Tx, prefix: string, except = 0): Promise<voi
     .from(products)
     .where(and(ne(products.id, except), or(eq(products.prefix, prefix), inArray(products.id, former))));
   if (holder) throw new InvalidProduct(`${holder.name} ${holder.prefix === prefix ? "has" : "once had"} the prefix ${prefix}. Choose another one.`, "prefix");
+}
+
+// The database refuses a prefix that a product of another space has or had. The message leaves that product out: the person may
+// not be in its space.
+async function savingPrefix(prefix: string, save: () => PromiseLike<unknown>): Promise<void> {
+  try {
+    await save();
+  } catch (error) {
+    const cause = error instanceof DrizzleQueryError ? (error.cause as { constraint?: string } | undefined) : undefined;
+    if (cause?.constraint === "space_prefixes_pkey") throw new InvalidProduct(`The prefix ${prefix} is taken. Choose another one.`, "prefix");
+    throw error;
+  }
 }
 
 function validName(value: string): string {

@@ -1,14 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
 import type { SignInConfig } from "../src/auth";
+import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
 import { clientConfig } from "#test-env";
 import { createRule, getRule } from "../src/core/rules";
-import { createDb, type Db } from "../src/db/client";
+import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
-import worker, { atRequestedUrl, type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
+import { reachOf } from "../src/core/spaces";
+import worker, { atRequestedUrl, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -21,9 +24,10 @@ const config: SignInConfig = {
   allowedGithubIds: new Set(),
 };
 
+const masterKey = "test-master-key-not-for-production";
 const githubActionsKeys = createLocalJWKSet({ keys: [] });
 
-let db: Db;
+let db: SpaceDb;
 let close: () => Promise<void>;
 // The GitHub account the stub signs in as.
 let githubLogin: string;
@@ -57,11 +61,16 @@ function stubGitHub(realFetch: typeof fetch): typeof fetch {
   };
 }
 
-// Each request goes to a new app instance (ADR 0002, portability fitness function).
-function hosted(request: Request): Promise<Response> {
+// Each request goes to a new app instance (ADR 0002, portability fitness function) with its own database connection, closed
+// as soon as there is a response, as in the Workers entry.
+async function hosted(request: Request): Promise<Response> {
   const signIn = movedTo ? atRequestedUrl(request, { ...config, baseUrl: movedTo }, origin) : config;
-  if (signIn instanceof Response) return Promise.resolve(signIn);
-  return Promise.resolve(createApp({ db, log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys }).fetch(request));
+  if (signIn instanceof Response) return signIn;
+  const own = new pg.Client(clientConfig());
+  await own.connect();
+  const response = await createApp({ db: createDb(own), log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false } }).fetch(request);
+  void own.end();
+  return response;
 }
 
 // A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
@@ -84,10 +93,10 @@ class Browser {
     return response;
   }
 
-  // Submits the first form on the page with this button, as a browser would; Sign out is on every page.
+  // Submits the first form on the page with this button, as a browser would. Sign out and the priority are on the page of every Rule.
   async submit(page: Response, button?: { name: string; value: string }): Promise<Response> {
     const html = await page.text();
-    const form = /<form (?:class="[^"]*" )?method="post" action="((?!\/sign-out)[^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
+    const form = /<form (?:class="[^"]*" )?method="post" action="((?!\/sign-out|[^"]+\/priority")[^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
     if (!form) throw new Error(`no form on the page: ${html}`);
     const fields = new URLSearchParams([...form[2]!.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1]!, unescapeHtml(m[2]!)]));
     if (button) fields.set(button.name, button.value);
@@ -121,7 +130,14 @@ async function signedIn(login: string, id = 1): Promise<Browser> {
   githubId = id;
   const browser = new Browser();
   await browser.submit(await browser.open("/sign-in"));
+  await joinFirstSpace();
   return browser;
+}
+
+// Puts everybody who signed in so far in the first space.
+async function joinFirstSpace(): Promise<void> {
+  await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users on conflict do nothing`);
+  await db.execute(sql`insert into space_roles (space_id, user_id, role) select 1, id, unnest(array['writes', 'approves', 'builds', 'administers']) from users on conflict do nothing`);
 }
 
 // An MCP client using the MCP SDK's OAuth flow; it keeps what the flow gives it in memory.
@@ -248,6 +264,7 @@ describe("sign-in on the Workers entry", () => {
     expect(new URL(browser.url).pathname).toBe("/sign-in");
 
     const consent = await browser.submit(signIn);
+    await joinFirstSpace();
     const consentPage = await consent.clone().text();
     expect(consentPage).toContain("<h1>Allow Test Agent to use Rulark?</h1>");
     expect(consentPage).toContain("An app that calls itself Test Agent asks to use Rulark as you, Beto.");
@@ -259,6 +276,11 @@ describe("sign-in on the Workers entry", () => {
     expect(await approved.text()).toContain(`${id} v1 is approved.`);
     expect(await tool(agent, "get_rule", { id })).toMatchObject({ approved: { number: 1, approvedBy: "Beto" } });
     expect(await tool(agent, "take_delta", { id, version: 1 })).toMatchObject({ takes: [{ takenBy: "Beto" }] });
+
+    // Text that a server which encrypts stored.
+    const stored = await reachOf(db, { login: "Beto", userId: null }, { masterKey, sealing: true }).own((space) => space.createRule({ product: "SHOP", area: "Rules", sentence: "Stored encrypted." }));
+    expect(await tool(agent, "get_rule", { id: stored.id })).toMatchObject({ pending: { sentence: "Stored encrypted." } });
+    expect(await (await browser.open(`/rules/${stored.id}`)).text()).toContain("Stored encrypted.");
   });
 
   it("sends the MCP client back with access_denied when the PO denies it", async () => {
@@ -426,6 +448,7 @@ describe("the former URL, after Rulark moved", () => {
       return allow(browser, await browser.submit(signIn), provider, transport);
     };
     const before = await connect();
+    await joinFirstSpace();
 
     movedTo = "https://new.test";
     const { id } = await tool(before, "create_rule", { product: "SHOP", area: "Rules", sentence: "Pending." });
@@ -470,6 +493,7 @@ describe("Workers entry configuration", () => {
     RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
     BETTER_AUTH_URL: "https://rulark.test/",
     BETTER_AUTH_SECRET: "test-secret",
+    RULARK_MASTER_KEY: "test-master-key-not-for-production",
     GITHUB_CLIENT_ID: "test-github-client-id",
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
     ALLOWED_GITHUB_IDS: " 1234, 5678 ,",
@@ -488,5 +512,9 @@ describe("Workers entry configuration", () => {
     expect(() => signInConfig({ ...env, BETTER_AUTH_SECRET: "", ALLOWED_GITHUB_IDS: " " })).toThrow(
       "Rulark's sign-in is not configured: BETTER_AUTH_SECRET, ALLOWED_GITHUB_IDS not set",
     );
+  });
+
+  it("takes a missing or short master key for none", () => {
+    for (const key of [undefined, "", "short"]) expect(encryptionConfig({ ...env, RULARK_MASTER_KEY: key })).toBeUndefined();
   });
 });

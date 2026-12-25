@@ -95,11 +95,38 @@ export const pageScript = `(() => {
     $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
   const keepPicks = () => {
-    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value }));
+    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen }));
     showCount();
   };
-  const restorePicks = ({ ids, text }) => {
+  const rolesNow = () => several().dataset.roles.split(" ");
+  // The roles the person had when these Rules were picked.
+  let rolesThen = rolesNow();
+  const sayUnpicked = (text) => {
+    const unpicked = $("[data-unpicked]", index);
+    unpicked.textContent = text;
+    unpicked.hidden = !text;
+  };
+  // Leaves out the Rules that the person can no longer archive because they lost a role, and names them. One that needs another
+  // role because it changed, as when someone approved it, is still sent, and Rulark refuses.
+  const withoutLost = (ids) => {
+    const now = rolesNow();
+    const lostRole = rolesThen.some((role) => !now.includes(role));
+    // On a narrow screen the open Rule hides the list, so the next page with the list says it.
+    if (lostRole && !index.offsetParent) return ids;
+    rolesThen = now;
+    // A refusal already named them.
+    if (!lostRole || $(".refused", several())) return ids;
+    const barred = several().dataset.barred.split(" ");
+    const lost = ids.filter((id) => barred.includes(id));
+    if (!lost.length) return ids;
+    sayUnpicked("No longer selected, because you do not have the role to archive " + (lost.length === 1 ? "it: " : "them: ") + lost.join(", "));
+    $("[data-unpicked]", index).scrollIntoView({ block: "nearest" });
+    $("#found").textContent = $("[data-unpicked]", index).textContent;
+    return ids.filter((id) => !lost.includes(id));
+  };
+  const restorePicks = ({ ids: before, text }) => {
     const form = several();
+    const ids = withoutLost(before);
     for (const box of all("[name=id]", index)) box.checked = ids.includes(box.value);
     const shown = all("[name=id]", index).map((box) => box.value);
     // A refusal already named the Rules that cannot be archived, and the person starts again without them.
@@ -118,7 +145,10 @@ export const pageScript = `(() => {
   const stored = keptPicks();
   // A Rule just archived with the form on its own page is no longer picked.
   if (stored && saved) stored.ids = stored.ids.filter((id) => sent !== "draft:/rules/" + id + "/archive:");
-  if (stored) restorePicks(stored);
+  if (stored) {
+    rolesThen = stored.roles ?? rolesThen;
+    restorePicks(stored);
+  }
   else showCount();
   index.addEventListener("input", (event) => {
     keepPicks();
@@ -127,8 +157,12 @@ export const pageScript = `(() => {
   });
   index.addEventListener("submit", () => store.set("sent", "picks"));
   index.addEventListener("click", (event) => { if (event.target.closest("[data-clear]")) store.remove("picks"); });
-  // Going back can show the page as it was left, with picks that changed since then.
-  addEventListener("pageshow", (event) => { if (event.persisted) restorePicks(keptPicks() ?? { ids: [], text: "" }); });
+  // Going back can show the page as it was left, with picks, or roles, that changed since then.
+  addEventListener("pageshow", (event) => {
+    const wentBack = event.persisted || performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+    if (wentBack && keptPicks()?.ids.length) location.replace(location.pathname + location.search);
+    else if (event.persisted) restorePicks({ ids: [], text: "" });
+  });
 
   const search = $(".find");
   const box = $("[name=q]", search);
@@ -159,7 +193,9 @@ export const pageScript = `(() => {
         // Without a list, as when the session ended, the page the server wants to show takes over.
         if (!found) return location.assign(url);
         const picked = { ids: picks(), text: $("textarea", several()).value };
+        const said = $("[data-unpicked]", index).textContent;
         index.replaceChildren(...found.childNodes);
+        sayUnpicked(said);
         restorePicks(picked);
         // The list came from a Rule's page; Cancel stays on the page the person is on.
         $("[data-clear]", index).href = location.pathname + url.search;
@@ -172,7 +208,8 @@ export const pageScript = `(() => {
         for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
         history.replaceState(null, "", url);
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
-        $("#found").textContent = rules === 1 ? "1 Rule found" : rules + " Rules found";
+        const unpicked = $("[data-unpicked]", index).textContent;
+        $("#found").textContent = (rules === 1 ? "1 Rule found" : rules + " Rules found") + (unpicked && ". " + unpicked);
       } catch (error) {
         if (error.name !== "AbortError") search.requestSubmit();
       }

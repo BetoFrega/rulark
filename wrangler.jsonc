@@ -1,8 +1,8 @@
 {
-  // The Workers entry, which serves Rulark's own Rulark (ADR 0003). Its sign-in
-  // variables and secrets are listed in the README, "Sign-in on the Workers entry".
+  // Rulark Cloud, which `npm run deploy` publishes (ADR 0003, ADR 0008). The settings that every hosted Rulark needs
+  // have to match wrangler.hosted.jsonc, which the tests run with; scripts/check-bundles.ts compares them.
   "name": "rulark",
-  "main": "src/entry/worker.ts",
+  "main": "src/cloud/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   // Workers Logs keeps the JSON lines Rulark writes (OBSERVABILITY.md).
@@ -23,8 +23,7 @@
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "eeb81ff08b784b65b07f1b73d44e462a",
-      "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_workers"
+      "id": "eeb81ff08b784b65b07f1b73d44e462a"
     }
   ]
 }

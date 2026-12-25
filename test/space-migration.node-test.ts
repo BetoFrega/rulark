@@ -1,0 +1,129 @@
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import pg from "pg";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
+import { migrateDatabase } from "../scripts/migrate-database";
+import { listUntakenDeltas, recordPullRequest, takeDelta } from "../src/core/deltas";
+import { acceptEvidence, changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
+import { askQuestion, changeRule, createRule, listRuleRecords, moveRule, withdrawPending } from "../src/core/rules";
+import { reachOf } from "../src/core/spaces";
+import { saveStatusReport } from "../src/core/status-report";
+import { users } from "../src/db/schema";
+import { databaseUrl } from "#test-env";
+import { send, shop } from "./ci";
+import { approvePending, inReadableSpace, spaceDb } from "./db";
+
+// Moving the existing products to the first space, on a database of its own. Node only: the scripts read files.
+const url = databaseUrl().replace(/\/[^/]+$/, "/rulark_test_migration");
+const folder = mkdtempSync(join(tmpdir(), "rulark-migrations-"));
+
+async function admin(statement: string) {
+  const client = new pg.Client({ connectionString: databaseUrl() });
+  await client.connect();
+  await client.query(statement);
+  await client.end();
+}
+
+// The shared migrations up to the last one before spaces.
+beforeAll(() => {
+  cpSync("drizzle", folder, { recursive: true });
+  const path = join(folder, "meta/_journal.json");
+  const journal = JSON.parse(readFileSync(path, "utf8")) as { entries: { tag: string }[] };
+  const at = journal.entries.findIndex((e) => e.tag === "0011_spaces");
+  writeFileSync(path, JSON.stringify({ ...journal, entries: journal.entries.slice(0, at) }));
+});
+afterAll(async () => {
+  rmSync(folder, { recursive: true });
+  await admin("drop database if exists rulark_test_migration with (force)");
+});
+
+describe("moving the products to the first space", () => {
+  let client: pg.Client;
+  // Before the migration, the tables are in public.
+  let db: SpaceDb;
+  let before: Awaited<ReturnType<typeof kept>>;
+  const merged = { number: 1, mergedAt: "2026-12-20T10:00:00Z", description: "Implements SHOP-001 v1" };
+  const beto = { login: "Beto", userId: "beto" };
+
+  beforeEach(async () => {
+    await admin("drop database if exists rulark_test_migration with (force)");
+    await admin("create database rulark_test_migration");
+    client = new pg.Client({ connectionString: url });
+    await client.connect();
+    db = spaceDb(client);
+    await migrate(db, { migrationsFolder: folder });
+    // The core writes and reads this column, which a later migration of each space adds.
+    await client.query("alter table rules add column priority text not null default 'normal'");
+
+    await db.insert(users).values({ id: "beto", name: "Beto", email: "beto@example.com" });
+    await registerProduct(db, { name: "Mail", prefix: "POST" });
+    await changeProduct(db, "POST", { prefix: "MAIL" });
+    await registerProduct(db, { name: "Bookshop", prefix: "SHOP" });
+    await connectRepository(db, "SHOP", { repository: shop.name, by: "Beto" });
+    const rule = (sentence: string) => createRule(db, { product: "SHOP", area: "Checkout", sentence, examples: ["Given \"ação\", when\nit moves, then it stays."] });
+    const { id } = await rule("Approved, then changed.");
+    await approvePending(db, id);
+    await takeDelta(db, id, { version: 1, by: "Beto" });
+    await recordPullRequest(db, id, { version: 1, pullRequest: "https://github.com/acme/shop/pull/1" });
+    await changeRule(db, id, { sentence: "Changed.", changeReason: "Why" });
+    await askQuestion(db, id, { version: 2, by: "Beto", reason: "Is it?" });
+    await withdrawPending(db, id, { by: "Beto", reason: "No." });
+    await moveRule(db, (await rule("Set aside.")).id, "put_in_icebox", { by: "Beto", reason: "Later." });
+    const from = { githubId: Number(shop.id), name: shop.name };
+    const product = (await acceptEvidence(db, "SHOP", from))!;
+    await saveStatusReport(db, { product, repositoryId: from.githubId, repository: from.name, runId: 1 }, { pullRequests: [merged], deployment: null });
+    before = await kept(db);
+    await client.query("alter table rules drop column priority");
+  });
+  afterEach(() => client.end());
+
+  const kept = async (q: SpaceDb) => ({ rules: await listRuleRecords(q), products: await listProducts(q), deltas: await listUntakenDeltas(q, "SHOP") });
+  const inFirstSpace = () => inReadableSpace(db, 1, kept);
+
+  it("keeps every product, Rule, version, question, move, take and mark, for the people who could sign in", async () => {
+    expect(before.rules.map((r) => r.rule.marks.merged !== null)).toContain(true);
+    await migrateDatabase(url);
+    const { rows } = await client.query<{ name: string }>("select relname as name from pg_class where relnamespace = 'space_1'::regnamespace and relkind = 'r'");
+    for (const { name } of rows) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });
+    expect(await inFirstSpace()).toEqual(before);
+    expect(await send(db, { pullRequests: [merged], deployment: { id: 1, pullRequests: [1] } }, { runId: 2 })).toEqual([]);
+    expect((await inFirstSpace()).rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks.deployed).not.toBeNull();
+    // Every member could do everything, and nobody gave them these roles.
+    const { members } = await reachOf(db, beto).members.list();
+    expect(members.map((m) => [m.login, m.roles.map((r) => r.role).sort(), m.roles.some((r) => r.givenBy !== null)])).toEqual([["Beto", ["administers", "approves", "builds", "writes"], false]]);
+    // A former prefix stays reserved.
+    await expect(reachOf(db, beto).own((space) => space.registerProduct({ name: "Other", prefix: "POST" }))).rejects.toThrow("Mail once had the prefix POST.");
+  });
+
+  it("lets the maintainer add a person as the README says, with who gave the roles", async () => {
+    await migrateDatabase(url);
+    await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com", githubLogin: "ana" });
+    const [, command] = /```sql\n(WITH person[^]*?)```/.exec(readFileSync("README.md", "utf8"))!;
+    await client.query(command!.replace("<login>", "ana").replace("<your login>", "Beto"));
+    const { members } = await reachOf(db, beto).members.list();
+    expect(members.map((m) => [m.login, m.roles.map((r) => r.givenBy)])).toEqual([["ana", Array(4).fill("Beto")], ["Beto", Array(4).fill(null)]]);
+  });
+
+  it("migrates every space on each deploy, and none when one of them fails", async () => {
+    await migrateDatabase(url);
+    await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
+    await client.query("select rulark_create_space('Globex', 'ana')");
+    const next = join(folder, "space");
+    const journal = JSON.parse(readFileSync(join(next, "meta/_journal.json"), "utf8")) as { entries: { when: number }[] };
+    const idx = journal.entries.length;
+    writeFileSync(join(next, "next.sql"), 'CREATE TABLE "added" ("rule" integer REFERENCES "public"."rules"("id"));');
+    writeFileSync(join(next, "meta/_journal.json"), JSON.stringify({ ...journal, entries: [...journal.entries, { idx, version: "7", when: journal.entries.at(-1)!.when + 1, tag: "next", breakpoints: true }] }));
+    const added = async () => (await client.query("select c.relnamespace::regnamespace::text as space, relrowsecurity as closed from pg_class c where relname = 'added' and relkind = 'r' order by 1")).rows;
+
+    await client.query("create view space_2.added as select 1");
+    await expect(migrateDatabase(url, next)).rejects.toMatchObject({ cause: { message: expect.stringContaining(`Migration ${idx} of space 2 failed`) } });
+    expect(await added()).toEqual([]);
+
+    await client.query("drop view space_2.added");
+    await migrateDatabase(url, next);
+    expect(await added()).toEqual([{ space: "space_1", closed: true }, { space: "space_2", closed: true }]);
+  });
+});

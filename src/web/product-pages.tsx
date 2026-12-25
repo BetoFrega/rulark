@@ -21,7 +21,8 @@ export interface RefusedRepository {
 
 type ProductRow = ProductWithRepository & { rules: number };
 
-export function ProductsPage({ products, saved, refused, refusedRepository }: { products: ProductRow[]; saved?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository }) {
+// administers: whether the person can change the products.
+export function ProductsPage({ products, administers, saved, refused, refusedRepository }: { products: ProductRow[]; administers: boolean; saved?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository }) {
   return (
     <SinglePage title="Products">
       {saved && (
@@ -31,7 +32,7 @@ export function ProductsPage({ products, saved, refused, refusedRepository }: { 
         </div>
       )}
       {products.length === 0 ? (
-        <p>No product yet. Register one, and your agent can write its Rules.</p>
+        <p>No product yet. {administers ? "Register one, and your agent can write its Rules." : "Someone with the Administers role registers the first one."}</p>
       ) : (
         <ul class="products">
           {products.map((product) => (
@@ -49,21 +50,29 @@ export function ProductsPage({ products, saved, refused, refusedRepository }: { 
                   "No repository, so its Rules show no marks"
                 )}
               </p>
-              <details open={refused?.product === product.prefix}>
-                <summary class="button small" aria-label={`Change ${productLabel(product, products)}`}>
-                  Change
-                </summary>
-                <ProductForm action={`/products/${product.prefix}`} id={product.prefix} values={product} about={productLabel(product, products)} fixedPrefix={product.rules > 0} refused={refused?.product === product.prefix ? refused : undefined} send="Save" />
-              </details>
-              <RepositoryForms product={product} label={productLabel(product, products)} refused={refusedRepository?.product === product.prefix ? refusedRepository : undefined} />
+              {administers && (
+                <>
+                  <details open={refused?.product === product.prefix}>
+                    <summary class="button small" aria-label={`Change ${productLabel(product, products)}`}>
+                      Change
+                    </summary>
+                    <ProductForm action={`/products/${product.prefix}`} id={product.prefix} values={product} about={productLabel(product, products)} fixedPrefix={product.rules > 0} refused={refused?.product === product.prefix ? refused : undefined} send="Save" />
+                  </details>
+                  <RepositoryForms product={product} label={productLabel(product, products)} refused={refusedRepository?.product === product.prefix ? refusedRepository : undefined} />
+                </>
+              )}
             </li>
           ))}
         </ul>
       )}
-      <section class="register" aria-labelledby="register">
-        <h2 id="register">Register a product</h2>
-        <ProductForm action="/products" id="new" refused={refused?.product === undefined ? refused : undefined} send="Register" />
-      </section>
+      {administers ? (
+        <section class="register" aria-labelledby="register">
+          <h2 id="register">Register a product</h2>
+          <ProductForm action="/products" id="new" refused={refused?.product === undefined ? refused : undefined} send="Register" />
+        </section>
+      ) : (
+        <p class="soft">Only a person with the Administers role changes the products.</p>
+      )}
       <p>
         <a href="/">All Rules</a>
       </p>
