@@ -17,7 +17,7 @@ Facts considered:
 1. Code that only Rulark Cloud runs is in `src/cloud`, in this public repository and under the same license.
 2. Rulark Cloud has its own Worker entry, `src/cloud/worker.ts`, and its own Wrangler configuration, `wrangler.cloud.jsonc`. The entry wraps the hosted one and adds its pieces when it is built. `wrangler.jsonc` is the configuration of a hosted Rulark, without the maintainer's values.
 3. Dependencies point one way: `src/cloud` imports from the rest of `src`, never the opposite. Where the core needs something that differs by instance, such as the limit of a space, the entry passes it in. That extension point is added with the first code that needs it.
-4. `npm run build:worker`, which CI runs, builds both Workers and fails when the hosted one contains a file of `src/cloud`, or when a runtime setting of `wrangler.jsonc` differs in `wrangler.cloud.jsonc`. The Node image leaves `src/cloud` out.
+4. `npm run build:worker`, which CI runs, builds both Workers and fails when the hosted one contains a file of `src/cloud`, or when `wrangler.cloud.jsonc` differs in a runtime setting or lacks a variable of `wrangler.jsonc`. ESLint refuses an import of `src/cloud` from the rest of `src`, which covers the Node entries, and the Node image leaves the folder out.
 
 ## Alternatives considered
 

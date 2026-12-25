@@ -7,7 +7,7 @@ Rulark runs in two places, both for one maintainer, with no alerts, dashboards o
 - Locally, as a Node process with PostgreSQL (slice 1).
 - As Rulark's own Rulark on Cloudflare Workers, with PostgreSQL on Neon through Hyperdrive and sign-in on every route ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)).
 
-This baseline covers what the maintainer needs to diagnose a failure in either. Revisit it when the Cloud for other teams exists.
+This baseline covers what the maintainer needs to diagnose a failure in either. Revisit it when other teams use Rulark Cloud.
 
 In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database access and migrations.
 
@@ -18,7 +18,7 @@ In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database acce
 
 ## 3. Signals and correlation
 
-- Logs only, as one JSON object per line on stderr. Metrics and traces wait for the Cloud.
+- Logs only, as one JSON object per line on stderr. Metrics and traces wait until other teams use Rulark Cloud.
 - On Workers, Workers Logs keeps these lines (`observability` in the Wrangler configuration), attached to the invocation that wrote them. Each invocation log also records the request's method, path and response status, so the invocation is what ties a fault to its route.
 - Each log has a constant `event` name (for example `mcp.tool_failed`) and puts variable data in fields: `ruleId`, `tool`, `error` (message and stack).
 - An unexpected fault is logged once, at the boundary that turns it into a response (the MCP handler or the web route), not where it is thrown.
