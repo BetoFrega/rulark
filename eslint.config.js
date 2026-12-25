@@ -1,8 +1,9 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
-// src/cloud imports its own files with "./", so this allows them. scripts/check-bundles.ts also catches a dynamic import().
+// src/cloud imports its own files with "./", so these allow them.
 const notCloud = { group: ["**/cloud/**"], message: "Only Rulark Cloud runs src/cloud: a hosted Rulark is built without it (ADR 0008)." };
+const notCloudDynamic = { selector: "ImportExpression[source.value=/(^|\\u002F)cloud\\u002F/]", message: notCloud.message };
 
 const nodeOnly = {
   paths: [
@@ -32,6 +33,10 @@ export default tseslint.config(
         { object: "process", property: "env", message: "Pass configuration in from an entry file (ADR 0002)." },
       ],
     },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", notCloudDynamic] },
   },
   {
     files: ["src/entry/node*.ts"],

@@ -32,7 +32,7 @@ One Rulark holds the Rules of several products. Register each one at `/products`
 
 Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). There, every page and the MCP endpoint need a GitHub account on an allowlist; the Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
 
-To run your own on your Cloudflare account, fill in `vars` and the Hyperdrive id in `wrangler.jsonc`, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
+To run your own on your Cloudflare account, first set `name` in `wrangler.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
 
 The Worker reads its sign-in settings from its environment ([src/entry/worker.ts](src/entry/worker.ts)):
 
@@ -57,7 +57,7 @@ INSERT INTO space_roles (space_id, user_id, role, given_by)
 
 It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no account has this login, or that the person already has every role.
 
-Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
+Set a secret with `npx wrangler secret put <name>` (for Rulark Cloud, add `--config wrangler.cloud.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
 
 ### The master key
 

@@ -10,14 +10,14 @@ Facts considered:
 - `src/entry/worker.ts` composes the application for Workers and passes its configuration into `createApp`, so another entry can compose it with more pieces.
 - One Wrangler configuration served both kinds of instance and held the domain, account and database of Rulark Cloud.
 - In a trial, moving the home page to `src/cloud` needed no change in the core.
-- ESLint's `no-restricted-imports` does not see a dynamic `import()`. The list of files that the bundler writes with `--metafile` has static and dynamic imports.
+- The list of files that the bundler writes with `--metafile` has static and dynamic imports.
 
 ## Decision
 
 1. Code that only Rulark Cloud runs is in `src/cloud`, in this public repository and under the same license.
 2. Rulark Cloud has its own Worker entry, `src/cloud/worker.ts`, and its own Wrangler configuration, `wrangler.cloud.jsonc`. The entry wraps the hosted one and adds its pieces when it is built. `wrangler.jsonc` is the configuration of a hosted Rulark, without the maintainer's values.
 3. Dependencies point one way: `src/cloud` imports from the rest of `src`, never the opposite. Where the core needs something that differs by instance, such as the limit of a space, the entry passes it in. That extension point is added with the first code that needs it.
-4. `npm run build:worker`, which CI runs, builds both Workers and fails when the hosted one contains a file of `src/cloud`, or when `wrangler.cloud.jsonc` differs in a runtime setting or lacks a variable of `wrangler.jsonc`. ESLint refuses an import of `src/cloud` from the rest of `src`, which covers the Node entries, and the Node image leaves the folder out.
+4. `npm run build:worker`, which CI runs, builds both Workers and fails when the hosted one contains a file of `src/cloud`, or when `wrangler.cloud.jsonc` lacks a variable of `wrangler.jsonc` or differs from it in one of these: compatibility date and flags, observability, the names and limits of the rate limits, and the Hyperdrive bindings. ESLint refuses an import of `src/cloud` from the rest of `src`, which covers the Node entries, and the Node image leaves the folder out.
 
 ## Alternatives considered
 
@@ -28,7 +28,8 @@ Facts considered:
 ## Consequences
 
 - `npm run deploy` publishes Rulark Cloud, because Workers Builds runs that command. A user publishes with `npm run deploy:hosted`.
-- The tests run with `wrangler.jsonc`. The comparison in decision 4 keeps the runtime settings of Rulark Cloud equal to the tested ones.
+- The tests run with `wrangler.jsonc`. The comparison in decision 4 keeps the settings it names equal in Rulark Cloud. A new kind of runtime setting has to be added to it.
+- The two configurations name different Workers, so publishing a hosted Rulark from the maintainer's account does not replace Rulark Cloud.
 - The code of Rulark Cloud is public: a user can read it and, under the AGPL, run it.
 - An integration that a user may want, such as an issue tracker, is not Cloud code. It can be composed by an entry in the same way, outside `src/cloud`.
 
