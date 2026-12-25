@@ -13,7 +13,7 @@ import { MessagePage } from "./layout";
 import { MembersPage, type RefusedRoles } from "./member-page";
 import { NoSpacePage } from "./sign-in-pages";
 import { ProductsPage, type RefusedProduct, type RefusedRepository } from "./product-pages";
-import { type Filter, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
+import { type Filter, filterInQuery, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 
 // The Node entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
@@ -91,13 +91,13 @@ export function createWebApp({ reachOf, log, canSignOut }: { reachOf: (person: P
     }
   }
 
-  web.get("/", async (c) => c.html(await showRules(c, readFilter(c.req.query()))));
+  web.get("/", async (c) => c.html(await showRules(c, filterInQuery(new URL(c.req.url).searchParams))));
 
   web.get("/rules/:id", async (c) => {
     const id = c.req.param("id");
     const { result, about, archived } = c.req.query();
-    if (archived) return c.html(await showRules(c, readFilter(c.req.query()), { id, notice: { archived: archived.split(",") } }));
-    return c.html(await showRules(c, readFilter(c.req.query()), { id, notice: isActionResult(result) ? { result, about: about ?? normalizeRuleId(id) } : undefined }));
+    if (archived) return c.html(await showRules(c, filterInQuery(new URL(c.req.url).searchParams), { id, notice: { archived: archived.split(",") } }));
+    return c.html(await showRules(c, filterInQuery(new URL(c.req.url).searchParams), { id, notice: isActionResult(result) ? { result, about: about ?? normalizeRuleId(id) } : undefined }));
   });
 
   web.post("/rules/:id/approve", async (c) => {

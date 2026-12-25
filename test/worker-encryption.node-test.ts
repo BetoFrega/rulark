@@ -99,6 +99,15 @@ describe("the text from before encryption", () => {
     expect(logged()).toEqual([1, 1].map((rules) => expect.objectContaining({ event: "texts.encrypted", rules })));
   });
 
+  it("stays as it is after a request that the rate limit refuses, and is encrypted after the next one (RULARK-073 v1)", async () => {
+    await write("Readable.");
+    vi.spyOn(env.RATE_LIMIT_OPEN_ROUTES, "limit").mockResolvedValueOnce({ success: false });
+    expect((await request("/api/auth/oauth2/register", { method: "POST" })).status).toBe(429);
+    expect(await readable()).toBe(1);
+    await request("/sign-in");
+    expect(await readable()).toBe(0);
+  });
+
   it("is encrypted a minute after the database could not be reached (RULARK-073 v1)", async () => {
     await write("Readable.");
     const connect = pg.Client.prototype.connect as () => Promise<pg.Client>;

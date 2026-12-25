@@ -70,6 +70,11 @@ export function filterFields({ text, openQuestions: onlyOpen, product }: Filter)
   return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(product && { product }) };
 }
 
+// The filter in the query of a link. A repeated field counts once, by its first value.
+export function filterInQuery(params: URLSearchParams): Filter {
+  return readFilter(Object.fromEntries([...params].reverse()));
+}
+
 export function readFilter(fields: Record<string, unknown>): Filter {
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   return { text: text(fields.q), openQuestions: fields.questions === "open", product: text(fields.product).toUpperCase() };
