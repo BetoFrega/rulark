@@ -32,7 +32,7 @@ One Rulark holds the Rules of several products. Register each one at `/products`
 
 Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). There, every page and the MCP endpoint need a GitHub account on an allowlist, and `/` asks a person without a session to sign in. The Node entries above have no login. Only Rulark Cloud shows that person a home page instead ([src/cloud/home-page.tsx](src/cloud/home-page.tsx), [terms](CONTEXT.md)). People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
 
-To run your own on your Cloudflare account, first set `name` in `wrangler.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
+To run your own on your Cloudflare account, first set `name` in `wrangler.hosted.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
 
 The Worker reads its sign-in settings from its environment ([src/entry/worker.ts](src/entry/worker.ts)):
 
@@ -57,13 +57,13 @@ INSERT INTO space_roles (space_id, user_id, role, given_by)
 
 It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no account has this login, or that the person already has every role.
 
-Set a secret with `npx wrangler secret put <name>` (for Rulark Cloud, add `--config wrangler.cloud.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
+Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
 
 ### The master key
 
 The master key encrypts the text of each space in the database ([ADR 0006](docs/adr/0006-encrypted-text-per-space.md)). This version opens encrypted text and still stores it readable, so that the version before it can run until it is replaced. A space gets its key the first time someone opens it with the master key set, and from then on opens only with that master key. Until then Rulark works without one; the log `encryption.no_master_key` says that it is missing or shorter than 32 characters. Check that the secret is the copy you kept, because no log can tell. Once text is encrypted, whoever loses the master key loses every sentence, example, reason, question and answer.
 
-- **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY`.
+- **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY` (with `--config wrangler.hosted.jsonc` for your own Rulark).
 - **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
 - **If the first key was the wrong one, or you want another one,** and no text is encrypted yet, nothing is lost: set the right one and, some minutes later, when no Worker still has the wrong one, run `UPDATE spaces SET text_key = NULL`. Never run it once text is encrypted, because it loses that text.
 
@@ -109,7 +109,7 @@ A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, 
 
 ### Deploying Rulark Cloud
 
-Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev, and at its former URL, https://rulark.frega.workers.dev (`FORMER_URL` above). Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then publishes the Worker of [src/cloud](src/cloud) with `wrangler.cloud.jsonc`. Code that only Rulark Cloud runs is in that folder, and `npm run build:worker` fails when the Worker of a hosted Rulark contains any of it ([ADR 0008](docs/adr/0008-cloud-code-in-its-own-folder.md)). A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.cloud.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
+Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev, and at its former URL, https://rulark.frega.workers.dev (`FORMER_URL` above). Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then publishes the Worker of [src/cloud](src/cloud) with `wrangler.jsonc`. Workers Builds then runs its own deploy command, `npx wrangler deploy`, which publishes the same Worker again. Code that only Rulark Cloud runs is in that folder, and `npm run build:worker` fails when the Worker of a hosted Rulark contains any of it ([ADR 0008](docs/adr/0008-cloud-code-in-its-own-folder.md)). A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
 
 ## Claude Code plugin
 
@@ -129,7 +129,7 @@ Cloud sessions get the plugin through the claude.ai account it was added to ([Cu
 npm run check   # lint, typecheck, tests on Node and inside the Workers runtime, both Workers builds
 ```
 
-The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.jsonc`).
+The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.hosted.jsonc`).
 
 Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-4/issues](.scratch/slice-4/issues).
 

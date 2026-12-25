@@ -15,8 +15,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "deploy": "npm run db:migrate && wrangler deploy --config wrangler.cloud.jsonc",
-    "deploy:hosted": "npm run db:migrate && wrangler deploy --config wrangler.jsonc",
+    "deploy": "npm run db:migrate && wrangler deploy",
+    "deploy:hosted": "npm run db:migrate && wrangler deploy --config wrangler.hosted.jsonc",
     "build:worker": "tsx scripts/check-bundles.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run build:worker"
   },
