@@ -1,7 +1,8 @@
 {
-  // The Workers entry, which serves Rulark's own Rulark (ADR 0003). Its sign-in
-  // variables and secrets are listed in the README, "Sign-in on the Workers entry".
-  "name": "rulark",
+  // A hosted Rulark, on your own Cloudflare account. Fill in "vars" and the Hyperdrive id; the README, "Sign-in on the
+  // Workers entry", lists them and the secrets. Rulark Cloud has its own configuration, wrangler.cloud.jsonc (ADR 0008).
+  // Publishing replaces a Worker that already has this name in your account, so choose one that is not in use.
+  "name": "rulark-hosted",
   "main": "src/entry/worker.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
@@ -10,20 +11,17 @@
   // 30 requests a minute per IP (per /64 for IPv6) and Cloudflare location on the routes anyone can call (src/app.ts). The
   // namespace_id is any integer unique to the account.
   "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
-  // Without workers_dev, Wrangler turns the former URL off because routes is set.
-  "routes": [{ "pattern": "rulark.frega.dev", "custom_domain": true }],
-  "workers_dev": true,
-  // Sign-in settings that are not secrets (README, "Sign-in on the Workers entry"). 637874 is BetoFrega's GitHub account.
+  // Sign-in settings that are not secrets. The Worker answers every request with an error until they are filled in.
   "vars": {
-    "BETTER_AUTH_URL": "https://rulark.frega.dev",
-    "FORMER_URL": "https://rulark.frega.workers.dev",
-    "GITHUB_CLIENT_ID": "Ov23limZNsULOBRuHqd5",
-    "ALLOWED_GITHUB_IDS": "637874"
+    "BETTER_AUTH_URL": "",
+    "GITHUB_CLIENT_ID": "",
+    "ALLOWED_GITHUB_IDS": ""
   },
   "hyperdrive": [
     {
       "binding": "HYPERDRIVE",
-      "id": "eeb81ff08b784b65b07f1b73d44e462a",
+      "id": "<id of your Hyperdrive configuration>",
+      // The database of the tests that run inside the Workers runtime.
       "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_workers"
     }
   ]

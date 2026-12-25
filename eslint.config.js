@@ -1,6 +1,10 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 
+// src/cloud imports its own files with "./", so these allow them.
+const notCloud = { group: ["**/cloud/**"], message: "Only Rulark Cloud runs src/cloud: a hosted Rulark is built without it (ADR 0008)." };
+const notCloudDynamic = { selector: "ImportExpression[source.value=/(^|\\u002F)cloud\\u002F/]", message: notCloud.message };
+
 const nodeOnly = {
   paths: [
     ...["fs", "net", "tls", "http", "https", "child_process", "path", "os", "buffer", "crypto", "@hono/node-server"].map((name) => ({
@@ -10,6 +14,7 @@ const nodeOnly = {
   ],
   patterns: [
     { group: ["node:*", "fs/*"], message: "Node-only module: keep src portable to Workers (ADR 0002). Use it only in src/entry/node*.ts." },
+    notCloud,
   ],
 };
 
@@ -28,6 +33,14 @@ export default tseslint.config(
         { object: "process", property: "env", message: "Pass configuration in from an entry file (ADR 0002)." },
       ],
     },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    rules: { "no-restricted-syntax": ["error", notCloudDynamic] },
+  },
+  {
+    files: ["src/entry/node*.ts"],
+    rules: { "no-restricted-imports": ["error", { patterns: [notCloud] }] },
   },
   {
     // Module fitness function (ADR 0002): the domain core knows nothing about its adapters.
