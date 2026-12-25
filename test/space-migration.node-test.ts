@@ -108,13 +108,13 @@ describe("moving the products to the first space", () => {
     await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
     await client.query("select rulark_create_space('Globex', 'ana')");
     const next = join(folder, "space");
-    writeFileSync(join(next, "0001_next.sql"), 'CREATE TABLE "added" ("rule" integer REFERENCES "public"."rules"("id"));');
+    writeFileSync(join(next, "0002_next.sql"), 'CREATE TABLE "added" ("rule" integer REFERENCES "public"."rules"("id"));');
     const journal = JSON.parse(readFileSync(join(next, "meta/_journal.json"), "utf8")) as { entries: { when: number }[] };
-    writeFileSync(join(next, "meta/_journal.json"), JSON.stringify({ ...journal, entries: [...journal.entries, { idx: 1, version: "7", when: journal.entries[0]!.when + 1, tag: "0001_next", breakpoints: true }] }));
+    writeFileSync(join(next, "meta/_journal.json"), JSON.stringify({ ...journal, entries: [...journal.entries, { idx: 2, version: "7", when: journal.entries.at(-1)!.when + 1, tag: "0002_next", breakpoints: true }] }));
     const added = async () => (await client.query("select c.relnamespace::regnamespace::text as space, relrowsecurity as closed from pg_class c where relname = 'added' and relkind = 'r' order by 1")).rows;
 
     await client.query("create view space_2.added as select 1");
-    await expect(migrateDatabase(url, next)).rejects.toMatchObject({ cause: { message: expect.stringContaining("Migration 1 of space 2 failed") } });
+    await expect(migrateDatabase(url, next)).rejects.toMatchObject({ cause: { message: expect.stringContaining("Migration 2 of space 2 failed") } });
     expect(await added()).toEqual([]);
 
     await client.query("drop view space_2.added");

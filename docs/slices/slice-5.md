@@ -21,8 +21,10 @@ The Rules are the contract; read them in Rulark. This table says which ticket bu
 | [09](../../.scratch/slice-5/issues/09-quota-warning.md): The operator hears before the database quota ends | None: it protects the operation, not a behavior of the product |
 | [10](../../.scratch/slice-5/issues/10-open-sign-up.md): Anyone with a GitHub account can use Rulark | [003](https://rulark.frega.workers.dev/rules/RULARK-003) |
 | [11](../../.scratch/slice-5/issues/11-encrypt-text.md): Reading the database does not show the text of a space | [073](https://rulark.frega.workers.dev/rules/RULARK-073) |
+| [12](../../.scratch/slice-5/issues/12-remove-first-encryption.md): Settled versions are unchangeable again, and the code that encrypted the existing text is gone | None |
+| [13](../../.scratch/slice-5/issues/13-replace-master-key.md): The operator replaces the master key without closing a space | None |
 
-01 comes first, then 02 and 11. 03 starts after both, and 06 and 07 after 03. 04 starts after 02, and 05 after 04. 08 needs 03 and 04. 09 can start at any time. 10 is last. 01 and 11 need only slice 4; the examples of 02, 03 and 05 about connected repositories need [slice 6](slice-6.md).
+01 comes first, then 02 and 11. 03 starts after both, and 06 and 07 after 03. 04 starts after 02, and 05 after 04. 08 needs 03 and 04. 09 can start at any time. 10 is last. 12 starts when 11 has encrypted the text in production, and 13 after 11. 01 and 11 need only slice 4; the examples of 02, 03 and 05 about connected repositories need [slice 6](slice-6.md).
 
 ## Out of this slice
 Billing and paid plans; groups inside a space; sign-in with anything but GitHub; moving Rules or products between spaces; managing people through an agent; separate databases per space.

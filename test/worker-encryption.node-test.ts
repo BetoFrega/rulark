@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createRule } from "../src/core/rules";
 import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
-import worker, { type Env } from "../src/entry/worker";
+import entry, { type Env } from "../src/entry/worker";
 import { databaseUrl } from "#test-env";
 import { withTestDb } from "./db";
 
@@ -21,6 +21,7 @@ const env: Env = {
   RULARK_MASTER_KEY: masterKey,
 };
 
+let worker = entry;
 let db: SpaceDb;
 let close: () => Promise<void>;
 let logged: () => object[];
@@ -36,9 +37,9 @@ afterEach(async () => {
 });
 
 // Waits for what the Worker does after the response too.
-async function request(path: string, init: RequestInit = {}, settings = env): Promise<Response> {
+async function request(path: string, init: RequestInit = {}): Promise<Response> {
   const after: Promise<unknown>[] = [];
-  const response = await worker.fetch(new Request(origin + path, { redirect: "manual", ...init }), settings, { waitUntil: (promise) => void after.push(promise) });
+  const response = await worker.fetch(new Request(origin + path, { redirect: "manual", ...init }), env, { waitUntil: (promise) => void after.push(promise) });
   await Promise.all(after);
   return response;
 }
@@ -66,16 +67,16 @@ it("the Workers entry opens encrypted text with its master key", async () => {
 
   const page = await request("/rules/SHOP-001", { headers: { cookie } });
   expect(await page.text()).toContain("Stored encrypted.");
-  expect(logged()).toEqual([]);
 });
 
-it("the Workers entry reads and logs once that it has no master key, while no space has a key", async () => {
-  // The sign-in opens no space, so the space still has no key.
-  const cookie = await signIn();
-  await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Stored readable." });
-  for (let i = 0; i < 2; i++) {
-    const page = await request("/rules/SHOP-001", { headers: { cookie } }, { ...env, RULARK_MASTER_KEY: "short" });
-    expect(await page.text()).toContain("Stored readable.");
-  }
-  expect(logged()).toEqual([expect.objectContaining({ event: "encryption.no_master_key" })]);
+it("the Workers entry encrypts the text from before encryption after a response, and stops when none is left (RULARK-073 v1)", async () => {
+  // Another test may have used up the entry's module state, which says whether readable text can be left.
+  vi.resetModules();
+  ({ default: worker } = await import("../src/entry/worker"));
+  await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Readable." });
+  await request("/sign-in");
+  const { rows } = await db.execute<{ sentence: string }>(sql`select sentence from rule_versions`);
+  expect(rows).toEqual([{ sentence: expect.stringMatching(/^ enc:1:/) }]);
+  for (let i = 0; i < 2; i++) await request("/sign-in");
+  expect(logged()).toEqual([expect.objectContaining({ event: "texts.encrypted", rules: 1 }), expect.objectContaining({ event: "texts.encrypted", rules: 0 })]);
 });

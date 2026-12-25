@@ -11,7 +11,7 @@ Facts considered:
 - The value of a Worker secret cannot be read in Wrangler or the dashboard after it is set ([secrets](https://developers.cloudflare.com/workers/configuration/secrets/)). Code published to the Worker can read it.
 - Rulark compares text in the database only to refuse a repeated sentence in an Area and to find the Rule an idempotency key already created (`refuseDuplicate` and `createRule` in `src/core/rules.ts`). Search and the comparison of versions already run outside it.
 - Rule text is never logged ([OBSERVABILITY.md](../../OBSERVABILITY.md)).
-- Decrypting 500 texts of 1,500 bytes with AES-GCM took about 20 ms of CPU on Node (2026-12-24). It is not measured on Workers yet.
+- Decrypting 500 texts of 1,500 bytes with AES-GCM took about 20 ms of CPU on Node (2026-12-24). On Workers it is measured once text is encrypted ([ticket 11](../../.scratch/slice-5/issues/11-encrypt-text.md)).
 
 ## Decision
 
@@ -20,7 +20,8 @@ Facts considered:
 3. **An idempotency key is stored as a hash keyed with the space's key**, because the database has to compare it and the caller can write anything in it.
 4. **The operator keeps a copy of the master key** outside Cloudflare and Neon.
 5. **Names, logins, emails, dates, numbers, statuses and pull request addresses stay readable**, because the database filters, orders or constrains them. Names include those of spaces, products and Areas.
-6. **A Rulark without sign-in keeps its text readable**, because it runs on the person's own machine.
+6. **A Rulark on the person's own machine keeps its text readable.** That is the Node entry (`src/entry/node-main.ts`), which has no sign-in and answers only on localhost. Every hosted Rulark runs the Worker, which encrypts.
+7. **While the text from before encryption is being encrypted, the database accepts one change to an approved, withdrawn or replaced version:** encrypted text in the place of readable text, with everything else equal, and only in the transaction that does this work. It cannot check that both say the same; the core opens each encrypted text before it stores it. [Ticket 12](../../.scratch/slice-5/issues/12-remove-first-encryption.md) removes the exception.
 
 ## Alternatives considered
 

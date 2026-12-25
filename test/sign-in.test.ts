@@ -505,7 +505,7 @@ describe("Workers entry configuration", () => {
     );
   });
 
-  it("takes a missing or short master key for none", () => {
-    for (const key of [undefined, "", "short"]) expect(encryptionConfig({ ...env, RULARK_MASTER_KEY: key })).toBeUndefined();
+  it("refuses a missing or short master key (RULARK-073 v1)", () => {
+    for (const key of [undefined, "", "short"]) expect(() => encryptionConfig({ ...env, RULARK_MASTER_KEY: key })).toThrow("set RULARK_MASTER_KEY to at least 32 characters");
   });
 });
