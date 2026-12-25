@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { requireMcpAuth } from "@better-auth/mcp";
-import { createMcpHandler } from "@modelcontextprotocol/server";
+import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
 import { type Person, reachOf } from "./core/spaces";
@@ -35,8 +35,14 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
 export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
   const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes } = options;
-  const serveMcp = (request: Request, person: Person) =>
-    createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log, webOrigin: webOrigin ?? new URL(request.url).origin, login: person.login })).fetch(request);
+  const serveMcp = async (request: Request, person: Person) => {
+    const handler = createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log, webOrigin: webOrigin ?? new URL(request.url).origin, login: person.login }));
+    const isLegacy = await isLegacyRequest(request);
+    const response = await handler.fetch(request);
+    // To a client of a protocol before 2026-07-28, the SDK answers with a stream before the tool runs, and the Workers entry
+    // closes the database connection once it has the response. Reading the whole stream first lets the tool finish.
+    return isLegacy && response.body ? new Response(await response.text(), response) : response;
+  };
   const app = new Hono<WebEnv>();
   if (signIn) {
     const auth = createAuth(db, signIn, log);

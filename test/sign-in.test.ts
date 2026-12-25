@@ -58,11 +58,16 @@ function stubGitHub(realFetch: typeof fetch): typeof fetch {
   };
 }
 
-// Each request goes to a new app instance (ADR 0002, portability fitness function).
-function hosted(request: Request): Promise<Response> {
+// Each request goes to a new app instance (ADR 0002, portability fitness function) with its own database connection, closed
+// as soon as there is a response, as in the Workers entry.
+async function hosted(request: Request): Promise<Response> {
   const signIn = movedTo ? atRequestedUrl(request, { ...config, baseUrl: movedTo }, origin) : config;
-  if (signIn instanceof Response) return Promise.resolve(signIn);
-  return Promise.resolve(createApp({ db, log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys }).fetch(request));
+  if (signIn instanceof Response) return signIn;
+  const own = new pg.Client(clientConfig());
+  await own.connect();
+  const response = await createApp({ db: createDb(own), log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys }).fetch(request);
+  void own.end();
+  return response;
 }
 
 // A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
