@@ -75,7 +75,7 @@ describe("moving the products to the first space", () => {
     await moveRule(db, (await rule("Set aside.")).id, "put_in_icebox", { by: "Beto", reason: "Later." });
     const from = { githubId: Number(shop.id), name: shop.name };
     const product = (await acceptEvidence(db, "SHOP", from))!;
-    await saveStatusReport(db, { product, repositoryId: from.githubId, repository: from.name, runId: 1 }, { pullRequests: [merged], deployment: null });
+    await saveStatusReport(db, { product, repositoryId: from.githubId, repository: from.name, runId: 1 }, { pullRequests: [merged], deployment: { id: 1, pullRequests: [1] }, tests: [{ name: "SHOP-001 v1", passed: true }] });
     before = await kept(db);
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
@@ -86,13 +86,14 @@ describe("moving the products to the first space", () => {
   const inFirstSpace = () => inReadableSpace(db, 1, kept);
 
   it("keeps every product, Rule, version, question, move, take and mark, for the people who could sign in", async () => {
-    expect(before.rules.map((r) => r.rule.marks.merged !== null)).toContain(true);
+    const every = { version: 1 };
+    expect(before.rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks).toMatchObject({ merged: every, deployed: every, tested: every });
     await migrateDatabase(url);
     const { rows } = await client.query<{ name: string }>("select relname as name from pg_class where relnamespace = 'space_1'::regnamespace and relkind = 'r'");
     for (const { name } of rows) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });
     expect(await inFirstSpace()).toEqual(before);
-    expect(await send(db, { pullRequests: [merged], deployment: { id: 1, pullRequests: [1] } }, { runId: 2 })).toEqual([]);
-    expect((await inFirstSpace()).rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks.deployed).not.toBeNull();
+    expect(await send(db, { pullRequests: [merged], deployment: { id: 2, pullRequests: [] } }, { runId: 2 })).toEqual([]);
+    expect((await inFirstSpace()).rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks.deployed).toBeNull();
     // Every member could do everything, and nobody gave them these roles.
     const { members } = await reachOf(db, beto).members.list();
     expect(members.map((m) => [m.login, m.roles.map((r) => r.role).sort(), m.roles.some((r) => r.givenBy !== null)])).toEqual([["Beto", ["administers", "approves", "builds", "writes"], false]]);

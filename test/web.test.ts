@@ -169,6 +169,25 @@ describe("web app", () => {
     expect((await read("/")).list).toContain("No Rule waits for approval.");
   });
 
+  it("goes through the Rules waiting without deciding any, back to the first after the last", async () => {
+    const agent = await mcp();
+    const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence })).id as string;
+    const next = async (path: string) => /<a class="button next" href="([^"]*)"/.exec((await read(path)).html)?.[1];
+    const first = await create("First.");
+    expect(await next("/")).toBeUndefined();
+    const second = await create("Second.");
+    const approved = await create("Third.");
+    await approve(approved);
+    const fourth = await create("Fourth.");
+
+    expect(await next("/")).toBe(`/rules/${second}`);
+    expect(await next(`/rules/${second}`)).toBe(`/rules/${fourth}`);
+    expect(await next(`/rules/${fourth}`)).toBe(`/rules/${first}`);
+    expect(await next(`/rules/${approved}`)).toBe(`/rules/${fourth}`);
+    expect(await next(`/rules/${first}?q=fourth`)).toBe(`/rules/${fourth}?q=fourth`);
+    expect(await next(`/rules/${fourth}?q=fourth`)).toBeUndefined();
+  });
+
   it("finds Rules by id, text or Area, and by open question, and keeps the filter through an action", async () => {
     const agent = await mcp();
     const create = async (area: string, sentence: string, reason: string) => (await callTool(agent, "create_rule", { product: "SHOP", area, sentence, reason })).id as string;

@@ -12,6 +12,7 @@ import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
+import cloud from "../src/cloud/worker";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import { createWebApp, type WebEnv } from "../src/web/routes";
@@ -88,6 +89,42 @@ async function tabTo(control: Locator) {
 }
 
 const giveAna = (role: Role) => db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'ana', ${role})`);
+
+// Serves an app that signs in with GitHub, and answers in GitHub's place: it signs in as github.account, and the
+// redirect to GitHub goes straight to the callback.
+async function withGitHub(
+  app: (request: Request, origin: string) => Response | Promise<Response>,
+  run: (origin: string, github: { account: { id: number; login: string }; askedToChoose: (string | null)[] }) => Promise<void>,
+) {
+  const github = { account: { id: 1, login: "Beto" }, askedToChoose: [] as (string | null)[] };
+  vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+    const { pathname } = new URL(new Request(input).url);
+    const email = `${github.account.login}@example.com`;
+    if (pathname === "/login/oauth/access_token") return Response.json({ access_token: "gho_test", token_type: "bearer" });
+    return Response.json(pathname === "/user" ? { ...github.account, name: github.account.login, email } : [{ email, primary: true, verified: true }]);
+  });
+  const server = serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request) => {
+      const response = await app(request, new URL(request.url).origin);
+      const to = response.headers.get("location");
+      if (!to?.startsWith("https://github.com/")) return response;
+      const asked = new URL(to).searchParams;
+      github.askedToChoose.push(asked.get("prompt"));
+      const headers = new Headers(response.headers);
+      headers.set("location", `/api/auth/callback/github?${new URLSearchParams({ code: "test", state: asked.get("state")! })}`);
+      return new Response(null, { status: 303, headers });
+    },
+  });
+  try {
+    await new Promise((resolve) => server.once("listening", resolve));
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, github);
+  } finally {
+    vi.unstubAllGlobals();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
 
 // Serves the web app to Ana, a member of the first space with these roles. The server of the other tests has no login.
 async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
@@ -296,75 +333,108 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
-  it("lets a person in no space choose another GitHub account or sign out, with the keyboard", async () => {
-    // The server answers in GitHub's place: it signs in as this account, and its redirect to GitHub goes straight to the callback.
-    let account = { id: 1, login: "Beto" };
-    const askedToChoose: (string | null)[] = [];
-    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
-      const { pathname } = new URL(new Request(input).url);
-      const email = `${account.login}@example.com`;
-      if (pathname === "/login/oauth/access_token") return Response.json({ access_token: "gho_test", token_type: "bearer" });
-      return Response.json(pathname === "/user" ? { ...account, name: account.login, email } : [{ email, primary: true, verified: true }]);
-    });
-    let app: ReturnType<typeof createApp>;
-    const server = serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: async (request) => {
-        const response = await app.fetch(request);
-        const to = response.headers.get("location");
-        if (!to?.startsWith("https://github.com/")) return response;
-        const github = new URL(to).searchParams;
-        askedToChoose.push(github.get("prompt"));
-        const headers = new Headers(response.headers);
-        headers.set("location", `/api/auth/callback/github?${new URLSearchParams({ code: "test", state: github.get("state")! })}`);
-        return new Response(null, { status: 303, headers });
-      },
-    });
-    try {
-      await new Promise((resolve) => server.once("listening", resolve));
-      const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      const signIn = { baseUrl: origin, secret: "test-secret-not-for-production-0123456789abcdef", github: { clientId: "test", clientSecret: "test" }, allowedGithubIds: new Set(["1", "2"]) };
-      app = createApp({ db, log: failOnLog, signIn });
-      const signInAs = async (id: number, login: string) => {
-        account = { id, login };
+  describe("home page of Rulark Cloud", () => {
+    const env = {
+      HYPERDRIVE: { connectionString: databaseUrl() },
+      RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
+      RULARK_MASTER_KEY: "test-master-key-not-for-production",
+      GITHUB_CLIENT_ID: "test",
+      GITHUB_CLIENT_SECRET: "test",
+      ALLOWED_GITHUB_IDS: "1",
+    };
+    const onRularkCloud = (run: (origin: string) => Promise<void>) =>
+      withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
+
+    it("has no axe violations on a wide and on a narrow screen", () =>
+      onRularkCloud(async (origin) => {
+        await expectAccessible("/", origin);
+        await page.setViewportSize({ width: 375, height: 740 });
+        await expectAccessible("/", origin);
+      }));
+
+    it("reflows at 320 px without horizontal scrolling, in its own fonts", () =>
+      onRularkCloud(async (origin) => {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await page.goto(origin);
+        expect(await page.evaluate(async () => (await document.fonts.ready).check("16px 'Space Grotesk'"))).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      }));
+
+    it("tells added from removed words in forced colors, which drop backgrounds", () =>
+      onRularkCloud(async (origin) => {
+        await page.emulateMedia({ forcedColors: "active" });
+        await page.goto(origin);
+        const lines = (tag: string) => page.locator(`.change ${tag}`).evaluateAll((all) => [...new Set(all.map((el) => getComputedStyle(el).textDecorationLine))]);
+        expect({ added: await lines("ins"), removed: await lines("del") }).toEqual({ added: ["underline"], removed: ["line-through"] });
+      }));
+
+    it("signs in with GitHub with the keyboard, past the sample screen", () =>
+      onRularkCloud(async (origin) => {
+        await page.goto(origin);
+        await tabTo(page.getByRole("link", { name: "Start on Rulark Cloud" }));
+        await page.keyboard.press("Enter");
+        await tabTo(page.getByRole("button", { name: "Sign in with GitHub" }));
+        await page.keyboard.press("Enter");
+        await page.getByText("You are signed in as Beto.").waitFor();
+      }));
+
+    it("CLOUD-001 v1: shows the home page to a person whose session ended, and asks them to sign in for a filtered list", () =>
+      onRularkCloud(async (origin) => {
         await page.goto(`${origin}/sign-in`);
         await page.getByRole("button", { name: "Sign in with GitHub" }).click();
-      };
-      const noSpace = page.getByRole("heading", { name: "You are not in any space" });
-      const list = page.getByRole("searchbox", { name: "Find a Rule by id, text or Area" });
-      await signInAs(1, "Beto");
-      await noSpace.waitFor();
-      await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
-      await page.goto(origin);
-      await list.waitFor();
-
-      await signInAs(2, "Ana");
-      await noSpace.waitFor();
-      await page.getByText("You are signed in as Ana.").waitFor();
-      await expectNoViolations();
-      await expectContrastInDark();
-      await page.setViewportSize({ width: 320, height: 640 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-
-      account = { id: 1, login: "Beto" };
-      await tabTo(page.getByRole("button", { name: "Choose another GitHub account" }));
-      await page.keyboard.press("Enter");
-      await list.waitFor();
-      expect(askedToChoose.at(-1)).toBe("select_account");
-
-      await signInAs(2, "Ana");
-      await noSpace.waitFor();
-      await tabTo(page.getByRole("button", { name: "Sign out" }));
-      await page.keyboard.press("Enter");
-      await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
-      await page.goto(origin);
-      await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
-    } finally {
-      vi.unstubAllGlobals();
-      await new Promise((resolve) => server.close(resolve));
-    }
+        await page.getByText("You are signed in as Beto.").waitFor();
+        await db.execute(sql`delete from sessions`);
+        await page.goto(origin);
+        await page.getByRole("heading", { name: "What does your product do today?" }).waitFor();
+        await page.goto(`${origin}/?q=refund`);
+        await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
+      }));
   });
+
+  it("lets a person in no space choose another GitHub account or sign out, with the keyboard", () =>
+    withGitHub(
+      (request, origin) => {
+        const signIn = { baseUrl: origin, secret: "test-secret-not-for-production-0123456789abcdef", github: { clientId: "test", clientSecret: "test" }, allowedGithubIds: new Set(["1", "2"]) };
+        return createApp({ db, log: failOnLog, signIn }).fetch(request);
+      },
+      async (origin, github) => {
+        const signInAs = async (id: number, login: string) => {
+          github.account = { id, login };
+          await page.goto(`${origin}/sign-in`);
+          await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+        };
+        const noSpace = page.getByRole("heading", { name: "You are not in any space" });
+        const list = page.getByRole("searchbox", { name: "Find a Rule by id, text or Area" });
+        await signInAs(1, "Beto");
+        await noSpace.waitFor();
+        await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
+        await page.goto(origin);
+        await list.waitFor();
+
+        await signInAs(2, "Ana");
+        await noSpace.waitFor();
+        await page.getByText("You are signed in as Ana.").waitFor();
+        await expectNoViolations();
+        await expectContrastInDark();
+        await page.setViewportSize({ width: 320, height: 640 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+        github.account = { id: 1, login: "Beto" };
+        await tabTo(page.getByRole("button", { name: "Choose another GitHub account" }));
+        await page.keyboard.press("Enter");
+        await list.waitFor();
+        expect(github.askedToChoose.at(-1)).toBe("select_account");
+
+        await signInAs(2, "Ana");
+        await noSpace.waitFor();
+        await tabTo(page.getByRole("button", { name: "Sign out" }));
+        await page.keyboard.press("Enter");
+        await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
+        await page.goto(origin);
+        await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
+      },
+    ));
 
   it("shows the whole outcome on a small viewport", async () => {
     const ids: string[] = [];
@@ -466,7 +536,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.type("gift");
     await pick(ids[0]!).waitFor({ state: "detached" });
     await pick(ids[1]!).check();
-    await page.getByRole("link", { name: ids[1]! }).click();
+    await page.locator("#index").getByRole("link", { name: ids[1]! }).click();
     await bar("2 selected Rules").waitFor();
     // Unpicked here, a Rule stays unpicked on the page the person goes back to.
     await page.goto(base);
@@ -667,7 +737,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
   it("narrows the list while the person types, and keeps the open Rule", async () => {
     const open = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
-    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds are free." });
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points never expire." });
+    const refunds = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds are free." });
     await page.goto(`${base}/rules/${open.id}`);
     await page.keyboard.press("Control+k");
     await page.keyboard.type("refund");
@@ -676,10 +747,47 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Gift cards expire.");
     expect(new URL(page.url()).search).toBe("?q=refund");
     // The next Rule comes from the narrowed list, which stays narrowed.
+    expect(await page.getByRole("link", { name: `Next Rule: ${refunds.id}` }).getAttribute("href")).toBe(`/rules/${refunds.id}?q=refund`);
     await page.getByRole("button", { name: `Approve ${open.id} v1` }).click();
     await expectOutcome(`${open.id} v1 is approved.`);
     expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Refunds are free.");
     expect(new URL(page.url()).search).toBe("?q=refund");
+  });
+
+  it("narrows the list again after a search that found nothing, and keeps the focus in it", async () => {
+    for (const sentence of ["Gift cards expire.", "Gifts are wrapped."]) await createRule(db, { product: "SHOP", area: "Rules", sentence });
+    await page.goto(`${base}/?q=nothing`);
+    const search = page.getByRole("searchbox");
+    await search.fill("gift");
+    await page.getByText("2 Rules found").waitFor({ state: "attached" });
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
+  });
+
+  it("keeps the focus of the person who moves on to Next Rule before the search answers", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const open = await create("Gift cards expire.");
+    await create("Points never expire.");
+    const refunds = await create("Refunds are free.");
+    await page.goto(`${base}/rules/${open.id}`);
+    const search = page.getByRole("searchbox");
+    const next = page.getByRole("link", { name: /^Next Rule/ });
+    const searchThenTabToNext = async (text: string, found: string) => {
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => { answer = resolve; });
+      await page.route("**/rules/*?q=*", async (route) => { await held; await route.continue(); });
+      await search.fill(text);
+      await tabTo(next);
+      answer();
+      await page.getByText(found).waitFor({ state: "attached" });
+      await page.unroute("**/rules/*?q=*");
+    };
+    await searchThenTabToNext("refund", "1 Rule found");
+    expect(await next.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await next.getAttribute("aria-label")).toBe(`Next Rule: ${refunds.id}`);
+
+    await searchThenTabToNext("nothing", "0 Rules found");
+    expect(await next.count()).toBe(0);
+    expect(await search.evaluate((el) => el === document.activeElement)).toBe(true);
   });
 
   it("keeps the product filter while the person searches", async () => {
@@ -718,6 +826,37 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator(".row").isVisible()).toBe(false);
     await page.getByRole("link", { name: "All Rules", exact: true }).click();
     await page.locator(".row").waitFor();
+  });
+
+  it("goes to the next Rule with the keyboard, without deciding any", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const aside = await create("Gift cards expire.");
+    const next = await create("Refunds are free.");
+    await moveRule(db, aside.id, "put_in_icebox", { by: "Beto", reason: "Not now." });
+    await page.goto(`${base}/rules/${aside.id}`);
+    await tabTo(page.getByRole("link", { name: `Next Rule: ${next.id}` }));
+    await page.keyboard.press("Enter");
+    await page.getByRole("heading", { level: 1, name: "Refunds are free." }).waitFor();
+    expect(await page.getByRole("link", { name: /^Next Rule/ }).count()).toBe(0);
+    expect((await listRules(db, { product: "SHOP" })).map((r) => r.status)).toEqual(["pending"]);
+  });
+
+  it("does not approve the Rule that opens when the person clicks Next Rule twice", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const first = await create("Gift cards expire.");
+    const second = await create("Refunds are free.");
+    await askQuestion(db, second.id, { version: 1, by: "Beto", reason: "Always?" });
+    const bar = async (id: string, control: Locator) => {
+      await page.goto(`${base}/rules/${id}`);
+      return (await control.boundingBox())!;
+    };
+    for (const width of [1280, 900, 320]) {
+      await page.setViewportSize({ width, height: 720 });
+      const next = await bar(first.id, page.getByRole("link", { name: /^Next Rule/ }));
+      const approve = await bar(second.id, page.getByRole("button", { name: `Approve ${second.id} v1` }));
+      const samePlace = next.x < approve.x + approve.width && approve.x < next.x + next.width && next.y < approve.y + approve.height && approve.y < next.y + next.height;
+      expect(samePlace, `at ${width}px`).toBe(false);
+    }
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {

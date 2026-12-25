@@ -12,7 +12,7 @@ permissions: {}
 
 env:
   GITHUB_TOKEN: ${{ github.token }}
-  RULARK_URL: https://rulark.frega.workers.dev
+  RULARK_URL: https://rulark.frega.dev
 
 jobs:
   record:

@@ -51,10 +51,10 @@ export function firstListed(rules: Rule[]): Rule | undefined {
   return groups.flatMap((g) => rules.filter(g.holds))[0];
 }
 
-// The next Rule to review after one was just decided: the first one waiting below it in the list, or else from the top.
-export function nextWaiting(rules: Rule[], decided: string): Rule | undefined {
-  const at = rules.findIndex((r) => r.id === decided);
-  return [...rules.slice(at + 1), ...rules.slice(0, at + 1)].find((r) => r.id !== decided && groups[0].holds(r));
+// The next Rule to review after this one, decided or not: the first one waiting below it in the list, or else from the top.
+export function nextWaiting(rules: Rule[], id: string, filter: Filter): Rule | undefined {
+  const at = rules.findIndex((r) => r.id === id);
+  return [...rules.slice(at + 1), ...rules.slice(0, at)].find((r) => groups[0].holds(r) && matches(r, filter));
 }
 
 export function rulePath(id: string, filter: Filter, extra: Record<string, string> = {}): string {
@@ -68,6 +68,11 @@ export function withQuery(path: string, filter: Filter, extra: Record<string, st
 
 export function filterFields({ text, openQuestions: onlyOpen, product }: Filter): Record<string, string> {
   return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(product && { product }) };
+}
+
+// The filter in the query of a link. A repeated field counts once, by its first value.
+export function filterInQuery(params: URLSearchParams): Filter {
+  return readFilter(Object.fromEntries([...params].reverse()));
 }
 
 export function readFilter(fields: Record<string, unknown>): Filter {
