@@ -229,7 +229,7 @@ describe("roles", () => {
       expect(html).toMatch(/<h2>Ana<\/h2><ul class="roles"><li>Writes <span class="soft">given by Beto on <time datetime="2026-12-01T10:00:00.000Z">/);
       expect(html).toMatch(/<li>Approves <span class="soft">given by Ana on /);
       expect(html).toMatch(/<h2>Beto \(you\)<\/h2><p class="soft">No role<\/p>/);
-      expect(html).not.toContain("<form");
+      expect(html).not.toMatch(/action="\/(members\/[^"]+\/(roles|remove)|invites[^"]*)"/);
     });
 
     it("refuses a person without the Administers role, and a person outside the space (RULARK-040 v1)", async () => {

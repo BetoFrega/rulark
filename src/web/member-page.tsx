@@ -1,3 +1,4 @@
+import { INVITE_DAYS, type OpenInvite } from "../core/invites";
 import type { SpaceMember } from "../core/members";
 import { type Role, roleNames, roles } from "../core/roles";
 import { Icon, SinglePage, Time } from "./layout";
@@ -6,31 +7,53 @@ const roleUses: Record<Role, string> = {
   writes: "Creates and changes Rules, and answers questions",
   approves: "Approves versions, sets the priority of Rules, and sets Rules aside",
   builds: "Takes Deltas and records their pull requests",
-  administers: "Gives roles, and registers products and repositories",
+  administers: "Invites people, gives roles, and registers products and repositories",
 };
 
-// The form Rulark refused, with the roles the person ticked.
-export interface RefusedRoles {
-  member: string;
+// The form Rulark refused, with the roles the person ticked. member: whose roles, or null for the form that invites.
+export interface RefusedMembersForm {
+  member: string | null;
   ticked: Role[];
+  email?: string;
   text: string;
 }
 
-// you: the user id of the person who reads the page. administers: whether they can change roles.
-// saved: the login of the member whose roles were just saved.
-export function MembersPage({ members, you, administers, saved, refused }: { members: SpaceMember[]; you: string | null; administers: boolean; saved?: string; refused?: RefusedRoles }) {
+// The outcome of what the person just did. link: the one of a new invite, which is on this page only, because the database keeps no way back to it.
+export interface MembersNotice {
+  text: string;
+  link?: string;
+  refused?: true;
+}
+
+export interface MembersPageProps {
+  space: string;
+  members: SpaceMember[];
+  invites: OpenInvite[];
+  // The user id of the person who reads the page, or null when nobody signs in to this Rulark.
+  you: string | null;
+  administers: boolean;
+  // Whether this Rulark can send the link itself.
+  canEmail: boolean;
+  notice?: MembersNotice;
+  refused?: RefusedMembersForm;
+}
+
+export function MembersPage({ space, members, invites, you, administers, canEmail, notice, refused }: MembersPageProps) {
   return (
-    <SinglePage title="Members">
-      {saved && (
-        <div class="message" role="status" tabindex={-1} autofocus data-url="/members">
-          <Icon name="done" />
-          <p>The roles of {saved} are saved.</p>
+    <SinglePage title="Members" heading={`Members of ${space}`}>
+      {notice && (
+        <div class={notice.refused ? "message refused" : "message"} role="status" tabindex={-1} autofocus data-url="/members">
+          <Icon name={notice.refused ? "refused" : "done"} />
+          <p>{notice.text}</p>
         </div>
       )}
-      {refused && !members.some((m) => m.userId === refused.member) && (
-        <div class="message refused" role="status" tabindex={-1} autofocus data-url="/members">
-          <Icon name="refused" />
-          <p>{refused.text}</p>
+      {notice?.link && (
+        <div class="fields">
+          <label>
+            Invite link
+            <input type="text" readonly value={notice.link} />
+          </label>
+          <p class="soft">Copy it now: Rulark does not show it again. Whoever opens it can join, once, in the next {INVITE_DAYS} days.</p>
         </div>
       )}
       <p>Every member reads all the Rules and asks questions. For anything else, a role is needed.</p>
@@ -63,10 +86,13 @@ export function MembersPage({ members, you, administers, saved, refused }: { mem
               </ul>
             )}
             {administers && <RolesForm member={member} refused={refused?.member === member.userId ? refused : undefined} />}
+            {administers && you !== null && member.userId !== you && <RemoveForm member={member} />}
+            {member.userId === you && <LeaveForm space={space} />}
           </li>
         ))}
       </ul>
-      {!administers && <p class="soft">Only a person with the Administers role changes roles.</p>}
+      {!administers && <p class="soft">Only a person with the Administers role changes roles and invites people.</p>}
+      {administers && you !== null && <Invites invites={invites} canEmail={canEmail} refused={refused?.member === null ? refused : undefined} />}
       <p>
         <a href="/">All Rules</a>
       </p>
@@ -74,7 +100,109 @@ export function MembersPage({ members, you, administers, saved, refused }: { mem
   );
 }
 
-function RolesForm({ member, refused }: { member: SpaceMember; refused: RefusedRoles | undefined }) {
+function Invites({ invites, canEmail, refused }: { invites: OpenInvite[]; canEmail: boolean; refused: RefusedMembersForm | undefined }) {
+  return (
+    <>
+      <h2>Invites</h2>
+      <details open={refused !== undefined}>
+        <summary class="button">Invite a person</summary>
+        <form class="fields" method="post" action="/invites" autocomplete="off">
+          {refused && <Refusal text={refused.text} />}
+          <RoleTicks legend="Roles of the person you invite" ticked={refused?.ticked ?? []} />
+          {canEmail && (
+            <label>
+              Email, if Rulark should send the link
+              <input type="email" name="email" value={refused?.email} />
+            </label>
+          )}
+          <p class="soft">The person joins with a GitHub account, which has to be on this Rulark's allowlist.</p>
+          <div class="send">
+            <button type="submit" class="button main">
+              Make the invite
+            </button>
+          </div>
+        </form>
+      </details>
+      {invites.length === 0 ? (
+        <p class="soft">No open invites</p>
+      ) : (
+        <ul class="products">
+          {invites.map((invite) => (
+            <li>
+              <h3>{invite.email ?? "Link without an email"}</h3>
+              <p class="soft">
+                {invite.roles.length === 0 ? "No role" : invite.roles.map((r) => roleNames[r]).join(", ")}. Made by {invite.invitedBy} on <Time at={invite.madeAt} />, open for {INVITE_DAYS} days.
+              </p>
+              <form method="post" action={`/invites/${invite.id}/cancel`}>
+                <button type="submit" class="button small" aria-label={`Cancel the invite ${invite.email ? `to ${invite.email}` : `made on ${invite.madeAt.toISOString().slice(0, 16).replace("T", " ")} UTC`}`}>
+                  Cancel
+                </button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function RemoveForm({ member }: { member: SpaceMember }) {
+  return (
+    <details>
+      <summary class="button small" aria-label={`Remove ${member.login}`}>
+        Remove
+      </summary>
+      <form method="post" action={`/members/${member.userId}/remove`}>
+        <p>
+          {member.login} and their agents stop seeing this space at once, and the open invites they made are cancelled. What they wrote and approved stays, with their name.
+        </p>
+        <button type="submit" class="button main">
+          Remove {member.login}
+        </button>
+      </form>
+    </details>
+  );
+}
+
+function LeaveForm({ space }: { space: string }) {
+  return (
+    <details>
+      <summary class="button small">Leave the space</summary>
+      <form method="post" action="/members/leave">
+        <p>You and your agents stop seeing {space} at once. The open invites you made are cancelled, and to come back you need a new one.</p>
+        <button type="submit" class="button main">
+          Leave {space}
+        </button>
+      </form>
+    </details>
+  );
+}
+
+function Refusal({ text }: { text: string }) {
+  return (
+    <p class="error" role="status" tabindex={-1} autofocus>
+      <Icon name="refused" /> {text}
+    </p>
+  );
+}
+
+function RoleTicks({ legend, ticked }: { legend: string; ticked: Role[] }) {
+  return (
+    <fieldset class="ticks">
+      <legend class="hidden-text">{legend}</legend>
+      {roles.map((role) => (
+        <label>
+          <input type="checkbox" name="role" value={role} checked={ticked.includes(role)} />
+          <span>
+            {roleNames[role]} <span class="soft">{roleUses[role]}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+function RolesForm({ member, refused }: { member: SpaceMember; refused: RefusedMembersForm | undefined }) {
   const own = member.roles.map((r) => r.role);
   return (
     <details open={refused !== undefined}>
@@ -82,25 +210,11 @@ function RolesForm({ member, refused }: { member: SpaceMember; refused: RefusedR
         Change roles
       </summary>
       <form class="fields" method="post" action={`/members/${member.userId}/roles`} autocomplete="off">
-        {refused && (
-          <p class="error" role="status" tabindex={-1} autofocus>
-            <Icon name="refused" /> {refused.text}
-          </p>
-        )}
+        {refused && <Refusal text={refused.text} />}
         {own.map((role) => (
           <input type="hidden" name="shown" value={role} />
         ))}
-        <fieldset class="ticks">
-          <legend class="hidden-text">Roles of {member.login}</legend>
-          {roles.map((role) => (
-            <label>
-              <input type="checkbox" name="role" value={role} checked={(refused?.ticked ?? own).includes(role)} />
-              <span>
-                {roleNames[role]} <span class="soft">{roleUses[role]}</span>
-              </span>
-            </label>
-          ))}
-        </fieldset>
+        <RoleTicks legend={`Roles of ${member.login}`} ticked={refused?.ticked ?? own} />
         <div class="send">
           <button type="submit" class="button main" aria-label={`Save roles of ${member.login}`}>
             Save

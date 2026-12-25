@@ -29,6 +29,8 @@ In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database acce
 ## 4. Data safety and cost
 
 - Never log connection strings, credentials or tokens.
+- The address of an invite link has its token. Workers Logs hides it in the invocation log, because the parameter is named `token` and the value is 64 hexadecimal digits ([what it redacts](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#fetch-request-data)); keep both. Rulark's own logs have only the path.
+- An invite email that could not be sent is logged as `invite.email_failed` with the error's code and name only, because its message can quote the person's address.
 - Rule text is the user's product content: do not log it; log the Rule id.
 - No routine per-request logs from Rulark; Workers Logs records one invocation log per request on its own.
 - Workers Logs on the Free plan keeps 200,000 events a day for 3 days (https://developers.cloudflare.com/workers/observability/logs/workers-logs/#pricing). Cloudflare moved Workers Logs to Cloudflare Observability pricing on 2026-12-01; check the current limits there before relying on them.

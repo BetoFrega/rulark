@@ -1,7 +1,8 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
-import { listMembers, setRoles, type SpaceMember } from "./members";
+import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
+import { InvalidMember, leaveSpace, listMembers, removeMember, setRoles, type SpaceMember } from "./members";
 import { type Role, roles } from "./roles";
 import type { Tx } from "./rules";
 import { type SpaceActions, spaceActions } from "./space-actions";
@@ -22,11 +23,17 @@ export interface Reach {
   // space, which does not have it either: the person gets the same answer in both cases.
   at(prefix: string | undefined): Run;
   own: Run;
-  // The members of their own space.
+  // The members of their own space, and the invites that administrators see.
   members: {
-    list(): Promise<{ members: SpaceMember[]; roles: ReadonlySet<Role> }>;
+    list(): Promise<{ space: string; members: SpaceMember[]; invites: OpenInvite[]; roles: ReadonlySet<Role> }>;
     setRoles(member: string, change: { roles: Role[]; shown: Role[] }): Promise<void>;
+    remove(member: string): Promise<string>;
+    leave(): Promise<string>;
+    invite(input: { roles: Role[]; email: string | null }): Promise<{ token: string; space: string }>;
+    cancelInvite(invite: number): Promise<void>;
   };
+  // The space that an invite link leads to, which the person may not be in.
+  invitation(token: string): { read(): Promise<Invitation>; accept(): Promise<string> };
 }
 
 export class NoSpace extends Error {
@@ -40,6 +47,7 @@ const FIRST_SPACE = 1;
 // A space as one person reaches it. textKey: see spaces in src/db/schema.ts.
 interface Space {
   id: number;
+  name: string;
   textKey: string | null;
   roles: ReadonlySet<Role>;
 }
@@ -51,6 +59,10 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption): Reach 
     const result = last.then(run, run);
     last = result.catch(() => {});
     return result;
+  };
+  const signedIn = () => {
+    if (person.userId === null) throw new InvalidMember("Nobody signs in to this Rulark, so nobody can join or leave its space.");
+    return person.userId;
   };
   const enter = <T>(prefix: string | undefined, work: (space: Space) => Promise<T>): Promise<T> =>
     inTurn(async () => {
@@ -67,14 +79,23 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption): Reach 
     at,
     own: at(undefined),
     members: {
-      list: () => enter(undefined, async ({ id, roles }) => ({ members: await listMembers(db, id), roles })),
+      list: () =>
+        enter(undefined, async ({ id, name, roles }) => ({ space: name, members: await listMembers(db, id), invites: roles.has("administers") ? await listInvites(db, id) : [], roles })),
       setRoles: (member, change) => enter(undefined, ({ id }) => setRoles(db, id, { member, ...change, by: person })),
+      remove: (member) => enter(undefined, ({ id }) => removeMember(db, id, { member, by: signedIn() })),
+      leave: () => enter(undefined, ({ id }) => leaveSpace(db, id, signedIn())),
+      invite: (input) => enter(undefined, ({ id }) => makeInvite(db, id, { ...input, by: signedIn() })),
+      cancelInvite: (invite) => enter(undefined, ({ id }) => cancelInvite(db, id, { invite, by: signedIn() })),
     },
+    invitation: (token) => ({
+      read: () => inTurn(async () => readInvitation(db, token, signedIn())),
+      accept: () => inTurn(async () => acceptInvite(db, token, signedIn())),
+    }),
   };
 }
 
 async function firstSpace(db: Db): Promise<Omit<Space, "roles">> {
-  const [space] = await db.select({ id: spaces.id, textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, FIRST_SPACE));
+  const [space] = await db.select({ id: spaces.id, name: spaces.name, textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, FIRST_SPACE));
   return space!;
 }
 
@@ -82,7 +103,7 @@ async function firstSpace(db: Db): Promise<Omit<Space, "roles">> {
 async function spaceOf(db: Db, userId: string, prefix: string | undefined): Promise<Space | undefined> {
   const own = db.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, spaceMembers.spaceId), eq(spaceRoles.userId, spaceMembers.userId)));
   const [space] = await db
-    .select({ id: spaceMembers.spaceId, textKey: spaces.textKey, roles: sql<Role[]>`array(${own})` })
+    .select({ id: spaceMembers.spaceId, name: spaces.name, textKey: spaces.textKey, roles: sql<Role[]>`array(${own})` })
     .from(spaceMembers)
     .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
     .leftJoin(spacePrefixes, and(eq(spacePrefixes.spaceId, spaceMembers.spaceId), eq(spacePrefixes.prefix, prefix?.trim().toUpperCase() ?? "")))
