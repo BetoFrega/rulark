@@ -206,6 +206,16 @@ export const pageScript = `(() => {
           if (fields.has("q")) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "q", value: fields.get("q") }));
         }
         for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
+        // Updated in place, so it keeps the focus of who already moved on to it.
+        const next = $(".next");
+        const nextFound = $(".next", page);
+        if (next && nextFound) {
+          for (const name of ["href", "aria-label"]) next.setAttribute(name, nextFound.getAttribute(name));
+        } else if (nextFound) $(".actions")?.append(nextFound);
+        else if (next) {
+          if (next === document.activeElement) box.focus();
+          next.remove();
+        }
         history.replaceState(null, "", url);
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
         const unpicked = $("[data-unpicked]", index).textContent;

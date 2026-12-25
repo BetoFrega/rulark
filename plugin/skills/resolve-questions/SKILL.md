@@ -38,7 +38,7 @@ Answers are recorded under the login of the person signed in, so write none befo
 
 Decide every open question of a Rule before you write to it. `change_rule` starts from the pending version when there is one, even when the question is on the approved version, and a questioned pending version it replaces goes to the history with its questions, out of `get_rule` and `list_open_questions`. When any of them changes the wording, confirm with the person a single wording that covers them all.
 
-Read the Rule again right before you write, after that confirmation. When its versions or its open questions are not the ones the person decided on, show what changed and settle it with them first. Then write in this order:
+After that confirmation, take these steps in order. Read the Rule with `get_rule` before the first write, and again right before `change_rule`, with no other call in between. When either read shows a version, a wording or an open question that the person did not decide on, stop, show what changed and settle it with them first.
 
 1. `answer_question`, with the decision and why, for each question that leaves the wording as it is.
 2. One `change_rule` with the confirmed wording. The new version is the answer to those questions, so do not also call `answer_question` for them.

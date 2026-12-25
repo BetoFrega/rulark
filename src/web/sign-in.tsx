@@ -4,7 +4,7 @@ import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import type { Log } from "../log";
 import { MessagePage } from "./layout";
-import { readFilter, withQuery } from "./rule-index";
+import { filterInQuery, readFilter, withQuery } from "./rule-index";
 import { errorPage, type WebEnv } from "./routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
@@ -116,7 +116,7 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 // filter, or the products: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
   const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
-  return path ? withQuery(path, readFilter(Object.fromEntries(new URLSearchParams(query)))) : "/";
+  return path ? withQuery(path, filterInQuery(new URLSearchParams(query))) : "/";
 }
 
 // The signed authorization request Better Auth adds to the sign-in and consent URLs, read as its client plugin

@@ -6,7 +6,7 @@ import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { type Filter, filterFields, type Group, groups, isFiltering, matches, ofProduct, priorityNames, rulePath, withQuery } from "./rule-index";
+import { type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -79,7 +79,7 @@ export function RulesPage(props: {
         </section>
         {open && (
           <div class={`bar ${notice ? "just-acted" : ""}`}>
-            <Actions rule={open.rule} context={context} />
+            <Actions rule={open.rule} next={nextWaiting(rules, open.rule.id, filter)} context={context} />
           </div>
         )}
       </div>
@@ -108,7 +108,7 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
   );
 }
 
-function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; roles: ReadonlySet<Role> }) {
+export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; roles: ReadonlySet<Role> }) {
   const { rules, products, filter, openId, reading, selection, roles } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
@@ -248,7 +248,7 @@ const markLabels: Record<MarkName, string> = { merged: "Merged", deployed: "Depl
 const markProofs: Record<MarkName, string> = { merged: "pull request", deployed: "deployment", tested: "CI run" };
 
 // Whether the code has the Rule, production runs it and tests cover it, each with a link to the proof on GitHub.
-function MarksView({ rule }: { rule: Rule }) {
+export function MarksView({ rule }: { rule: Rule }) {
   const shown = markNames.flatMap((name) => (rule.marks[name] ? [{ name, ...rule.marks[name] }] : []));
   if (shown.length === 0) return null;
   return (
@@ -302,7 +302,7 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
   );
 }
 
-function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
+export function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
   const canPrioritize = rule.place === "active" && context.roles.has("approves");
   const { pending, approved } = rule;
   const version = (pending ?? approved)!;
@@ -383,7 +383,7 @@ function State({ rule }: { rule: Rule }) {
   );
 }
 
-function ChangeReason({ reason, pending }: { reason: string; pending: boolean }) {
+export function ChangeReason({ reason, pending }: { reason: string; pending: boolean }) {
   return (
     <p class="why">
       <span class="soft">{pending ? "Why this change:" : "Why it changed:"}</span> {reason}
@@ -392,7 +392,7 @@ function ChangeReason({ reason, pending }: { reason: string; pending: boolean })
 }
 
 // The text of a version, with what the change does to it marked in place.
-function Text({ text, change }: { text: string; change?: { from: string | null; to: string | null } | null }) {
+export function Text({ text, change }: { text: string; change?: { from: string | null; to: string | null } | null }) {
   if (!change) return <>{text}</>;
   const { from, to } = change;
   const parts = from && to ? wordDiff(from, to) : null;
@@ -675,8 +675,8 @@ function allows(rule: Rule, action: FormAction, roles: ReadonlySet<Role>, questi
   }
 }
 
-// Every action on the Rule itself; answering is next to each question.
-function Actions({ rule, context }: { rule: Rule; context: Context }) {
+// Every action on the Rule itself, and the way to the next one waiting; answering is next to each question.
+function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; context: Context }) {
   const { id, place, pending, approved } = rule;
   const forms: { action: FormAction; name: string; label: string; send: string }[] = [
     { action: "question", name: "Ask", label: "Your question", send: "Ask" },
@@ -706,6 +706,11 @@ function Actions({ rule, context }: { rule: Rule; context: Context }) {
           <TextAction rule={rule} context={context} about={id} {...form} />
         ))}
       {hint && <span class={`hint ${questions === 0 ? "optional" : ""}`}>{hint}</span>}
+      {next && (
+        <a class="button next" href={rulePath(next.id, context.filter)} aria-label={`Next Rule: ${next.id}`}>
+          Next Rule
+        </a>
+      )}
     </div>
   );
 }

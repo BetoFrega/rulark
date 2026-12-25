@@ -30,7 +30,7 @@ One Rulark holds the Rules of several products. Register each one at `/products`
 
 ## Sign-in on the Workers entry
 
-Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). There, every page and the MCP endpoint need a GitHub account on an allowlist; the Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
+Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except the [home page](src/cloud/home-page.tsx) that only Rulark Cloud ([terms](CONTEXT.md)) shows at `/` to a person who is not signed in. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
 
 To run your own on your Cloudflare account, first set `name` in `wrangler.hosted.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
 
@@ -44,7 +44,7 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `GITHUB_CLIENT_ID` | variable | Client ID of the GitHub OAuth App, whose callback URL is `<BETTER_AUTH_URL>/api/auth/callback/github` |
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
 | `BETTER_AUTH_SECRET` | secret | A random value of at least 32 characters, such as the output of `openssl rand -base64 32` |
-| `RULARK_MASTER_KEY` | secret, optional until a space has its key | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
+| `RULARK_MASTER_KEY` | secret | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
 
 An account that signs in for the first time is in no space, and Rulark says so. Until invites exist, the maintainer adds it to the first space in the database, with every role. The Members page shows `<your login>` as who gave them:
 
@@ -61,17 +61,16 @@ Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--
 
 ### The master key
 
-The master key encrypts the text of each space in the database ([ADR 0006](docs/adr/0006-encrypted-text-per-space.md)). This version opens encrypted text and still stores it readable, so that the version before it can run until it is replaced. A space gets its key the first time someone opens it with the master key set, and from then on opens only with that master key. Until then Rulark works without one; the log `encryption.no_master_key` says that it is missing or shorter than 32 characters. Check that the secret is the copy you kept, because no log can tell. Once text is encrypted, whoever loses the master key loses every sentence, example, reason, question and answer.
+The master key encrypts the text of each space in the database ([ADR 0006](docs/adr/0006-encrypted-text-per-space.md)). Whoever loses the master key loses every sentence, example, reason, question and answer.
 
 - **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY` (with `--config wrangler.hosted.jsonc` for your own Rulark).
 - **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
-- **If the first key was the wrong one, or you want another one,** and no text is encrypted yet, nothing is lost: set the right one and, some minutes later, when no Worker still has the wrong one, run `UPDATE spaces SET text_key = NULL`. Never run it once text is encrypted, because it loses that text.
 
 ### Connecting a repository
 
 The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it:
 
-1. In a hosted Rulark, open **Products** and connect the repository to the product, which needs the Administers role, or ask your agent, which uses `connect_repository`.
+1. In a Rulark that requires sign-in, open **Products** and connect the repository to the product, which needs the Administers role, or ask your agent, which uses `connect_repository`.
 2. In the repository, add a job that names the product. It runs on pushes to `main`, after the job that tests, and also when that one fails:
 
    ```yaml
@@ -135,4 +134,4 @@ Architecture decisions live in [docs/adr](docs/adr). Work for the current slice 
 
 ## License
 
-Server and web app: AGPL-3.0. CLI, GitHub Action, SDK, MCP client and export format: Apache-2.0 (when they exist).
+Server and web app: AGPL-3.0 ([LICENSE](LICENSE)). The Claude Code plugin in [plugin](plugin), the GitHub Action in [send-status](send-status), and the CLI, SDK, MCP client and export format when they exist: Apache-2.0, so `LICENSE` does not cover their folders.
