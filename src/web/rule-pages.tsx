@@ -2,16 +2,17 @@ import type { Child } from "hono/jsx";
 import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
-import { type Delta, delta, type HistoryEntry, moveRefusal, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
+import { hasAny, type Role, rolesToMove } from "../core/roles";
+import { type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, openQuestions, rulePath, withQuery } from "./rule-index";
+import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, openQuestions, priorityNames, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
-export const actionResults = ["approved", "nothing-to-approve", "pending-changed", ...formActionNames] as const;
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", ...formActionNames] as const;
 export type ActionResult = (typeof actionResults)[number];
 
 // A form Rulark refused, with what the person typed, so they can send it again.
@@ -40,6 +41,7 @@ export interface Selection {
 interface Context {
   filter: Filter;
   products: Product[];
+  roles: ReadonlySet<Role>;
   refused?: RefusedForm;
 }
 
@@ -57,11 +59,11 @@ export function RulesPage(props: {
   mcpUrl: string;
 }) {
   const { rules, products, open, reading, filter, viewer, notice, selection, mcpUrl } = props;
-  const context = { filter, products, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
+  const context = { filter, products, roles: viewer.roles, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
-      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} />
+      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} roles={viewer.roles} />
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
@@ -72,7 +74,7 @@ export function RulesPage(props: {
               </a>
             )}
             {notice && <NoticeView notice={notice} context={context} open={open} />}
-            {open ? <RuleView {...open} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
+            {open ? <RuleView {...open} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.roles} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
           </div>
         </section>
         {open && (
@@ -90,24 +92,24 @@ function areaName({ area, product }: Rule, products: Product[]): string {
   return products.length > 1 ? `${productLabel(product, products)} · ${area}` : area;
 }
 
-function FirstSteps({ registered, mcpUrl }: { registered: boolean; mcpUrl: string }) {
+function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles: ReadonlySet<Role>; mcpUrl: string }) {
   return (
     <div class="start">
       <h1>No Rules yet</h1>
       {!registered && (
         <p>
-          <a href="/products">Register your product</a>, with a name and the prefix of its Rules.
+          {roles.has("administers") ? <a href="/products">Register your product</a> : "Someone with the Administers role registers the product"}, with a name and the prefix of its Rules.
         </p>
       )}
-      <p>Your agent writes Rules through Rulark's MCP server, and you approve them here. Connect Claude Code:</p>
+      <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect Claude Code:</p>
       <pre>claude mcp add --transport http rulark {mcpUrl}</pre>
       <p>Then ask it, for example: "Write a Rule that a refund never exceeds what the customer paid."</p>
     </div>
   );
 }
 
-function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined }) {
-  const { rules, products, filter, openId, reading, selection } = props;
+function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; roles: ReadonlySet<Role> }) {
+  const { rules, products, filter, openId, reading, selection, roles } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
@@ -115,6 +117,7 @@ function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; 
     <nav id="index" class="index" aria-label="Rules">
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
       {!reading && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
+      <p class="message" data-unpicked hidden></p>
       {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
         <FilterLink filter={filter} count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r), 0)} />
@@ -143,7 +146,7 @@ function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; 
                     <li class="item">
                       <Row rule={r} group={group} filter={filter} open={r.id === openId} />
                       {/* A Rule with a change waiting is listed twice, and can be picked where it waits. */}
-                      {moveRefusal(r, "archive") === null && !(group.id === "in-effect" && r.pending) && (
+                      {canMove(r, "archive", roles) && !(group.id === "in-effect" && r.pending) && (
                         <label class="pick">
                           <input type="checkbox" name="id" value={r.id} form="archive" checked={selection?.ids.includes(r.id)} />
                           <span class="hidden-text">Select {r.id} to archive</span>
@@ -158,14 +161,19 @@ function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; 
           </section>
         );
       })}
-      <ArchiveSelected archivable={rules.filter((r) => moveRefusal(r, "archive") === null)} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
+      <ArchiveSelected rules={rules} roles={roles} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
     </nav>
   );
 }
 
 // Shown while a Rule in the list is picked (styles.ts): a bar that stays in view, and the form it leads to at the end of
 // the list. The script counts the picked Rules and keeps them between pages.
-function ArchiveSelected({ archivable, filter, selection, cancel }: { archivable: Rule[]; filter: Filter; selection: Selection | undefined; cancel: string }) {
+function ArchiveSelected({ rules, roles, filter, selection, cancel }: { rules: Rule[]; roles: ReadonlySet<Role>; filter: Filter; selection: Selection | undefined; cancel: string }) {
+  const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
+  const archivable = ids(rules.filter((r) => canMove(r, "archive", roles)));
+  // With these two, the script unpicks what the person can no longer archive because they lost a role.
+  const own = [...roles].join(" ");
+  const barred = ids(rules.filter((r) => !hasAny(roles, rolesToMove(r, "archive"))));
   return (
     <>
       <p class="picked">
@@ -179,7 +187,7 @@ function ArchiveSelected({ archivable, filter, selection, cancel }: { archivable
         </a>
       </p>
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
-      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable.map((r) => r.id).join(" ")}>
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable} data-roles={own} data-barred={barred}>
         <HiddenFields fields={filterFields(filter)} />
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
@@ -217,7 +225,7 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
     <a class="row" href={rulePath(rule.id, filter)} aria-current={open ? "page" : undefined}>
       <span class="state">
         <Icon name={inEffect ? "in-effect" : stateIcon(rule)} class="state-icon" />
-        <span class="id">{rule.id}</span> {state && <span>{state}</span>}{" "}
+        <span class="id">{rule.id}</span> <PriorityText rule={rule} /> {state && <span>{state}</span>}{" "}
         {questions > 0 && (
           <span class="questions">
             <Icon name="question" />
@@ -274,7 +282,7 @@ function holder(rule: Rule) {
 
 function NoticeView({ notice: { text, refused, about }, context, open }: { notice: Notice; context: Context; open: RuleRecord | undefined }) {
   // The form usually has the text again; when the Rule no longer allows the action, there is no form.
-  const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, openQuestionIn(open.versions, refused.target)) ? refused.text.trim() : "";
+  const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, context.roles, openQuestionIn(open.versions, refused.target)) ? refused.text.trim() : "";
   return (
     // Focus moves here after an action, so the outcome is read out first.
     <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
@@ -295,13 +303,14 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
 }
 
 function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
+  const canPrioritize = rule.place === "active" && context.roles.has("approves");
   const { pending, approved } = rule;
   const version = (pending ?? approved)!;
   const changes = pending && approved ? delta(approved, pending) : null;
   return (
     <>
       <p class="meta">
-        <span class="id">{rule.id}</span> <span>{areaName(rule, context.products)}</span> <State rule={rule} />
+        <span class="id">{rule.id}</span> <span>{areaName(rule, context.products)}</span> <State rule={rule} /> {!canPrioritize && <PriorityText rule={rule} />}
       </p>
       <MarksView rule={rule} />
       <h1 class="rule">
@@ -311,8 +320,31 @@ function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntr
       <Details version={version} changes={changes} heading="h2" />
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
+      {canPrioritize && <PriorityForm rule={rule} context={context} />}
       <History rule={rule} history={history} context={context} />
     </>
+  );
+}
+
+// Normal is where every Rule starts, so only the others are worth a word.
+function PriorityText({ rule: { priority } }: { rule: Rule }) {
+  if (priority === "normal") return null;
+  const text = `${priorityNames[priority]} priority`;
+  return priority === "high" ? <b>{text}</b> : <span>{text}</span>;
+}
+
+function PriorityForm({ rule: { id, priority }, context }: { rule: Rule; context: Context }) {
+  return (
+    <form class="priority" method="post" action={`/rules/${id}/priority`}>
+      <HiddenFields fields={filterFields(context.filter)} />
+      <span>Build priority</span>
+      {priorities.map((p) => (
+        <button type="submit" class="button small" name="priority" value={p} aria-pressed={p === priority ? "true" : "false"} aria-label={`${priorityNames[p]} priority: ${id}`}>
+          {p === priority && <Icon name="done" />}
+          {priorityNames[p]}
+        </button>
+      ))}
+    </form>
   );
 }
 
@@ -490,8 +522,8 @@ function QuestionView({ rule, version, question, context }: { rule: Rule; versio
           </p>
         </>
       ) : rule.place !== "active" ? (
-        <p class="soft">{rule.place === "icebox" ? "To answer it, take the Rule out of the icebox." : "To answer it, unarchive the Rule."}</p>
-      ) : (
+        <p class="soft">{rule.place === "icebox" ? "It can be answered once the Rule is out of the icebox." : "It can be answered once the Rule is unarchived."}</p>
+      ) : !allows(rule, "answer", context.roles, true) ? null : (
         <TextAction rule={rule} action="answer" context={context} question={id} name="Answer" about={`the question “${reason}”`} label="Your answer" send="Send answer" small />
       )}
     </div>
@@ -619,22 +651,27 @@ function openQuestionIn(versions: RuleVersion[], question: number): boolean {
   return versions.some((v) => v.questions.some((q) => q.id === question && !q.answeredAt));
 }
 
-// Whether the Rule, as it is now, has a form for this action. questionOpen: for an answer, whether its question is open.
-function allows(rule: Rule, action: FormAction, questionOpen = false): boolean {
+function canMove(rule: Rule, kind: MoveKind, roles: ReadonlySet<Role>): boolean {
+  return hasAny(roles, rolesToMove(rule, kind)) && moveRefusal(rule, kind) === null;
+}
+
+// Whether the Rule, as it is now, has a form for this action and this person. questionOpen: for an answer, whether its
+// question is open.
+function allows(rule: Rule, action: FormAction, roles: ReadonlySet<Role>, questionOpen = false): boolean {
   const { place, pending, approved } = rule;
   const active = place === "active";
   switch (action) {
     case "question":
       return active;
     case "answer":
-      return active && questionOpen;
+      return active && questionOpen && roles.has("writes");
     case "withdraw":
-      return active && pending !== null && approved !== null;
+      return active && pending !== null && approved !== null && roles.has("writes");
     case "put_in_icebox":
     case "archive":
     case "unarchive":
     case "take_out_of_icebox":
-      return moveRefusal(rule, action) === null;
+      return canMove(rule, action, roles);
   }
 }
 
@@ -650,11 +687,11 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
     { action: "archive", name: "Archive", label: `Why archive ${id}? ${approved ? "Nobody will build it" : "It stops waiting for approval"}, and you can unarchive it at any time.`, send: "Archive" },
   ];
   const questions = openQuestions(rule);
-  const waitingHint = questions === 0 ? "Agents get this version once you approve it" : questions === 1 ? "1 open question" : `${questions} open questions`;
+  const waitingHint = questions === 0 ? context.roles.has("approves") ? "Agents get this version once you approve it" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
   const hint = { active: pending && waitingHint, icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
   return (
     <div class="actions">
-      {place === "active" && pending && (
+      {place === "active" && pending && context.roles.has("approves") && (
         <form method="post" action={`/rules/${id}/approve`}>
           <Reviewed version={pending} />
           <HiddenFields fields={filterFields(context.filter)} />
@@ -664,7 +701,7 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
         </form>
       )}
       {forms
-        .filter(({ action }) => allows(rule, action))
+        .filter(({ action }) => allows(rule, action, context.roles))
         .map((form) => (
           <TextAction rule={rule} context={context} about={id} {...form} />
         ))}
@@ -767,6 +804,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return approved ? `${id} v${approved.number} is approved. Agents reading ${id} now get this version.${nowWaiting}` : undefined;
     case "nothing-to-approve":
       return approved && !pending ? `${id} v${approved.number} was already approved, so there was nothing left to approve.` : undefined;
+    case "priority":
+      return `${id} has ${priorityNames[rule.priority]} priority.`;
     case "withdraw":
       return approved && versions.some((v) => v.withdrawnAt) ? `The change to ${id} is withdrawn. v${approved.number} stays in effect.${nowWaiting}` : undefined;
     case "question":

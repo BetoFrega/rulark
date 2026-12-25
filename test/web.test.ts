@@ -343,7 +343,7 @@ describe("web app", () => {
     const iced = await act(path, id, "put_in_icebox", "Not a priority");
     expect(iced.rule).toContain(`${id} is in the icebox. You can take it out at any time.`);
     expect(iced.rule).toMatch(/In the icebox by local user on .* : Not a priority/);
-    expect(iced.rule).toContain("To answer it, take the Rule out of the icebox.");
+    expect(iced.rule).toContain("It can be answered once the Rule is out of the icebox.");
     expect(iced.rule).not.toContain(`Approve ${id}`);
     expect(iced.list).toMatch(/Icebox 1 .* Gift cards expire\. local user: Not a priority/);
 
@@ -354,6 +354,24 @@ describe("web app", () => {
     for (const move of ["Put in the icebox", "Archived", "Brought back"]) expect(rule).toContain(`${move} by local user on`);
     // The address of an earlier outcome, opened after the Rule moved on.
     expect((await read(`${path}?result=archive`)).rule).toContain("someone moved it again since then");
+  });
+
+  it("sets the priority of a Rule in effect, with nothing left to approve, and shows it in the list (RULARK-096 v1)", async () => {
+    const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
+    await approve(id);
+    expect((await read("/")).list).not.toContain("priority");
+
+    const set = await postForm(id, "priority", { priority: "high", q: "refunds" });
+    expect(set.headers.get("location")).toBe(`/rules/${id}?q=refunds&result=priority`);
+    const { html, list, rule } = await read(set.headers.get("location")!);
+    expect(rule).toContain(`${id} has High priority.`);
+    expect(rule).toContain("v1 in effect");
+    expect(list).toContain(`${id} High priority Not taken to build Refunds.`);
+    expect(html).toMatch(/value="high" aria-pressed="true"[^]*value="normal" aria-pressed="false"/);
+
+    const unknown = await postForm(id, "priority", { priority: "urgent" });
+    expect(unknown.status).toBe(422);
+    expect(parts(await unknown.text()).rule).toContain("Nothing was changed: Choose High, Normal or Low.");
   });
 
   it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {

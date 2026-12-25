@@ -78,6 +78,34 @@
       "when": 1798136932837,
       "tag": "0010_slice_6",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798137964684,
+      "tag": "0011_spaces",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798142956231,
+      "tag": "0012_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798152579189,
+      "tag": "0013_text_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798152644084,
+      "tag": "0014_drop_old_names",
+      "breakpoints": true
     }
   ]
 }

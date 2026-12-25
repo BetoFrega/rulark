@@ -1,13 +1,13 @@
 import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
+import type { Encryption } from "../core/texts";
 import { createDb } from "../db/client";
 import { logToStderr } from "../log";
-import { mayProbe, probeSpaces, SPACE_PROBE_PATH } from "../space-probe";
 import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
 
-// Variables and secrets of Rulark's own Rulark (ADR 0003). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET.
+// Variables and secrets of a Rulark on Workers (README, "Sign-in on the Workers entry"). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET, RULARK_MASTER_KEY.
 export interface Env {
   HYPERDRIVE: { connectionString: string };
   // Public URL of the Worker, for example https://rulark.example.com.
@@ -17,8 +17,10 @@ export interface Env {
   BETTER_AUTH_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
-  // Per-IP limit on the routes anyone can call (wrangler.jsonc, "ratelimits").
+  // Per-IP limit on the routes anyone can call ("ratelimits" in the Wrangler configuration).
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  // Encrypts the key of each space, and so its text (ADR 0006). Losing it loses the text.
+  RULARK_MASTER_KEY?: string;
   // Comma-separated numeric ids of the GitHub accounts that may sign in (https://api.github.com/users/<login> shows one).
   ALLOWED_GITHUB_IDS: string;
 }
@@ -33,6 +35,14 @@ export function signInConfig(env: Env): SignInConfig {
     github: { clientId: env.GITHUB_CLIENT_ID, clientSecret: env.GITHUB_CLIENT_SECRET },
     allowedGithubIds: idSet(env.ALLOWED_GITHUB_IDS),
   };
+}
+
+// sealing is false until every running version can open encrypted text; then a change of its own turns it on.
+// Without a usable master key, Rulark works while its text is readable, and refuses a space that has a key (textsOf).
+export function encryptionConfig(env: Env): Encryption | undefined {
+  const masterKey = env.RULARK_MASTER_KEY?.trim() ?? "";
+  if (masterKey.length < 32) return undefined;
+  return { masterKey, sealing: false };
 }
 
 function baseUrl(setting: string): string {
@@ -76,24 +86,25 @@ export function rateLimitKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
+let saidNoMasterKey = false;
+
 export default {
   async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
     if (font) return font;
     const configured = signInConfig(env);
+    const encryption = encryptionConfig(env);
+    if (!encryption && !saidNoMasterKey) {
+      saidNoMasterKey = true;
+      logToStderr("encryption.no_master_key", { message: "Set RULARK_MASTER_KEY to at least 32 characters" });
+    }
     const signIn = atRequestedUrl(request, configured, env.FORMER_URL);
     if (signIn instanceof Response) return signIn;
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
-    if (new URL(request.url).pathname === SPACE_PROBE_PATH && (await mayProbe(request))) {
-      // Runs to its cleanup even when the caller leaves.
-      const probe = probeSpaces(client).finally(() => client.end());
-      ctx.waitUntil(probe);
-      return Response.json(await probe);
-    }
     const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes }).fetch(request);
+    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption }).fetch(request);
     ctx.waitUntil(client.end());
     return response;
   },

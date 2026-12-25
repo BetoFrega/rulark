@@ -1,26 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import pg from "pg";
+import type { SpaceDb } from "../src/core/texts";
+import type pg from "pg";
 import { createApp } from "../src/app";
 import { listUntakenDeltas } from "../src/core/deltas";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { createRule, getRule, listAreas, listRules, moveRule } from "../src/core/rules";
-import { createDb, type Db } from "../src/db/client";
-import { clientConfig } from "#test-env";
+import { createDb } from "../src/db/client";
 import { connect } from "./ci";
-import { approvePending, withTestDb } from "./db";
+import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
 // A block of its own: in the Workers runtime every test file shares one top level, and so its hooks.
 describe("products", () => {
-  let db: Db;
+  let db: SpaceDb;
   let close: () => Promise<void>;
   // A second connection, for calls at the same moment.
   let other: pg.Client;
 
   beforeEach(async () => {
     ({ db, close } = await withTestDb());
-    other = new pg.Client(clientConfig());
-    await other.connect();
+    other = await connectInFirstSpace();
   });
   afterEach(async () => {
     await other.end();
@@ -174,7 +173,7 @@ describe("products", () => {
     });
 
     it("differs for two Rules created at once", async () => {
-      const [a, b] = await Promise.all([newRule("SHOP", "One."), createRule(createDb(other), { product: "SHOP", area: "Mail", sentence: "Two." })]);
+      const [a, b] = await Promise.all([newRule("SHOP", "One."), createRule(spaceDb(other), { product: "SHOP", area: "Mail", sentence: "Two." })]);
       expect([a.id, b.id].sort()).toEqual(["SHOP-001", "SHOP-002"]);
     });
   });

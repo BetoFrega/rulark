@@ -67,7 +67,8 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .item:has(> .row:hover), .item:has(> [aria-current]) { background: var(--selected); }
 .row { display: block; padding: 8px 12px; border-radius: 6px; color: var(--ink); text-decoration: none; }
 .item .marks { padding: 0 12px 6px; margin-top: -4px; }
-.row .state { display: flex; gap: 8px; align-items: center; color: var(--soft); font-size: 13px; }
+.row .state { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; color: var(--soft); font-size: 13px; }
+.row .state b { color: var(--ink); font-weight: 600; }
 .row .questions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .row .sentence { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.45; margin-top: 2px; }
 .row .moved { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; }
@@ -80,6 +81,7 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .index > .picked { padding: 10px 20px; color: var(--ink); }
 #archive { padding: 4px 20px 0; }
 #archive .message { margin: 0; }
+.index > .message { margin: 12px 20px; font-size: 14px; }
 .index:not(:has(.pick :checked)) :is(.picked, #archive:not(:has(.message))) { display: none; }
 /* A row that gets the focus stays above the bar. */
 .index:has(.pick :checked) { scroll-padding-bottom: 76px; padding-bottom: 0; }
@@ -96,6 +98,11 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .marks a:hover { text-decoration-color: currentColor; }
 .marks a.outdated { color: var(--soft); }
 .meta + .marks { margin-top: 8px; font-size: 14px; }
+
+.priority { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 28px; }
+.build + .priority { margin-top: 12px; }
+.priority [aria-pressed=true] { background: var(--tint); border-color: var(--accent); }
+.priority .button { gap: 6px; }
 
 .pane { display: flex; flex-direction: column; min-height: 0; }
 .read:focus-visible { outline-offset: -2px; }
@@ -165,7 +172,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .page ul { padding-left: 20px; }
 .page form { display: flex; flex-wrap: wrap; gap: 10px; }
 .page form.fields { display: grid; gap: 14px; }
-.page .fields input { display: block; width: 100%; height: 40px; margin: 4px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 12px; }
+.page .fields input:not([type=checkbox]) { display: block; width: 100%; height: 40px; margin: 4px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 12px; }
 .page .fields input[aria-invalid] { border: 2px solid var(--ink); }
 .fields .soft, .fields .error { font-size: 14px; }
 .error { display: flex; gap: 8px; font-weight: 500; }
@@ -174,6 +181,10 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .products > li { border-top: 1px solid var(--line); padding: 14px 0; }
 .products details { margin-top: 8px; }
 .products form { margin-top: 12px; }
+.page .roles { list-style: none; padding: 0; }
+.fields fieldset.ticks { display: grid; gap: 8px; }
+.ticks label { display: flex; gap: 10px; align-items: baseline; }
+.ticks label .soft { display: block; }
 .register { border-top: 1px solid var(--line); padding-top: 20px; display: grid; gap: 8px; }
 .page .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px 32px; }
 .page .where { border: 1px solid var(--edge); border-radius: 8px; padding: 12px 16px; }
@@ -203,7 +214,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .page { padding-top: 32px; }
   .columns { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 420px) { .app .brand span { display: none; } }
+@media (max-width: 420px) { .app .brand span { display: none; } .priority span { flex-basis: 100%; } }
 /* Zoomed in, a fixed bar would cover most of the text. */
 @media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read { overflow: visible; } .bar { position: static; } }
 @media (prefers-reduced-motion: no-preference) {

@@ -6,6 +6,7 @@ WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 RUN npm ci --omit=dev
 COPY tsconfig.json ./
+# .dockerignore leaves out src/cloud, which only Rulark Cloud runs (ADR 0008).
 COPY src ./src
 COPY drizzle ./drizzle
 COPY scripts ./scripts

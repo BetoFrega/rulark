@@ -3,6 +3,7 @@ import { request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { start } from "../src/entry/node";
 import { databaseUrl } from "#test-env";
+import { withTestDb } from "./db";
 
 describe("node entry (fitness function)", () => {
   it("listens on localhost only", async () => {
@@ -13,6 +14,8 @@ describe("node entry (fitness function)", () => {
   });
 
   it("refuses requests addressed to another host name (DNS rebinding)", async () => {
+    // Another test can leave encrypted text, which this entry refuses.
+    await (await withTestDb()).close();
     const { server, stop } = start({ databaseUrl: databaseUrl(), port: 0 });
     await new Promise((resolve) => server.once("listening", resolve));
     const { port } = server.address() as AddressInfo;
