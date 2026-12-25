@@ -1,15 +1,15 @@
 import { generateKeyPair } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
 import { createApp } from "../src/app";
 import { recordPullRequest, releaseDelta, takeDelta } from "../src/core/deltas";
 import { disconnectRepository, listProducts, registerProduct } from "../src/core/products";
 import { changeRule, createRule, getRule } from "../src/core/rules";
-import type { Db } from "../src/db/client";
 import { connect, mail, merged, post, report, send, shop, token } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
-let db: Db;
+let db: SpaceDb;
 let close: () => Promise<void>;
 // A Rule approved at v1.
 let id: string;

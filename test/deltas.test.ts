@@ -1,12 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import pg from "pg";
+import type { SpaceDb } from "../src/core/texts";
 import { listUntakenDeltas, releaseDelta, takeDelta } from "../src/core/deltas";
 import { changeRule, createRule, getRule } from "../src/core/rules";
-import { createDb, type Db } from "../src/db/client";
-import { clientConfig } from "#test-env";
-import { approvePending, withTestDb } from "./db";
+import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
 
-let db: Db;
+let db: SpaceDb;
 let close: () => Promise<void>;
 
 beforeEach(async () => {
@@ -93,10 +91,9 @@ describe("taking a Delta", () => {
 
   it("gives the Delta to one of two agents that take it at once", async () => {
     const id = await approvedRule("Refunds v1.");
-    const other = new pg.Client(clientConfig());
-    await other.connect();
+    const other = await connectInFirstSpace();
     try {
-      const results = await Promise.allSettled([takeDelta(db, id, { version: 1, by: "one" }), takeDelta(createDb(other), id, { version: 1, by: "two" })]);
+      const results = await Promise.allSettled([takeDelta(db, id, { version: 1, by: "one" }), takeDelta(spaceDb(other), id, { version: 1, by: "two" })]);
       const holder = (await getRule(db, id)).takes.map((t) => t.takenBy);
       expect(holder).toHaveLength(1);
       const refused = results.find((r) => r.status === "rejected") as PromiseRejectedResult;

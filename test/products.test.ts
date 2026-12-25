@@ -1,17 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
 import type pg from "pg";
 import { createApp } from "../src/app";
 import { listUntakenDeltas } from "../src/core/deltas";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { createRule, getRule, listAreas, listRules, moveRule } from "../src/core/rules";
-import { createDb, type Db } from "../src/db/client";
+import { createDb } from "../src/db/client";
 import { connect } from "./ci";
-import { approvePending, connectInFirstSpace, withTestDb } from "./db";
+import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
 // A block of its own: in the Workers runtime every test file shares one top level, and so its hooks.
 describe("products", () => {
-  let db: Db;
+  let db: SpaceDb;
   let close: () => Promise<void>;
   // A second connection, for calls at the same moment.
   let other: pg.Client;
@@ -172,7 +173,7 @@ describe("products", () => {
     });
 
     it("differs for two Rules created at once", async () => {
-      const [a, b] = await Promise.all([newRule("SHOP", "One."), createRule(createDb(other), { product: "SHOP", area: "Mail", sentence: "Two." })]);
+      const [a, b] = await Promise.all([newRule("SHOP", "One."), createRule(spaceDb(other), { product: "SHOP", area: "Mail", sentence: "Two." })]);
       expect([a.id, b.id].sort()).toEqual(["SHOP-001", "SHOP-002"]);
     });
   });

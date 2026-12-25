@@ -1,0 +1,157 @@
+import { sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type Person, reachOf } from "../src/core/spaces";
+import { type Encryption, isSealed, type SpaceDb, textsOf } from "../src/core/texts";
+import { newSpace, withTestDb } from "./db";
+
+const secret = "Zanzibar";
+const sealing: Encryption = { masterKey: "test-master-key-not-for-production", sealing: true };
+
+describe("the text of a space", () => {
+  let db: SpaceDb;
+  let close: () => Promise<void>;
+  let ana: Person;
+  let globex: number;
+
+  beforeEach(async () => {
+    ({ db, close } = await withTestDb());
+    ({ id: globex, person: ana } = await newSpace(db, "Globex", "ana"));
+  });
+  afterEach(() => close());
+
+  const own = (encryption?: Encryption) => reachOf(db, ana, encryption).own;
+
+  // Writes the secret in every field where people write, in a Rule with an approved, a withdrawn, a replaced and a pending version.
+  const writeEverywhere = (encryption?: Encryption) =>
+    own(encryption)(async (space) => {
+      await space.registerProduct({ name: "Mail", prefix: "MAIL" });
+      const input = { product: "MAIL", area: "Sending", sentence: `${secret} 1`, examples: [`${secret} 2`, "ação ✅"], reason: `${secret} 3`, idempotencyKey: `${secret} 4` };
+      const { id, pending } = await space.createRule(input);
+      await space.approveRule(id, pending!);
+      await space.changeRule(id, { sentence: `${secret} 5`, changeReason: `${secret} 6` });
+      await space.withdrawPending(id, { reason: `${secret} 7` });
+      await space.changeRule(id, { examples: [], changeReason: `${secret} 8` });
+      const asked = await space.askQuestion(id, { version: 3, reason: `${secret} 9` });
+      await space.answerQuestion(id, { question: asked.pending!.questions[0]!.id, answer: `${secret} 10` });
+      await space.changeRule(id, { reason: null, changeReason: `${secret} 11` });
+      await space.takeDelta(id, 1);
+      await space.releaseDelta(id, { version: 1, reason: `${secret} 12` });
+      const other = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13` });
+      await space.moveRule(other.id, "put_in_icebox", `${secret} 14`);
+      return input;
+    });
+
+  const read = (encryption?: Encryption) => own(encryption)((space) => space.listRuleRecords());
+
+  // Every column that can hold text, with its values, read directly in the database.
+  const columns = async () => {
+    const { rows } = await db.execute<{ table: string; column: string }>(
+      sql`select table_name as "table", column_name as "column" from information_schema.columns where table_schema = ${`space_${globex}`} and data_type in ('text', 'jsonb', 'ARRAY', 'character varying') order by 1, 2`,
+    );
+    const found: { name: string; values: string[] }[] = [];
+    for (const { table, column } of rows) {
+      const { rows: cells } = await db.execute<{ value: string }>(sql`select ${sql.identifier(column)} #>> '{}' as value from (select to_jsonb(${sql.identifier(column)}) as ${sql.identifier(column)} from ${sql.identifier(`space_${globex}`)}.${sql.identifier(table)}) t where ${sql.identifier(column)} is not null`);
+      found.push({ name: `${table}.${column}`, values: cells.map((c) => c.value) });
+    }
+    return found;
+  };
+
+  // The names, logins, addresses, kinds and evidence that ADR 0006 leaves readable. Add a column here only with a decision like that one.
+  const readable = new Set([
+    "delta_takes.pull_request", "delta_takes.released_by", "delta_takes.taken_by", "former_prefixes.prefix", "product_repositories.connected_by", "product_repositories.name",
+    "products.name", "products.prefix", "rule_moves.moved_by", "rule_moves.to", "rule_versions.approved_by", "rule_versions.withdrawn_by", "rules.area",
+    "status_evidence.content", "status_evidence.kind", "status_evidence.repository", "version_questions.answered_by", "version_questions.asked_by",
+  ]);
+
+  const expectAllEncrypted = async () => {
+    for (const { name, values } of await columns()) {
+      expect({ name, leaks: values.filter((v) => v.includes(secret)) }).toEqual({ name, leaks: [] });
+      if (readable.has(name)) continue;
+      expect({ name, written: values.length > 0, readable: values.filter((v) => !isSealed(v)) }).toEqual({ name, written: true, readable: [] });
+    }
+  };
+
+  it("is not readable in the database, and reads as it was written (RULARK-073 v1) (fitness function)", async () => {
+    await writeEverywhere(sealing);
+    await expectAllEncrypted();
+    const text = JSON.stringify(await read(sealing));
+    for (let n = 1; n <= 14; n++) if (n !== 4) expect(text).toContain(`"${secret} ${n}"`);
+    expect(text).toContain("ação ✅");
+  });
+
+  it("does not open with the key of another space, nor in another place (RULARK-073 v1)", async () => {
+    await writeEverywhere(sealing);
+    await db.execute(sql`update ${sql.identifier(`space_${globex}`)}.rule_moves set reason = (select reason from ${sql.identifier(`space_${globex}`)}.version_questions limit 1)`);
+    await expect(read(sealing)).rejects.toThrow(/The encrypted text at \S.* does not open/);
+    await close();
+
+    ({ db, close } = await withTestDb());
+    ({ id: globex, person: ana } = await newSpace(db, "Globex", "ana"));
+    const { person: bob } = await newSpace(db, "Initech", "bob");
+    await writeEverywhere(sealing);
+    await reachOf(db, bob, sealing).own((space) => space.registerProduct({ name: "Maps", prefix: "MAPS" }));
+    await reachOf(db, bob, sealing).own((space) => space.createRule({ product: "MAPS", area: "Any", sentence: "Any." }));
+    await db.execute(sql`update spaces set text_key = (select text_key from spaces where name = 'Initech') where name = 'Globex'`);
+    await expect(read(sealing)).rejects.toThrow("does not open the key of space");
+  });
+
+  it("lets a readable text of a settled version become encrypted, and nothing else in it change", async () => {
+    await writeEverywhere();
+    const versions = sql`${sql.identifier(`space_${globex}`)}.rule_versions`;
+    const approved = sql`where approved_at is not null`;
+    const refused = (set: ReturnType<typeof sql>) => expect(db.execute(sql`update ${versions} set ${set} ${approved}`)).rejects.toMatchObject({ cause: { code: "23000" } });
+    await refused(sql`sentence = 'Changed.'`);
+    await refused(sql`sentence = 'enc:1:x', reason = null`);
+    await refused(sql`sentence = 'enc:1:x', change_reason = 'enc:1:x'`);
+    await refused(sql`sentence = 'enc:1:x', approved_by = 'Eve'`);
+    // The version before this one can leave a version partly encrypted.
+    await db.execute(sql`update ${versions} set sentence = 'enc:1:x' ${approved}`);
+    await refused(sql`sentence = 'enc:1:y'`);
+    await refused(sql`sentence = 'Readable again.'`);
+    await db.execute(sql`update ${versions} set examples = '"enc:1:x"', reason = 'enc:1:x' ${approved}`);
+    await expect(db.execute(sql`delete from ${versions} ${approved}`)).rejects.toMatchObject({ cause: { code: "23000" } });
+  });
+
+  it("keeps the first key when two requests found the space without one", async () => {
+    const [first, second] = [await textsOf(db, globex, null, sealing), await textsOf(db, globex, null, sealing)];
+    expect(await second.open(await first.seal(secret, "here"), "here")).toBe(secret);
+  });
+
+  it("refuses a text that would pass for encrypted", async () => {
+    await writeEverywhere();
+    await expect(own()((space) => space.changeRule("MAIL-001", { sentence: " enc:1:x" }))).rejects.toThrow("sentence must not start with enc:1:, which marks encrypted text");
+    await expect(own()((space) => space.archiveRules(["MAIL-002"], "enc:1:x"))).rejects.toThrow("reason must not start with enc:1:, which marks encrypted text");
+  });
+
+  it("finds the Rule that an idempotency key created, while versions that encrypt and do not encrypt run together", async () => {
+    const input = (n: number) => ({ product: "MAIL", area: "Keys", sentence: `Key ${n}.`, idempotencyKey: `key ${n}` });
+    const opening = { ...sealing, sealing: false };
+    await own(sealing)((space) => space.registerProduct({ name: "Mail", prefix: "MAIL" }));
+    const encrypted = await own(sealing)((space) => space.createRule(input(1)));
+    const readable = await own(opening)((space) => space.createRule(input(2)));
+    expect((await own(opening)((space) => space.createRule(input(1)))).id).toBe(encrypted.id);
+    expect((await own(sealing)((space) => space.createRule(input(2)))).id).toBe(readable.id);
+  });
+
+  it("refuses a sentence that the Area already has, encrypted or not", async () => {
+    await writeEverywhere();
+    const repeat = own(sealing)((space) => space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13` }));
+    await expect(repeat).rejects.toThrow("MAIL-002 in Area Sending already has this sentence.");
+    await own(sealing)((space) => space.createRule({ product: "MAIL", area: "Sending", sentence: "Encrypted." }));
+    await expect(own(sealing)((space) => space.createRule({ product: "MAIL", area: "Sending", sentence: "Encrypted." }))).rejects.toThrow("already has this sentence.");
+  });
+
+  it("stays closed without the master key or with a wrong one, and moves to a new one", async () => {
+    await writeEverywhere(sealing);
+    const before = await read(sealing);
+    await expect(read()).rejects.toThrow("This Rulark has encrypted text, which only a Rulark with sign-in and the master key opens.");
+    const next = { ...sealing, masterKey: "another-test-master-key-not-for-production" };
+    await expect(read(next)).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
+    // Nor does a wrong one make the key of a space that has none yet.
+    const { person: bob } = await newSpace(db, "Initech", "bob");
+    await expect(reachOf(db, bob, next).own((space) => space.listProducts())).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
+    expect(await read({ ...next, formerMasterKey: sealing.masterKey })).toEqual(before);
+    expect(await read(next)).toEqual(before);
+    await expect(read(sealing)).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
+  });
+});

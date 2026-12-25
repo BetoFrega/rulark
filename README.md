@@ -42,6 +42,8 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `GITHUB_CLIENT_ID` | variable | Client ID of the GitHub OAuth App, whose callback URL is `<BETTER_AUTH_URL>/api/auth/callback/github` |
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
 | `BETTER_AUTH_SECRET` | secret | A random value of at least 32 characters, such as the output of `openssl rand -base64 32` |
+| `RULARK_MASTER_KEY` | secret, optional until text is encrypted | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
+| `FORMER_MASTER_KEY` | secret, optional | The previous master key, only while you replace it. The key of a space moves to the new one when someone opens the space, so keep this until all have moved |
 
 An account that signs in for the first time is in no space, and Rulark says so. Until invites exist, the maintainer adds it to the first space in the database, with every role. The Members page shows `<your login>` as who gave them:
 
@@ -52,7 +54,16 @@ INSERT INTO space_roles (space_id, user_id, role, given_by)
   SELECT 1, id, unnest(ARRAY['writes', 'approves', 'builds', 'administers']), '<your login>' FROM person ON CONFLICT DO NOTHING;
 ```
 
-Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one of these is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in `wrangler.jsonc`).
+It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no account has this login, or that the person already has every role.
+
+Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in `wrangler.jsonc`).
+
+### The master key
+
+The master key encrypts the text of each space in the database ([ADR 0006](docs/adr/0006-encrypted-text-per-space.md)). This version opens encrypted text and still stores it readable, so that the version before it can run until it is replaced. Without the master key it works too, and logs `encryption.no_master_key`. Once text is encrypted, whoever loses the master key loses every sentence, example, reason, question and answer.
+
+- **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY`.
+- **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
 
 ### Connecting a repository
 

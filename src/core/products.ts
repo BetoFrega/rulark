@@ -144,8 +144,8 @@ export async function acceptEvidence(db: Db | Tx, prefix: string, from: { github
 // In one space, registering products, changing them and connecting their repositories run one at a time, so the checks see each
 // other. Between spaces, the database keeps each prefix unique (savingPrefix).
 async function lockProducts(tx: Tx): Promise<void> {
-  // The first space keeps the key of the server from before spaces, which reaches its tables through the views in public.
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(case when current_schema() in ('public', 'space_1') then 'products' else 'products of ' || current_schema() end))`);
+  // The first space keeps the key of the server from before spaces, so that no two versions running during a deploy have different ones.
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(case current_schema() when 'space_1' then 'products' else 'products of ' || current_schema() end))`);
 }
 
 async function refuseUsedPrefix(tx: Tx, prefix: string, except = 0): Promise<void> {

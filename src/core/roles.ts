@@ -8,7 +8,7 @@ export const roleNames: Record<Role, string> = { writes: "Writes", approves: "Ap
 // The person did not have the role that an action needs.
 export class MissingRole extends Error {}
 
-export function missingRole(needed: readonly Role[], action: string): string {
+export function missingRoleText(needed: readonly Role[], action: string): string {
   return `You need the ${needed.map((r) => roleNames[r]).join(" or the ")} role in this space to ${action}. Someone who administers the space can give it to you.${needed.includes("writes") ? " You can ask a question on a Rule without any role." : ""}`;
 }
 
