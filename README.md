@@ -30,7 +30,7 @@ One Rulark holds the Rules of several products. Register each one at `/products`
 
 ## Sign-in on the Workers entry
 
-Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). There, every page and the MCP endpoint need a GitHub account on an allowlist; the Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
+Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except the [home page](src/cloud/home-page.tsx) that only Rulark Cloud ([terms](CONTEXT.md)) shows at `/` to a person who is not signed in. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
 
 To run your own on your Cloudflare account, first set `name` in `wrangler.hosted.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
 
@@ -71,7 +71,7 @@ The master key encrypts the text of each space in the database ([ADR 0006](docs/
 
 The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it:
 
-1. In a hosted Rulark, open **Products** and connect the repository to the product, which needs the Administers role, or ask your agent, which uses `connect_repository`.
+1. In a Rulark that requires sign-in, open **Products** and connect the repository to the product, which needs the Administers role, or ask your agent, which uses `connect_repository`.
 2. In the repository, add a job that names the product. It runs on pushes to `main`, after the job that tests, and also when that one fails:
 
    ```yaml
@@ -135,4 +135,4 @@ Architecture decisions live in [docs/adr](docs/adr). Work for the current slice 
 
 ## License
 
-Server and web app: AGPL-3.0. CLI, GitHub Action, SDK, MCP client and export format: Apache-2.0 (when they exist).
+Server and web app: AGPL-3.0 ([LICENSE](LICENSE)). The Claude Code plugin in [plugin](plugin), the GitHub Action in [send-status](send-status), and the CLI, SDK, MCP client and export format when they exist: Apache-2.0, so `LICENSE` does not cover their folders.
