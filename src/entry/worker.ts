@@ -1,27 +1,23 @@
 import pg from "pg";
 import { createApp } from "../app";
-import { mcpResource, type SignInConfig } from "../auth";
+import type { SignInConfig } from "../auth";
 import type { Encryption } from "../core/texts";
 import { createDb } from "../db/client";
 import { logToStderr } from "../log";
 import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
-import { homeResponse } from "../web/home-page";
 
-// Variables and secrets of Rulark's own Rulark (ADR 0003). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET, RULARK_MASTER_KEY.
+// Variables and secrets of a Rulark on Workers (README, "Sign-in on the Workers entry"). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET, RULARK_MASTER_KEY.
 export interface Env {
   HYPERDRIVE: { connectionString: string };
   // Public URL of the Worker, for example https://rulark.example.com.
   BETTER_AUTH_URL: string;
-  // The address of Rulark Cloud, the only Rulark with a home page. This Worker is Rulark Cloud when BETTER_AUTH_URL is that
-  // address, so a copy of wrangler.jsonc with another BETTER_AUTH_URL has no home page. Not set, there is none either.
-  RULARK_CLOUD_URL?: string;
   // A public URL the Worker had before and still answers at, when it moved.
   FORMER_URL?: string;
   BETTER_AUTH_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
-  // Per-IP limit on the routes anyone can call (wrangler.jsonc, "ratelimits").
+  // Per-IP limit on the routes anyone can call ("ratelimits" in the Wrangler configuration).
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
   // Encrypts the key of each space, and so its text (ADR 0006). Losing it loses the text.
   RULARK_MASTER_KEY?: string;
@@ -94,7 +90,7 @@ let saidNoMasterKey = false;
 
 export default {
   async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
-    // Anyone may read the fonts and the home page, so they must not cost a database connection.
+    // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
     if (font) return font;
     const configured = signInConfig(env);
@@ -105,8 +101,6 @@ export default {
     }
     const signIn = atRequestedUrl(request, configured, env.FORMER_URL);
     if (signIn instanceof Response) return signIn;
-    const home = signIn.baseUrl === env.RULARK_CLOUD_URL ? homeResponse(request, mcpResource(signIn)) : undefined;
-    if (home) return home;
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
     const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;

@@ -12,7 +12,7 @@ import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
-import { homeResponse } from "../src/web/home-page";
+import { homeResponse } from "../src/cloud/home-page";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import { createWebApp, type WebEnv } from "../src/web/routes";
@@ -297,10 +297,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
-  describe("home page of the Workers entry", () => {
+  describe("home page of Rulark Cloud", () => {
     const origin = "https://rulark.test";
     beforeEach(async () => {
-      // The Node server has no home page, so the browser gets it from the function the Workers entry calls.
+      // The Node server has no home page, so the browser gets it from the function its Worker calls.
       await page.route(`${origin}/**`, async (route) => {
         const response = homeResponse(new Request(route.request().url()), `${origin}/mcp`);
         await route.fulfill({ status: response ? 200 : 404, contentType: "text/html", body: (await response?.text()) ?? "" });

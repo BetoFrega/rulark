@@ -7,7 +7,7 @@ Rulark runs in two places, both for one maintainer, with no alerts, dashboards o
 - Locally, as a Node process with PostgreSQL (slice 1).
 - As Rulark's own Rulark on Cloudflare Workers, with PostgreSQL on Neon through Hyperdrive and sign-in on every route except Rulark Cloud's home page ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)).
 
-This baseline covers what the maintainer needs to diagnose a failure in either. Revisit it when the Cloud for other teams exists.
+This baseline covers what the maintainer needs to diagnose a failure in either. Revisit it when other teams use Rulark Cloud.
 
 In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database access and migrations.
 
@@ -18,8 +18,8 @@ In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database acce
 
 ## 3. Signals and correlation
 
-- Logs only, as one JSON object per line on stderr. Metrics and traces wait for the Cloud.
-- On Workers, Workers Logs keeps these lines (`observability` in `wrangler.jsonc`), attached to the invocation that wrote them. Each invocation log also records the request's method, path and response status, so the invocation is what ties a fault to its route.
+- Logs only, as one JSON object per line on stderr. Metrics and traces wait until other teams use Rulark Cloud.
+- On Workers, Workers Logs keeps these lines (`observability` in the Wrangler configuration), attached to the invocation that wrote them. Each invocation log also records the request's method, path and response status, so the invocation is what ties a fault to its route.
 - Each log has a constant `event` name (for example `mcp.tool_failed`) and puts variable data in fields: `ruleId`, `tool`, `error` (message and stack).
 - An unexpected fault is logged once, at the boundary that turns it into a response (the MCP handler or the web route), not where it is thrown.
 - Security refusals are read from invocation logs, not logged by Rulark: a rate-limited open route answers 429; a GitHub account off the allowlist lands on `GET /sign-in?error=LOGIN_NOT_ALLOWED` with 403 (anyone can open that URL, so it hints rather than proves); a token whose account left the allowlist gets 403 on `/mcp`; refused evidence for the marks gets 401 or 403 on `POST /status-evidence`, and the CI job that sent it fails with the reason; a person without the role for an action gets 403 on the web, or 422 when the action moves Rules, and over MCP a tool error inside a 200, which leaves no trace; a signed-in person in no space gets 403 on every page that needs data, as an account that left the allowlist does, and a tool error over MCP, and only a missing row in `space_members` tells the two apart; a client registration answers 201 on `POST /api/auth/oauth2/register`. Logging them again would add a line per refused request, which an attacker controls.

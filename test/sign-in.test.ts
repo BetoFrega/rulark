@@ -11,6 +11,7 @@ import { createRule, getRule } from "../src/core/rules";
 import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { reachOf } from "../src/core/spaces";
+import cloud from "../src/cloud/worker";
 import worker, { atRequestedUrl, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
@@ -73,11 +74,10 @@ async function hosted(request: Request): Promise<Response> {
   return response;
 }
 
-// A request to the Worker itself, which fails with DATABASE_ASKED when it goes on to the app, since that needs a database.
+// A request to the Worker of Rulark Cloud, or to the one of a hosted Rulark, which fails with DATABASE_ASKED when it goes on to the app, since that needs a database.
 const DATABASE_ASKED = "the app needs a database";
-async function visit(path: string, init?: RequestInit, cloudUrl: string | undefined = origin): Promise<Response> {
+async function visit(path: string, init?: RequestInit, entry = cloud): Promise<Response> {
   const env = {
-    RULARK_CLOUD_URL: cloudUrl,
     BETTER_AUTH_URL: movedTo ?? origin,
     FORMER_URL: movedTo && origin,
     BETTER_AUTH_SECRET: "test-secret",
@@ -88,7 +88,7 @@ async function visit(path: string, init?: RequestInit, cloudUrl: string | undefi
       throw new Error(DATABASE_ASKED);
     },
   };
-  return worker.fetch(new Request(origin + path, init), env as Env, { waitUntil: () => {} });
+  return entry.fetch(new Request(origin + path, init), env as Env, { waitUntil: () => {} });
 }
 
 // A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
@@ -403,7 +403,7 @@ describe("sign-in on the Workers entry", () => {
     }
   });
 
-  it("RULARK-087 v2: shows a visitor the home page, without a database", async () => {
+  it("CLOUD-001 v1: shows a visitor the home page, without a database", async () => {
     // Links shared on other sites arrive with parameters of their own.
     for (const path of ["/", "/?utm_source=newsletter"]) {
       const response = await visit(path);
@@ -414,22 +414,22 @@ describe("sign-in on the Workers entry", () => {
     }
   });
 
-  it("RULARK-087 v2: shows a signed-in person the list of Rules at the same address", async () => {
+  it("CLOUD-001 v1: shows a signed-in person the list of Rules at the same address", async () => {
     const browser = await signedIn("Beto");
     const cookie = [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
     await expect(visit("/", { headers: { cookie } })).rejects.toThrow(DATABASE_ASKED);
     expect(await (await browser.open("/")).text()).toContain("No Rules yet");
   });
 
-  it("RULARK-087 v2: asks a visitor to sign in for the link of a Rule or of a filtered list", async () => {
+  it("CLOUD-001 v1: asks a visitor to sign in for the link of a Rule or of a filtered list", async () => {
     for (const path of ["/rules/SHOP-001", "/?q=refund", "/?product=SHOP", "/?questions=open"]) {
       await expect(visit(path)).rejects.toThrow(DATABASE_ASKED);
       expect((await hosted(new Request(origin + path))).headers.get("location")).toBe(`/sign-in?${new URLSearchParams({ next: path })}`);
     }
   });
 
-  it("RULARK-087 v2: asks a visitor of a user's own instance to sign in", async () => {
-    for (const cloudUrl of ["https://cloud.test", ""]) await expect(visit("/", {}, cloudUrl)).rejects.toThrow(DATABASE_ASKED);
+  it("CLOUD-001 v1: asks a visitor of a user's own instance to sign in", async () => {
+    await expect(visit("/", {}, worker)).rejects.toThrow(DATABASE_ASKED);
     expect((await hosted(new Request(`${origin}/`))).headers.get("location")).toBe("/sign-in");
   });
 
@@ -524,7 +524,7 @@ describe("the former URL, after Rulark moved", () => {
 
   it("redirects a visitor to the home page at the current URL, instead of showing it at the former one", async () => {
     movedTo = "https://new.test";
-    const response = await visit("/", {}, movedTo);
+    const response = await visit("/");
     expect({ status: response.status, location: response.headers.get("location") }).toEqual({ status: 302, location: "https://new.test/" });
   });
 });

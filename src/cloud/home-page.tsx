@@ -3,12 +3,12 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { roles } from "../core/roles";
 import { delta } from "../core/rules";
+import { Brand } from "../web/layout";
+import { isFiltering, noFilter, readFilter } from "../web/rule-index";
+import { ChangeReason, MarksView, RuleIndex, RuleView, Text } from "../web/rule-pages";
+import { css } from "../web/styles";
 import { refundPeriod, refundPeriodBefore, refundRule, sampleRules } from "./home-sample";
 import { homeCss } from "./home-styles";
-import { Brand } from "./layout";
-import { isFiltering, noFilter, readFilter } from "./rule-index";
-import { ChangeReason, MarksView, RuleIndex, RuleView, Text } from "./rule-pages";
-import { css } from "./styles";
 
 const REPOSITORY = "https://github.com/BetoFrega/rulark";
 
