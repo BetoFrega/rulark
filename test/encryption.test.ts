@@ -64,7 +64,7 @@ describe("the text of a space", () => {
   // The names, logins, addresses, kinds and evidence that ADR 0006 leaves readable. Add a column here only with a decision like that one.
   const readable = new Set([
     "delta_takes.pull_request", "delta_takes.released_by", "delta_takes.taken_by", "former_prefixes.prefix", "product_repositories.connected_by", "product_repositories.name",
-    "products.name", "products.prefix", "rule_moves.moved_by", "rule_moves.to", "rule_versions.approved_by", "rule_versions.withdrawn_by", "rules.area",
+    "products.name", "products.prefix", "rule_moves.moved_by", "rule_moves.to", "rule_versions.approved_by", "rule_versions.withdrawn_by", "rules.area", "rules.priority",
     "status_evidence.content", "status_evidence.kind", "status_evidence.repository", "version_questions.answered_by", "version_questions.asked_by",
   ]);
 

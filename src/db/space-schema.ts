@@ -31,6 +31,9 @@ export const productRepositories = pgTable("product_repositories", {
   connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+// Most urgent first.
+export const priorities = ["high", "normal", "low"] as const;
+
 export const rules = pgTable(
   "rules",
   {
@@ -39,10 +42,11 @@ export const rules = pgTable(
     productId: integer("product_id").notNull().references(() => products.id),
     number: integer("number").notNull(),
     area: text("area").notNull(),
+    priority: text("priority", { enum: priorities }).notNull().default("normal"),
     idempotencyKey: text("idempotency_key").unique(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number)],
+  (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number), check("rules_priority_known", sql`${t.priority} in ('high', 'normal', 'low')`)],
 );
 
 export const ruleVersions = pgTable(

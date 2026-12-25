@@ -1,0 +1,2 @@
+ALTER TABLE "rules" ADD COLUMN "priority" text DEFAULT 'normal' NOT NULL;--> statement-breakpoint
+ALTER TABLE "rules" ADD CONSTRAINT "rules_priority_known" CHECK ("rules"."priority" in ('high', 'normal', 'low'));
