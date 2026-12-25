@@ -113,7 +113,7 @@ Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev, and at
 
 ## Claude Code plugin
 
-The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.dev/mcp`, and skills that teach the agent to write Rules (`write-rules`), refine them with a person (`refine-rules`), and build from the approved ones (`build-from-rules`):
+The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.dev/mcp`, and skills that teach the agent to write Rules (`write-rules`), refine them with a person (`refine-rules`), settle the open questions on them (`resolve-questions`), and build from the approved ones (`build-from-rules`):
 
 ```
 /plugin install rulark --marketplace BetoFrega/rulark
