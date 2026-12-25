@@ -92,8 +92,11 @@ interface Worker {
   fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
 }
 
-// answerFirst may answer a request at Rulark's own URL before the Worker connects to the database.
-export const createWorker = (answerFirst?: (request: Request, signIn: SignInConfig) => Response | undefined): Worker => ({
+// What an instance does with a request after the redirect from the former URL. answer() connects to the database and
+// lets the app answer.
+type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
+
+export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer()): Worker => ({
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
@@ -106,14 +109,14 @@ export const createWorker = (answerFirst?: (request: Request, signIn: SignInConf
     }
     const signIn = atRequestedUrl(request, configured, env.FORMER_URL);
     if (signIn instanceof Response) return signIn;
-    const answer = answerFirst?.(request, signIn);
-    if (answer) return answer;
-    const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
-    await client.connect();
-    const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-    const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption }).fetch(request);
-    ctx.waitUntil(client.end());
-    return response;
+    return handle(request, signIn, async () => {
+      const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
+      await client.connect();
+      const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
+      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption }).fetch(request);
+      ctx.waitUntil(client.end());
+      return response;
+    });
   },
 });
 

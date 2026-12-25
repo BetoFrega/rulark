@@ -378,6 +378,18 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.keyboard.press("Enter");
         await page.getByText("You are signed in as Beto.").waitFor();
       }));
+
+    it("CLOUD-001 v1: shows the home page to a person whose session ended, and asks them to sign in for a filtered list", () =>
+      onRularkCloud(async (origin) => {
+        await page.goto(`${origin}/sign-in`);
+        await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+        await page.getByText("You are signed in as Beto.").waitFor();
+        await db.execute(sql`delete from sessions`);
+        await page.goto(origin);
+        await page.getByRole("heading", { name: "What does your product do today?" }).waitFor();
+        await page.goto(`${origin}/?q=refund`);
+        await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
+      }));
   });
 
   it("lets a person in no space choose another GitHub account or sign out, with the keyboard", () =>

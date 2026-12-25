@@ -1,4 +1,3 @@
-import { getSessionCookie } from "better-auth/cookies";
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { roles } from "../core/roles";
@@ -15,12 +14,14 @@ const REPOSITORY = "https://github.com/BetoFrega/rulark";
 // The sample screen shows what a person with every role sees.
 const everyRole = new Set(roles);
 
-// The home page, when this request is a visitor's to Rulark's address. A browser with a session cookie goes to the
-// list of Rules, or to sign-in when that session ended, and so does the link of a filtered list.
-export function homeResponse(request: Request, mcpUrl: string): Response | undefined {
+// Whether a request is for Rulark's address itself, which shows the home page to who is not signed in. The link of a
+// filtered list is not.
+export function asksForHome(request: Request): boolean {
   const { pathname, searchParams } = new URL(request.url);
-  if (!["GET", "HEAD"].includes(request.method) || pathname !== "/") return undefined;
-  if (getSessionCookie(request) || isFiltering(readFilter(Object.fromEntries(searchParams)))) return undefined;
+  return ["GET", "HEAD"].includes(request.method) && pathname === "/" && !isFiltering(readFilter(Object.fromEntries(searchParams)));
+}
+
+export function homeResponse(mcpUrl: string): Response {
   // Not stored, because the same address shows the list of Rules after sign-in.
   return new Response(String(<HomePage mcpUrl={mcpUrl} />), { headers: { "content-type": "text/html; charset=UTF-8", "cache-control": "no-store" } });
 }
@@ -195,8 +196,8 @@ function Question({ look, question, document, ticket, children }: { look: string
 
 const proofs = [
   { mark: "Merged", when: "A pull request merged into main says it implements this version.", proof: "Implements SHOP-004 v2" },
-  { mark: "Deployed", when: "The latest successful production deployment on GitHub has that code.", proof: "environment: production" },
-  { mark: "Tested", when: "Every test that names this version passed in the last finished CI run on main.", proof: 'test("SHOP-004 v2: refuses day 15")' },
+  { mark: "Deployed", when: "The latest successful production deployment of the repository has that code.", proof: "environment: production" },
+  { mark: "Tested", when: "At least one test names this version, and all that do passed in the last finished CI run on main.", proof: 'test("SHOP-004 v2: refuses day 15")' },
   { mark: "Outdated", when: "You approved a newer version than the one this mark proves.", proof: "Deployed v1, Outdated" },
 ];
 
@@ -204,7 +205,7 @@ function Proofs() {
   return (
     <section class="paper proofs">
       <div class="wrap">
-        <h2>A mark appears when GitHub has the proof, and links to it</h2>
+        <h2>A mark appears when the product's repository has the proof, and links to it</h2>
         <dl>
           {proofs.map(({ mark, when, proof }) => (
             <div>
