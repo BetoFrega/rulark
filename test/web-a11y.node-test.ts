@@ -12,7 +12,7 @@ import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
-import { homeResponse } from "../src/cloud/home-page";
+import cloud from "../src/cloud/worker";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import { createWebApp, type WebEnv } from "../src/web/routes";
@@ -89,6 +89,42 @@ async function tabTo(control: Locator) {
 }
 
 const giveAna = (role: Role) => db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'ana', ${role})`);
+
+// Serves an app that signs in with GitHub, and answers in GitHub's place: it signs in as github.account, and the
+// redirect to GitHub goes straight to the callback.
+async function withGitHub(
+  app: (request: Request, origin: string) => Response | Promise<Response>,
+  run: (origin: string, github: { account: { id: number; login: string }; askedToChoose: (string | null)[] }) => Promise<void>,
+) {
+  const github = { account: { id: 1, login: "Beto" }, askedToChoose: [] as (string | null)[] };
+  vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+    const { pathname } = new URL(new Request(input).url);
+    const email = `${github.account.login}@example.com`;
+    if (pathname === "/login/oauth/access_token") return Response.json({ access_token: "gho_test", token_type: "bearer" });
+    return Response.json(pathname === "/user" ? { ...github.account, name: github.account.login, email } : [{ email, primary: true, verified: true }]);
+  });
+  const server = serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: async (request) => {
+      const response = await app(request, new URL(request.url).origin);
+      const to = response.headers.get("location");
+      if (!to?.startsWith("https://github.com/")) return response;
+      const asked = new URL(to).searchParams;
+      github.askedToChoose.push(asked.get("prompt"));
+      const headers = new Headers(response.headers);
+      headers.set("location", `/api/auth/callback/github?${new URLSearchParams({ code: "test", state: asked.get("state")! })}`);
+      return new Response(null, { status: 303, headers });
+    },
+  });
+  try {
+    await new Promise((resolve) => server.once("listening", resolve));
+    await run(`http://127.0.0.1:${(server.address() as AddressInfo).port}`, github);
+  } finally {
+    vi.unstubAllGlobals();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
 
 // Serves the web app to Ana, a member of the first space with these roles. The server of the other tests has no login.
 async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
@@ -298,108 +334,95 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   describe("home page of Rulark Cloud", () => {
-    const origin = "https://rulark.test";
-    beforeEach(async () => {
-      // The Node server has no home page, so the browser gets it from the function its Worker calls.
-      await page.route(`${origin}/**`, async (route) => {
-        const response = homeResponse(new Request(route.request().url()), `${origin}/mcp`);
-        await route.fulfill({ status: response ? 200 : 404, contentType: "text/html", body: (await response?.text()) ?? "" });
-      });
-    });
+    const env = {
+      HYPERDRIVE: { connectionString: databaseUrl() },
+      RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
+      RULARK_MASTER_KEY: "test-master-key-not-for-production",
+      GITHUB_CLIENT_ID: "test",
+      GITHUB_CLIENT_SECRET: "test",
+      ALLOWED_GITHUB_IDS: "1",
+    };
+    const onRularkCloud = (run: (origin: string) => Promise<void>) =>
+      withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
 
-    it("has no axe violations on a wide and on a narrow screen", async () => {
-      await expectAccessible("/", origin);
-      await page.setViewportSize({ width: 375, height: 740 });
-      await expectAccessible("/", origin);
-    });
+    it("has no axe violations on a wide and on a narrow screen", () =>
+      onRularkCloud(async (origin) => {
+        await expectAccessible("/", origin);
+        await page.setViewportSize({ width: 375, height: 740 });
+        await expectAccessible("/", origin);
+      }));
 
-    it("reflows at 320 px without horizontal scrolling", async () => {
-      await page.setViewportSize({ width: 320, height: 640 });
-      await page.goto(origin);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
-    });
+    it("reflows at 320 px without horizontal scrolling, in its own fonts", () =>
+      onRularkCloud(async (origin) => {
+        await page.setViewportSize({ width: 320, height: 640 });
+        await page.goto(origin);
+        expect(await page.evaluate(async () => (await document.fonts.ready).check("16px 'Space Grotesk'"))).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      }));
 
-    it("leads to GitHub sign-in with the keyboard, past the sample screen", async () => {
-      await page.goto(origin);
-      await tabTo(page.getByRole("link", { name: "Start on Rulark Cloud" }));
-      await page.keyboard.press("Enter");
-      const signIn = page.getByRole("button", { name: "Sign in with GitHub" });
-      await tabTo(signIn);
-      const sent = page.waitForRequest(`${origin}/sign-in/github`);
-      await page.keyboard.press("Enter");
-      expect((await sent).method()).toBe("POST");
-    });
+    it("tells added from removed words in forced colors, which drop backgrounds", () =>
+      onRularkCloud(async (origin) => {
+        await page.emulateMedia({ forcedColors: "active" });
+        await page.goto(origin);
+        const lines = (tag: string) => page.locator(`.change ${tag}`).evaluateAll((all) => [...new Set(all.map((el) => getComputedStyle(el).textDecorationLine))]);
+        expect({ added: await lines("ins"), removed: await lines("del") }).toEqual({ added: ["underline"], removed: ["line-through"] });
+      }));
+
+    it("signs in with GitHub with the keyboard, past the sample screen", () =>
+      onRularkCloud(async (origin) => {
+        await page.goto(origin);
+        await tabTo(page.getByRole("link", { name: "Start on Rulark Cloud" }));
+        await page.keyboard.press("Enter");
+        await tabTo(page.getByRole("button", { name: "Sign in with GitHub" }));
+        await page.keyboard.press("Enter");
+        await page.getByText("You are signed in as Beto.").waitFor();
+      }));
   });
 
-  it("lets a person in no space choose another GitHub account or sign out, with the keyboard", async () => {
-    // The server answers in GitHub's place: it signs in as this account, and its redirect to GitHub goes straight to the callback.
-    let account = { id: 1, login: "Beto" };
-    const askedToChoose: (string | null)[] = [];
-    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
-      const { pathname } = new URL(new Request(input).url);
-      const email = `${account.login}@example.com`;
-      if (pathname === "/login/oauth/access_token") return Response.json({ access_token: "gho_test", token_type: "bearer" });
-      return Response.json(pathname === "/user" ? { ...account, name: account.login, email } : [{ email, primary: true, verified: true }]);
-    });
-    let app: ReturnType<typeof createApp>;
-    const server = serve({
-      hostname: "127.0.0.1",
-      port: 0,
-      fetch: async (request) => {
-        const response = await app.fetch(request);
-        const to = response.headers.get("location");
-        if (!to?.startsWith("https://github.com/")) return response;
-        const github = new URL(to).searchParams;
-        askedToChoose.push(github.get("prompt"));
-        const headers = new Headers(response.headers);
-        headers.set("location", `/api/auth/callback/github?${new URLSearchParams({ code: "test", state: github.get("state")! })}`);
-        return new Response(null, { status: 303, headers });
+  it("lets a person in no space choose another GitHub account or sign out, with the keyboard", () =>
+    withGitHub(
+      (request, origin) => {
+        const signIn = { baseUrl: origin, secret: "test-secret-not-for-production-0123456789abcdef", github: { clientId: "test", clientSecret: "test" }, allowedGithubIds: new Set(["1", "2"]) };
+        return createApp({ db, log: failOnLog, signIn }).fetch(request);
       },
-    });
-    try {
-      await new Promise((resolve) => server.once("listening", resolve));
-      const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      const signIn = { baseUrl: origin, secret: "test-secret-not-for-production-0123456789abcdef", github: { clientId: "test", clientSecret: "test" }, allowedGithubIds: new Set(["1", "2"]) };
-      app = createApp({ db, log: failOnLog, signIn });
-      const signInAs = async (id: number, login: string) => {
-        account = { id, login };
-        await page.goto(`${origin}/sign-in`);
-        await page.getByRole("button", { name: "Sign in with GitHub" }).click();
-      };
-      const noSpace = page.getByRole("heading", { name: "You are not in any space" });
-      const list = page.getByRole("searchbox", { name: "Find a Rule by id, text or Area" });
-      await signInAs(1, "Beto");
-      await noSpace.waitFor();
-      await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
-      await page.goto(origin);
-      await list.waitFor();
+      async (origin, github) => {
+        const signInAs = async (id: number, login: string) => {
+          github.account = { id, login };
+          await page.goto(`${origin}/sign-in`);
+          await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+        };
+        const noSpace = page.getByRole("heading", { name: "You are not in any space" });
+        const list = page.getByRole("searchbox", { name: "Find a Rule by id, text or Area" });
+        await signInAs(1, "Beto");
+        await noSpace.waitFor();
+        await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
+        await page.goto(origin);
+        await list.waitFor();
 
-      await signInAs(2, "Ana");
-      await noSpace.waitFor();
-      await page.getByText("You are signed in as Ana.").waitFor();
-      await expectNoViolations();
-      await expectContrastInDark();
-      await page.setViewportSize({ width: 320, height: 640 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+        await signInAs(2, "Ana");
+        await noSpace.waitFor();
+        await page.getByText("You are signed in as Ana.").waitFor();
+        await expectNoViolations();
+        await expectContrastInDark();
+        await page.setViewportSize({ width: 320, height: 640 });
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
-      account = { id: 1, login: "Beto" };
-      await tabTo(page.getByRole("button", { name: "Choose another GitHub account" }));
-      await page.keyboard.press("Enter");
-      await list.waitFor();
-      expect(askedToChoose.at(-1)).toBe("select_account");
+        github.account = { id: 1, login: "Beto" };
+        await tabTo(page.getByRole("button", { name: "Choose another GitHub account" }));
+        await page.keyboard.press("Enter");
+        await list.waitFor();
+        expect(github.askedToChoose.at(-1)).toBe("select_account");
 
-      await signInAs(2, "Ana");
-      await noSpace.waitFor();
-      await tabTo(page.getByRole("button", { name: "Sign out" }));
-      await page.keyboard.press("Enter");
-      await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
-      await page.goto(origin);
-      await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
-    } finally {
-      vi.unstubAllGlobals();
-      await new Promise((resolve) => server.close(resolve));
-    }
-  });
+        await signInAs(2, "Ana");
+        await noSpace.waitFor();
+        await tabTo(page.getByRole("button", { name: "Sign out" }));
+        await page.keyboard.press("Enter");
+        await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
+        await page.goto(origin);
+        await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
+      },
+    ));
 
   it("shows the whole outcome on a small viewport", async () => {
     const ids: string[] = [];

@@ -69,8 +69,9 @@ span.held { display: inline-block; white-space: nowrap; padding-inline: .3em .38
 .verdict .marks .icon { width: 20px; height: 20px; }
 
 .change { padding: clamp(14px, 1.4vw, 26px) clamp(28px, 4.6vw, 84px); font: 500 clamp(33px, 6.1vw, 104px)/1.16 var(--title); letter-spacing: -.045em; --thick: clamp(8px, 1.1vw, 18px); --reach: clamp(18px, 3vw, 52px); }
-.change del { color: var(--soft); text-decoration: none; background: linear-gradient(var(--ink), var(--ink)) no-repeat 0 56% / 100% .07em; }
-.change ins { background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 60% / 100% 1.04em; color: #fff; text-decoration: none; border-radius: 0; padding-inline: .1em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+/* The thin line and the underline stay without the backgrounds: in forced colors, and before the thick line is drawn. */
+.change del { color: var(--soft); text-decoration: line-through .03em currentColor; background: linear-gradient(var(--ink), var(--ink)) no-repeat 0 56% / 100% .07em; }
+.change ins { background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 60% / 100% 1.04em; color: #fff; text-decoration: underline .04em currentColor; text-underline-offset: .09em; border-radius: 0; padding-inline: .1em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .change + .why { margin: clamp(24px, 2.6vw, 44px) 0 0 clamp(28px, 4.6vw, 84px); font-size: clamp(18px, 1.5vw, 23px); max-width: 44em; }
 
 .people { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px; padding: clamp(18px, 2vw, 36px) clamp(28px, 4.6vw, 84px) clamp(24px, 2.6vw, 44px); font: 500 clamp(20px, 2vw, 32px)/1.25 var(--title); letter-spacing: -.02em; --thick: clamp(8px, 1.1vw, 18px); --reach: clamp(18px, 3vw, 52px); }

@@ -88,8 +88,13 @@ export function rateLimitKey(ip: string | null): string {
 
 let saidNoMasterKey = false;
 
-export default {
-  async fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response> {
+interface Worker {
+  fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
+}
+
+// answerFirst may answer a request at Rulark's own URL before the Worker connects to the database.
+export const createWorker = (answerFirst?: (request: Request, signIn: SignInConfig) => Response | undefined): Worker => ({
+  async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
     if (font) return font;
@@ -101,6 +106,8 @@ export default {
     }
     const signIn = atRequestedUrl(request, configured, env.FORMER_URL);
     if (signIn instanceof Response) return signIn;
+    const answer = answerFirst?.(request, signIn);
+    if (answer) return answer;
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
     await client.connect();
     const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
@@ -108,4 +115,6 @@ export default {
     ctx.waitUntil(client.end());
     return response;
   },
-};
+});
+
+export default createWorker();
