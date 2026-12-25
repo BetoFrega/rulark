@@ -66,12 +66,14 @@ export async function textsOf(db: Db, space: number, sealedKey: string | null, e
     stored = await createKey(db, space, await seal(master, toBase64(crypto.getRandomValues(new Uint8Array(32))), keyPlace(space)));
   }
   const spaceKey = await openKey(space, stored);
-  const { cipher, mac } = await derive(fromBase64(spaceKey), "texts");
+  const derive = await derivation(fromBase64(spaceKey), "texts");
+  const cipher = await cipherOf(derive);
   return {
     seal: (text, at) => (sealing ? seal(cipher, text, at) : Promise.resolve(text)),
     // Text from before encryption is still readable.
     open: (text, at) => (isSealed(text) ? open(cipher, text, at) : Promise.resolve(text)),
     keyForms: async (key) => {
+      const mac = await derive("hash", { name: "HMAC", hash: "SHA-256", length: 256 }, ["sign"]);
       const hash = SEALED + toBase64(new Uint8Array(await crypto.subtle.sign("HMAC", mac, new TextEncoder().encode(key))));
       return sealing ? [hash, key] : [key, hash];
     },
@@ -88,17 +90,18 @@ async function createKey(db: Db, space: number, sealedKey: string): Promise<stri
 }
 
 async function masterCipher(masterKey: string): Promise<CryptoKey> {
-  return (await derive(new TextEncoder().encode(masterKey), "space keys")).cipher;
+  return cipherOf(await derivation(new TextEncoder().encode(masterKey), "space keys"));
 }
 
-async function derive(secret: Uint8Array<ArrayBuffer>, use: string): Promise<{ cipher: CryptoKey; mac: CryptoKey }> {
+type Derive = (info: "encrypt" | "hash", algorithm: AesKeyGenParams | HmacKeyGenParams, usages: KeyUsage[]) => Promise<CryptoKey>;
+
+async function derivation(secret: Uint8Array<ArrayBuffer>, use: string): Promise<Derive> {
   const base = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
-  const from = (info: string) => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: new TextEncoder().encode(`rulark ${use} ${info}`) });
-  return {
-    cipher: await crypto.subtle.deriveKey(from("encrypt"), base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
-    mac: await crypto.subtle.deriveKey(from("hash"), base, { name: "HMAC", hash: "SHA-256", length: 256 }, false, ["sign"]),
-  };
+  return (info, algorithm, usages) =>
+    crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: new TextEncoder().encode(`rulark ${use} ${info}`) }, base, algorithm, false, usages);
 }
+
+const cipherOf = (derive: Derive) => derive("encrypt", { name: "AES-GCM", length: 256 }, ["encrypt", "decrypt"]);
 
 const IV_BYTES = 12;
 

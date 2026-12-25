@@ -15,6 +15,13 @@
       "when": 1798225506326,
       "tag": "0001_rule_priority",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798228197627,
+      "tag": "0002_encrypted_texts",
+      "breakpoints": true
     }
   ]
 }

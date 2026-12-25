@@ -1,11 +1,13 @@
 import { sql } from "drizzle-orm";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import pg from "pg";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerProduct } from "../src/core/products";
 import { createRule } from "../src/core/rules";
 import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
-import worker, { type Env } from "../src/entry/worker";
+import entry, { type Env } from "../src/entry/worker";
 import { databaseUrl } from "#test-env";
-import { withTestDb } from "./db";
+import { inReadableSpace, newSpace, withTestDb } from "./db";
 
 // Node only: Vitest does not give pg its Workers socket, and the entry opens its own connections.
 const origin = "https://rulark.test";
@@ -21,6 +23,7 @@ const env: Env = {
   RULARK_MASTER_KEY: masterKey,
 };
 
+let worker = entry;
 let db: SpaceDb;
 let close: () => Promise<void>;
 let logged: () => object[];
@@ -36,9 +39,9 @@ afterEach(async () => {
 });
 
 // Waits for what the Worker does after the response too.
-async function request(path: string, init: RequestInit = {}, settings = env): Promise<Response> {
+async function request(path: string, init: RequestInit = {}): Promise<Response> {
   const after: Promise<unknown>[] = [];
-  const response = await worker.fetch(new Request(origin + path, { redirect: "manual", ...init }), settings, { waitUntil: (promise) => void after.push(promise) });
+  const response = await worker.fetch(new Request(origin + path, { redirect: "manual", ...init }), env, { waitUntil: (promise) => void after.push(promise) });
   await Promise.all(after);
   return response;
 }
@@ -66,16 +69,78 @@ it("the Workers entry opens encrypted text with its master key", async () => {
 
   const page = await request("/rules/SHOP-001", { headers: { cookie } });
   expect(await page.text()).toContain("Stored encrypted.");
-  expect(logged()).toEqual([]);
 });
 
-it("the Workers entry reads and logs once that it has no master key, while no space has a key", async () => {
-  // The sign-in opens no space, so the space still has no key.
-  const cookie = await signIn();
-  await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Stored readable." });
-  for (let i = 0; i < 2; i++) {
-    const page = await request("/rules/SHOP-001", { headers: { cookie } }, { ...env, RULARK_MASTER_KEY: "short" });
-    expect(await page.text()).toContain("Stored readable.");
-  }
-  expect(logged()).toEqual([expect.objectContaining({ event: "encryption.no_master_key" })]);
+describe("the text from before encryption", () => {
+  beforeEach(async () => {
+    // Another test may have used the entry's module state, which says when to look again.
+    vi.resetModules();
+    ({ default: worker } = await import("../src/entry/worker"));
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  // As the previous server, which opens encrypted text and stores readable text.
+  const write = (sentence: string) => reachOf(db, { login: "Beto", userId: null }, { masterKey, sealing: false }).own((space) => space.createRule({ product: "SHOP", area: "Checkout", sentence }));
+  const readable = async (schema = "space_1") => (await db.execute<{ n: number }>(sql`select count(*)::int as n from ${sql.identifier(schema)}.rule_versions where sentence not like ' enc:1:%'`)).rows[0]!.n;
+  const aMinuteLater = () => vi.setSystemTime(Date.now() + 60_000);
+
+  it("is encrypted after a response, also what the previous server writes once none was left (RULARK-073 v1)", async () => {
+    await write("Readable.");
+    await request("/sign-in");
+    expect(await readable()).toBe(0);
+    await request("/sign-in");
+    await write("Written by the previous server.");
+    await request("/sign-in");
+    expect(await readable()).toBe(1);
+    aMinuteLater();
+    await request("/sign-in");
+    expect(await readable()).toBe(0);
+    expect(logged()).toEqual([1, 1].map((rules) => expect.objectContaining({ event: "texts.encrypted", rules })));
+  });
+
+  it("stays as it is after a request that the rate limit refuses, and is encrypted after the next one (RULARK-073 v1)", async () => {
+    await write("Readable.");
+    vi.spyOn(env.RATE_LIMIT_OPEN_ROUTES, "limit").mockResolvedValueOnce({ success: false });
+    expect((await request("/api/auth/oauth2/register", { method: "POST" })).status).toBe(429);
+    expect(await readable()).toBe(1);
+    await request("/sign-in");
+    expect(await readable()).toBe(0);
+  });
+
+  it("is encrypted a minute after the database could not be reached (RULARK-073 v1)", async () => {
+    await write("Readable.");
+    const connect = pg.Client.prototype.connect as () => Promise<pg.Client>;
+    let calls = 0;
+    // The first connection serves the request, and the second one encrypts.
+    vi.spyOn(pg.Client.prototype, "connect").mockImplementation(function (this: pg.Client) {
+      return ++calls === 2 ? Promise.reject(new Error("no connection")) : connect.call(this);
+    });
+    await request("/sign-in");
+    expect(logged()).toEqual([expect.objectContaining({ event: "texts.encryption_failed" })]);
+    aMinuteLater();
+    await request("/sign-in");
+    expect(await readable()).toBe(0);
+  });
+
+  it("is encrypted in every other space while one of them fails (RULARK-073 v1)", async () => {
+    const { id } = await newSpace(db, "Globex", "ana");
+    await inReadableSpace(db, id, async (tx) => {
+      await registerProduct(tx, { name: "Mail", prefix: "MAIL" });
+      for (let i = 0; i < 11; i++) await createRule(tx, { product: "MAIL", area: "Sending", sentence: `Mail ${i}.` });
+    });
+    // Both spaces have a key already, and the master key does not open the one of the first space any more.
+    await reachOf(db, { login: "ana", userId: "ana" }, { masterKey, sealing: false }).own((space) => space.listProducts());
+    await db.execute(sql`update spaces set text_key = ' enc:1:broken' where id = 1`);
+    for (let i = 0; i < 2; i++) await request("/sign-in");
+    expect(await readable(`space_${id}`)).toBe(0);
+    const failures = () => logged().filter((line) => "space" in line && line.space === 1).length;
+    expect(failures()).toBe(2);
+    // The next look finds nothing it can encrypt, so the one after it waits a minute.
+    for (let i = 0; i < 2; i++) await request("/sign-in");
+    expect(failures()).toBe(3);
+    aMinuteLater();
+    await request("/sign-in");
+    expect(failures()).toBe(4);
+  });
 });

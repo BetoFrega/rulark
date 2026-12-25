@@ -83,6 +83,7 @@ async function visit(path: string, init?: RequestInit, entry = cloud): Promise<R
     BETTER_AUTH_SECRET: "test-secret",
     GITHUB_CLIENT_ID: "test-github-client-id",
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
+    RULARK_MASTER_KEY: "test-master-key-not-for-production",
     ALLOWED_GITHUB_IDS: "1",
     get HYPERDRIVE(): Env["HYPERDRIVE"] {
       throw new Error(DATABASE_ASKED);
@@ -576,7 +577,7 @@ describe("Workers entry configuration", () => {
     );
   });
 
-  it("takes a missing or short master key for none", () => {
-    for (const key of [undefined, "", "short"]) expect(encryptionConfig({ ...env, RULARK_MASTER_KEY: key })).toBeUndefined();
+  it("refuses a missing or short master key (RULARK-073 v1)", () => {
+    for (const key of [undefined, "", "short"]) expect(() => encryptionConfig({ ...env, RULARK_MASTER_KEY: key })).toThrow("set RULARK_MASTER_KEY to at least 32 characters");
   });
 });
