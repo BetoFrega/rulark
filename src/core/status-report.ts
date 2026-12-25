@@ -48,7 +48,7 @@ export async function saveStatusReport(db: Db | Tx, source: ReportSource, report
   if (report.deployment) evidence.push({ sequence: report.deployment.id, content: { kind: "deployment", pullRequests: report.deployment.pullRequests } });
   if (report.tests) evidence.push({ sequence: source.runId, content: { kind: "tests", versions: testedVersions(report.tests, (id) => known.get(id)?.[0]!.rule) } });
   const { repositoryId, repository, runId } = source;
-  await db.insert(statusEvidence).values(evidence.map((e) => ({ repositoryId, repository, runId, kind: e.content.kind, ...e })));
+  await db.insert(statusEvidence).values(evidence.map((e) => ({ productId: source.product.id, repositoryId, repository, runId, kind: e.content.kind, ...e })));
   return ignored;
 }
 

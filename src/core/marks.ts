@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull, or } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { productRepositories, statusEvidence, type StatusEvidence } from "../db/space-schema";
 import type { RuleVersion, Take, Tx } from "./rules";
@@ -24,15 +24,15 @@ export interface Evidence {
   tests: { runId: number; versions: Extract<StatusEvidence, { kind: "tests" }>["versions"] } | undefined;
 }
 
-// The evidence that counts now, by the id of the product: the latest that the repository connected to it sent.
+// The evidence that counts now, by the id of the product: the latest that the repository connected to it sent for it.
 export async function loadEvidence(q: Db | Tx): Promise<Map<number, Evidence>> {
   const { repositoryId, repository, runId, kind, sequence, id, content } = statusEvidence;
   const { productId } = productRepositories;
   const rows = await q
-    .selectDistinctOn([repositoryId, kind], { productId, repository, runId, content })
+    .selectDistinctOn([productId, kind], { productId, repository, runId, content })
     .from(statusEvidence)
-    .innerJoin(productRepositories, eq(productRepositories.githubId, repositoryId))
-    .orderBy(desc(repositoryId), desc(kind), desc(sequence), desc(id));
+    .innerJoin(productRepositories, and(eq(productRepositories.githubId, repositoryId), or(eq(statusEvidence.productId, productId), isNull(statusEvidence.productId))))
+    .orderBy(desc(productId), desc(kind), desc(sequence), desc(id));
   const byProduct = new Map<number, Evidence>();
   for (const [product, own] of Map.groupBy(rows, (r) => r.productId)) {
     const evidence: Evidence = { url: `https://github.com/${own[0]!.repository}`, pullRequests: [], deployed: new Set(), tests: undefined };

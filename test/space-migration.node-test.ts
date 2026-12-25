@@ -55,8 +55,9 @@ describe("moving the products to the first space", () => {
     await client.connect();
     db = spaceDb(client);
     await migrate(db, { migrationsFolder: folder });
-    // The core writes and reads this column, which a later migration of each space adds.
+    // The core writes and reads these columns, which later migrations of each space add.
     await client.query("alter table rules add column priority text not null default 'normal'");
+    await client.query("alter table status_evidence add column product_id integer");
 
     await db.insert(users).values({ id: "beto", name: "Beto", email: "beto@example.com" });
     await registerProduct(db, { name: "Mail", prefix: "POST" });
@@ -77,6 +78,7 @@ describe("moving the products to the first space", () => {
     await saveStatusReport(db, { product, repositoryId: from.githubId, repository: from.name, runId: 1 }, { pullRequests: [merged], deployment: null });
     before = await kept(db);
     await client.query("alter table rules drop column priority");
+    await client.query("alter table status_evidence drop column product_id");
   });
   afterEach(() => client.end());
 

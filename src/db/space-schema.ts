@@ -146,11 +146,15 @@ export type StatusEvidence =
   // Each version the tests of a CI run name.
   | { kind: "tests"; versions: (RuleVersionRef & { passed: boolean })[] };
 
-// Append-only: what the CI of each connected repository sent (ADR 0004). The latest row of a repository and kind counts.
+// Append-only: what the CI of each connected repository sent (ADR 0004). The latest row of a product,
+// its repository and a kind counts.
 export const statusEvidence = pgTable(
   "status_evidence",
   {
     id: serial("id").primaryKey(),
+    // The product that the workflow named. Null in the rows that a Worker from before this column stored: they are of the
+    // product that had the repository.
+    productId: integer("product_id").references(() => products.id),
     repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
     // owner/name when the evidence was sent; the id above survives a rename.
     repository: text("repository").notNull(),
