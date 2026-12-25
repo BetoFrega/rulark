@@ -80,6 +80,7 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .index > .picked { padding: 10px 20px; color: var(--ink); }
 #archive { padding: 4px 20px 0; }
 #archive .message { margin: 0; }
+.index > .message { margin: 12px 20px; font-size: 14px; }
 .index:not(:has(.pick :checked)) :is(.picked, #archive:not(:has(.message))) { display: none; }
 /* A row that gets the focus stays above the bar. */
 .index:has(.pick :checked) { scroll-padding-bottom: 76px; padding-bottom: 0; }

@@ -33,8 +33,8 @@ export async function listMembers(q: Db | Tx, space: number): Promise<SpaceMembe
 // Leaves the member with exactly these roles. A role they keep still says who gave it first, and when.
 // shown: the roles on the page the person acted from, so a change someone else made meanwhile is not undone unseen.
 // by: the user id of who asks, or null on the Node entries, where nobody signs in.
-export async function setRoles(db: Db, space: number, input: { member: string; roles: Role[]; shown: Role[]; by: { login: string; userId: string | null } }): Promise<SpaceMember> {
-  return db.transaction(async (tx) => {
+export async function setRoles(db: Db, space: number, input: { member: string; roles: Role[]; shown: Role[]; by: { login: string; userId: string | null } }): Promise<void> {
+  await db.transaction(async (tx) => {
     // Changes to the roles of a space run one at a time, so two administrators cannot remove each other.
     await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, space)).for("update");
     const members = await listMembers(tx, space);
@@ -54,6 +54,5 @@ export async function setRoles(db: Db, space: number, input: { member: string; r
     if (input.roles.length > 0) {
       await tx.insert(spaceRoles).values(input.roles.map((role) => ({ spaceId: space, userId: member.userId, role, givenBy: input.by.login }))).onConflictDoNothing();
     }
-    return (await listMembers(tx, space)).find((m) => m.userId === member.userId)!;
   });
 }

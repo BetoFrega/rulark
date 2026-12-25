@@ -1,6 +1,7 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { serve } from "@hono/node-server";
 import { sql } from "drizzle-orm";
+import { Hono } from "hono";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +12,8 @@ import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules
 import type { Db } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
+import { reachOf } from "../src/core/spaces";
+import { createWebApp, type WebEnv } from "../src/web/routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
@@ -113,6 +116,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("has no axe violations on the members, and changes roles with the keyboard alone", async () => {
+    await expectAccessible("/members");
+    await page.getByText("Nobody signs in to this Rulark").waitFor();
     for (const login of ["Ana", "Beto"]) await db.insert(users).values({ id: login, name: login, email: `${login}@example.com` });
     await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
     await db.execute(sql`insert into space_roles (space_id, user_id, role, given_by) values (1, 'Beto', 'administers', null), (1, 'Beto', 'writes', 'Ana')`);
@@ -126,9 +131,12 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("button", { name: "Save roles of Ana" }));
     await page.keyboard.press("Enter");
     await expectOutcome("The roles of Ana are saved.");
-    await page.getByLabel("Change roles of Beto").click();
-    await page.getByRole("group", { name: "Roles of Beto" }).getByRole("checkbox", { name: "Administers" }).uncheck();
-    await page.getByRole("button", { name: "Save roles of Beto" }).click();
+    await tabTo(page.getByLabel("Change roles of Beto"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByRole("group", { name: "Roles of Beto" }).getByRole("checkbox", { name: "Administers" }));
+    await page.keyboard.press("Space");
+    await tabTo(page.getByRole("button", { name: "Save roles of Beto" }));
+    await page.keyboard.press("Enter");
     await expectOutcome("Beto is the only person with the Administers role.");
     await expectNoViolations();
     await page.setViewportSize({ width: 320, height: 740 });
@@ -512,6 +520,49 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome(`${id} is archived.`);
     await page.getByRole("link", { name: "Archive 1 selected Rule" }).waitFor();
     expect(await page.getByLabel(`Select ${other.id} to archive`).isChecked()).toBe(true);
+  });
+
+  it("unpicks what a person lost the role to archive, and says so (RULARK-062 v2)", async () => {
+    const mine = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." });
+    const theirs = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." });
+    await approvePending(db, theirs.id);
+    await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
+    await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
+    const give = (role: string) => db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'ana', ${role})`);
+    for (const role of ["writes", "approves"]) await give(role);
+    const app = new Hono<WebEnv>();
+    app.use(async (c, next) => {
+      c.set("person", { login: "Ana", userId: "ana" });
+      await next();
+    });
+    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true }));
+    const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
+    try {
+      await new Promise((resolve) => server.once("listening", resolve));
+      const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const bar = (count: string) => page.getByRole("link", { name: `Archive ${count}` });
+      const unpicked = (text: string) => page.locator("#index").getByText(`No longer selected, because you do not have the role to archive ${text}`).waitFor();
+      await page.goto(origin);
+      for (const { id } of [mine, theirs]) await page.getByLabel(`Select ${id} to archive`).check();
+      await bar("2 selected Rules").waitFor();
+
+      await db.execute(sql`delete from space_roles where role = 'approves'`);
+      await page.reload();
+      await unpicked(`it: ${theirs.id}`);
+      expect(await page.locator("#found").textContent()).toContain(theirs.id);
+      await bar("1 selected Rule").waitFor();
+      await expectNoViolations();
+      await expectContrastInDark();
+
+      await db.execute(sql`delete from space_roles`);
+      await page.getByRole("searchbox").fill("points");
+      await unpicked(`it: ${mine.id}`);
+      expect(await bar("").count()).toBe(0);
+      await expectAccessible("/members", origin);
+      await page.getByText("Only a person with the Administers role changes roles.").waitFor();
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   it("asks and approves without the browser script", async () => {

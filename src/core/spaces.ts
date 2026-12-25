@@ -24,7 +24,7 @@ export interface Reach {
   // The members of their own space.
   members: {
     list(): Promise<{ members: SpaceMember[]; roles: ReadonlySet<Role> }>;
-    setRoles(member: string, change: { roles: Role[]; shown: Role[] }): Promise<SpaceMember>;
+    setRoles(member: string, change: { roles: Role[]; shown: Role[] }): Promise<void>;
   };
 }
 

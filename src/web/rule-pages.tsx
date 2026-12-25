@@ -117,6 +117,7 @@ function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; 
     <nav id="index" class="index" aria-label="Rules">
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
       {!reading && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
+      <p class="message" data-unpicked hidden></p>
       {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
         <FilterLink filter={filter} count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r), 0)} />
@@ -160,14 +161,18 @@ function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; 
           </section>
         );
       })}
-      <ArchiveSelected archivable={rules.filter((r) => canMove(r, "archive", roles))} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
+      <ArchiveSelected rules={rules} roles={roles} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
     </nav>
   );
 }
 
 // Shown while a Rule in the list is picked (styles.ts): a bar that stays in view, and the form it leads to at the end of
 // the list. The script counts the picked Rules and keeps them between pages.
-function ArchiveSelected({ archivable, filter, selection, cancel }: { archivable: Rule[]; filter: Filter; selection: Selection | undefined; cancel: string }) {
+function ArchiveSelected({ rules, roles, filter, selection, cancel }: { rules: Rule[]; roles: ReadonlySet<Role>; filter: Filter; selection: Selection | undefined; cancel: string }) {
+  const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
+  const archivable = ids(rules.filter((r) => canMove(r, "archive", roles)));
+  // The script stops keeping these picked, when the person lost the role after picking them.
+  const barred = ids(rules.filter((r) => !hasAny(roles, rolesToMove(r, "archive"))));
   return (
     <>
       <p class="picked">
@@ -181,7 +186,7 @@ function ArchiveSelected({ archivable, filter, selection, cancel }: { archivable
         </a>
       </p>
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
-      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable.map((r) => r.id).join(" ")}>
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable} data-barred={barred}>
         <HiddenFields fields={filterFields(filter)} />
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>

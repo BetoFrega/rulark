@@ -98,8 +98,22 @@ export const pageScript = `(() => {
     store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value }));
     showCount();
   };
-  const restorePicks = ({ ids, text }) => {
+  // Says which picked Rules the person has no role to archive any more, and returns the ones that stay picked.
+  const withoutBarred = (ids) => {
+    const barred = several().dataset.barred.split(" ");
+    const lost = ids.filter((id) => barred.includes(id));
+    // A refusal already named them. On a narrow screen the open Rule hides the list, which says it when the person goes back.
+    if (!lost.length || $(".refused", several()) || !index.offsetParent) return ids;
+    const unpicked = $("[data-unpicked]", index);
+    unpicked.textContent = "No longer selected, because you do not have the role to archive " + (lost.length === 1 ? "it: " : "them: ") + lost.join(", ");
+    unpicked.hidden = false;
+    unpicked.scrollIntoView({ block: "nearest" });
+    $("#found").textContent = unpicked.textContent;
+    return ids.filter((id) => !lost.includes(id));
+  };
+  const restorePicks = ({ ids: before, text }) => {
     const form = several();
+    const ids = withoutBarred(before);
     for (const box of all("[name=id]", index)) box.checked = ids.includes(box.value);
     const shown = all("[name=id]", index).map((box) => box.value);
     // A refusal already named the Rules that cannot be archived, and the person starts again without them.
@@ -172,7 +186,8 @@ export const pageScript = `(() => {
         for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
         history.replaceState(null, "", url);
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
-        $("#found").textContent = rules === 1 ? "1 Rule found" : rules + " Rules found";
+        const unpicked = $("[data-unpicked]", index).textContent;
+        $("#found").textContent = (rules === 1 ? "1 Rule found" : rules + " Rules found") + (unpicked && ". " + unpicked);
       } catch (error) {
         if (error.name !== "AbortError") search.requestSubmit();
       }

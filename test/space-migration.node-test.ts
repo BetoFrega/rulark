@@ -138,6 +138,28 @@ describe("moving the products to the first space", () => {
     expect(await inFirstSpace()).toEqual(before);
   });
 
+  it("is not undone once someone's roles changed, and an earlier server leaves them as they are", async () => {
+    await migrateDatabase(url);
+    const { members } = reachOf(db, beto);
+    await members.setRoles("beto", { roles: ["writes", "administers"], shown: ["writes", "approves", "builds", "administers"] });
+    const before = await members.list();
+    // What the server from before spaces does until the current one returns.
+    await createRule(db, { product: "MAIL", area: "Sending", sentence: "Written meanwhile." });
+    await expect(client.query(`begin; ${readFileSync("scripts/undo-spaces.sql", "utf8")} commit;`)).rejects.toThrow("The members or their roles changed");
+    await client.query("rollback");
+    await migrateDatabase(url);
+    expect(await members.list()).toEqual(before);
+  });
+
+  it("lets the maintainer add a person as the README says, with who gave the roles", async () => {
+    await migrateDatabase(url);
+    await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com", githubLogin: "ana" });
+    const [, command] = /```sql\n(WITH person[^]*?)```/.exec(readFileSync("README.md", "utf8"))!;
+    await client.query(command!.replace("<login>", "ana").replace("<your login>", "Beto"));
+    const { members } = await reachOf(db, beto).members.list();
+    expect(members.map((m) => [m.login, m.roles.map((r) => r.givenBy)])).toEqual([["ana", Array(4).fill("Beto")], ["Beto", Array(4).fill(null)]]);
+  });
+
   it("migrates every space on each deploy, and none when one of them fails", async () => {
     await migrateDatabase(url);
     await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });

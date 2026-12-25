@@ -43,13 +43,13 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
 | `BETTER_AUTH_SECRET` | secret | A random value of at least 32 characters, such as the output of `openssl rand -base64 32` |
 
-An account that signs in for the first time is in no space, and Rulark says so. Until invites exist, the maintainer adds it to the first space in the database, with every role:
+An account that signs in for the first time is in no space, and Rulark says so. Until invites exist, the maintainer adds it to the first space in the database, with every role. The Members page shows `<your login>` as who gave them:
 
 ```sql
 WITH person AS (SELECT id FROM users WHERE github_login = '<login>'),
   member AS (INSERT INTO space_members (space_id, user_id) SELECT 1, id FROM person ON CONFLICT DO NOTHING)
-INSERT INTO space_roles (space_id, user_id, role)
-  SELECT 1, id, unnest(ARRAY['writes', 'approves', 'builds', 'administers']) FROM person ON CONFLICT DO NOTHING;
+INSERT INTO space_roles (space_id, user_id, role, given_by)
+  SELECT 1, id, unnest(ARRAY['writes', 'approves', 'builds', 'administers']), '<your login>' FROM person ON CONFLICT DO NOTHING;
 ```
 
 Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings > Variables and Secrets**. While one of these is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in `wrangler.jsonc`).
