@@ -18,7 +18,7 @@ export default defineConfig({
         },
       },
       {
-        plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./wrangler.jsonc" } })],
+        plugins: [cloudflareTest({ remoteBindings: false, wrangler: { configPath: "./wrangler.hosted.jsonc" } })],
         resolve: { alias: testEnv("env.workers.ts") },
         test: {
           name: "workers",
