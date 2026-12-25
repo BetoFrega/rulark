@@ -50,7 +50,8 @@ export const report = (known: Partial<StatusReport> = {}, product = "SHOP"): Sta
 export const merged = (number: number, description: string, mergedAt = "2026-12-20T10:00:00Z") => ({ number, description, mergedAt });
 
 export async function post(db: Db, bearer: string | undefined, body: unknown): Promise<Response> {
-  const app = createApp({ db, log: failOnLog, signIn, githubActionsKeys: keys });
+  // As at a former URL: the token is for the URL called, not the one the links open.
+  const app = createApp({ db, log: failOnLog, signIn, githubActionsKeys: keys, webOrigin: "https://new.test" });
   return app.fetch(
     new Request(`${RULARK}/status-evidence`, { method: "POST", headers: { "content-type": "application/json", ...(bearer && { authorization: `Bearer ${bearer}` }) }, body: JSON.stringify(body) }),
   );

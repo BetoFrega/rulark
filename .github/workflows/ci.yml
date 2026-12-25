@@ -77,6 +77,6 @@ jobs:
       - name: Send the evidence to Rulark
         uses: ./send-status
         with:
-          rulark-url: https://rulark.frega.workers.dev
+          rulark-url: https://rulark.frega.dev
           product: RULARK
           test-reports: ${{ runner.temp }}/test-results/test-results.json
