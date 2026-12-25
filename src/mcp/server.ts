@@ -1,26 +1,8 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "../core/deltas";
-import { changeProduct, connectRepository, disconnectRepository, InvalidProduct, listProducts, registerProduct } from "../core/products";
-import {
-  answerQuestion,
-  archiveRules,
-  askQuestion,
-  changeRule,
-  createRule,
-  getRule,
-  InvalidRule,
-  listAreas,
-  listRules,
-  type MoveKind,
-  moveRule,
-  places,
-  prefixOf,
-  type Rule,
-  RuleNotFound,
-  ruleStatuses,
-  withdrawPending,
-} from "../core/rules";
+import { InvalidProduct } from "../core/products";
+import { MissingRole } from "../core/roles";
+import { InvalidRule, type MoveKind, places, prefixOf, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import { NoSpace, type Reach } from "../core/spaces";
 import { describeError, type Log } from "../log";
 
@@ -165,9 +147,9 @@ const requiredText = (error: string) => z.string({ error });
 
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
+// reach: the spaces of the person signed in to this MCP session, who signs what the agent does.
 // webOrigin: the origin of this Rulark's web app, which each url opens.
-// login: the person signed in to this MCP session, who signs what the agent does.
-export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach; log: Log; webOrigin: string; login: string }): McpServer {
+export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: Log; webOrigin: string }): McpServer {
   const server = new McpServer({ name: "rulark", version: "0.0.0" });
   // The space that has the Rule.
   const atRule = (id: string) => reach.at(prefixOf(id));
@@ -186,7 +168,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       const text = JSON.stringify(await run());
       return { content: [{ type: "text", text }], structuredContent: JSON.parse(text) as Record<string, unknown> };
     } catch (error) {
-      if (error instanceof InvalidRule || error instanceof RuleNotFound || error instanceof InvalidProduct || error instanceof NoSpace) {
+      if (error instanceof InvalidRule || error instanceof RuleNotFound || error instanceof InvalidProduct || error instanceof NoSpace || error instanceof MissingRole) {
         return { content: [{ type: "text", text: error.message }], isError: true };
       }
       log("mcp.tool_failed", { tool, ruleId, error: describeError(error) });
@@ -201,7 +183,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({}),
       outputSchema: z.object({ products: z.array(productWithRepositoryShape) }),
     },
-    () => respond("list_products", undefined, async () => ({ products: await reach.own(listProducts) })),
+    () => respond("list_products", undefined, async () => ({ products: await reach.own((space) => space.listProducts()) })),
   );
 
   server.registerTool(
@@ -213,7 +195,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({ name: nameField, prefix: prefixField }),
       outputSchema: productShape,
     },
-    (input) => respond("register_product", undefined, () => reach.own((tx) => registerProduct(tx, input))),
+    (input) => respond("register_product", undefined, () => reach.own((space) => space.registerProduct(input))),
   );
 
   server.registerTool(
@@ -227,7 +209,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       }),
       outputSchema: productShape,
     },
-    ({ product, ...change }) => respond("change_product", undefined, () => reach.at(product)((tx) => changeProduct(tx, product, change))),
+    ({ product, ...change }) => respond("change_product", undefined, () => reach.at(product)((space) => space.changeProduct(product, change))),
   );
 
   server.registerTool(
@@ -239,7 +221,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({ product: productField, repository: z.string().describe("owner/name on GitHub, e.g. acme/shop. No other product may have it.") }),
       outputSchema: productWithRepositoryShape,
     },
-    ({ product, repository }) => respond("connect_repository", undefined, () => reach.at(product)((tx) => connectRepository(tx, product, { repository, by: login }))),
+    ({ product, repository }) => respond("connect_repository", undefined, () => reach.at(product)((space) => space.connectRepository(product, repository))),
   );
 
   server.registerTool(
@@ -249,7 +231,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({ product: productField }),
       outputSchema: productWithRepositoryShape,
     },
-    ({ product }) => respond("disconnect_repository", undefined, () => reach.at(product)((tx) => disconnectRepository(tx, product))),
+    ({ product }) => respond("disconnect_repository", undefined, () => reach.at(product)((space) => space.disconnectRepository(product))),
   );
 
   server.registerTool(
@@ -275,7 +257,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       }),
       outputSchema: ruleShape,
     },
-    (input) => respond("create_rule", undefined, async () => withUrl(withNote(await reach.at(input.product)((tx) => createRule(tx, input))))),
+    (input) => respond("create_rule", undefined, async () => withUrl(withNote(await reach.at(input.product)((space) => space.createRule(input))))),
   );
 
   server.registerTool(
@@ -298,7 +280,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       }),
       outputSchema: ruleShape,
     },
-    ({ id, ...change }) => respond("change_rule", id, async () => withUrl(withNote(await atRule(id)((tx) => changeRule(tx, id, change))))),
+    ({ id, ...change }) => respond("change_rule", id, async () => withUrl(withNote(await atRule(id)((space) => space.changeRule(id, change))))),
   );
 
   server.registerTool(
@@ -311,7 +293,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({ id: idField, reason: requiredText("reason is missing: say why the change is withdrawn.").describe("Why the change is withdrawn.") }),
       outputSchema: ruleShape,
     },
-    ({ id, reason }) => respond("withdraw_pending_change", id, async () => withUrl(await atRule(id)((tx) => withdrawPending(tx, id, { by: login, reason })))),
+    ({ id, reason }) => respond("withdraw_pending_change", id, async () => withUrl(await atRule(id)((space) => space.withdrawPending(id, { reason })))),
   );
 
   server.registerTool(
@@ -327,7 +309,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       }),
       outputSchema: ruleShape,
     },
-    ({ id, version, reason }) => respond("question_version", id, async () => withUrl(withNote(await atRule(id)((tx) => askQuestion(tx, id, { version, by: login, reason }))))),
+    ({ id, version, reason }) => respond("question_version", id, async () => withUrl(withNote(await atRule(id)((space) => space.askQuestion(id, { version, reason }))))),
   );
 
   server.registerTool(
@@ -343,7 +325,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       }),
       outputSchema: ruleShape,
     },
-    ({ id, question, answer }) => respond("answer_question", id, async () => withUrl(withNote(await atRule(id)((tx) => answerQuestion(tx, id, { question, by: login, answer }))))),
+    ({ id, question, answer }) => respond("answer_question", id, async () => withUrl(withNote(await atRule(id)((space) => space.answerQuestion(id, { question, answer }))))),
   );
 
   const moveTools: [name: string, kind: MoveKind, description: string][] = [
@@ -360,7 +342,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
     server.registerTool(
       name,
       { description, inputSchema: z.object({ id: idField, reason: requiredText("reason is missing: say why the Rule moves.").describe("Why the Rule moves.") }), outputSchema: ruleShape },
-      ({ id, reason }) => respond(name, id, async () => withUrl(withNote(await atRule(id)((tx) => moveRule(tx, id, kind, { by: login, reason }))))),
+      ({ id, reason }) => respond(name, id, async () => withUrl(withNote(await atRule(id)((space) => space.moveRule(id, kind, reason))))),
     );
   }
 
@@ -376,7 +358,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       }),
       outputSchema: z.object({ archived: z.array(z.object({ id: z.string(), url: urlField })) }),
     },
-    ({ ids, reason }) => respond("archive_rules", ids.join(", "), async () => ({ archived: (await atRule(ids[0] ?? "")((tx) => archiveRules(tx, ids, { by: login, reason }))).map((id) => withUrl({ id })) })),
+    ({ ids, reason }) => respond("archive_rules", ids.join(", "), async () => ({ archived: (await atRule(ids[0] ?? "")((space) => space.archiveRules(ids, reason))).map((id) => withUrl({ id })) })),
   );
 
   server.registerTool(
@@ -388,7 +370,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({ product: productField }),
       outputSchema: z.object({ deltas: z.array(deltaShape) }),
     },
-    ({ product }) => respond("list_deltas", undefined, async () => ({ deltas: (await reach.at(product)((tx) => listUntakenDeltas(tx, product))).map((d) => ({ ...d, url: ruleUrl(d.ruleId) })) })),
+    ({ product }) => respond("list_deltas", undefined, async () => ({ deltas: (await reach.at(product)((space) => space.listUntakenDeltas(product))).map((d) => ({ ...d, url: ruleUrl(d.ruleId) })) })),
   );
 
   server.registerTool(
@@ -400,7 +382,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({ id: idField, version: z.number().int().describe("The Delta's toVersion, from list_deltas.") }),
       outputSchema: ruleShape,
     },
-    ({ id, version }) => respond("take_delta", id, async () => withUrl(withNote(await atRule(id)((tx) => takeDelta(tx, id, { version, by: login }))))),
+    ({ id, version }) => respond("take_delta", id, async () => withUrl(withNote(await atRule(id)((space) => space.takeDelta(id, version))))),
   );
 
   server.registerTool(
@@ -416,7 +398,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       }),
       outputSchema: ruleShape,
     },
-    ({ id, version, pullRequest }) => respond("record_pull_request", id, async () => withUrl(withNote(await atRule(id)((tx) => recordPullRequest(tx, id, { version, pullRequest }))))),
+    ({ id, version, pullRequest }) => respond("record_pull_request", id, async () => withUrl(withNote(await atRule(id)((space) => space.recordPullRequest(id, { version, pullRequest }))))),
   );
 
   server.registerTool(
@@ -432,7 +414,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       }),
       outputSchema: ruleShape,
     },
-    ({ id, version, reason }) => respond("release_delta", id, async () => withUrl(withNote(await atRule(id)((tx) => releaseDelta(tx, id, { version, by: login, reason }))))),
+    ({ id, version, reason }) => respond("release_delta", id, async () => withUrl(withNote(await atRule(id)((space) => space.releaseDelta(id, { version, reason }))))),
   );
 
   server.registerTool(
@@ -444,7 +426,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
     },
-    ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await atRule(id)((tx) => getRule(tx, id))))),
+    ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await atRule(id)((space) => space.getRule(id))))),
   );
 
   server.registerTool(
@@ -454,7 +436,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({ product: productField }),
       outputSchema: z.object({ areas: z.array(z.string()) }),
     },
-    ({ product }) => respond("list_areas", undefined, async () => ({ areas: await reach.at(product)((tx) => listAreas(tx, product)) })),
+    ({ product }) => respond("list_areas", undefined, async () => ({ areas: await reach.at(product)((space) => space.listAreas(product)) })),
   );
 
   server.registerTool(
@@ -464,7 +446,7 @@ export function createMcpServer({ reach, log, webOrigin, login }: { reach: Reach
       inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
-    ({ product, area, place }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((tx) => listRules(tx, { product, area, place }))).map(withUrl) })),
+    ({ product, area, place }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((space) => space.listRules({ product, area, place }))).map(withUrl) })),
   );
 
   return server;

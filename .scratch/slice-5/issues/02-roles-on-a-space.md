@@ -4,10 +4,10 @@
 A member of a space has any combination of the roles Writes, Approves, Builds and Administers, or none. The core checks the role on each action, so the web app and MCP refuse the same things. A page lists the members with their roles, who gave each one and when, and lets an administrator change them.
 
 ## Expected output and done criteria
-- [ ] The examples of these Rules hold, except joining through an invite and leaving a space, which are ticket 04, and restricted products and roles on only one product, which are ticket 05.
-- [ ] A test goes through every action of the core with each role alone and with none, and fails when a new action has no role assigned.
-- [ ] The web app hides what a person cannot do, and the server refuses it anyway.
-- [ ] The plugin's skills and version tell agents what to do when a role is missing.
+- [x] The examples of these Rules hold, except joining through an invite and leaving a space, which are ticket 04, and restricted products and roles on only one product, which are ticket 05.
+- [x] A test goes through every action of the core with each role alone and with none, and fails when a new action has no role assigned.
+- [x] The web app hides what a person cannot do, and the server refuses it anyway.
+- [x] The plugin's skills and version tell agents what to do when a role is missing.
 
 ## Validation
 Core, web and MCP tests on Node and inside the Workers runtime; axe on the members page.
@@ -19,4 +19,4 @@ Core, web and MCP tests on Node and inside the Workers runtime; axe on the membe
 01, and [slice 6](../../../docs/slices/slice-6.md), for the RULARK-040 example that disconnects one. The Rules above approved.
 
 ## Readiness
-Blocked by 01.
+Done.

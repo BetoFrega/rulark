@@ -561,17 +561,24 @@ export function moveRefusal(rule: Rule, kind: MoveKind): string | null {
   return null;
 }
 
-export async function moveRule(db: Db | Tx, id: string, kind: MoveKind, input: { by: string; reason: string }): Promise<Rule> {
+// refuse: why this person cannot move the Rule, or null when they can.
+interface MoveInput {
+  by: string;
+  reason: string;
+  refuse?: (rule: Rule, kind: MoveKind) => string | null;
+}
+
+export async function moveRule(db: Db | Tx, id: string, kind: MoveKind, input: MoveInput): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return db.transaction(async (tx) => {
     const record = await load(tx, id, { lock: true });
-    await moveAll(tx, [record], kind, { by: input.by, reason });
+    await moveAll(tx, [record], kind, { ...input, reason });
     return (await load(tx, record.rule.id)).rule;
   });
 }
 
 // Archives every Rule named, or none of them. Answers their ids, in the order they were created and without repeats.
-export async function archiveRules(db: Db | Tx, ids: string[], input: { by: string; reason: string }): Promise<string[]> {
+export async function archiveRules(db: Db | Tx, ids: string[], input: MoveInput): Promise<string[]> {
   if (ids.length === 0) throw new InvalidRule("Name at least one Rule to archive.");
   const reason = input.reason.trim();
   // Refused together with the Rules that cannot be archived, so one answer names everything to fix.
@@ -591,20 +598,20 @@ export async function archiveRules(db: Db | Tx, ids: string[], input: { by: stri
     await lockRules(tx, named);
     const found = await loadAll(tx, named);
     const missing = unique.filter((id) => !found.some((r) => r.rule.id === id)).sort().map((id) => new RuleNotFound(id).message);
-    await moveAll(tx, found, "archive", { by: input.by, reason }, [...refusals, ...missing]);
+    await moveAll(tx, found, "archive", { ...input, reason }, [...refusals, ...missing]);
     return found.map((r) => r.rule.id);
   });
 }
 
 // Moves all the Rules, or none when any of them cannot move. Callers hold their locks.
-async function moveAll(tx: Tx, found: RuleRecord[], kind: MoveKind, { by, reason }: { by: string; reason: string }, refusals: string[] = []): Promise<void> {
+async function moveAll(tx: Tx, found: RuleRecord[], kind: MoveKind, { by, reason, refuse }: MoveInput, refusals: string[] = []): Promise<void> {
   const { to } = moveKinds[kind];
   // The same move again, as a double click or a retry sends it, changes nothing.
   const moving = found.filter(({ rule }) => {
     const last = rule.moves.at(-1);
     return !(last?.to === to && last.movedBy === by && last.reason === reason);
   });
-  const all = [...refusals, ...moving.flatMap(({ rule }) => moveRefusal(rule, kind) ?? [])];
+  const all = [...refusals, ...moving.flatMap(({ rule }) => refuse?.(rule, kind) ?? moveRefusal(rule, kind) ?? [])];
   if (all.length > 0) throw new InvalidRule(all.join(" "));
   if (moving.length > 0) await tx.insert(ruleMoves).values(moving.map(({ row }) => ({ ruleId: row, to, reason, movedBy: by })));
 }

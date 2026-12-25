@@ -1,4 +1,6 @@
-import { integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { check, foreignKey, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { roles } from "../core/roles";
 import { users } from "./auth-schema";
 
 // What the spaces share, in the schema public (ADR 0005): people, their sign-in, the spaces and who is in each one.
@@ -20,6 +22,23 @@ export const spaceMembers = pgTable(
     joinedAt: timestamp("joined_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.spaceId, t.userId] })],
+);
+
+// The roles a member has. givenBy is null for the ones from before roles existed, when every member could do everything.
+export const spaceRoles = pgTable(
+  "space_roles",
+  {
+    spaceId: integer("space_id").notNull(),
+    userId: text("user_id").notNull(),
+    role: text("role", { enum: roles }).notNull(),
+    givenBy: text("given_by"),
+    givenAt: timestamp("given_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.spaceId, t.userId, t.role] }),
+    foreignKey({ name: "space_roles_member_fk", columns: [t.spaceId, t.userId], foreignColumns: [spaceMembers.spaceId, spaceMembers.userId] }).onDelete("cascade"),
+    check("space_roles_role", sql`${t.role} in ('writes', 'approves', 'builds', 'administers')`),
+  ],
 );
 
 // Every prefix that a product has or had, in any space. The database fills it when a product is saved.

@@ -80,6 +80,7 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .index > .picked { padding: 10px 20px; color: var(--ink); }
 #archive { padding: 4px 20px 0; }
 #archive .message { margin: 0; }
+.index > .message { margin: 12px 20px; font-size: 14px; }
 .index:not(:has(.pick :checked)) :is(.picked, #archive:not(:has(.message))) { display: none; }
 /* A row that gets the focus stays above the bar. */
 .index:has(.pick :checked) { scroll-padding-bottom: 76px; padding-bottom: 0; }
@@ -163,7 +164,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .page ul { padding-left: 20px; }
 .page form { display: flex; flex-wrap: wrap; gap: 10px; }
 .page form.fields { display: grid; gap: 14px; }
-.page .fields input { display: block; width: 100%; height: 40px; margin: 4px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 12px; }
+.page .fields input:not([type=checkbox]) { display: block; width: 100%; height: 40px; margin: 4px 0; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 12px; }
 .page .fields input[aria-invalid] { border: 2px solid var(--ink); }
 .fields .soft, .fields .error { font-size: 14px; }
 .error { display: flex; gap: 8px; font-weight: 500; }
@@ -172,6 +173,10 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .products > li { border-top: 1px solid var(--line); padding: 14px 0; }
 .products details { margin-top: 8px; }
 .products form { margin-top: 12px; }
+.page .roles { list-style: none; padding: 0; }
+.fields fieldset.ticks { display: grid; gap: 8px; }
+.ticks label { display: flex; gap: 10px; align-items: baseline; }
+.ticks label .soft { display: block; }
 .register { border-top: 1px solid var(--line); padding-top: 20px; display: grid; gap: 8px; }
 .page .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px 32px; }
 .page .where { border: 1px solid var(--edge); border-radius: 8px; padding: 12px 16px; }
