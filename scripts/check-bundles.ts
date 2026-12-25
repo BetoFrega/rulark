@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { experimental_readRawConfig } from "wrangler";
 
-const HOSTED = "wrangler.jsonc";
-const CLOUD = "wrangler.cloud.jsonc";
+const HOSTED = "wrangler.hosted.jsonc";
+const CLOUD = "wrangler.jsonc";
 
 function cloudFilesIn(config: string, outdir: string): string[] {
   execFileSync("wrangler", ["deploy", "--dry-run", "--config", config, "--outdir", outdir, "--metafile"], {
