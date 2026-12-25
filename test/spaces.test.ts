@@ -126,6 +126,7 @@ describe("spaces", () => {
         release_delta: byRule({ version: 1, reason: "Why" }),
         get_rule: byRule(),
         list_areas: byProduct(),
+        list_open_questions: byProduct(),
         list_rules: byProduct(),
       };
       expect((await agent.listTools()).tools.map((t) => t.name).sort()).toEqual(Object.keys(tools).sort());

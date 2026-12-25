@@ -427,6 +427,16 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   });
 }
 
+// The version waiting for a decision, if any, and the one in effect, if any.
+export function currentVersions(rule: Rule): RuleVersion[] {
+  return [rule.pending, rule.approved].filter((v) => v !== null);
+}
+
+// The questions nobody answered on the current versions; the ones on earlier versions are part of the history.
+export function openQuestions(rule: Rule): { version: number; question: Question }[] {
+  return currentVersions(rule).flatMap(({ number, questions }) => questions.filter((q) => !q.answeredAt).map((question) => ({ version: number, question })));
+}
+
 // A Rule set aside can only be read or moved.
 export function requireActive(rule: Rule): void {
   if (rule.place === "icebox") throw new InvalidRule(`${rule.id} is in the icebox. Take it out of the icebox first.`);
@@ -707,4 +717,20 @@ export async function listRules(db: SpaceDb, { product, area, place = "active" }
       lastMove: rule.moves.at(-1) ?? null,
       marks: rule.marks,
     }));
+}
+
+export interface OpenQuestion extends Pick<Question, "id" | "reason" | "askedBy" | "askedAt"> {
+  ruleId: string;
+  area: string;
+  version: number;
+}
+
+// Only of the active Rules, since a question on a Rule set aside cannot be answered.
+export async function listOpenQuestions(db: SpaceDb, product: string | undefined): Promise<OpenQuestion[]> {
+  const { id } = await findProduct(db, product);
+  return (await loadAll(db, eq(rules.productId, id)))
+    .filter(({ rule }) => rule.place === "active")
+    .flatMap(({ rule }) =>
+      openQuestions(rule).map(({ version, question: { id, reason, askedBy, askedAt } }) => ({ ruleId: rule.id, area: rule.area, version, id, reason, askedBy, askedAt })),
+    );
 }

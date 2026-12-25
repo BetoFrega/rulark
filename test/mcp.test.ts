@@ -43,6 +43,7 @@ describe("MCP", () => {
       "get_rule",
       "list_areas",
       "list_deltas",
+      "list_open_questions",
       "list_products",
       "list_rules",
       "put_in_icebox",
@@ -145,7 +146,11 @@ describe("MCP", () => {
     const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Gift cards expire." })) as { id: string };
 
     const asked = (await call("question_version", { id, version: 1, reason: "After how long?" })) as { pending: { questions: { id: number }[] } };
-    const answered = await call("answer_question", { id, question: asked.pending.questions[0]!.id, answer: "One year" });
+    const question = asked.pending.questions[0]!.id;
+    expect(await call("list_open_questions", { product: "SHOP" })).toEqual({
+      questions: [{ id: question, reason: "After how long?", askedBy: "local user", askedAt: expect.any(String), ruleId: id, area: "Rules", version: 1, url: `http://rulark.test/rules/${id}` }],
+    });
+    const answered = await call("answer_question", { id, question, answer: "One year" });
     expect(answered).toMatchObject({ pending: { questions: [{ reason: "After how long?", askedBy: "local user", answer: "One year", answeredBy: "local user" }] } });
 
     expect(await call("put_in_icebox", { id, reason: "Later" })).toMatchObject({ place: "icebox", note: "This Rule is in the icebox and was never approved. Do not build it." });

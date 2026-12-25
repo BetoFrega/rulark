@@ -6,6 +6,13 @@ import { InvalidRule, type MoveKind, places, prefixOf, type Rule, RuleNotFound, 
 import { NoSpace, type Reach } from "../core/spaces";
 import { describeError, type Log } from "../log";
 
+const askedShape = z.object({
+  id: z.number().describe("The question's id, which answer_question takes as question."),
+  reason: z.string().describe("The text of the question."),
+  askedBy: z.string(),
+  askedAt: z.string(),
+});
+
 const versionShape = z.object({
   number: z.number(),
   sentence: z.string(),
@@ -21,11 +28,7 @@ const versionShape = z.object({
   replacedAt: z.string().nullable(),
   questions: z
     .array(
-      z.object({
-        id: z.number(),
-        reason: z.string(),
-        askedBy: z.string(),
-        askedAt: z.string(),
+      askedShape.extend({
         answer: z.string().nullable(),
         answeredBy: z.string().nullable(),
         answeredAt: z.string().nullable(),
@@ -320,7 +323,7 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
         "When the answer is a new wording, use change_rule: the questioned version stays in the history.",
       inputSchema: z.object({
         id: idField,
-        question: z.number().int().describe("The question's id, from get_rule."),
+        question: z.number().int().describe("The question's id, from list_open_questions or get_rule."),
         answer: requiredText("answer is missing: write the answer."),
       }),
       outputSchema: ruleShape,
@@ -427,6 +430,19 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
       outputSchema: ruleShape,
     },
     ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await atRule(id)((space) => space.getRule(id))))),
+  );
+
+  server.registerTool(
+    "list_open_questions",
+    {
+      description:
+        "List the questions nobody answered on the active Rules of a product, each with the Rule and the version it is on, pending or approved. " +
+        "Answer one with answer_question, or with change_rule when the answer is a new wording.",
+      inputSchema: z.object({ product: productField }),
+      outputSchema: z.object({ questions: z.array(askedShape.extend({ ruleId: z.string(), area: z.string(), version: z.number(), url: urlField })) }),
+    },
+    ({ product }) =>
+      respond("list_open_questions", undefined, async () => ({ questions: (await reach.at(product)((space) => space.listOpenQuestions(product))).map((q) => ({ ...q, url: ruleUrl(q.ruleId) })) })),
   );
 
   server.registerTool(

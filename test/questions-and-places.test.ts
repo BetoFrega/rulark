@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { sql } from "drizzle-orm";
-import { answerQuestion, approveRule, archiveRules, askQuestion, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, type Rule, withdrawPending } from "../src/core/rules";
+import { answerQuestion, approveRule, archiveRules, askQuestion, changeRule, createRule, getRule, historyOf, listOpenQuestions, listRules, load, moveRule, type Rule, withdrawPending } from "../src/core/rules";
 import { listUntakenDeltas, releaseDelta, takeDelta } from "../src/core/deltas";
+import { registerProduct } from "../src/core/products";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 
@@ -89,6 +90,35 @@ describe("questions on a version", () => {
 
     const other = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Other." });
     await expect(answerQuestion(db, other.id, { question, by, answer: "Other" })).rejects.toThrow(`${other.id} has no question ${question}`);
+  });
+
+  it("are listed while open, for the active Rules of the product, on the versions pending or in effect (RULARK-100 v1)", async () => {
+    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+    const rule = async (sentence: string, product = "SHOP") => (await createRule(db, { product, area: "Checkout", sentence })).id;
+    const ask = (id: string, version: number, reason: string) => askQuestion(db, id, { version, by: "Ana", reason });
+
+    const changed = await rule("Refunds take 5 days.");
+    await approvePending(db, changed);
+    await ask(changed, 1, "In effect?");
+    await changeRule(db, changed, { sentence: "Refunds take 2 days.", changeReason: "Faster" });
+    await ask(changed, 2, "Replaced?");
+    await changeRule(db, changed, { sentence: "Refunds take 1 day.", changeReason: "Faster" });
+    await ask(changed, 3, "Pending?");
+
+    const answered = await ask(await rule("Gift cards expire."), 1, "Answered?");
+    await answerQuestion(db, answered.id, { question: answered.pending!.questions[0]!.id, by, answer: "Yes" });
+    for (const kind of ["put_in_icebox", "archive"] as const) {
+      const id = await rule(`Set aside by ${kind}.`);
+      await ask(id, 1, "Set aside?");
+      await moveRule(db, id, kind, { by, reason: "Later" });
+    }
+    await ask(await rule("Mail goes out.", "MAIL"), 1, "Of another product?");
+
+    const open = { ruleId: changed, area: "Checkout", id: expect.any(Number), askedBy: "Ana", askedAt: expect.any(Date) };
+    expect(await listOpenQuestions(db, "SHOP")).toEqual([
+      { ...open, version: 3, reason: "Pending?" },
+      { ...open, version: 1, reason: "In effect?" },
+    ]);
   });
 
   it("stay on their version when a new one is approved (RULARK-015 v1)", async () => {

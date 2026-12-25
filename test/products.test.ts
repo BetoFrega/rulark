@@ -184,6 +184,7 @@ describe("products", () => {
       ["list_rules", {}],
       ["list_areas", {}],
       ["list_deltas", {}],
+      ["list_open_questions", {}],
     ] as const;
 
     it("creating and listing without a product, or with an unknown one, is refused with the products to choose from", async () => {

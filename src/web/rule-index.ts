@@ -1,4 +1,4 @@
-import type { Rule, RuleVersion } from "../core/rules";
+import { currentVersions, openQuestions, type Rule } from "../core/rules";
 
 // What the person narrowed the list of Rules to. It travels in the URL, so it survives opening a Rule or acting on one.
 export interface Filter {
@@ -19,15 +19,6 @@ export const groups = [
 ] as const;
 export type Group = (typeof groups)[number];
 
-// The version waiting for a decision, if any, and the one in effect, if any.
-export function currentVersions(rule: Rule): RuleVersion[] {
-  return [rule.pending, rule.approved].filter((v) => v !== null);
-}
-
-export function openQuestions(rule: Rule): number {
-  return currentVersions(rule).flatMap((v) => v.questions).filter((q) => !q.answeredAt).length;
-}
-
 export function isFiltering(filter: Filter): boolean {
   return filter.text !== "" || filter.openQuestions || filter.product !== "";
 }
@@ -39,7 +30,7 @@ export function ofProduct(rule: Rule, { product }: Filter): boolean {
 export function matches(rule: Rule, filter: Filter): boolean {
   const { text, openQuestions: onlyOpen } = filter;
   if (!ofProduct(rule, filter)) return false;
-  if (onlyOpen && openQuestions(rule) === 0) return false;
+  if (onlyOpen && openQuestions(rule).length === 0) return false;
   const searched = [rule.id, rule.area, ...currentVersions(rule).flatMap((v) => [v.sentence, v.reason ?? "", ...v.examples])];
   return searched.some((s) => s.toLowerCase().includes(text.toLowerCase()));
 }
