@@ -4,7 +4,7 @@ import { Icon, SinglePage, Time } from "./layout";
 
 const roleUses: Record<Role, string> = {
   writes: "Creates and changes Rules, and answers questions",
-  approves: "Approves versions, and sets Rules aside",
+  approves: "Approves versions, sets the priority of Rules, and sets Rules aside",
   builds: "Takes Deltas and records their pull requests",
   administers: "Gives roles, and registers products and repositories",
 };

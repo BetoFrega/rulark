@@ -111,10 +111,10 @@ class Browser {
     return response;
   }
 
-  // Submits the first form on the page with this button, as a browser would; Sign out is on every page.
+  // Submits the first form on the page with this button, as a browser would. Sign out and the priority are on the page of every Rule.
   async submit(page: Response, button?: { name: string; value: string }): Promise<Response> {
     const html = await page.text();
-    const form = /<form (?:class="[^"]*" )?method="post" action="((?!\/sign-out)[^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
+    const form = /<form (?:class="[^"]*" )?method="post" action="((?!\/sign-out|[^"]+\/priority")[^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
     if (!form) throw new Error(`no form on the page: ${html}`);
     const fields = new URLSearchParams([...form[2]!.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1]!, unescapeHtml(m[2]!)]));
     if (button) fields.set(button.name, button.value);

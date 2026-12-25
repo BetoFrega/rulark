@@ -15,9 +15,11 @@ import {
   type MoveKind,
   moveRule,
   type NewRule,
+  type Priority,
   type ReviewedVersion,
   type Rule,
   type RuleChange,
+  setPriority,
   withdrawPending,
 } from "./rules";
 import type { SpaceTx } from "./texts";
@@ -58,6 +60,7 @@ export function spaceActions(tx: SpaceTx, { login: by, roles }: Membership) {
     answerQuestion: only("writes", "answer a question", (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, by })),
 
     approveRule: only("approves", "approve a version", (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
+    setPriority: only("approves", "set the priority of a Rule", (id: string, priority: Priority) => setPriority(tx, id, priority)),
     moveRule: (id: string, kind: MoveKind, reason: string) => moveRule(tx, id, kind, { by, reason, refuse }),
     archiveRules: (ids: string[], reason: string) => archiveRules(tx, ids, { by, reason, refuse }),
 

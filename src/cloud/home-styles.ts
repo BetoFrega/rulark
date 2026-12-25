@@ -8,7 +8,7 @@ export const homeCss = `
 .wrap { width: min(1560px, 100%); margin-inline: auto; padding-inline: clamp(20px, 4vw, 64px); }
 .home h2 { font: 500 clamp(28px, 3.4vw, 52px)/1.06 var(--title); letter-spacing: -.035em; text-wrap: balance; }
 .lead { font-size: clamp(19px, 1.7vw, 25px); line-height: 1.4; max-width: 30em; text-wrap: pretty; }
-.home .button { min-height: 52px; padding-inline: 24px; font-size: 17px; }
+.home .button:not(.small) { min-height: 52px; padding-inline: 24px; font-size: 17px; }
 
 .black { background: var(--canvas); }
 .paper { color-scheme: light; background: #f4f6fa; color: var(--ink); }

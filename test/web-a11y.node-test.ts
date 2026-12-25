@@ -479,6 +479,16 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome(`${rule.id} is archived.`);
   });
 
+  it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.getByRole("button", { name: `High priority: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} has High priority.`);
+    expect(await page.getByRole("button", { name: `High priority: ${id}` }).getAttribute("aria-pressed")).toBe("true");
+    await expectNoViolations();
+  });
+
   it("connects a repository and disconnects it with the keyboard, and moves focus to each announced outcome", async () => {
     await page.goto(`${base}/products`);
     await tabTo(page.getByLabel("Connect a repository to Bookshop"));

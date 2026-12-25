@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { sql } from "drizzle-orm";
-import { answerQuestion, approveRule, archiveRules, askQuestion, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, type Rule, withdrawPending } from "../src/core/rules";
+import { answerQuestion, approveRule, archiveRules, askQuestion, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, type Rule, setPriority, withdrawPending } from "../src/core/rules";
 import { listUntakenDeltas, releaseDelta, takeDelta } from "../src/core/deltas";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
@@ -164,7 +164,7 @@ describe("the icebox and the archive (RULARK-016 v2, RULARK-017 v2, RULARK-018 v
   it.each([
     { away: "archive", message: "is archived. Unarchive it first." },
     { away: "put_in_icebox", message: "is in the icebox. Take it out of the icebox first." },
-  ] as const)("after $away, changes, questions, answers and approvals are refused", async ({ away, message }) => {
+  ] as const)("after $away, changes, questions, answers, approvals and priorities are refused (RULARK-096 v1)", async ({ away, message }) => {
     const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." });
     const question = (await askQuestion(db, id, { version: 1, by, reason: "When?" })).pending!.questions[0]!.id;
     await moveRule(db, id, away, { by, reason: "Not now" });
@@ -172,6 +172,8 @@ describe("the icebox and the archive (RULARK-016 v2, RULARK-017 v2, RULARK-018 v
     await expect(askQuestion(db, id, { version: 1, by, reason: "Why?" })).rejects.toThrow(message);
     await expect(answerQuestion(db, id, { question, by, answer: "Never" })).rejects.toThrow(message);
     await expect(approvePending(db, id)).rejects.toThrow(message);
+    await expect(setPriority(db, id, "high")).rejects.toThrow(message);
+    expect(await getRule(db, id)).toMatchObject({ priority: "normal" });
   });
 
   it("moves a Rule from the icebox to the archive, but not the other way", async () => {
