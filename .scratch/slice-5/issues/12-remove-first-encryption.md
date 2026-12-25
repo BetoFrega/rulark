@@ -4,7 +4,7 @@
 [Ticket 11](11-encrypt-text.md) encrypts the text from before encryption after responses, and lets the transaction that does it replace the readable text of a settled version. Both are needed only until no readable text is left.
 
 ## Expected output and done criteria
-- [ ] Before the change, a query on the deployed database finds no readable text in any space, and the Worker's log has no `texts.encryption_failed` after its last `texts.encrypted`.
+- [ ] Before the change, a query on the deployed database finds no readable text in any space. The Worker's log does not show it: `texts.encrypted` reports progress, also when another space failed in the same batch.
 - [ ] `src/core/encrypt-texts.ts`, its call in `src/entry/worker.ts` and their tests are gone.
 - [ ] A space migration refuses to run while a space has readable text, and then puts back the trigger that refuses every change to an approved, withdrawn or replaced version.
 - [ ] Point 7 of [ADR 0006](../../../docs/adr/0006-encrypted-text-per-space.md) says that the exception ended.

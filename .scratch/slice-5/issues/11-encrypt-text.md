@@ -14,7 +14,7 @@ Rulark encrypts the text that people write in a space with that space's key, as 
 - [ ] The CPU time of the Rule list is measured on the deployed Worker after its text is encrypted. Before that, the numbers leave room: in the 6 days up to 2026-12-25 the Worker answered 10,895 requests with a 99th percentile of 152 ms and none was stopped for CPU, so the 10 ms of Workers Free do not apply ([limits](https://developers.cloudflare.com/workers/platform/limits/)). Opening all 790 texts of the versions in production takes about 60 ms of CPU on Node.
 
 ## Validation
-Core, web and MCP tests on Node and inside the Workers runtime. Rehearse encrypting the existing text on a copy of the production data, and restore that copy with the kept master key before changing production; the copy never enters the repository.
+Core, web and MCP tests on Node and inside the Workers runtime. Rehearse encrypting the existing text on a copy of the production data before changing production; the copy never enters the repository. The rehearsal uses a test key. On 2026-12-25 the operator decided to encrypt without first checking that the kept copy of the master key is the one in the Worker: if it is not, losing the Worker's secret loses the text. [Ticket 13](13-replace-master-key.md) closes that risk when the operator keeps the new key before setting it.
 
 ## References
 [Slice 5](../../../docs/slices/slice-5.md), [ADR 0006](../../../docs/adr/0006-encrypted-text-per-space.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [073](https://rulark.frega.workers.dev/rules/RULARK-073).
