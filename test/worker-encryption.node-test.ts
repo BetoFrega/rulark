@@ -1,11 +1,13 @@
 import { sql } from "drizzle-orm";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import pg from "pg";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { registerProduct } from "../src/core/products";
 import { createRule } from "../src/core/rules";
 import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import entry, { type Env } from "../src/entry/worker";
 import { databaseUrl } from "#test-env";
-import { withTestDb } from "./db";
+import { inReadableSpace, newSpace, withTestDb } from "./db";
 
 // Node only: Vitest does not give pg its Workers socket, and the entry opens its own connections.
 const origin = "https://rulark.test";
@@ -69,14 +71,60 @@ it("the Workers entry opens encrypted text with its master key", async () => {
   expect(await page.text()).toContain("Stored encrypted.");
 });
 
-it("the Workers entry encrypts the text from before encryption after a response, and stops when none is left (RULARK-073 v1)", async () => {
-  // Another test may have used up the entry's module state, which says whether readable text can be left.
-  vi.resetModules();
-  ({ default: worker } = await import("../src/entry/worker"));
-  await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Readable." });
-  await request("/sign-in");
-  const { rows } = await db.execute<{ sentence: string }>(sql`select sentence from rule_versions`);
-  expect(rows).toEqual([{ sentence: expect.stringMatching(/^ enc:1:/) }]);
-  for (let i = 0; i < 2; i++) await request("/sign-in");
-  expect(logged()).toEqual([expect.objectContaining({ event: "texts.encrypted", rules: 1 }), expect.objectContaining({ event: "texts.encrypted", rules: 0 })]);
+describe("the text from before encryption", () => {
+  beforeEach(async () => {
+    // Another test may have used the entry's module state, which says when to look again.
+    vi.resetModules();
+    ({ default: worker } = await import("../src/entry/worker"));
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  // As the previous server, which opens encrypted text and stores readable text.
+  const write = (sentence: string) => reachOf(db, { login: "Beto", userId: null }, { masterKey, sealing: false }).own((space) => space.createRule({ product: "SHOP", area: "Checkout", sentence }));
+  const readable = async (schema = "space_1") => (await db.execute<{ n: number }>(sql`select count(*)::int as n from ${sql.identifier(schema)}.rule_versions where sentence not like ' enc:1:%'`)).rows[0]!.n;
+  const aMinuteLater = () => vi.setSystemTime(Date.now() + 60_000);
+
+  it("is encrypted after a response, also what the previous server writes once none was left (RULARK-073 v1)", async () => {
+    await write("Readable.");
+    await request("/sign-in");
+    expect(await readable()).toBe(0);
+    await request("/sign-in");
+    await write("Written by the previous server.");
+    await request("/sign-in");
+    expect(await readable()).toBe(1);
+    aMinuteLater();
+    await request("/sign-in");
+    expect(await readable()).toBe(0);
+    expect(logged()).toEqual([1, 1].map((rules) => expect.objectContaining({ event: "texts.encrypted", rules })));
+  });
+
+  it("is encrypted a minute after the database could not be reached (RULARK-073 v1)", async () => {
+    await write("Readable.");
+    const connect = pg.Client.prototype.connect as () => Promise<pg.Client>;
+    let calls = 0;
+    // The first connection serves the request, and the second one encrypts.
+    vi.spyOn(pg.Client.prototype, "connect").mockImplementation(function (this: pg.Client) {
+      return ++calls === 2 ? Promise.reject(new Error("no connection")) : connect.call(this);
+    });
+    await request("/sign-in");
+    expect(logged()).toEqual([expect.objectContaining({ event: "texts.encryption_failed" })]);
+    aMinuteLater();
+    await request("/sign-in");
+    expect(await readable()).toBe(0);
+  });
+
+  it("is encrypted in every other space while one of them fails (RULARK-073 v1)", async () => {
+    const { id } = await newSpace(db, "Globex", "ana");
+    await inReadableSpace(db, id, async (tx) => {
+      await registerProduct(tx, { name: "Mail", prefix: "MAIL" });
+      for (let i = 0; i < 11; i++) await createRule(tx, { product: "MAIL", area: "Sending", sentence: `Mail ${i}.` });
+    });
+    // Both spaces have a key already, and the master key does not open the one of the first space any more.
+    await reachOf(db, { login: "ana", userId: "ana" }, { masterKey, sealing: false }).own((space) => space.listProducts());
+    await db.execute(sql`update spaces set text_key = ' enc:1:broken' where id = 1`);
+    for (let i = 0; i < 2; i++) await request("/sign-in");
+    expect(await readable(`space_${id}`)).toBe(0);
+    expect(logged()).toContainEqual(expect.objectContaining({ event: "texts.encryption_failed", space: 1 }));
+  });
 });

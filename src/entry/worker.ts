@@ -85,21 +85,24 @@ export function rateLimitKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-// The text from before encryption: a few Rules after each response, until this instance finds none left or fails. The deploy's
-// migrations cannot do it, because they have no master key. It has a connection of its own, so that nothing of the request can end
-// up in its transactions.
-let mayHaveReadableText = true;
+// The text from before encryption: a few Rules after each response while there is some, and then a look once a minute, because the
+// server from before this one can still store readable text while a deploy replaces it. The deploy's migrations cannot do it,
+// because they have no master key. It has a connection of its own, so that nothing of the request can end up in its transactions.
+// Setting the next time first also covers the requests that arrive meanwhile, a failure, and an instance stopped halfway.
+const ENCRYPT_AGAIN_MS = 60_000;
+let encryptFrom = 0;
 async function encryptExisting(connectionString: string, encryption: Encryption): Promise<void> {
-  if (!mayHaveReadableText) return;
-  // Requests that arrive meanwhile leave it to this one.
-  mayHaveReadableText = false;
+  if (Date.now() < encryptFrom) return;
+  encryptFrom = Date.now() + ENCRYPT_AGAIN_MS;
   const client = new pg.Client({ connectionString });
   try {
     await client.connect();
     const { changed, failures } = await encryptTexts(createDb(client), encryption, 10);
     for (const { space, error } of failures) logToStderr("texts.encryption_failed", { space, error: describeError(error) });
-    if (failures.length === 0) logToStderr("texts.encrypted", { rules: changed });
-    mayHaveReadableText = changed > 0 && failures.length === 0;
+    if (changed > 0) {
+      logToStderr("texts.encrypted", { rules: changed });
+      encryptFrom = 0;
+    }
   } catch (error) {
     logToStderr("texts.encryption_failed", { error: describeError(error) });
   } finally {

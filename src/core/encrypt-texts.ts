@@ -76,8 +76,11 @@ async function encryptSpace(tx: Tx, texts: Texts, limit: number): Promise<number
     if (Object.keys(left).length > 0) await tx.update(ruleVersions).set(await sealVersion(texts, { row: ruleId, number }, left)).where(eq(ruleVersions.id, id));
   }
   for (const { id, versionId, reason, answer } of await tx.select().from(versionQuestions).where(inArray(versionQuestions.versionId, versions.map((version) => version.id)))) {
-    if (isReadable(reason)) await tx.update(versionQuestions).set({ reason: await texts.seal(reason, questionPlace(versionId)) }).where(eq(versionQuestions.id, id));
-    if (isReadable(answer)) await tx.update(versionQuestions).set({ answer: await texts.seal(answer, answerPlace(id)) }).where(eq(versionQuestions.id, id));
+    const left = {
+      ...(isReadable(reason) && { reason: await texts.seal(reason, questionPlace(versionId)) }),
+      ...(isReadable(answer) && { answer: await texts.seal(answer, answerPlace(id)) }),
+    };
+    if (Object.keys(left).length > 0) await tx.update(versionQuestions).set(left).where(eq(versionQuestions.id, id));
   }
   for (const { id, ruleId, reason } of await tx.select().from(ruleMoves).where(inArray(ruleMoves.ruleId, ids))) {
     if (isReadable(reason)) await tx.update(ruleMoves).set({ reason: await texts.seal(reason, movePlace(ruleId)) }).where(eq(ruleMoves.id, id));
