@@ -28,7 +28,7 @@ Facts considered:
 ## Consequences
 
 - `npm run deploy` publishes Rulark Cloud, because Workers Builds runs that command. A user publishes with `npm run deploy:hosted`.
-- Rulark Cloud has the file name that Wrangler reads by default, because Workers Builds also runs `npx wrangler deploy` after `npm run deploy`. So a command without `--config` never puts the settings of a hosted Rulark on the maintainer's Worker, and it cannot publish a user's own, whose account lacks that domain and database.
+- Rulark Cloud has the file name that Wrangler reads by default, because Workers Builds also runs `npx wrangler deploy` after `npm run deploy` and gives it the name of the Worker it is connected to, whatever the file says. So a command without `--config` never puts the settings of a hosted Rulark on the maintainer's Worker, and it cannot publish a user's own, whose account lacks that domain and database.
 - The tests run with `wrangler.hosted.jsonc`. The comparison in decision 4 keeps the settings it names equal in Rulark Cloud. A new kind of runtime setting has to be added to it.
 - The two configurations name different Workers, so publishing a hosted Rulark from the maintainer's account does not replace Rulark Cloud.
 - The code of Rulark Cloud is public: a user can read it and, under the AGPL, run it.
