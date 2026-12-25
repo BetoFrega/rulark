@@ -174,19 +174,15 @@ describe("the text of a space", () => {
     expect(await candidates("Fourth.")).toBe(1);
   });
 
-  it("stays closed without the master key or with a wrong one, and moves to a new one", async () => {
+  it("stays closed without the master key or with a wrong one", async () => {
     await writeEverywhere(sealing);
     const before = await read(sealing);
     await expect(read()).rejects.toThrow("This space has a key for its text, which only a Rulark with sign-in and the master key opens.");
-    const next = { ...sealing, masterKey: "another-test-master-key-not-for-production" };
-    await expect(read(next)).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
+    const wrong = { ...sealing, masterKey: "another-test-master-key-not-for-production" };
+    await expect(read(wrong)).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
     // Nor does a wrong one make the key of a space that has none yet.
     const { person: bob } = await newSpace(db, "Initech", "bob");
-    await expect(reachOf(db, bob, next).own((space) => space.listProducts())).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
-    expect(await read({ ...next, formerMasterKey: sealing.masterKey })).toEqual(before);
-    expect(await read(next)).toEqual(before);
-    await expect(read(sealing)).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
-    // While the new key replaces the old one, a Worker that still has the old one first reads too.
-    expect(await read({ ...sealing, formerMasterKey: next.masterKey })).toEqual(before);
+    await expect(reachOf(db, bob, wrong).own((space) => space.listProducts())).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
+    expect(await read(sealing)).toEqual(before);
   });
 });

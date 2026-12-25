@@ -26,8 +26,6 @@ export function transaction<T>(db: SpaceDb, work: (tx: SpaceTx) => Promise<T>): 
 
 export interface Encryption {
   masterKey: string;
-  // Another master key that opens the key of a space, while one replaces the other. The key of the space moves to masterKey.
-  formerMasterKey?: string;
   // false: opens what is encrypted and stores new text readable, so that every running version can read it.
   sealing: boolean;
 }
@@ -54,14 +52,11 @@ export async function textsOf(db: Db, space: number, sealedKey: string | null, e
     if (sealedKey !== null) throw new Error("This space has a key for its text, which only a Rulark with sign-in and the master key opens.");
     return readableTexts;
   }
-  const { masterKey, formerMasterKey, sealing } = encryption;
+  const { masterKey, sealing } = encryption;
   const master = await masterCipher(masterKey);
-  const openKey = async (id: number, stored: string): Promise<string> =>
-    open(master, stored, keyPlace(id)).catch(async () => {
-      const former = formerMasterKey && (await open(await masterCipher(formerMasterKey), stored, keyPlace(id)).catch(() => undefined));
-      if (!former) throw new Error(`RULARK_MASTER_KEY does not open the key of space ${id}. Set it to the master key that encrypted this Rulark's text.`);
-      await db.update(spaces).set({ textKey: await seal(master, former, keyPlace(id)) }).where(and(eq(spaces.id, id), eq(spaces.textKey, stored)));
-      return former;
+  const openKey = (id: number, stored: string): Promise<string> =>
+    open(master, stored, keyPlace(id)).catch(() => {
+      throw new Error(`RULARK_MASTER_KEY does not open the key of space ${id}. Set it to the master key that encrypted this Rulark's text.`);
     });
   let stored = sealedKey;
   if (stored === null) {

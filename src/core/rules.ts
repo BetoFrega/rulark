@@ -269,7 +269,8 @@ function versionPlace(version: { row: number; number: number }, column: string):
   return `rule_versions.${column} ${version.row} v${version.number}`;
 }
 
-export const questionPlace = (versionId: number, column: "reason" | "answer") => `version_questions.${column} ${versionId}`;
+export const questionPlace = (versionId: number) => `version_questions.reason of version ${versionId}`;
+export const answerPlace = (question: number) => `version_questions.answer ${question}`;
 export const movePlace = (row: number) => `rule_moves.reason ${row}`;
 export const releasePlace = (row: number) => `delta_takes.release_reason ${row}`;
 
@@ -387,7 +388,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const questions = await Promise.all(
     storedQuestions.map(async ({ versionId, question: { reason, answer, ...rest } }) => ({
       versionId,
-      question: { ...rest, reason: await texts.open(reason, questionPlace(versionId, "reason")), answer: answer === null ? null : await texts.open(answer, questionPlace(versionId, "answer")) },
+      question: { ...rest, reason: await texts.open(reason, questionPlace(versionId)), answer: answer === null ? null : await texts.open(answer, answerPlace(rest.id)) },
     })),
   );
   const storedMoves = await q.select({ ruleId: ruleMoves.ruleId, move: moveColumns }).from(ruleMoves).where(inArray(ruleMoves.ruleId, ids)).orderBy(asc(ruleMoves.id));
@@ -572,7 +573,7 @@ export async function askQuestion(db: SpaceDb, id: string, input: { version: num
       .select({ id: ruleVersions.id })
       .from(ruleVersions)
       .where(and(eq(ruleVersions.ruleId, row), eq(ruleVersions.number, version.number)));
-    await tx.insert(versionQuestions).values({ versionId: asked!.id, reason: await tx.texts.seal(reason, questionPlace(asked!.id, "reason")), askedBy: input.by });
+    await tx.insert(versionQuestions).values({ versionId: asked!.id, reason: await tx.texts.seal(reason, questionPlace(asked!.id)), askedBy: input.by });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -587,8 +588,7 @@ export async function answerQuestion(db: SpaceDb, id: string, input: { question:
     if (!question) throw new InvalidRule(`${rule.id} has no question ${input.question}.`);
     if (question.answeredBy === input.by && question.answer === answer) return rule;
     if (question.answeredAt) throw new InvalidRule(`${question.answeredBy} already answered this question on ${rule.id}: ${question.answer}`);
-    const [asked] = await tx.select({ versionId: versionQuestions.versionId }).from(versionQuestions).where(eq(versionQuestions.id, question.id));
-    await tx.update(versionQuestions).set({ answer: await tx.texts.seal(answer, questionPlace(asked!.versionId, "answer")), answeredBy: input.by, answeredAt: sql`now()` }).where(eq(versionQuestions.id, question.id));
+    await tx.update(versionQuestions).set({ answer: await tx.texts.seal(answer, answerPlace(question.id)), answeredBy: input.by, answeredAt: sql`now()` }).where(eq(versionQuestions.id, question.id));
     return (await load(tx, rule.id)).rule;
   });
 }

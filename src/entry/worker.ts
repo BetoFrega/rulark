@@ -21,8 +21,6 @@ export interface Env {
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
   // Encrypts the key of each space, and so its text (ADR 0006). Losing it loses the text.
   RULARK_MASTER_KEY?: string;
-  // The other master key, only while one replaces the other (README).
-  FORMER_MASTER_KEY?: string;
   // Comma-separated numeric ids of the GitHub accounts that may sign in (https://api.github.com/users/<login> shows one).
   ALLOWED_GITHUB_IDS: string;
 }
@@ -44,7 +42,7 @@ export function signInConfig(env: Env): SignInConfig {
 export function encryptionConfig(env: Env): Encryption | undefined {
   const masterKey = env.RULARK_MASTER_KEY?.trim() ?? "";
   if (masterKey.length < 32) return undefined;
-  return { masterKey, formerMasterKey: env.FORMER_MASTER_KEY?.trim() || undefined, sealing: false };
+  return { masterKey, sealing: false };
 }
 
 function baseUrl(setting: string): string {
