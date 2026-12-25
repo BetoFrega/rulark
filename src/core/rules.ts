@@ -4,7 +4,7 @@ import type { Db } from "../db/client";
 import { deltaTakes, places, products, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
 import { loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
-import { isSealed, SEALED, type SpaceDb, type SpaceTx, type Texts, transaction } from "./texts";
+import { type SpaceDb, type SpaceTx, type Texts, transaction } from "./texts";
 
 export const ruleStatuses = ["pending", "approved"] as const;
 export type RuleStatus = (typeof ruleStatuses)[number];
@@ -179,8 +179,6 @@ function idIs(id: string): SQL {
 export function required(value: string, field: string, hint = ""): string {
   const trimmed = value.trim();
   if (!trimmed) throw new InvalidRule(`${field} must not be blank${hint}`);
-  // The database would take it for encrypted text, which does not open.
-  if (isSealed(trimmed)) throw new InvalidRule(`${field} must not start with ${SEALED}, which marks encrypted text`);
   return trimmed;
 }
 
@@ -628,7 +626,7 @@ export async function archiveRules(db: SpaceDb, ids: string[], input: MoveInput)
   if (ids.length === 0) throw new InvalidRule("Name at least one Rule to archive.");
   const reason = input.reason.trim();
   // Refused together with the Rules that cannot be archived, so one answer names everything to fix.
-  const refusals = !reason ? ["reason must not be blank."] : isSealed(reason) ? [`reason must not start with ${SEALED}, which marks encrypted text.`] : [];
+  const refusals = reason ? [] : ["reason must not be blank."];
   const parsed = ids.flatMap((id) => {
     try {
       return normalizeRuleId(id);

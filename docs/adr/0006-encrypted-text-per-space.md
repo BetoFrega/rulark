@@ -20,9 +20,7 @@ Facts considered:
 3. **An idempotency key is stored as a hash keyed with the space's key**, because the database has to compare it and the caller can write anything in it.
 4. **The operator keeps a copy of the master key** outside Cloudflare and Neon.
 5. **Names, logins, emails, dates, numbers, statuses and pull request addresses stay readable**, because the database filters, orders or constrains them. Names include those of spaces, products and Areas.
-
-6. **The database accepts one change to an approved, withdrawn or replaced version:** encrypted text in the place of readable text, with everything else equal. It cannot check that both say the same; the tests do.
-7. **A Rulark without sign-in keeps its text readable**, because it runs on the person's own machine.
+6. **A Rulark without sign-in keeps its text readable**, because it runs on the person's own machine.
 
 ## Alternatives considered
 

@@ -1,8 +1,10 @@
-import { sql } from "drizzle-orm";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { eq, sql } from "drizzle-orm";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type Person, reachOf } from "../src/core/spaces";
 import { type Encryption, isSealed, type SpaceDb, textsOf } from "../src/core/texts";
-import { newSpace, withTestDb } from "./db";
+import { createDb } from "../src/db/client";
+import { spaces } from "../src/db/schema";
+import { connectInFirstSpace, newSpace, withTestDb } from "./db";
 
 const secret = "Zanzibar";
 const sealing: Encryption = { masterKey: "test-master-key-not-for-production", sealing: true };
@@ -71,7 +73,7 @@ describe("the text of a space", () => {
     }
   };
 
-  it("is not readable in the database, and reads as it was written (RULARK-073 v1) (fitness function)", async () => {
+  it("is not readable in the database, and reads as it was written (fitness function)", async () => {
     await writeEverywhere(sealing);
     await expectAllEncrypted();
     const text = JSON.stringify(await read(sealing));
@@ -79,7 +81,7 @@ describe("the text of a space", () => {
     expect(text).toContain("ação ✅");
   });
 
-  it("does not open with the key of another space, nor in another place (RULARK-073 v1)", async () => {
+  it("does not open with the key of another space, nor in another place", async () => {
     await writeEverywhere(sealing);
     await db.execute(sql`update ${sql.identifier(`space_${globex}`)}.rule_moves set reason = (select reason from ${sql.identifier(`space_${globex}`)}.version_questions limit 1)`);
     await expect(read(sealing)).rejects.toThrow(/The encrypted text at \S.* does not open/);
@@ -95,32 +97,30 @@ describe("the text of a space", () => {
     await expect(read(sealing)).rejects.toThrow("does not open the key of space");
   });
 
-  it("lets a readable text of a settled version become encrypted, and nothing else in it change", async () => {
-    await writeEverywhere();
-    const versions = sql`${sql.identifier(`space_${globex}`)}.rule_versions`;
-    const approved = sql`where approved_at is not null`;
-    const refused = (set: ReturnType<typeof sql>) => expect(db.execute(sql`update ${versions} set ${set} ${approved}`)).rejects.toMatchObject({ cause: { code: "23000" } });
-    await refused(sql`sentence = 'Changed.'`);
-    await refused(sql`sentence = 'enc:1:x', reason = null`);
-    await refused(sql`sentence = 'enc:1:x', change_reason = 'enc:1:x'`);
-    await refused(sql`sentence = 'enc:1:x', approved_by = 'Eve'`);
-    // The version before this one can leave a version partly encrypted.
-    await db.execute(sql`update ${versions} set sentence = 'enc:1:x' ${approved}`);
-    await refused(sql`sentence = 'enc:1:y'`);
-    await refused(sql`sentence = 'Readable again.'`);
-    await db.execute(sql`update ${versions} set examples = '"enc:1:x"', reason = 'enc:1:x' ${approved}`);
-    await expect(db.execute(sql`delete from ${versions} ${approved}`)).rejects.toMatchObject({ cause: { code: "23000" } });
+  it("keeps the first key when two requests create one at once", async () => {
+    const client = await connectInFirstSpace();
+    try {
+      await db.execute(sql`begin`);
+      const first = await textsOf(db, globex, null, sealing);
+      const waiting = textsOf(createDb(client), globex, null, sealing);
+      await vi.waitFor(async () => expect((await db.execute(sql`select from pg_locks where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))`)).rowCount).toBe(1));
+      await db.execute(sql`commit`);
+      const [row] = await db.select({ textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, globex));
+      const sealed = await first.seal(secret, "here");
+      for (const texts of [await waiting, await textsOf(db, globex, row!.textKey, sealing)]) expect(await texts.open(sealed, "here")).toBe(secret);
+    } finally {
+      await client.end();
+    }
   });
 
-  it("keeps the first key when two requests found the space without one", async () => {
-    const [first, second] = [await textsOf(db, globex, null, sealing), await textsOf(db, globex, null, sealing)];
-    expect(await second.open(await first.seal(secret, "here"), "here")).toBe(secret);
-  });
-
-  it("refuses a text that would pass for encrypted", async () => {
-    await writeEverywhere();
-    await expect(own()((space) => space.changeRule("MAIL-001", { sentence: " enc:1:x" }))).rejects.toThrow("sentence must not start with enc:1:, which marks encrypted text");
-    await expect(own()((space) => space.archiveRules(["MAIL-002"], "enc:1:x"))).rejects.toThrow("reason must not start with enc:1:, which marks encrypted text");
+  it("does not take a readable text for an encrypted one, also when a server from before stored it", async () => {
+    const lookalike = "enc:1: marks encrypted text.";
+    await own()((space) => space.registerProduct({ name: "Mail", prefix: "MAIL" }));
+    const { id } = await own()((space) => space.createRule({ product: "MAIL", area: "Sending", sentence: lookalike, examples: [lookalike], reason: ` ${lookalike}`, idempotencyKey: lookalike }));
+    await own(sealing)((space) => space.createRule({ product: "MAIL", area: "Sending", sentence: "Encrypted." }));
+    for (const encryption of [sealing, { ...sealing, sealing: false }]) {
+      expect((await own(encryption)((space) => space.getRule(id))).pending).toMatchObject({ sentence: lookalike, examples: [lookalike], reason: lookalike });
+    }
   });
 
   it("finds the Rule that an idempotency key created, while versions that encrypt and do not encrypt run together", async () => {

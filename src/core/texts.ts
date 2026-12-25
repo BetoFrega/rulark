@@ -32,7 +32,8 @@ export interface Encryption {
   sealing: boolean;
 }
 
-export const SEALED = "enc:1:";
+// Rulark trims every text that people write, so none starts with a space, whichever version stored it.
+export const SEALED = " enc:1:";
 
 export const isSealed = (stored: string): boolean => stored.startsWith(SEALED);
 

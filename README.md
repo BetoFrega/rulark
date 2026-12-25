@@ -60,7 +60,7 @@ Set a secret with `npx wrangler secret put <name>` or in the Worker's **Settings
 
 ### The master key
 
-The master key encrypts the text of each space in the database ([ADR 0006](docs/adr/0006-encrypted-text-per-space.md)). This version opens encrypted text and still stores it readable, so that the version before it can run until it is replaced. Without the master key it works too, and logs `encryption.no_master_key`. Once text is encrypted, whoever loses the master key loses every sentence, example, reason, question and answer.
+The master key encrypts the text of each space in the database ([ADR 0006](docs/adr/0006-encrypted-text-per-space.md)). This version opens encrypted text and still stores it readable, so that the version before it can run until it is replaced. Without the master key it works too, and logs `encryption.no_master_key`. No such log means only that the key has at least 32 characters, not that it is the one you kept. Once text is encrypted, whoever loses the master key loses every sentence, example, reason, question and answer.
 
 - **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY`.
 - **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
