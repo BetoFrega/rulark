@@ -428,6 +428,16 @@ describe("sign-in on the Workers entry", () => {
     }
   });
 
+  it("CLOUD-001 v1: keeps the search of a link that repeats a filter, before and after sign-in", async () => {
+    await expect(visit("/?q=refund&q=")).rejects.toThrow(DATABASE_ASKED);
+    const browser = new Browser();
+    const signInPage = await browser.open("/?q=refund&q=");
+    expect(browser.url).toBe(`${origin}/sign-in?${new URLSearchParams({ next: "/?q=refund" })}`);
+    await browser.submit(signInPage);
+    expect(browser.url).toBe(`${origin}/?q=refund`);
+    expect(await (await (await signedIn("Beto")).open("/?q=refund&q=")).text()).toContain('value="refund"');
+  });
+
   it("CLOUD-001 v1: asks a visitor of a user's own instance to sign in", async () => {
     await expect(visit("/", {}, worker)).rejects.toThrow(DATABASE_ASKED);
     expect((await hosted(new Request(`${origin}/`))).headers.get("location")).toBe("/sign-in");

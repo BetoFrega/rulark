@@ -3,7 +3,7 @@ import type { Child } from "hono/jsx";
 import { roles } from "../core/roles";
 import { delta } from "../core/rules";
 import { Brand } from "../web/layout";
-import { isFiltering, noFilter, readFilter } from "../web/rule-index";
+import { filterInQuery, isFiltering, noFilter } from "../web/rule-index";
 import { ChangeReason, MarksView, RuleIndex, RuleView, Text } from "../web/rule-pages";
 import { css } from "../web/styles";
 import { refundPeriod, refundPeriodBefore, refundRule, sampleRules } from "./home-sample";
@@ -18,7 +18,7 @@ const everyRole = new Set(roles);
 // filtered list is not.
 export function asksForHome(request: Request): boolean {
   const { pathname, searchParams } = new URL(request.url);
-  return ["GET", "HEAD"].includes(request.method) && pathname === "/" && !isFiltering(readFilter(Object.fromEntries(searchParams)));
+  return ["GET", "HEAD"].includes(request.method) && pathname === "/" && !isFiltering(filterInQuery(searchParams));
 }
 
 export function homeResponse(mcpUrl: string): Response {

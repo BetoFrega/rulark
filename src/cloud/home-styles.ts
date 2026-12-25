@@ -38,8 +38,9 @@ span.held { display: inline-block; white-space: nowrap; padding-inline: .3em .38
 .start-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .code-link { color: inherit; text-underline-offset: 4px; padding: 12px 8px; }
 .screen { margin-top: clamp(56px, 7vw, 120px); padding: clamp(20px, 2.4vw, 40px) clamp(20px, 3.4vw, 56px); --thick: clamp(8px, 1.1vw, 18px); --reach: clamp(28px, 4vw, 64px); }
-.screen > div { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); height: min(660px, 74vh); font-size: 16px; line-height: 1.5; background: var(--canvas); position: relative; z-index: 1; }
-.screen .index { overflow: hidden; }
+.screen > div { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); min-height: min(660px, 74vh); font-size: 16px; line-height: 1.5; background: var(--canvas); position: relative; z-index: 1; }
+/* The open Rule sets the height, so that it shows whole; the list is cut at that height. */
+.screen .index { overflow: hidden; contain: size; }
 .open-rule { padding: 32px clamp(24px, 3.4vw, 56px); overflow: hidden; }
 .open-rule h1.rule { font-size: clamp(22px, 2.1vw, 32px); line-height: 1.3; }
 .screen .group > h2 { font: 600 14px/1.4 var(--sans); letter-spacing: 0; }
@@ -111,7 +112,7 @@ span.held { display: inline-block; white-space: nowrap; padding-inline: .3em .38
   .intro, .screen > div, .proofs dl > div { grid-template-columns: minmax(0, 1fr); }
   .poster:not(.verdict) > .wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .poster h2 { grid-column: 1 / -1; }
-  .screen > div { height: auto; }
+  .screen > div { min-height: 0; }
   .screen { padding: 16px 20px; --reach: 24px; }
   .open-rule { padding: 12px 4px; }
   .screen :is(.index, .columns) { display: none; }
