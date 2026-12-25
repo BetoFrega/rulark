@@ -1,7 +1,7 @@
 import { migrateDatabase } from "../scripts/migrate-database";
 import { databaseUrl } from "./env.node";
 
-// The Workers database is the Hyperdrive localConnectionString in wrangler.jsonc.
+// The Workers database is the Hyperdrive localConnectionString in wrangler.hosted.jsonc.
 const databases = [databaseUrl(), "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_workers"];
 
 export default async function setup() {

@@ -18,7 +18,7 @@ Facts considered:
 
 ## Decision
 
-1. **Hosting:** Rulark's own Rulark runs on Cloudflare Workers through the existing Workers entry (`src/entry/worker.ts`).
+1. **Hosting:** Rulark's own Rulark runs on Cloudflare Workers through the existing Workers entry (`src/entry/worker.ts`). Since [ADR 0008](0008-cloud-code-in-its-own-folder.md), `src/cloud/worker.ts` wraps that entry.
 2. **Database:** PostgreSQL on Neon Free, reached through Hyperdrive.
 3. **Login:** Rulark has its own login, built with Better Auth: GitHub sign-in, a session cookie for the web app, and the `mcp` plugin as the OAuth server for MCP clients (Claude Code, through the repository's plugin). Its tables live in Rulark's PostgreSQL. Only GitHub accounts on an allowlist get in. The allowlist lists numeric GitHub account ids: after a rename, GitHub lets anyone claim the old login (https://docs.github.com/en/account-and-profile/setting-up-and-managing-your-personal-account-on-github/managing-personal-account-settings/changing-your-github-username), and an allowlist of logins would let that person in.
 4. **Approver:** an approval records the GitHub login of the person who clicked Approve. Approvals made before login keep "local user" (ADR 0002, amendment of ticket 03).

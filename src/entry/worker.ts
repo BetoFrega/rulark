@@ -8,7 +8,7 @@ import { describeError, logToStderr } from "../log";
 import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
 
-// Variables and secrets of Rulark's own Rulark (ADR 0003). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET, RULARK_MASTER_KEY.
+// Variables and secrets of a Rulark on Workers (README, "Sign-in on the Workers entry"). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET, RULARK_MASTER_KEY.
 export interface Env {
   HYPERDRIVE: { connectionString: string };
   // Public URL of the Worker, for example https://rulark.example.com.
@@ -18,7 +18,7 @@ export interface Env {
   BETTER_AUTH_SECRET: string;
   GITHUB_CLIENT_ID: string;
   GITHUB_CLIENT_SECRET: string;
-  // Per-IP limit on the routes anyone can call (wrangler.jsonc, "ratelimits").
+  // Per-IP limit on the routes anyone can call ("ratelimits" in the Wrangler configuration).
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
   // Encrypts the key of each space, and so its text (ADR 0006). Losing it loses the text.
   RULARK_MASTER_KEY?: string;
