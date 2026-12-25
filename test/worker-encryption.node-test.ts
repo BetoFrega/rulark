@@ -125,6 +125,13 @@ describe("the text from before encryption", () => {
     await db.execute(sql`update spaces set text_key = ' enc:1:broken' where id = 1`);
     for (let i = 0; i < 2; i++) await request("/sign-in");
     expect(await readable(`space_${id}`)).toBe(0);
-    expect(logged()).toContainEqual(expect.objectContaining({ event: "texts.encryption_failed", space: 1 }));
+    const failures = () => logged().filter((line) => "space" in line && line.space === 1).length;
+    expect(failures()).toBe(2);
+    // The next look finds nothing it can encrypt, so the one after it waits a minute.
+    for (let i = 0; i < 2; i++) await request("/sign-in");
+    expect(failures()).toBe(3);
+    aMinuteLater();
+    await request("/sign-in");
+    expect(failures()).toBe(4);
   });
 });

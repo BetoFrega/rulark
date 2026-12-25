@@ -89,6 +89,7 @@ export function rateLimitKey(ip: string | null): string {
 // server from before this one can still store readable text while a deploy replaces it. The deploy's migrations cannot do it,
 // because they have no master key. It has a connection of its own, so that nothing of the request can end up in its transactions.
 // Setting the next time first also covers the requests that arrive meanwhile, a failure, and an instance stopped halfway.
+// A space that fails is tried again on every look, so after each response while another space still has text to encrypt.
 const ENCRYPT_AGAIN_MS = 60_000;
 let encryptFrom = 0;
 async function encryptExisting(connectionString: string, encryption: Encryption): Promise<void> {
