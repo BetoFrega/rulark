@@ -141,7 +141,9 @@ p.entry { padding-left: 29px; }
 
 .bar { flex: none; border-top: 1px solid var(--line); background: var(--surface); padding: 12px 40px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
-.hint { font-size: 14px; color: var(--soft); margin-left: auto; }
+.hint { flex: 1; min-width: 150px; font-size: 14px; line-height: 1.35; color: var(--soft); text-align: right; }
+/* Always on the right, away from Approve: a second click must not approve the Rule that just opened. */
+.next { margin-left: auto; }
 /* An open form takes the place of the other actions. */
 .actions:has(> details[open]) > :not([open]) { display: none; }
 .action[open] { width: 100%; }
@@ -206,7 +208,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .read { overflow: visible; padding: 16px 16px 28px; }
   .bar { position: sticky; bottom: 0; padding: 10px 16px; }
   .button { padding: 0 13px; }
-  .hint { margin: 0; width: 100%; order: -1; }
+  .hint { flex: none; width: 100%; order: -1; text-align: left; }
   .hint.optional { display: none; }
   h1.rule { font-size: 20px; }
   .page { padding-top: 32px; }

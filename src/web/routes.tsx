@@ -107,7 +107,7 @@ export function createWebApp({ reachOf, log, canSignOut }: { reachOf: (person: P
       // A form that does not say what was reviewed approves nothing; the page then shows the change to review.
       const inSpace = atRule(c, c.req.param("id"));
       const { id } = await inSpace((space) => space.approveRule(c.req.param("id"), readReviewed(form.reviewed)));
-      const next = nextWaiting((await inSpace((space) => space.listRuleRecords())).map((r) => r.rule).filter((r) => r.id === id || matches(r, filter)), id);
+      const next = nextWaiting((await inSpace((space) => space.listRuleRecords())).map((r) => r.rule), id, filter);
       return c.redirect(next ? rulePath(next.id, filter, { result: "approved", about: id }) : rulePath(id, filter, { result: "approved" }), 303);
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
