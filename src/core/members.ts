@@ -1,7 +1,7 @@
 import { and, asc, eq, notInArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { spaceMembers, spaceRoles, spaces, users } from "../db/schema";
-import { missingRole, MissingRole, type Role } from "./roles";
+import { missingRoleText, MissingRole, type Role } from "./roles";
 import type { Tx } from "./rules";
 
 export interface GivenRole {
@@ -39,7 +39,7 @@ export async function setRoles(db: Db, space: number, input: { member: string; r
     await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, space)).for("update");
     const members = await listMembers(tx, space);
     const administers = (m: SpaceMember) => m.roles.some((r) => r.role === "administers");
-    if (input.by.userId !== null && !members.some((m) => m.userId === input.by.userId && administers(m))) throw new MissingRole(missingRole(["administers"], "change roles"));
+    if (input.by.userId !== null && !members.some((m) => m.userId === input.by.userId && administers(m))) throw new MissingRole(missingRoleText(["administers"], "change roles"));
     const member = members.find((m) => m.userId === input.member);
     if (!member) throw new InvalidMember("This person is not a member of the space.");
     const current = member.roles.map((r) => r.role);

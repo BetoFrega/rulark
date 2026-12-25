@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
 import type { SignInConfig } from "../src/auth";
@@ -7,9 +8,10 @@ import { createLocalJWKSet } from "jose";
 import pg from "pg";
 import { clientConfig } from "#test-env";
 import { createRule, getRule } from "../src/core/rules";
-import { createDb, type Db } from "../src/db/client";
+import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
-import worker, { atRequestedUrl, type Env, rateLimitKey, signInConfig } from "../src/entry/worker";
+import { reachOf } from "../src/core/spaces";
+import worker, { atRequestedUrl, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -22,9 +24,10 @@ const config: SignInConfig = {
   allowedGithubIds: new Set(),
 };
 
+const masterKey = "test-master-key-not-for-production";
 const githubActionsKeys = createLocalJWKSet({ keys: [] });
 
-let db: Db;
+let db: SpaceDb;
 let close: () => Promise<void>;
 // The GitHub account the stub signs in as.
 let githubLogin: string;
@@ -65,7 +68,7 @@ async function hosted(request: Request): Promise<Response> {
   if (signIn instanceof Response) return signIn;
   const own = new pg.Client(clientConfig());
   await own.connect();
-  const response = await createApp({ db: createDb(own), log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys }).fetch(request);
+  const response = await createApp({ db: createDb(own), log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false } }).fetch(request);
   void own.end();
   return response;
 }
@@ -273,6 +276,11 @@ describe("sign-in on the Workers entry", () => {
     expect(await approved.text()).toContain(`${id} v1 is approved.`);
     expect(await tool(agent, "get_rule", { id })).toMatchObject({ approved: { number: 1, approvedBy: "Beto" } });
     expect(await tool(agent, "take_delta", { id, version: 1 })).toMatchObject({ takes: [{ takenBy: "Beto" }] });
+
+    // Text that a server which encrypts stored.
+    const stored = await reachOf(db, { login: "Beto", userId: null }, { masterKey, sealing: true }).own((space) => space.createRule({ product: "SHOP", area: "Rules", sentence: "Stored encrypted." }));
+    expect(await tool(agent, "get_rule", { id: stored.id })).toMatchObject({ pending: { sentence: "Stored encrypted." } });
+    expect(await (await browser.open(`/rules/${stored.id}`)).text()).toContain("Stored encrypted.");
   });
 
   it("sends the MCP client back with access_denied when the PO denies it", async () => {
@@ -476,6 +484,7 @@ describe("Workers entry configuration", () => {
     RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
     BETTER_AUTH_URL: "https://rulark.test/",
     BETTER_AUTH_SECRET: "test-secret",
+    RULARK_MASTER_KEY: "test-master-key-not-for-production",
     GITHUB_CLIENT_ID: "test-github-client-id",
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
     ALLOWED_GITHUB_IDS: " 1234, 5678 ,",
@@ -494,5 +503,9 @@ describe("Workers entry configuration", () => {
     expect(() => signInConfig({ ...env, BETTER_AUTH_SECRET: "", ALLOWED_GITHUB_IDS: " " })).toThrow(
       "Rulark's sign-in is not configured: BETTER_AUTH_SECRET, ALLOWED_GITHUB_IDS not set",
     );
+  });
+
+  it("takes a missing or short master key for none", () => {
+    for (const key of [undefined, "", "short"]) expect(encryptionConfig({ ...env, RULARK_MASTER_KEY: key })).toBeUndefined();
   });
 });

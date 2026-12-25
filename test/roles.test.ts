@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { type SpaceDb, transaction } from "../src/core/texts";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
@@ -7,10 +8,10 @@ import type pg from "pg";
 import { InvalidMember, setRoles } from "../src/core/members";
 import { takeDelta } from "../src/core/deltas";
 import { MissingRole, type Role, roleNames, roles } from "../src/core/roles";
-import { changeRule, createRule, getRule, type Tx } from "../src/core/rules";
+import { changeRule, createRule, getRule } from "../src/core/rules";
 import { type Membership, type SpaceActions, spaceActions } from "../src/core/space-actions";
 import { type Person, reachOf } from "../src/core/spaces";
-import { createDb, type Db } from "../src/db/client";
+import { createDb } from "../src/db/client";
 import { spaceMembers, spaceRoles, users } from "../src/db/schema";
 import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
@@ -22,7 +23,7 @@ const origin = "http://rulark.test";
 
 // A block of its own: in the Workers runtime every test file shares one top level, and so its hooks.
 describe("roles", () => {
-  let db: Db;
+  let db: SpaceDb;
   let close: () => Promise<void>;
   const ana: Person = { login: "Ana", userId: "ana" };
   const beto: Person = { login: "Beto", userId: "beto" };
@@ -97,20 +98,18 @@ describe("roles", () => {
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };
     const membership = (own: Role[]): Membership => ({ login: "Ana", roles: new Set(own) });
-    expect(await db.transaction(async (tx) => Object.keys(spaceActions(tx, membership([]))).sort())).toEqual(Object.keys(actions).sort());
+    expect(await transaction(db, async (tx) => Object.keys(spaceActions(tx, membership([]))).sort())).toEqual(Object.keys(actions).sort());
 
     const undo = new Error("undo");
     // Runs the action and takes back what it did.
     const outcome = async (run: (space: SpaceActions) => Promise<unknown>, own: Role[]) => {
       let result = "done";
-      await db
-        .transaction(async (tx: Tx) => {
-          await run(spaceActions(tx, membership(own))).catch((error: Error) => (result = error.message));
-          throw undo;
-        })
-        .catch((error) => {
-          if (error !== undo) throw error;
-        });
+      await transaction(db, async (tx) => {
+        await run(spaceActions(tx, membership(own))).catch((error: Error) => (result = error.message));
+        throw undo;
+      }).catch((error) => {
+        if (error !== undo) throw error;
+      });
       return result;
     };
     for (const [action, [needed, run]] of Object.entries(actions)) {
@@ -123,7 +122,7 @@ describe("roles", () => {
   });
 
   describe("moving a Rule", () => {
-    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => db.transaction((tx) => run(spaceActions(tx, { login: "Ana", roles: new Set(own) })));
+    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", roles: new Set(own) })));
 
     it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v2)", async () => {
       const id = await approved();

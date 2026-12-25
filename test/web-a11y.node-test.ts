@@ -5,11 +5,11 @@ import { Hono } from "hono";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SpaceDb } from "../src/core/texts";
 import { createApp } from "../src/app";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
-import type { Db } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import type { Role } from "../src/core/roles";
@@ -27,7 +27,7 @@ let browser: Browser;
 let page: Page;
 let base: string;
 let stop: () => Promise<void>;
-let db: Db;
+let db: SpaceDb;
 let close: () => Promise<void>;
 
 beforeAll(async () => {
@@ -584,6 +584,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.getByRole("searchbox").fill("points expire");
       await page.locator(".row", { hasText: "Points add up." }).waitFor({ state: "detached" });
       await unpicked(`it: ${mine.id}`);
+      await expectAccessible("/products", origin);
       await expectAccessible("/members", origin);
       await page.getByText("Only a person with the Administers role changes roles.").waitFor();
     });

@@ -4,6 +4,7 @@ import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server"
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
 import { type Person, reachOf } from "./core/spaces";
+import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
@@ -32,11 +33,12 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in, allowlisted GitHub login, except the sign-in pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
+// encryption: how the text of each space is encrypted; without it, every text is stored readable (ADR 0006).
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit }): Hono<WebEnv> {
-  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes } = options;
+export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption }): Hono<WebEnv> {
+  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption } = options;
   const serveMcp = async (request: Request, person: Person) => {
-    const handler = createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
+    const handler = createMcpHandler(() => createMcpServer({ reach: reachOf(db, person, encryption), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
     const response = await handler.fetch(request);
     // To a client of a protocol before 2026-07-28, the SDK answers with a stream before the tool runs, and the Workers entry
@@ -85,7 +87,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person) => reachOf(db, person), log, canSignOut: signIn !== undefined }));
+  app.route("/", createWebApp({ reachOf: (person) => reachOf(db, person, encryption), log, canSignOut: signIn !== undefined }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

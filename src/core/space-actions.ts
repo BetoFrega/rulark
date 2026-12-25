@@ -1,6 +1,6 @@
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "./deltas";
 import { changeProduct, connectRepository, countRules, disconnectRepository, listProducts, type Product, registerProduct } from "./products";
-import { hasAny, missingRole, MissingRole, type Role, rolesToMove } from "./roles";
+import { hasAny, missingRoleText, MissingRole, type Role, rolesToMove } from "./roles";
 import {
   answerQuestion,
   approveRule,
@@ -18,9 +18,9 @@ import {
   type ReviewedVersion,
   type Rule,
   type RuleChange,
-  type Tx,
   withdrawPending,
 } from "./rules";
+import type { SpaceTx } from "./texts";
 
 // What a person is in one space.
 export interface Membership {
@@ -32,15 +32,15 @@ export type SpaceActions = ReturnType<typeof spaceActions>;
 
 // Everything a person, or their agent, can do with the products and Rules of a space, signed with their login. The web app and
 // MCP get a space only as this, so each action says here which role it needs.
-export function spaceActions(tx: Tx, { login: by, roles }: Membership) {
+export function spaceActions(tx: SpaceTx, { login: by, roles }: Membership) {
   const only = <A extends unknown[], T>(role: Role, action: string, run: (...args: A) => Promise<T>) => async (...args: A): Promise<T> => {
-    if (!roles.has(role)) throw new MissingRole(missingRole([role], action));
+    if (!roles.has(role)) throw new MissingRole(missingRoleText([role], action));
     return run(...args);
   };
   // Which role a move needs depends on the Rule, so the move asks this once it holds the Rule.
   const refuse = (rule: Rule, kind: MoveKind) => {
     const needed = rolesToMove(rule, kind);
-    return hasAny(roles, needed) ? null : `${rule.id} ${rule.approved ? "has an approved version" : rule.place === "icebox" ? "is in the icebox" : "was never approved"}. ${missingRole(needed, "move it")}`;
+    return hasAny(roles, needed) ? null : `${rule.id} ${rule.approved ? "has an approved version" : rule.place === "icebox" ? "is in the icebox" : "was never approved"}. ${missingRoleText(needed, "move it")}`;
   };
   return {
     listProducts: () => listProducts(tx),

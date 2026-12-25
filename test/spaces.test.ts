@@ -4,24 +4,25 @@ import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SpaceDb, SpaceTx } from "../src/core/texts";
 import { clientConfig } from "#test-env";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { askQuestion, createRule, getRule, listRuleRecords, type Tx } from "../src/core/rules";
 import { roles } from "../src/core/roles";
 import { inSpace, type Person, reachOf } from "../src/core/spaces";
-import { createDb, type Db } from "../src/db/client";
+import { createDb } from "../src/db/client";
 import { spaceMembers, spaceRoles, users } from "../src/db/schema";
 import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { mail, merged, send, shop } from "./ci";
-import { approvePending, newSpace, withTestDb } from "./db";
+import { approvePending, inReadableSpace, newSpace, withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
 const origin = "http://rulark.test";
 
 // A block of its own: in the Workers runtime every test file shares one top level, and so its hooks.
 describe("spaces", () => {
-  let db: Db;
+  let db: SpaceDb;
   let close: () => Promise<void>;
   // Beto is in the first space, which has Bookshop with the Rules SHOP-001, approved, and SHOP-002, pending with a question.
   const beto: Person = { login: "Beto", userId: "beto" };
@@ -40,7 +41,7 @@ describe("spaces", () => {
     await connectRepository(db, "SHOP", { repository: shop.name, by: "Beto" });
 
     ({ id: globex, person: ana } = await newSpace(db, "Globex", "ana"));
-    await inSpace(db, globex, async (tx) => {
+    await inReadableSpace(db, globex, async (tx) => {
       await registerProduct(tx, { name: "Mail", prefix: "MAIL" });
       await createRule(tx, { product: "MAIL", area: "Sending", sentence: "Mail goes out." });
     });
@@ -159,12 +160,12 @@ describe("spaces", () => {
   });
 
   it("the CI of a repository marks the Rules of its product, in whichever space that is", async () => {
-    await inSpace(db, globex, async (tx) => {
+    await inReadableSpace(db, globex, async (tx) => {
       await connectRepository(tx, "MAIL", { repository: mail.name, by: "Ana" });
       await approvePending(tx, "MAIL-001");
     });
     expect(await send(db, { pullRequests: [merged(1, "Implements MAIL-001 v1")] }, { repository: mail, product: "MAIL" })).toEqual([]);
-    expect((await inSpace(db, globex, (tx) => getRule(tx, "MAIL-001"))).marks.merged).not.toBeNull();
+    expect((await inReadableSpace(db, globex, (tx) => getRule(tx, "MAIL-001"))).marks.merged).not.toBeNull();
   });
 
   it("a person in no space is told so, on the web and through an agent", async () => {
@@ -219,7 +220,7 @@ describe("spaces", () => {
     });
 
     it("refuses to change a settled version in every space", async () => {
-      const inGlobex = <T>(work: (tx: Tx) => Promise<T>) => inSpace(db, globex, work);
+      const inGlobex = <T>(work: (tx: SpaceTx) => Promise<T>) => inReadableSpace(db, globex, work);
       await inGlobex((tx) => approvePending(tx, "MAIL-001"));
       for (const change of ["update rule_versions set sentence = 'Changed.'", "delete from rule_versions"]) {
         expect(await refusal(inGlobex((tx) => tx.execute(sql.raw(change))))).toBe("23000");

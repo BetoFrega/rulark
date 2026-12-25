@@ -1,10 +1,11 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { spaceMembers, spacePrefixes, spaceRoles } from "../db/schema";
+import { spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
 import { listMembers, setRoles, type SpaceMember } from "./members";
 import { type Role, roles } from "./roles";
 import type { Tx } from "./rules";
 import { type SpaceActions, spaceActions } from "./space-actions";
+import { type Encryption, textsOf, withTexts } from "./texts";
 
 // Who a request speaks for. userId is null on the Node entries, where nobody signs in and all work is in the first space.
 export interface Person {
@@ -36,7 +37,14 @@ export class NoSpace extends Error {
 
 const FIRST_SPACE = 1;
 
-export function reachOf(db: Db, person: Person): Reach {
+// A space as one person reaches it. textKey: see spaces in src/db/schema.ts.
+interface Space {
+  id: number;
+  textKey: string | null;
+  roles: ReadonlySet<Role>;
+}
+
+export function reachOf(db: Db, person: Person, encryption?: Encryption): Reach {
   // On Workers a request has one database connection. Its transactions take turns, or two of them would share a space.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -44,14 +52,17 @@ export function reachOf(db: Db, person: Person): Reach {
     last = result.catch(() => {});
     return result;
   };
-  const enter = <T>(prefix: string | undefined, work: (space: { id: number; roles: ReadonlySet<Role> }) => Promise<T>): Promise<T> =>
+  const enter = <T>(prefix: string | undefined, work: (space: Space) => Promise<T>): Promise<T> =>
     inTurn(async () => {
-      const space = person.userId === null ? { id: FIRST_SPACE, roles: new Set(roles) } : await spaceOf(db, person.userId, prefix);
+      const space = person.userId === null ? { ...(await firstSpace(db)), roles: new Set(roles) } : await spaceOf(db, person.userId, prefix);
       if (space === undefined) throw new NoSpace();
       return work(space);
     });
   const at = (prefix: string | undefined): Run => (work) =>
-    enter(prefix, ({ id, roles }) => inSpace(db, id, (tx) => work({ roles, ...spaceActions(tx, { login: person.login, roles }) })));
+    enter(prefix, async ({ id, roles, textKey }) => {
+      const texts = await textsOf(db, id, textKey, encryption);
+      return inSpace(db, id, (tx) => work({ roles, ...spaceActions(withTexts(tx, texts), { login: person.login, roles }) }));
+    });
   return {
     at,
     own: at(undefined),
@@ -62,17 +73,23 @@ export function reachOf(db: Db, person: Person): Reach {
   };
 }
 
+async function firstSpace(db: Db): Promise<Omit<Space, "roles">> {
+  const [space] = await db.select({ id: spaces.id, textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, FIRST_SPACE));
+  return space!;
+}
+
 // The roles are read on every request, so a change to them holds from the next one.
-async function spaceOf(db: Db, userId: string, prefix: string | undefined): Promise<{ id: number; roles: ReadonlySet<Role> } | undefined> {
+async function spaceOf(db: Db, userId: string, prefix: string | undefined): Promise<Space | undefined> {
   const own = db.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, spaceMembers.spaceId), eq(spaceRoles.userId, spaceMembers.userId)));
   const [space] = await db
-    .select({ id: spaceMembers.spaceId, roles: sql<Role[]>`array(${own})` })
+    .select({ id: spaceMembers.spaceId, textKey: spaces.textKey, roles: sql<Role[]>`array(${own})` })
     .from(spaceMembers)
+    .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
     .leftJoin(spacePrefixes, and(eq(spacePrefixes.spaceId, spaceMembers.spaceId), eq(spacePrefixes.prefix, prefix?.trim().toUpperCase() ?? "")))
     .where(eq(spaceMembers.userId, userId))
     .orderBy(asc(sql`${spacePrefixes.prefix} is null`), asc(spaceMembers.spaceId))
     .limit(1);
-  return space && { id: space.id, roles: new Set(space.roles) };
+  return space && { ...space, roles: new Set(space.roles) };
 }
 
 // The space that has the product with this prefix, whoever asks: for the CI of a repository, which proves who it is on its own.
