@@ -163,6 +163,14 @@ describe("roles", () => {
     expect((await getRule(db, id)).takes).toMatchObject([{ releasedAt: null }]);
   });
 
+  it("an agent of a person who only builds cannot set a priority (RULARK-038 v3)", async () => {
+    const id = await approved();
+    await give(ana, "builds");
+    const refused = await (await agentOf(ana)).callTool({ name: "set_priority", arguments: { id, priority: "high" } });
+    expect(refused).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("the Approves role") }] });
+    expect((await getRule(db, id)).priority).toBe("normal");
+  });
+
   describe("the web app", () => {
     // The names of the actions on the page of a Rule.
     const offered = (html: string) => [...html.matchAll(/<summary class="button[^>]*aria-label="([^:"]+): |<button type="submit" class="button main">\s*(Approve) /g)].map((m) => m[1] ?? m[2]).sort();
