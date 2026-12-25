@@ -40,7 +40,7 @@ Decide every open question of a Rule before you write to it. `change_rule` start
 
 1. `answer_question`, with the decision and why, for each question that leaves the wording as it is.
 2. One `change_rule` with a single wording that covers all the other decisions, after the person confirms that wording. The new version is the answer to those questions, so do not also call `answer_question` for them.
-3. `question_version` on the new version, for each question the person leaves open. Without a new version, the question is already where it belongs.
+3. `question_version` on the new version, only for the questions the person leaves open that the result of `change_rule` no longer returns: the ones on the pending version it replaced. A question on the approved version is still there; tell the person that it goes to the history when they approve the new version.
 
 ## Finish
 
