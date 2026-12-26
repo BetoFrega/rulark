@@ -35,7 +35,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>Rulark: what does your product do today?</title>
-          <meta name="description" content="Rulark keeps every rule of your product, with its versions, and shows which version production runs." />
+          <meta name="description" content="Your agents write the rules of your product. Rulark records the person who approved each version, and shows which one production runs." />
           <style>{raw(css + homeCss)}</style>
         </head>
         <body class="home">
@@ -87,7 +87,7 @@ function Opening() {
         </h1>
         <div class="intro">
           <div>
-            <p class="lead">Rulark keeps every rule of your product, with its versions, and shows which version production runs.</p>
+            <p class="lead">Your agents write the rules of your product. Rulark records the person who approved each version, and shows which one production runs.</p>
             <p class="soft stage-note">Rulark is in alpha: no version has been released yet, and how it works can still change.</p>
           </div>
           <p class="start-links">
@@ -102,7 +102,7 @@ function Opening() {
             </a>
           </p>
         </div>
-        <div class="held screen" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged and tested, and production still runs version 1.">
+        <div class="held screen" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: marina approved version 2 and theo took it to build. It is merged and tested, and production still runs version 1.">
           <div inert>
             <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} roles={everyRole} />
             <div class="open-rule">
@@ -142,21 +142,35 @@ function Questions() {
           <MarksView rule={refundRule} />
         </div>
       </Question>
+      <Question
+        look="black"
+        question="Did you approve this rule, or did your agent?"
+        document="You edited the page. So did your agent, with your account."
+        ticket="Approved, by whoever or whatever moved the card."
+      >
+        <p class="answer">
+          <span class="held">You did.</span>
+        </p>
+        <div class="approval">
+          <p class="statement">Your agent has no tool to approve rules. It writes, changes and questions them. You approve, signed in to the web app.</p>
+          <div>
+            <p>Say you are marina. An agent that opens the rule reads:</p>
+            <pre class="code">
+              {`v2  approvedBy: "marina"
+    approvedAt: "2026-12-14"
+
+v3  approvedBy: null
+    `}
+              <span class="soft">// nobody has approved it yet</span>
+            </pre>
+          </div>
+        </div>
+      </Question>
       <Question look="paper" question="What exactly changed?" document="Only the new text. The old one is somewhere in the page history." ticket="What someone typed when they opened it.">
         <p class="held change">
           <Text text={refundPeriod.sentence} change={delta(refundPeriodBefore, refundPeriod).sentence} />
         </p>
         <ChangeReason reason={refundPeriod.changeReason!} pending={false} />
-      </Question>
-      <Question look="black" question="Who decided, and who is building it?" document="Only who edited the page last." ticket="Who it is assigned to.">
-        <p class="held people">
-          <span>
-            <b>marina</b> approved v2 on Dec 14.
-          </span>{" "}
-          <span>
-            <b>theo</b> took it to build on Dec 15.
-          </span>
-        </p>
       </Question>
       <Question
         look="blue"
@@ -287,7 +301,7 @@ function RunYourOwn() {
         <h2>Or run your own</h2>
         <p>Rulark is open source. You need Node 22 and Docker. Then open http://127.0.0.1:8787, connect your agent and ask for your first rule in the same way.</p>
         <p>
-          On your machine, Rulark has no sign-in and serves one person: you write, change and approve rules. For a team, and for the Merged, Deployed and Tested marks, deploy it to your own Cloudflare account.{" "}
+          On your machine, Rulark has no sign-in and serves one person: you write, change and approve rules, and it records each approval as “local user”, which does not prove who approved. For a team, and for the Merged, Deployed and Tested marks, deploy it to your own Cloudflare account.{" "}
           <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>The settings it needs</a>
         </p>
       </div>
