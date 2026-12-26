@@ -24,6 +24,7 @@ span.held { display: inline-block; white-space: nowrap; padding-inline: .3em .38
 .nav { display: flex; align-items: center; justify-content: space-between; height: 80px; }
 .nav .brand { font-size: 23px; }
 .nav .brand svg { width: 29px; height: 29px; }
+@media (max-width: 360px) { .nav .brand { font-size: 19px; } .nav .brand svg { width: 24px; height: 24px; } }
 :is(.nav, .foot) nav { display: flex; flex-wrap: wrap; gap: 0 clamp(16px, 2.4vw, 36px); }
 :is(.nav, .foot) nav a { color: inherit; text-decoration: none; font-size: 16px; padding-block: 10px; }
 :is(.nav, .foot) nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
