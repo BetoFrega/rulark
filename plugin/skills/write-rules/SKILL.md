@@ -31,6 +31,20 @@ When in doubt between two, take the one that claims less of the person: `step` o
 
 You can do only what the person signed in can do in that space. Writes creates and changes Rules, Approves approves them, sets their priority and sets them aside, Builds takes Deltas, and Administers registers products and connects repositories. Anyone in the space reads and questions. When a tool answers that a role is missing, nothing was changed: tell the person which role it needs, and that someone who administers the space gives it on the Members page of the web app. Offer to record the doubt with `question_version` when the person wanted another wording. Do not try the same change another way.
 
+## Review before writing
+
+A person reads each version you write as the truth about their product, and the author of a sentence reads into it what they meant. So before `create_rule` or `change_rule`, have the drafts reviewed by an agent that did not write them.
+
+Start one agent for all the drafts you have at once. Brief it with the path of [review.md](review.md), the drafts, the product prefix and the person's messages word for word. Leave your own argument for the drafts out: a reviewer who hears it tends to agree. Without a tool that starts an agent, follow review.md yourself in a separate pass after drafting.
+
+Then act on each verdict:
+
+- `fix`: apply it and write, without troubling the person. Only a fix that changed the behavior the draft states is reviewed again, once. A second Rule the reviewer proposes is written only when the person asked for that behavior.
+- `ask`: ask the person before you write that Rule.
+- When you disagree with a finding, tell the person the finding and your reason when you report the Rule.
+
+When the person dictated the words, keep them: show the findings and let the person choose.
+
 ## Creating
 
 - Call `list_rules` for the Area first. `create_rule` refuses a sentence that another Rule in the Area already has, but not a reworded duplicate or a Rule that contradicts this one. Bring a near duplicate or a conflict to the person.
