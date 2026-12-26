@@ -90,6 +90,12 @@ Without this, an administrator copies the link of each invite and sends it. To h
 
 When an email cannot be sent, the page shows the link to copy, and the log has `invite.email_failed` with the [error code](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/#error-codes).
 
+### Deleting a space
+
+On a Rulark that sends email, who administers a space deletes it on its Members page. The space is frozen for 7 days, and a [cron trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) of the Worker erases it once a day after that (`triggers` in the Wrangler configuration).
+
+Without email, or to delete a space yourself, run `DATABASE_URL=<direct connection string> npm run delete-space -- <id> "<name>"`. It erases the space at once, and nothing brings it back. The id and name are in the table `spaces`. Do not delete space 1 on a Rulark started with `npm start`, which works only in that space.
+
 ### Connecting a repository
 
 The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it. Once a run of a repository's CI has reached a space, the repository connects in that space alone, where several products can have it; a space that only typed its name loses the connection then:

@@ -9,7 +9,7 @@ import type { Db } from "../db/client";
 import type { Log } from "../log";
 import { MessagePage } from "./layout";
 import { filterInQuery, readFilter, withQuery } from "./rule-index";
-import { errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
+import { DELETION_COOKIE, errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
 // Pages anyone may open: they start GitHub sign-in (ADR 0003).
@@ -24,6 +24,14 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
     if (token === undefined) return next();
     setCookie(c, INVITE_COOKIE, token, { path: "/join", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 });
     return c.redirect("/join", 303);
+  });
+
+  // The link that confirms the deletion of a space, which only the signed-in person who asked can use.
+  app.get("/delete-space", async (c, next) => {
+    const token = c.req.query("token");
+    if (token === undefined) return next();
+    setCookie(c, DELETION_COOKIE, token, { path: "/delete-space", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 });
+    return c.redirect("/delete-space", 303);
   });
 
   app.get("/sign-in", (c) => {
@@ -162,9 +170,10 @@ function pageOfForm(path: string): string | undefined {
   if (product) return `/settings/products/${product}`;
   if (path === "/products") return "/settings/new-product";
   if (path === "/spaces") return "/spaces/new";
-  // The form that renames a space names it in its address.
-  const renamed = /^\/spaces\/(\d{1,9})\/name$/.exec(path)?.[1];
-  if (renamed) return `/settings/space?space=${renamed}`;
+  if (path === "/delete-space") return path;
+  // The forms that rename or delete a space name it in their address.
+  const named = /^\/spaces\/(\d{1,9})\/(?:name|delete|delete-now|keep)$/.exec(path)?.[1];
+  if (named) return `/settings/space?space=${named}`;
   if (/^\/(invites|members)\b/.test(path)) return "/settings/members";
   return /^\/join\b|^\/rules\/[^/]+(?=\/)/.exec(path)?.[0];
 }
@@ -177,7 +186,7 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
 // filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/agents|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/agents|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/delete-space|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   if (!path) return "/";
   const params = new URLSearchParams(query);
   // A page of Settings keeps the space it was of.

@@ -1,6 +1,7 @@
 import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
+import { eraseDueSpaces } from "../core/deletion";
 import { type Encryption, moveSpaceKeys } from "../core/texts";
 import { createDb } from "../db/client";
 import { describeError, logToStderr } from "../log";
@@ -127,8 +128,23 @@ export function rateLimitKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
+// The daily run of the cron trigger (wrangler.jsonc, "triggers"): erases the spaces whose deletion is due. One that fails stays
+// due for the next run.
+async function eraseDue(connectionString: string): Promise<void> {
+  const client = new pg.Client({ connectionString });
+  try {
+    await client.connect();
+    const { erased, failures } = await eraseDueSpaces(createDb(client));
+    for (const space of erased) logToStderr("space.erased", { space });
+    for (const { space, error } of failures) logToStderr("space.erasure_failed", { space, error: describeError(error) });
+  } finally {
+    await client.end();
+  }
+}
+
 interface Worker {
   fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
+  scheduled(controller: unknown, env: Env): Promise<void>;
 }
 
 // What an instance does with a request after the redirect from the former URL. answer() connects to the database and
@@ -136,6 +152,7 @@ interface Worker {
 type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
 
 export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer()): Worker => ({
+  scheduled: (_controller, env) => eraseDue(env.HYPERDRIVE.connectionString),
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);

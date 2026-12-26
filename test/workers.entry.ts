@@ -20,3 +20,4 @@ import "./approval-withdrawal.test";
 import "./withdrawal-limit.test";
 import "./create-spaces.test";
 import "./product-access.test";
+import "./delete-space.test";

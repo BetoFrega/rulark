@@ -12,6 +12,7 @@
     "start": "tsx src/entry/node-main.ts",
     "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.space.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
+    "delete-space": "tsx scripts/delete-space.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

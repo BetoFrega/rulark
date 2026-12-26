@@ -16,6 +16,7 @@ import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
+import type { SendEmail } from "../src/web/invite-email";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
@@ -138,7 +139,7 @@ async function withGitHub(
 }
 
 // Serves the web app to Ana, a member of the first space with these roles. The server of the other tests has no login.
-async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
+async function asAna(own: Role[], run: (origin: string) => Promise<void>, sendEmail: SendEmail = async () => {}) {
   await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
   await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
   for (const role of own) await giveAna(role);
@@ -147,7 +148,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true, sendEmail }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -244,6 +245,58 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectNoViolations();
     await page.setViewportSize({ width: 320, height: 740 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
+  it("has no axe violations on deleting a space, and schedules, cancels and deletes it with the keyboard alone (RULARK-054 v1, RULARK-055 v1)", async () => {
+    let token = "";
+    const press = async (control: Locator) => {
+      await tabTo(control);
+      await page.keyboard.press("Enter");
+    };
+    const openLink = async (origin: string) => {
+      await page.context().addCookies([{ name: "rulark_deletion", value: token, url: `${origin}/delete-space` }]);
+      await expectAccessible("/delete-space", origin);
+    };
+    await asAna(
+      ["administers"],
+      async (origin) => {
+        await createRule(db, { product: "SHOP", area: "Rules", sentence: "Only a person approves a Rule." });
+        await expectAccessible("/settings/space", origin);
+        await press(page.getByText("Delete Rulark", { exact: true }));
+        await expectNoViolations();
+        await press(page.getByRole("button", { name: "Email me the link to delete Rulark" }));
+        await expectOutcome("Rulark sent a link to ana@example.com.");
+        await openLink(origin);
+        await press(page.getByRole("button", { name: "Schedule the deletion of Rulark" }));
+        await expectOutcome("Rulark takes no changes now");
+        await expectAccessible("/rules/SHOP-001", origin);
+        await page.getByText("This space is being deleted").waitFor();
+        await expectContrastInDark();
+        await expectAccessible("/settings/space", origin);
+        await press(page.getByRole("button", { name: "Cancel the deletion" }));
+        await expectOutcome("The deletion is canceled.");
+        // Scheduled again, for the form that deletes now. The test stops at the last button, because the other tests need this space.
+        await press(page.getByText("Delete Rulark", { exact: true }));
+        await press(page.getByRole("button", { name: "Email me the link to delete Rulark" }));
+        await expectOutcome("Rulark sent a link to ana@example.com.");
+        await openLink(origin);
+        await press(page.getByRole("button", { name: "Schedule the deletion of Rulark" }));
+        await expectOutcome("Rulark takes no changes now");
+        await page.goto(`${origin}/settings/space`);
+        await press(page.getByText("Delete now, without waiting"));
+        await expectNoViolations();
+        await tabTo(page.getByLabel("Type Rulark to delete it now"));
+        await page.keyboard.type("Rulark");
+        await press(page.getByRole("button", { name: "Email me the link" }));
+        await expectOutcome("Rulark sent a link to ana@example.com.");
+        await openLink(origin);
+        await page.getByRole("button", { name: "Erase Rulark now" }).waitFor();
+        await page.setViewportSize({ width: 320, height: 740 });
+        await expectAccessible("/settings/space", origin);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      },
+      async (email) => void (token = /token=([0-9a-f]+)/.exec(email.text)?.[1] ?? token),
+    );
   });
 
   it("has no axe violations on the invites, and invites, cancels, removes and leaves with the keyboard alone", { timeout: 30_000 }, async () => {

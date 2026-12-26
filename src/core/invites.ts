@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
+import { SpaceFrozen } from "./frozen";
 import { administer, includeInProducts, loginOf } from "./members";
 import type { Role } from "./roles";
 import type { Tx } from "./rules";
@@ -47,8 +48,7 @@ export async function listInvites(db: Db, space: number): Promise<OpenInvite[]> 
 
 // Returns the token of the link, which only this call has: the database keeps its hash.
 export async function makeInvite(db: Db, space: number, input: { roles: Role[]; products: number[] | null; email: string | null; by: string }): Promise<{ token: string; space: string }> {
-  // Hexadecimal, because Cloudflare's logs hide a long hexadecimal value in an address (OBSERVABILITY.md §4).
-  const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+  const token = newToken();
   return administer(db, space, { by: input.by, action: "invite people", products: input.products }, async (tx, { name }) => {
     // One at a time per person, so that invites made at the same moment in several spaces all count.
     await tx.select({ id: users.id }).from(users).where(eq(users.id, input.by)).for("no key update");
@@ -89,8 +89,10 @@ export async function acceptInvite(db: Db, token: string, userId: string): Promi
     const { id, space, spaceId, roles, productIds, invitedBy, complete } = await findInvite(tx, token, userId);
     // An invite with nothing new for the person stays open.
     if (complete) return space;
-    // The space first and then the invite, as every change to its members does, or the two could wait for each other.
-    await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for("key share");
+    // The space first and then the invite, as every change to its members does, or the two could wait for each other. The lock
+    // also waits for a deletion being scheduled.
+    const [locked] = await tx.select({ deletesAt: spaces.deletesAt }).from(spaces).where(eq(spaces.id, spaceId)).for("share");
+    if (locked?.deletesAt) throw new SpaceFrozen(locked.deletesAt);
     // Of two who join with it at the same moment, the second one waits here and then finds it closed: refused, unless it is the same person.
     if (!(await close(tx, eq(spaceInvites.id, id)))) return (await findInvite(tx, token, userId)).space;
     const joining = tx.insert(spaceMembers).values({ spaceId, userId, whole: productIds === null });
@@ -135,6 +137,12 @@ async function close(tx: Tx, which: ReturnType<typeof and>): Promise<boolean> {
   return closed.length > 0;
 }
 
-async function hashOf(token: string): Promise<string> {
+// For the token of a link sent by email. Hexadecimal, because Cloudflare's logs hide a long hexadecimal value in an address (OBSERVABILITY.md §4).
+export function newToken(): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
+}
+
+// The database keeps only this of a token.
+export async function hashOf(token: string): Promise<string> {
   return Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).toString("hex");
 }
