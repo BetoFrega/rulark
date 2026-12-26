@@ -239,7 +239,7 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
       <span class="sentence">{(inEffect ? approved! : currentVersions(rule)[0]!).sentence}</span>{" "}
       {rule.place !== "active" && (
         <span class="moved">
-          {rule.moves.at(-1)!.movedBy} <Via via={rule.moves.at(-1)!.movedVia} by={rule.moves.at(-1)!.movedBy} />: {rule.moves.at(-1)!.reason}
+          {rule.moves.at(-1)!.movedBy}: {rule.moves.at(-1)!.reason} <Via via={rule.moves.at(-1)!.movedVia} by={rule.moves.at(-1)!.movedBy} />
         </span>
       )}
     </a>
