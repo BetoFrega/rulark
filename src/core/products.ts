@@ -114,7 +114,8 @@ export async function connectRepository(db: Db | Tx, prefix: string | undefined,
   });
 }
 
-// The stored evidence stays, and counts again once the same repository is connected and sends evidence.
+// The stored evidence stays, and counts again once the same repository is connected to the product again
+// and sends evidence.
 export async function disconnectRepository(db: Db | Tx, prefix: string | undefined): Promise<ProductWithRepository> {
   const { id, ...product } = await findProduct(db, prefix);
   await db.delete(productRepositories).where(eq(productRepositories.productId, id));
@@ -133,8 +134,8 @@ export async function acceptEvidence(db: Db | Tx, prefix: string, from: { github
     const own = connections.find((c) => c.prefix === prefix.trim().toUpperCase());
     if (!own) return undefined;
     const { repository, ...product } = own;
-    const known = connections.find((c) => c.repository.githubId === from.githubId);
-    const matches = known ? known === own : repository.githubId === null && repository.name.toLowerCase() === from.name.toLowerCase();
+    const known = connections.some((c) => c.repository.githubId === from.githubId);
+    const matches = repository.githubId === from.githubId || (!known && repository.githubId === null && repository.name.toLowerCase() === from.name.toLowerCase());
     if (!matches) return undefined;
     await tx.update(productRepositories).set(from).where(eq(productRepositories.productId, product.id));
     return product;
