@@ -4,11 +4,12 @@ import { mentions, openQuestions, type Priority, type Rule } from "../core/rules
 export interface Filter {
   text: string;
   openQuestions: boolean;
+  agentWrote: boolean;
   // The prefix of the only product to show; empty for all of them.
   product: string;
 }
 
-export const noFilter: Filter = { text: "", openQuestions: false, product: "" };
+export const noFilter: Filter = { text: "", openQuestions: false, agentWrote: false, product: "" };
 
 export const groups = [
   { id: "waiting", name: "Waiting for approval", empty: "No Rule waits for approval.", holds: (r: Rule) => r.place === "active" && r.pending !== null },
@@ -22,17 +23,25 @@ export type Group = (typeof groups)[number];
 export const priorityNames: Record<Priority, string> = { high: "High", normal: "Normal", low: "Low" };
 
 export function isFiltering(filter: Filter): boolean {
-  return filter.text !== "" || filter.openQuestions || filter.product !== "";
+  return filter.text !== "" || filter.openQuestions || filter.agentWrote || filter.product !== "";
 }
 
 export function ofProduct(rule: Rule, { product }: Filter): boolean {
   return product === "" || rule.product.prefix === product;
 }
 
+// Whether the text the person has to judge, the one waiting or else the one in effect, is one an agent says it wrote
+// without the person asking for that change (RULARK-125). An unrecorded origin is not one.
+export function agentWrote(rule: Rule): boolean {
+  const via = (rule.pending ?? rule.approved)!.createdVia;
+  return via === "step" || via === "unasked";
+}
+
 export function matches(rule: Rule, filter: Filter): boolean {
   const { text, openQuestions: onlyOpen } = filter;
   if (!ofProduct(rule, filter)) return false;
   if (onlyOpen && openQuestions(rule).length === 0) return false;
+  if (filter.agentWrote && !agentWrote(rule)) return false;
   return mentions(rule, text);
 }
 
@@ -56,8 +65,8 @@ export function withQuery(path: string, filter: Filter, extra: Record<string, st
   return query ? `${path}?${query}` : path;
 }
 
-export function filterFields({ text, openQuestions: onlyOpen, product }: Filter): Record<string, string> {
-  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(product && { product }) };
+export function filterFields({ text, openQuestions: onlyOpen, agentWrote: onlyAgent, product }: Filter): Record<string, string> {
+  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(onlyAgent && { written: "agent" }), ...(product && { product }) };
 }
 
 // The filter in the query of a link. A repeated field counts once, by its first value.
@@ -67,5 +76,5 @@ export function filterInQuery(params: URLSearchParams): Filter {
 
 export function readFilter(fields: Record<string, unknown>): Filter {
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-  return { text: text(fields.q), openQuestions: fields.questions === "open", product: text(fields.product).toUpperCase() };
+  return { text: text(fields.q), openQuestions: fields.questions === "open", agentWrote: fields.written === "agent", product: text(fields.product).toUpperCase() };
 }

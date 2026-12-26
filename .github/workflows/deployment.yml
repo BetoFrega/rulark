@@ -50,6 +50,11 @@ jobs:
   send-status:
     needs: record
     if: needs.record.outputs.conclusion == 'success'
+    strategy:
+      # A product that is not connected to this repository fails only its own job.
+      fail-fast: false
+      matrix:
+        product: [RULARK, CLOUD]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -64,4 +69,4 @@ jobs:
         uses: ./send-status
         with:
           rulark-url: ${{ env.RULARK_URL }}
-          product: RULARK
+          product: ${{ matrix.product }}

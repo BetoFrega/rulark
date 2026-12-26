@@ -6,11 +6,11 @@ import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
+import * as rules from "../src/core/rules";
 import { createApp } from "../src/app";
-import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { makeInvite } from "../src/core/invites";
 import { registerProduct } from "../src/core/products";
-import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
+import { getRule, listRules } from "../src/core/rules";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
@@ -22,6 +22,7 @@ import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
+import { releaseDelta, takeDelta, answerQuestion, askQuestion, changeRule, createRule, moveRule, withdrawPending } from "./core";
 
 // ACCESSIBILITY.md §5: an axe check for each web page in each state, in a real browser so that
 // contrast and focus are checked too. Node only: the browser cannot run inside the Workers runtime.
@@ -137,7 +138,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -185,6 +186,20 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/?q=nothing");
     await page.setViewportSize({ width: 375, height: 740 });
     await expectAccessible("/");
+  });
+
+  it("has no axe violations where actions of an agent, and actions with no origin recorded, show how they came (RULARK-104 v2)", async () => {
+    const written = (sentence: string, via: "step" | "unasked") => rules.createRule(db, { product: "SHOP", area: "Rules", sentence }, { by: "Beto", via });
+    const { id } = await written("Refunds take 5 days.", "unasked");
+    await rules.askQuestion(db, id, { version: 1, by: "Beto", via: "step", reason: "Working days?" });
+    await askQuestion(db, id, { version: 1, by: "Beto", reason: "Since when?" });
+    await db.execute(sql`update space_1.version_questions set asked_via = null where asked_via = 'web'`);
+    await rules.moveRule(db, (await written("Gift cards expire.", "step")).id, "put_in_icebox", { by: "Beto", via: "unasked", reason: "Later." });
+    await expectAccessible("/");
+    await expectAccessible(`/rules/${id}`);
+    await expectContrastInDark();
+    await page.setViewportSize({ width: 320, height: 740 });
+    await expectAccessible(`/rules/${id}`);
   });
 
   it("has no axe violations on the members, and changes roles with the keyboard alone", async () => {
@@ -572,6 +587,22 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("button", { name: `Archive: ${rule.id}` }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("shows with the keyboard only the Rules an agent wrote without being asked, and then all again (RULARK-125 v1)", async () => {
+    const own = await rules.createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." }, { by: "local user", via: "unasked" });
+    const other = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take 5 days." });
+    const listed = (id: string) => page.locator(".row").filter({ hasText: id });
+    await page.goto(base);
+    await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1" }));
+    await page.keyboard.press("Enter");
+    await listed(other.id).waitFor({ state: "detached" });
+    await listed(own.id).waitFor();
+    await expectNoViolations();
+    await page.goto(`${base}/?written=agent`);
+    await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1 · Remove filter" }));
+    await page.keyboard.press("Enter");
+    await listed(other.id).waitFor();
   });
 
   it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {

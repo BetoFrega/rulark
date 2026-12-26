@@ -33,10 +33,13 @@ function reviewedOn(page: string): string {
   return unescapeHtml(/name="reviewed" value="([^"]*)"/.exec(page)?.[1] ?? "");
 }
 
+// How each action came, which the tests of RULARK-102 and RULARK-104 read and the others leave out.
+const via = / ?<span class="via [^"]*">.*?<\/span>/g;
+
 // The page as a person reads it: the text of its main part, without the marks and what only a screen reader gets.
-function visibleText(html: string): string {
+function visibleText(html: string, { origins = false } = {}): string {
   const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
-  return unescapeHtml(main.replace(/<span class="hidden-text">.*?<\/span>/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
+  return unescapeHtml((origins ? main : main.replace(via, "")).replace(/<span class="hidden-text">.*?<\/span>/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ");
 }
 
 // The list of Rules and the open Rule, apart.
@@ -372,6 +375,97 @@ describe("web app", () => {
     const unknown = await postForm(id, "priority", { priority: "urgent" });
     expect(unknown.status).toBe(422);
     expect(parts(await unknown.text()).rule).toContain("Nothing was changed: Choose High, Normal or Low.");
+  });
+
+  it("shows on each action whether the person did it in the web app or their agent did it over MCP, with what the agent declared (RULARK-102 v2, RULARK-104 v2)", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds.", request: "unasked" })).id as string;
+    const path = `/rules/${id}`;
+    const signed = async () => visibleText(await (await request(path)).text(), { origins: true });
+    expect(await signed()).toContain("Written by local user Agent · says nobody asked");
+
+    await approve(id);
+    await callTool(agent, "set_priority", { id, priority: "high", request: "asked" });
+    await act(path, id, "question", "All of them?");
+    await callTool(agent, "take_delta", { id, version: 1, request: "step" });
+    await callTool(agent, "record_pull_request", { id, version: 1, pullRequest: "https://github.com/acme/shop/pull/1", request: "step" });
+    const page = await signed();
+    expect(page).toContain("approved by local user In the web app");
+    expect(page).toContain("Priority set by local user Agent · says local user asked");
+    expect(page).toContain("local user In the web app asked about v1");
+    expect(page).toContain("local user Agent · says it was a step of a request took v1 to build");
+    expect(page).toContain("Pull request recorded by local user Agent · says it was a step of a request");
+    expect(page).toContain("Taken by local user Agent · says it was a step of a request");
+
+    // Neither a change that keeps the text nor the same pull request again changes who did it.
+    await callTool(agent, "record_pull_request", { id, version: 1, pullRequest: "https://github.com/acme/shop/pull/1", request: "unasked" });
+    expect(await signed()).toContain("Pull request recorded by local user Agent · says it was a step of a request");
+
+    const question = ((await callTool(agent, "get_rule", { id })).approved as { questions: { id: number }[] }).questions[0]!.id;
+    await callTool(agent, "answer_question", { id, question, answer: "Yes.", request: "asked" });
+    await callTool(agent, "release_delta", { id, version: 1, reason: "Wrong repository.", request: "unasked" });
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 5 days.", changeReason: "Faster.", request: "step" });
+    await callTool(agent, "change_rule", { id, changeReason: "Faster.", request: "unasked" });
+    expect(await signed()).toContain("Written by local user Agent · says it was a step of a request");
+    // Another reason for the change is another text of the version.
+    await callTool(agent, "change_rule", { id, changeReason: "Cheaper.", request: "unasked" });
+    expect(await signed()).not.toContain("Written by local user Agent · says it was a step of a request");
+    await callTool(agent, "withdraw_pending_change", { id, reason: "No.", request: "asked" });
+    const after = await signed();
+    expect(after).toContain("local user Agent · says local user asked answered on");
+    expect(after).toContain("local user Agent · says nobody asked released the Delta up to v1");
+    expect(after).toContain("Withdrawn by local user Agent · says local user asked");
+
+    // A Rule set aside still says who wrote the text that waits.
+    const aside = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Gift cards expire.", request: "unasked" })).id as string;
+    await act(`/rules/${aside}`, aside, "put_in_icebox", "Later");
+    const iced = visibleText(await (await request(`/rules/${aside}`)).text(), { origins: true });
+    expect(iced).toContain("In the icebox by local user In the web app");
+    expect(iced).toContain("Written by local user Agent · says nobody asked");
+
+    expect((await callTool(agent, "get_rule", { id })).approved).toMatchObject({ createdBy: "local user", createdVia: "unasked", questions: [{ askedVia: "web" }] });
+  });
+
+  it("says when the origin of an action was not recorded, and that an approval was in the web app (RULARK-102 v2)", async () => {
+    const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
+    await approve(id);
+    await act(`/rules/${id}`, id, "question", "All of them?");
+    // As a question asked before Rulark recorded where actions come from.
+    const client = new pg.Client(clientConfig());
+    await client.connect();
+    await client.query("set search_path to space_1");
+    await client.query("update version_questions set asked_via = null");
+    await client.end();
+
+    const page = visibleText(await (await request(`/rules/${id}`)).text(), { origins: true });
+    expect(page).toContain("local user Origin not recorded asked about v1");
+    expect(page).toContain("approved by local user In the web app");
+  });
+
+  it("marks in the list each Rule an agent wrote without being asked for that change, and can show only those (RULARK-125 v1)", async () => {
+    const agent = await mcp();
+    const create = async (sentence: string, request: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence, request })).id as string;
+    const own = await create("Refunds take 5 days.", "unasked");
+    const changed = await create("Gift cards expire.", "asked");
+    const asked = await create("Taxes are shown.", "asked");
+    const old = await create("Carts are kept.", "unasked");
+    await approve(own);
+    await approve(changed);
+    await callTool(agent, "change_rule", { id: changed, sentence: "Gift cards never expire.", changeReason: "Law.", request: "step" });
+    // As a Rule written before Rulark recorded where actions come from.
+    const client = new pg.Client(clientConfig());
+    await client.connect();
+    await client.query("update space_1.rule_versions set created_via = null, created_by = null where rule_id = (select id from space_1.rules order by id desc limit 1)");
+    await client.end();
+
+    const rows = async (path: string) => {
+      const html = await (await request(path)).text();
+      return [...html.slice(0, html.indexOf('<section id="rule"')).matchAll(/<a class="row"[^]*?<\/a>/g)].map(([row]) => [/SHOP-\d+/.exec(row)![0], row.includes('class="wrote"')]);
+    };
+    // The changed Rule is listed where its change waits, marked, and where it is in effect, showing the text without the mark.
+    expect(await rows("/")).toEqual([[changed, true], [asked, false], [old, false], [own, true], [changed, false]]);
+    expect(await rows("/?written=agent")).toEqual([[changed, true], [own, true], [changed, false]]);
+    expect(await (await request("/")).text()).toContain("Agent wrote unasked 2");
   });
 
   it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {

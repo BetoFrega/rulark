@@ -4,7 +4,7 @@ import type pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { acceptInvite, InvalidInvite, makeInvite } from "../src/core/invites";
 import { type Role, roles } from "../src/core/roles";
-import { createRule } from "../src/core/rules";
+import { createRule } from "./core";
 import { type Person, reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { createDb } from "../src/db/client";
@@ -50,7 +50,7 @@ describe("invites", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log, canSignOut: true, sendEmail }));
+    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log, canSignOut: true, sendEmail }));
     const form = { method, headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams([["space", String(space)], ...fields]).toString() };
     const response = await app.fetch(new Request(origin + path, method === "GET" ? { headers: { cookie } } : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&") };
