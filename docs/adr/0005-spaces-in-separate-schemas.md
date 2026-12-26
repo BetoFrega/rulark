@@ -29,7 +29,7 @@ Facts considered:
 
 ## Consequences
 
-- Inside a transaction of a space, a query on another one finds no row and changes none, and an insert is refused. A query outside any space finds no such table. PostgreSQL does not protect against code that opens the wrong space, or against a leaked credential of the Worker, which reaches every space.
+- Inside a transaction of a space, a query on another one finds no row and changes none, and an insert is refused. One exception: a CI run that proves a repository removes, through a database function, the connections that other spaces only typed (RULARK-143). A query outside any space finds no such table. PostgreSQL does not protect against code that opens the wrong space, or against a leaked credential of the Worker, which reaches every space.
 - A prefix is unique in the whole Rulark, so a person who tries one that another space has learns that it is taken, and not by whom.
 - It does not separate the products inside a space. The core does that, and a fitness function checks every route and tool.
 - Migrations run once on the shared schema and once per space on each deploy. Those of a space are in `drizzle/space`, and each deploy also stores them in the database, so creating a space needs no deploy.
