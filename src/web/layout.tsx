@@ -1,7 +1,7 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { type Product, productLabel } from "../core/products";
-import type { Role } from "../core/roles";
+import type { RolesIn } from "../core/access";
 import { type Filter, filterFields, withQuery } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
@@ -11,7 +11,7 @@ export interface Viewer {
   login: string;
   canSignOut: boolean;
   // What the person can do in the space on the page.
-  roles: ReadonlySet<Role>;
+  rolesIn: RolesIn;
 }
 
 function Document({ title, children }: { title: string; children: Child }) {
@@ -35,14 +35,15 @@ function Document({ title, children }: { title: string; children: Child }) {
   );
 }
 
-export function Brand({ label = "Rulark: all Rules" }: { label?: string }) {
+export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string }) {
   return (
     <a class="brand" href="/" aria-label={label}>
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
         <path d="M6 3H2.5v18H6M18 3h3.5v18H18" stroke="var(--accent)" />
         <path d="M8 18v-7.5L12 6l4 4.5V18" />
       </svg>
-      <span>Rulark</span>
+      <span class="name">Rulark</span>{" "}
+      <span class="stage">alpha</span>
     </a>
   );
 }
@@ -127,6 +128,21 @@ export function MessagePage({ title, message, ruleId }: { title: string; message
             <a href={`/rules/${ruleId}`}>Open {ruleId}</a> ·{" "}
           </>
         )}
+        <a href="/">All Rules</a>
+      </p>
+    </SinglePage>
+  );
+}
+
+// The outcome of a form that leaves no other page to go back to. Reloading it opens the list instead of sending the form again.
+export function OutcomePage({ title, message, refused = false }: { title: string; message: string; refused?: boolean }) {
+  return (
+    <SinglePage title={title}>
+      <div class={refused ? "message refused" : "message"} role="status" tabindex={-1} autofocus data-url="/">
+        <Icon name={refused ? "refused" : "done"} />
+        <p>{message}</p>
+      </div>
+      <p>
         <a href="/">All Rules</a>
       </p>
     </SinglePage>

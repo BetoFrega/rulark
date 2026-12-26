@@ -1,6 +1,6 @@
 // The tables of one space, in the schema of that space (ADR 0005). src/core/spaces.ts opens it.
 import { sql } from "drizzle-orm";
-import { bigint, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const products = pgTable(
   "products",
@@ -8,6 +8,8 @@ export const products = pgTable(
     id: serial("id").primaryKey(),
     name: text("name").notNull(),
     prefix: text("prefix").notNull().unique(),
+    // Only the people included in it, and whoever administers the whole space, see it.
+    restricted: boolean("restricted").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("products_name_not_blank", sql`btrim(${t.name}) <> ''`), check("products_prefix_letters", sql`${t.prefix} ~ '^[A-Z]{2,10}$'`)],
@@ -19,14 +21,15 @@ export const formerPrefixes = pgTable("former_prefixes", {
   productId: integer("product_id").notNull().references(() => products.id),
 });
 
-// The GitHub repository whose CI sends the evidence for the marks of a product. One product has one, and the other way round.
+// The GitHub repository whose CI sends the evidence for the marks of a product. One product has one, and several
+// products can have the same one.
 export const productRepositories = pgTable("product_repositories", {
   productId: integer("product_id").primaryKey().references(() => products.id),
   // owner/name, as a person typed it or as GitHub gave it with the latest evidence.
   name: text("name").notNull(),
   // GitHub's id, known from the first evidence accepted. From then on it decides, because someone else can take the name
   // after a rename.
-  githubId: bigint("github_id", { mode: "number" }).unique(),
+  githubId: bigint("github_id", { mode: "number" }),
   connectedBy: text("connected_by").notNull(),
   connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -146,11 +149,15 @@ export type StatusEvidence =
   // Each version the tests of a CI run name.
   | { kind: "tests"; versions: (RuleVersionRef & { passed: boolean })[] };
 
-// Append-only: what the CI of each connected repository sent (ADR 0004). The latest row of a repository and kind counts.
+// Append-only: what the CI of each connected repository sent (ADR 0004). The latest row of a product,
+// its repository and a kind counts.
 export const statusEvidence = pgTable(
   "status_evidence",
   {
     id: serial("id").primaryKey(),
+    // The product that the workflow named. Null only in old rows whose repository no connection held by GitHub's id when a
+    // migration filled the others in; no product counts them.
+    productId: integer("product_id").references(() => products.id),
     repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
     // owner/name when the evidence was sent; the id above survives a rename.
     repository: text("repository").notNull(),

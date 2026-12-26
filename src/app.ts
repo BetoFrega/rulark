@@ -10,6 +10,7 @@ import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
 import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence";
 import { fontResponse } from "./web/font-response";
+import type { SendEmail } from "./web/invite-email";
 import { createWebApp, errorPage, LOCAL_PERSON, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
 import { createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
 
@@ -25,7 +26,7 @@ const AUTH_ROUTES = [
 ] as const;
 
 // The routes anyone can call on the Workers entry; several of them write to the database.
-const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/github", STATUS_EVIDENCE_PATH];
+const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/github", "/join", STATUS_EVIDENCE_PATH];
 
 // Answers whether this request may go on, for example within a per-IP rate limit; the entry provides it.
 export type RequestLimit = (request: Request) => Promise<boolean>;
@@ -34,9 +35,10 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // below needs a signed-in, allowlisted GitHub login, except the sign-in pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
 // encryption: how the text of each space is encrypted; without it, every text is stored readable (ADR 0006).
+// sendEmail: sends the invites; without it, an administrator can only copy the link.
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption }): Hono<WebEnv> {
-  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption } = options;
+export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail }): Hono<WebEnv> {
+  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail } = options;
   const serveMcp = async (request: Request, person: Person) => {
     const handler = createMcpHandler(() => createMcpServer({ reach: reachOf(db, person, encryption), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
@@ -59,7 +61,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       for (const pattern of OPEN_ROUTE_PATTERNS) {
         app.use(pattern, async (c, next) => {
           if (await limitOpenRoutes(c.req.raw)) return next();
-          return c.req.path === "/sign-in/github" ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
+          return ["/sign-in/github", "/join"].includes(c.req.path) ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
         });
       }
     }
@@ -87,7 +89,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person) => reachOf(db, person, encryption), log, canSignOut: signIn !== undefined }));
+  app.route("/", createWebApp({ reachOf: (person) => reachOf(db, person, encryption), log, canSignOut: signIn !== undefined, sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

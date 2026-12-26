@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { SpaceDb } from "../src/core/texts";
 import { createApp } from "../src/app";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
+import { makeInvite } from "../src/core/invites";
 import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
 import { users } from "../src/db/schema";
@@ -15,7 +16,7 @@ import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
-import { createWebApp, type WebEnv } from "../src/web/routes";
+import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
@@ -136,7 +137,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -152,6 +153,17 @@ async function openAll() {
 }
 
 describe("web app accessibility", { timeout: 15_000 }, () => {
+  it("RULARK-105 v1: shows alpha beside the symbol on the list and on single pages, down to 320 px", async () => {
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      for (const path of ["/", "/products"]) {
+        await page.goto(base + path);
+        await page.getByRole("link", { name: "Rulark alpha: all Rules" }).getByText("alpha", { exact: true }).waitFor();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
   it("has no axe violations on the list, empty and with Rules", async () => {
     await expectAccessible("/");
     await createRule(db, { product: "SHOP", area: "Rules", sentence: "Only a person approves a Rule." });
@@ -201,6 +213,117 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectNoViolations();
     await page.setViewportSize({ width: 320, height: 740 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
+  it("has no axe violations on the invites, and invites, cancels, removes and leaves with the keyboard alone", { timeout: 30_000 }, async () => {
+    await asAna(["administers"], async (origin) => {
+      await db.insert(users).values({ id: "bruno", name: "Bruno", email: "bruno@example.com" });
+      await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'bruno')`);
+      await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'bruno', 'administers')`);
+      await expectAccessible("/members", origin);
+      const press = async (control: Locator) => {
+        await tabTo(control);
+        await page.keyboard.press("Enter");
+      };
+      await press(page.getByText("Invite a person"));
+      await expectNoViolations();
+      await tabTo(page.getByLabel("Email, if Rulark should send the link"));
+      await page.keyboard.type("lead@example.com");
+      await press(page.getByRole("button", { name: "Make the invite" }));
+      await expectOutcome("The invite is on its way to lead@example.com.");
+      await expectNoViolations();
+      await expectContrastInDark();
+      const link = new URL(await page.getByLabel("Invite link").inputValue());
+      expect(new URL(page.url()).pathname).toBe("/members");
+      await press(page.getByRole("button", { name: "Cancel the invite to lead@example.com" }));
+      await expectOutcome("The invite is cancelled");
+      await press(page.getByText("Invite a person"));
+      await tabTo(page.getByRole("radio", { name: "The whole space" }));
+      await page.keyboard.press("ArrowDown");
+      await tabTo(page.getByRole("checkbox", { name: "Bookshop" }));
+      await page.keyboard.press("Space");
+      await press(page.getByRole("button", { name: "Make the invite" }));
+      await page.getByText("only on Bookshop").waitFor();
+      await press(page.getByLabel("Change roles on a product: Bruno"));
+      const onBookshop = page.getByRole("group", { name: "Roles of Bruno on Bookshop" });
+      await tabTo(onBookshop.getByRole("checkbox", { name: "Builds" }));
+      await page.keyboard.press("Space");
+      await expectNoViolations();
+      await expectContrastInDark();
+      await press(page.getByRole("button", { name: "Save roles of Bruno on Bookshop" }));
+      await expectOutcome("The roles of Bruno are saved.");
+      await expectNoViolations();
+      // The person unticks only Included.
+      await press(page.getByLabel("Change roles on a product: Bruno"));
+      const saved = page.getByRole("group", { name: "Roles of Bruno on Bookshop" });
+      const included = page.getByRole("checkbox", { name: /^Included/ });
+      await tabTo(included);
+      await page.keyboard.press("Space");
+      await press(page.getByRole("button", { name: "Save roles of Bruno on Bookshop" }));
+      await page.getByText("untick their roles on it too").waitFor();
+      await expectNoViolations();
+      await tabTo(saved.getByRole("checkbox", { name: "Builds" }));
+      await page.keyboard.press("Space");
+      await press(page.getByRole("button", { name: "Save roles of Bruno on Bookshop" }));
+      await expectOutcome("Bruno is no longer included in Bookshop.");
+      await expectNoViolations();
+      // The form that names neither the whole space nor a product.
+      await press(page.getByText("Invite a person"));
+      await tabTo(page.getByRole("radio", { name: "The whole space" }));
+      await page.keyboard.press("ArrowDown");
+      await press(page.getByRole("button", { name: "Make the invite" }));
+      await page.getByText("Say what the person gets access to").waitFor();
+      await expectNoViolations();
+      await page.goto(`${origin}/members`);
+      await press(page.getByLabel("Remove Bruno"));
+      await expectNoViolations();
+      await press(page.getByRole("button", { name: "Remove Bruno" }));
+      await expectOutcome("Bruno is no longer in this space.");
+      await press(page.getByText("Leave the space"));
+      await press(page.getByRole("button", { name: "Leave Rulark" }));
+      await expectOutcome("You did not leave");
+      await expectNoViolations();
+      await page.setViewportSize({ width: 320, height: 740 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+      // The cancelled link, and then an open one, for Ana after she left.
+      const { token } = await makeInvite(db, 1, { roles: ["builds"], products: null, email: null, by: "ana" });
+      await db.execute(sql`delete from space_members where user_id = 'ana'`);
+      for (const [opened, heading] of [[link.searchParams.get("token")!, "Invite not valid"], [token, "Join the space Rulark?"]] as const) {
+        await page.context().addCookies([{ name: INVITE_COOKIE, value: opened, url: `${origin}/join` }]);
+        await expectAccessible("/join", origin);
+        await page.getByRole("heading", { name: heading }).waitFor();
+      }
+      // The link closes while the page is open.
+      await db.execute(sql`update space_invites set closed_at = now()`);
+      await press(page.getByRole("button", { name: "Join Rulark" }));
+      await expectOutcome("This invite is no longer valid. Ask the person who sent it for a new one.");
+      await expectNoViolations();
+      await expectContrastInDark();
+      await db.execute(sql`update space_invites set closed_at = null where id = (select max(id) from space_invites)`);
+      await expectAccessible("/join", origin);
+      await press(page.getByRole("button", { name: "Join Rulark" }));
+      await expectOutcome("You are in Rulark");
+      await expectNoViolations();
+      // A member opens an invite that gives a role they do not have.
+      await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'bruno') on conflict do nothing`);
+      await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'bruno', 'administers') on conflict do nothing`);
+      const more = await makeInvite(db, 1, { roles: ["approves"], products: null, email: null, by: "bruno" });
+      await page.context().addCookies([{ name: INVITE_COOKIE, value: more.token, url: `${origin}/join` }]);
+      await expectAccessible("/join", origin);
+      await press(page.getByRole("button", { name: "Add to my roles" }));
+      await expectOutcome("You are in Rulark");
+      const some = await makeInvite(db, 1, { roles: [], products: [1], email: null, by: "bruno" });
+      await db.execute(sql`delete from space_members where user_id = 'ana'`);
+      await page.context().addCookies([{ name: INVITE_COOKIE, value: some.token, url: `${origin}/join` }]);
+      await expectAccessible("/join", origin);
+      await page.getByText("In some products of this space").waitFor();
+      await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
+      await page.goto(`${origin}/members`);
+      await press(page.getByText("Leave the space"));
+      await press(page.getByRole("button", { name: "Leave Rulark" }));
+      await expectOutcome("You and your agents no longer see");
+    });
   });
 
   it("has no axe violations on the Rule page in each state", async () => {
@@ -297,9 +420,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.goto(`${base}/products`);
       await openAll();
       await expectNoViolations();
-      await page.locator("#MAIL-repository").fill("acme/shop");
+      await page.locator("#MAIL-repository").fill("shop");
       await page.keyboard.press("Enter");
-      await page.getByText("acme/shop is already connected to Bookshop").waitFor();
+      await page.getByText("Write the repository as owner/name").waitFor();
       await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("MAIL-repository");
       await expectNoViolations();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -359,6 +482,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.goto(origin);
         expect(await page.evaluate(async () => (await document.fonts.ready).check("16px 'Space Grotesk'"))).toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+        // The page clips what overflows, so the header is measured on its own: the brand must not run into the links.
+        const brand = (await page.locator(".nav .brand").boundingBox())!;
+        const links = (await page.locator(".nav nav").boundingBox())!;
+        expect(links.x - (brand.x + brand.width)).toBeGreaterThanOrEqual(16);
       }));
 
     it("tells added from removed words in forced colors, which drop backgrounds", () =>
@@ -512,9 +639,34 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome("acme/shop is connected to Bookshop.");
     await tabTo(page.getByLabel("Change repository of Bookshop"));
     await page.keyboard.press("Enter");
-    await tabTo(page.getByRole("button", { name: "Disconnect acme/shop" }));
+    await tabTo(page.getByRole("button", { name: "Disconnect acme/shop from Bookshop" }));
     await page.keyboard.press("Enter");
     await expectOutcome("Bookshop has no repository now.");
+  });
+
+  it("restricts a product and opens it again with the keyboard, and moves focus to each announced outcome", async () => {
+    await page.goto(`${base}/products`);
+    await tabTo(page.getByLabel("Restrict Bookshop"));
+    await page.keyboard.press("Enter");
+    await expectNoViolations();
+    await tabTo(page.getByRole("button", { name: "Restrict Bookshop" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("Bookshop is restricted");
+    await tabTo(page.getByLabel("Remove restriction of Bookshop"));
+    await page.keyboard.press("Enter");
+    await tabTo(page.getByRole("button", { name: "Show Bookshop to everyone" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("Everyone in the whole space sees Bookshop.");
+    await tabTo(page.getByRole("textbox", { name: "Name" }));
+    await page.keyboard.type("Toys");
+    await tabTo(page.getByRole("textbox", { name: "Prefix" }));
+    await page.keyboard.type("TOYS");
+    await tabTo(page.getByRole("checkbox", { name: "Restricted" }));
+    await page.keyboard.press("Space");
+    await tabTo(page.getByRole("button", { name: "Register" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("Toys is saved, with the prefix TOYS.");
+    await page.getByLabel("Remove restriction of Toys").waitFor();
   });
 
   it("archives the picked Rules, which stay picked while the person searches and reads", async () => {
@@ -666,7 +818,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await unpicked(`it: ${mine.id}`);
       await expectAccessible("/products", origin);
       await expectAccessible("/members", origin);
-      await page.getByText("Only a person with the Administers role changes roles.").waitFor();
+      await page.getByText("Only a person with the Administers role changes roles and invites people.").waitFor();
     });
   });
 

@@ -1,7 +1,7 @@
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { rules, ruleVersions, statusEvidence, type StatusEvidence } from "../db/space-schema";
-import type { Product } from "./products";
+import { productRepositories, products, rules, ruleVersions, statusEvidence, type StatusEvidence } from "../db/space-schema";
+import { connectedTo, type Product } from "./products";
 import { formatRuleId, type Tx } from "./rules";
 
 // What the CI of a connected repository read on its main branch (ADR 0004).
@@ -30,6 +30,12 @@ export async function saveStatusReport(db: Db | Tx, source: ReportSource, report
     .innerJoin(rules, eq(rules.id, ruleVersions.ruleId))
     .where(eq(rules.productId, source.product.id));
   const known = Map.groupBy(versions, (v) => formatRuleId(source.product.prefix, v.number));
+  // The Rules of the other products of the same repository are theirs to count.
+  const others = await db
+    .select({ prefix: products.prefix })
+    .from(products)
+    .innerJoin(productRepositories, eq(productRepositories.productId, products.id))
+    .where(and(connectedTo({ githubId: source.repositoryId, name: source.repository }), ne(products.id, source.product.id)));
   const ignored: string[] = [];
   const pullRequests = report.pullRequests.map(({ number, mergedAt, description }) => ({
     number,
@@ -38,6 +44,7 @@ export async function saveStatusReport(db: Db | Tx, source: ReportSource, report
       const found = known.get(id);
       const ref = found?.find((k) => k.version === version);
       if (ref) return [{ rule: ref.rule, version: ref.version }];
+      if (others.some((o) => id.startsWith(`${o.prefix}-`))) return [];
       const problem = !id.startsWith(`${source.product.prefix}-`) ? `${id} is not a Rule of ${source.product.name} (${source.product.prefix})` : !found ? `${id} does not exist` : version === undefined ? `${id} has no version, as in ${id} v1` : `${id} has no v${version}`;
       ignored.push(`Pull request #${number}: ${problem}.`);
       return [];
@@ -48,7 +55,7 @@ export async function saveStatusReport(db: Db | Tx, source: ReportSource, report
   if (report.deployment) evidence.push({ sequence: report.deployment.id, content: { kind: "deployment", pullRequests: report.deployment.pullRequests } });
   if (report.tests) evidence.push({ sequence: source.runId, content: { kind: "tests", versions: testedVersions(report.tests, (id) => known.get(id)?.[0]!.rule) } });
   const { repositoryId, repository, runId } = source;
-  await db.insert(statusEvidence).values(evidence.map((e) => ({ repositoryId, repository, runId, kind: e.content.kind, ...e })));
+  await db.insert(statusEvidence).values(evidence.map((e) => ({ productId: source.product.id, repositoryId, repository, runId, kind: e.content.kind, ...e })));
   return ignored;
 }
 

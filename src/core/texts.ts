@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { spaces } from "../db/schema";
 import type { Tx } from "./rules";
@@ -12,16 +12,23 @@ export interface Texts {
   keyForms(key: string): Promise<[string, ...string[]]>;
 }
 
-// The tables of one space, with the way to store its texts.
-export type SpaceDb = (Db | Tx) & { texts: Texts };
-export type SpaceTx = Tx & { texts: Texts };
+interface SpaceView {
+  texts: Texts;
+  // The products to work with, as a condition on the table products; undefined for all of them. Every query that reads products
+  // or Rules applies it (src/core/access.ts).
+  visible: SQL | undefined;
+}
 
-export function withTexts<T extends Db | Tx>(q: T, texts: Texts): T & { texts: Texts } {
-  return Object.assign(q, { texts });
+// The tables of one space, with the way to store its texts and the products that the person sees.
+export type SpaceDb = (Db | Tx) & SpaceView;
+export type SpaceTx = Tx & SpaceView;
+
+export function viewOf<T extends Db | Tx>(q: T, { texts, visible }: SpaceView): T & SpaceView {
+  return Object.assign(q, { texts, visible });
 }
 
 export function transaction<T>(db: SpaceDb, work: (tx: SpaceTx) => Promise<T>): Promise<T> {
-  return db.transaction((tx) => work(withTexts(tx, db.texts)));
+  return db.transaction((tx) => work(viewOf(tx, db)));
 }
 
 export interface Encryption {

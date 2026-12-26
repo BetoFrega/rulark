@@ -1,0 +1,2 @@
+ALTER TABLE "status_evidence" ADD COLUMN "product_id" integer;--> statement-breakpoint
+ALTER TABLE "status_evidence" ADD CONSTRAINT "status_evidence_product_id_products_id_fk" FOREIGN KEY ("product_id") REFERENCES "public"."products"("id") ON DELETE no action ON UPDATE no action;

@@ -182,6 +182,16 @@ describe("status evidence", () => {
       expect(await marks()).toMatchObject(every);
     });
 
+    it("gives a product only the reports for it, not a later one for the product that had the repository before", async () => {
+      await send(db, { tests: [passed(`${id} v1`)] }, { runId: 14 });
+      await disconnectRepository(db, "SHOP");
+      await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+      const letter = (await approvePending(db, (await createRule(db, { product: "MAIL", area: "Letters", sentence: "A letter has a stamp." })).id)).id;
+      await connect(db, "MAIL");
+      await send(db, { tests: [passed(`${letter} v1`)] }, { product: "MAIL", runId: 12 });
+      expect((await marks(letter)).tested?.version).toBe(1);
+    });
+
     it("keeps the marks when connected again, takes them away when disconnected or replaced, and brings them back once it is connected and sends again", async () => {
       await send(db, all());
       await connect(db, "SHOP", "Acme/Shop");
@@ -194,6 +204,52 @@ describe("status evidence", () => {
       await connect(db);
       await send(db, {}, { runId: 2 });
       expect((await marks()).tested?.version).toBe(1);
+    });
+  });
+
+  describe("a repository of two products (RULARK-099 v1)", () => {
+    const every = { merged: { version: 1 }, deployed: { version: 1 }, tested: { version: 1 } };
+    let gift: string;
+    // What one run sends to both products: a pull request and tests for a Rule of each.
+    const all = () => ({ pullRequests: [implementsV1(), merged(13, `Implements ${gift} v1`)], deployment: { id: 501, pullRequests: [12, 13] }, tests: [passed(`${id} v1`), passed(`${gift} v1`)] });
+
+    beforeEach(async () => {
+      await registerProduct(db, { name: "Gift Cards", prefix: "GIFT" });
+      gift = (await approvePending(db, (await createRule(db, { product: "GIFT", area: "Sale", sentence: "A card never expires." })).id)).id;
+      await connect(db, "GIFT");
+    });
+
+    it("gives each product the marks of its own Rules, and changes none of the other", async () => {
+      await send(db, all(), { product: "GIFT" });
+      expect(await marks(gift)).toMatchObject(every);
+      expect(await marks()).toEqual(none);
+      await send(db, all());
+      expect(await marks()).toMatchObject(every);
+      // A later run whose step for the other product did not send.
+      await send(db, { tests: [failed(`${gift} v1`)] }, { product: "GIFT", runId: 2 });
+      expect(await marks()).toMatchObject(every);
+      expect((await marks(gift)).tested).toBeNull();
+    });
+
+    it("does not warn about the Implements lines of the other product, also before that one sends", async () => {
+      expect(await send(db, { pullRequests: [merged(13, `Implements ${gift} v1, MAIL-001 v1`)] })).toEqual(["Pull request #13: MAIL-001 is not a Rule of Bookshop (SHOP)."]);
+    });
+
+    it("keeps the marks of one product when the other disconnects it", async () => {
+      await send(db, all());
+      await send(db, all(), { product: "GIFT" });
+      await disconnectRepository(db, "GIFT");
+      expect(await marks()).toMatchObject(every);
+      expect(await marks(gift)).toEqual(none);
+    });
+
+    it("can be connected to the second one under its new name after a rename", async () => {
+      const renamed = { id: shop.id, name: "acme/books" };
+      await send(db, all());
+      await connect(db, "GIFT", renamed.name);
+      await send(db, all(), { product: "GIFT", repository: renamed });
+      expect(await marks(gift)).toMatchObject(every);
+      expect(await marks()).toMatchObject(every);
     });
   });
 
@@ -231,7 +287,7 @@ describe("status evidence", () => {
       await connect(db, "MAIL", mail.name);
       for (const run of [{ repository: mail, product: "SHOP" }, { product: "MAIL" }, { product: "NONE" }]) {
         const response = await post(db, await token(run), report({ pullRequests: [implementsV1()] }, run.product));
-        expect([response.status, await response.text()]).toEqual([403, `${(run.repository ?? shop).name} is not connected to a product with the prefix ${run.product} in this Rulark. If the products page shows it under ${run.product}, disconnect it there and connect it again. If it is still refused, another product may have this repository under an earlier name: disconnect it there first.`]);
+        expect([response.status, await response.text()]).toEqual([403, `${(run.repository ?? shop).name} is not connected to a product with the prefix ${run.product} in this Rulark. If the products page shows it under ${run.product}, disconnect it there and connect it again.`]);
       }
       expect(await marks()).toEqual(none);
     });
@@ -242,13 +298,6 @@ describe("status evidence", () => {
       expect((await marks()).merged?.url).toBe("https://github.com/acme/books/pull/12");
       expect((await listProducts(db))[0]!.repository?.name).toBe("acme/books");
       expect((await post(db, await token({ repository: { id: "44", name: "acme/books" } }), report())).status).toBe(403);
-    });
-
-    it("refuses a repository that reached the name typed for a product while it is connected to another one", async () => {
-      await send(db, {});
-      await registerProduct(db, { name: "Mail", prefix: "MAIL" });
-      await connect(db, "MAIL", "acme/books");
-      expect((await post(db, await token({ repository: { id: shop.id, name: "acme/books" } }), report({}, "MAIL"))).status).toBe(403);
     });
 
     it("refuses a token GitHub did not sign, and text that is no token", async () => {

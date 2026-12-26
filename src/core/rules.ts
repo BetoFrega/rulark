@@ -209,8 +209,10 @@ export async function createRule(db: SpaceDb, input: NewRule): Promise<Rule> {
     const product = await findProduct(tx, input.product, { lock: true });
 
     if (givenKey) {
-      const [existing] = await loadAll(tx, inArray(rules.idempotencyKey, keys));
-      if (existing) {
+      const [used] = await tx.select({ id: rules.id }).from(rules).where(inArray(rules.idempotencyKey, keys));
+      if (used) {
+        const [existing] = await loadAll(tx, eq(rules.id, used.id));
+        if (!existing) throw new InvalidRule(`The idempotency key ${givenKey} is already used. Use a new key for a new Rule.`);
         const { rule, versions } = existing;
         if (rule.product.prefix === product.prefix && rule.area === area && sameContent(versions[0]!, content)) return rule.id;
         throw new InvalidRule(
@@ -366,7 +368,7 @@ export async function load(q: SpaceDb, id: string, { lock = false } = {}): Promi
 
 // In the order the Rules were created, so two calls that share Rules wait for each other instead of deadlocking.
 async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
-  await q.select({ id: rules.id }).from(rules).innerJoin(products, eq(products.id, rules.productId)).where(where).orderBy(asc(rules.id)).for("update", { of: rules });
+  await q.select({ id: rules.id }).from(rules).innerJoin(products, eq(products.id, rules.productId)).where(and(where, q.visible)).orderBy(asc(rules.id)).for("update", { of: rules });
 }
 
 // In the order they were created. where can use the columns of rules and products.
@@ -375,7 +377,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
     .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
-    .where(where)
+    .where(and(where, q.visible))
     .orderBy(asc(rules.id));
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
@@ -442,6 +444,13 @@ export function currentVersions(rule: Rule): RuleVersion[] {
 // The questions nobody answered on the current versions; the ones on earlier versions are part of the history.
 export function openQuestions(rule: Rule): { version: number; question: Question }[] {
   return currentVersions(rule).flatMap(({ number, questions }) => questions.filter((q) => !q.answeredAt).map((question) => ({ version: number, question })));
+}
+
+// The search of the web app and of list_rules: the id, the Area, and the text of the current versions, whatever the case.
+export function mentions(rule: Rule, text: string): boolean {
+  const wanted = text.trim().toLowerCase();
+  const searched = [rule.id, rule.area, ...currentVersions(rule).flatMap((v) => [v.sentence, v.reason ?? "", ...v.examples])];
+  return searched.some((s) => s.toLowerCase().includes(wanted));
 }
 
 // A Rule set aside can only be read or moved.
@@ -720,11 +729,11 @@ export async function listRuleRecords(db: SpaceDb): Promise<RuleRecord[]> {
 }
 
 // The Rules of a product in one place, by id, with the sentence in effect: the approved one, or the pending one of a Rule never approved.
-export async function listRules(db: SpaceDb, { product, area, place = "active" }: { product: string | undefined; area?: string; place?: Place }): Promise<RuleSummary[]> {
+export async function listRules(db: SpaceDb, { product, area, place = "active", text = "" }: { product: string | undefined; area?: string; place?: Place; text?: string }): Promise<RuleSummary[]> {
   const { id } = await findProduct(db, product);
   const records = await loadAll(db, and(eq(rules.productId, id), area ? eq(rules.area, area) : undefined));
   return records
-    .filter(({ rule }) => rule.place === place)
+    .filter(({ rule }) => rule.place === place && mentions(rule, text))
     .map(({ rule }) => ({
       id: rule.id,
       area: rule.area,

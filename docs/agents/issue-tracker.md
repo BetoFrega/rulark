@@ -1,6 +1,6 @@
 # Issue tracker: Markdown in this repository
 
-Work lives in the repository as Markdown, one file per ticket. There is no external tracker. Once Rulark can track its own work (slice 2 onward), this may change.
+Work lives in the repository as Markdown, one file per ticket. There is no external tracker. Feature requests from people who use the plugin arrive as [GitHub issues](https://github.com/BetoFrega/rulark/issues); one that is accepted becomes a ticket here. Once Rulark can track its own work (slice 2 onward), this may change.
 
 ## Layout
 

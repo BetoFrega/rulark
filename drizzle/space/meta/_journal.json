@@ -22,6 +22,27 @@
       "when": 1798228197627,
       "tag": "0002_encrypted_texts",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798239942742,
+      "tag": "0003_evidence_product",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798254939172,
+      "tag": "0004_repository_of_several_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798257294271,
+      "tag": "0005_restricted_products",
+      "breakpoints": true
     }
   ]
 }

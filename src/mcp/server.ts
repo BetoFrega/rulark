@@ -64,6 +64,7 @@ const marksField = z
 const productShape = z.object({ name: z.string(), prefix: z.string().describe("Starts the id of each Rule of the product, as SHOP in SHOP-001.") });
 
 const productWithRepositoryShape = productShape.extend({
+  restricted: z.boolean().describe("Only the people included in the product, and whoever administers the whole space, see it."),
   repository: z
     .object({ name: z.string().describe("owner/name on GitHub."), connectedBy: z.string(), connectedAt: z.string() })
     .nullable()
@@ -200,7 +201,11 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
       description:
         "Register a product, so that people and agents can write its Rules. Do it only when the person asked, with the prefix they chose: " +
         "once the product has a Rule, the prefix cannot change.",
-      inputSchema: z.object({ name: nameField, prefix: prefixField }),
+      inputSchema: z.object({
+        name: nameField,
+        prefix: prefixField,
+        restricted: z.boolean().optional().describe("true to show the product only to the people included in it and to whoever administers the whole space. Only the web app can change it later."),
+      }),
       outputSchema: productShape,
     },
     (input) => respond("register_product", undefined, () => reach.own((space) => space.registerProduct(input))),
@@ -226,7 +231,7 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
       description:
         "Connect a GitHub repository to a product, in place of the one it had, so the marks of the product's Rules come from that repository. Do it only when the person asked. " +
         "The repository's own workflow also has to send its status to this Rulark and name this product: https://github.com/BetoFrega/rulark#connecting-a-repository",
-      inputSchema: z.object({ product: productField, repository: z.string().describe("owner/name on GitHub, e.g. acme/shop. No other product may have it.") }),
+      inputSchema: z.object({ product: productField, repository: z.string().describe("owner/name on GitHub, e.g. acme/shop. Several products can have the same one.") }),
       outputSchema: productWithRepositoryShape,
     },
     ({ product, repository }) => respond("connect_repository", undefined, () => reach.at(product)((space) => space.connectRepository(product, repository))),
@@ -475,11 +480,11 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
   server.registerTool(
     "list_rules",
     {
-      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area. Lists the active Rules unless place asks for the icebox or the archived ones.",
-      inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active.") }),
+      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area, or only the Rules that mention a text. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
-    ({ product, area, place }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((space) => space.listRules({ product, area, place }))).map(withUrl) })),
+    ({ product, area, place, text }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((space) => space.listRules({ product, area, place, text }))).map(withUrl) })),
   );
 
   return server;

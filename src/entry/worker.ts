@@ -7,6 +7,7 @@ import { createDb } from "../db/client";
 import { describeError, logToStderr } from "../log";
 import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
+import type { Email, SendEmail } from "../web/invite-email";
 
 // Variables and secrets of a Rulark on Workers (README, "Sign-in on the Workers entry"). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET, RULARK_MASTER_KEY.
 export interface Env {
@@ -22,6 +23,9 @@ export interface Env {
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
   // Encrypts the key of each space, and so its text (ADR 0006). Losing it loses the text.
   RULARK_MASTER_KEY?: string;
+  // Cloudflare Email Service (wrangler.jsonc, "send_email"), and the address on a domain set up there that Rulark sends from.
+  EMAIL?: { send(email: Email & { from: { email: string; name: string } }): Promise<unknown> };
+  EMAIL_FROM?: string;
   // Comma-separated numeric ids of the GitHub accounts that may sign in (https://api.github.com/users/<login> shows one).
   ALLOWED_GITHUB_IDS: string;
 }
@@ -42,6 +46,12 @@ export function encryptionConfig(env: Env): Encryption {
   const masterKey = env.RULARK_MASTER_KEY?.trim() ?? "";
   if (masterKey.length < 32) throw new Error("Rulark cannot encrypt the text of its spaces: set RULARK_MASTER_KEY to at least 32 characters");
   return { masterKey, sealing: true };
+}
+
+// Without both settings, an invite has only the link to copy.
+export function emailSender({ EMAIL, EMAIL_FROM }: Env): SendEmail | undefined {
+  if (!EMAIL || !EMAIL_FROM) return undefined;
+  return async (email) => void (await EMAIL.send({ ...email, from: { email: EMAIL_FROM, name: "Rulark" } }));
 }
 
 function baseUrl(setting: string): string {
@@ -132,7 +142,7 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
       const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
       await client.connect();
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption }).fetch(request);
+      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env) }).fetch(request);
       ctx.waitUntil(client.end());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(encryptExisting(env.HYPERDRIVE.connectionString, encryption));
