@@ -741,9 +741,12 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
     const previous = versions.findLast((v) => v.number < version.number && v.approvedAt !== null);
     if (previous && previous.sentence !== version.sentence) {
       await findProduct(tx, rule.product.prefix, { lock: true });
-      await refuseDuplicate(tx, rule.product.prefix, rule.area, previous.sentence, row, (other) =>
-        `v${previous.number} of ${rule.id} cannot be in effect again: ${other.id} in Area ${rule.area} now has its sentence. Change or archive ${other.id} first.`,
-      );
+      await refuseDuplicate(tx, rule.product.prefix, rule.area, previous.sentence, row, (other) => {
+        // Setting that Rule aside keeps its sentence, so only a change frees it.
+        const back = { active: "", icebox: `Take ${other.id} out of the icebox. `, archived: `Unarchive ${other.id}. ` }[other.place];
+        const approve = other.approved ? " and approve the change" : "";
+        return `v${previous.number} of ${rule.id} cannot be in effect again: ${other.id} in Area ${rule.area} now has its sentence. ${back}Change ${other.id} to a different sentence${approve}, then withdraw again.`;
+      });
     }
     const versionId = await versionRowId(tx, row, version.number);
     const waits = rule.pending === null;
