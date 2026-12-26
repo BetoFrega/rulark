@@ -18,7 +18,8 @@ export interface Person {
 }
 
 // Runs the work on one space, in one transaction. space: what the person can do there, and the roles that let them.
-export type Run = <T>(work: (space: SpaceActions & { rolesIn: RolesIn }) => Promise<T>) => Promise<T>;
+export type Entered = SpaceActions & { spaceId: number; rolesIn: RolesIn };
+export type Run = <T>(work: (space: Entered) => Promise<T>) => Promise<T>;
 
 // The spaces that a person reaches.
 export interface Reach {
@@ -26,6 +27,8 @@ export interface Reach {
   // in their own space, where they do not find it either: the person gets the same answer in both cases.
   at(prefix: string | undefined): Run;
   own: Run;
+  // The space with this id, or their own without one. Throws NotInSpace when the person is not in it.
+  in(space: number | undefined): Run;
   // The members of a space, and the invites that administrators see. A change names its space, so a page that stayed open never
   // changes another one. Each of these throws NotInSpace when the person is not in the space it names. Products are named by prefix.
   members: {
@@ -50,11 +53,20 @@ export interface MemberList {
   id: number;
   space: string;
   members: SeenMember[];
+  // The products the person sees.
+  products: SpaceProduct[];
   // Those the person can cancel.
   invites: SeenInvite[];
   // The products whose people they can change, and whether they can change those of the whole space.
   administered: Product[];
   administers: boolean;
+}
+
+export type SpaceProduct = Product & { restricted: boolean };
+
+// Whether this member sees the product (RULARK-042): the same condition as visibleTo, for someone other than who asks.
+export function memberSees({ whole, roles: own, products }: SeenMember, { prefix, restricted }: SpaceProduct): boolean {
+  return own.some((r) => r.role === "administers") || (whole && !restricted) || products.some((p) => p.product.prefix === prefix);
 }
 
 export class NoSpace extends Error {
@@ -101,21 +113,27 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption): Reach 
       if (space === undefined) throw new NoSpace();
       return work(space);
     });
-  const at = (prefix: string | undefined): Run => async (work) => {
-    const found = await enter({ prefix }, async ({ id, access, textKey, byPrefix }) => {
+  // Undefined when the space was found by the prefix of a product that the person does not see.
+  const run = <T>(wanted: Wanted, work: (space: Entered) => Promise<T>) =>
+    enter(wanted, async ({ id, access, textKey, byPrefix }) => {
       const texts = await textsOf(db, id, textKey, encryption);
       return inSpace(db, id, async (plain) => {
         const tx = viewOf(plain, { texts, visible: visibleTo(access) });
-        if (byPrefix && tx.visible && !(await seesProduct(tx, prefix!))) return undefined;
+        if (byPrefix && tx.visible && !(await seesProduct(tx, wanted.prefix!))) return undefined;
         const rolesIn = await rolesInProducts(tx, access);
-        return { result: await work({ rolesIn, ...spaceActions(tx, { login: person.login, rolesIn }) }) };
+        return { result: await work({ spaceId: id, rolesIn, ...spaceActions(tx, { login: person.login, rolesIn }) }) };
       });
     });
-    return found ? found.result : at(undefined)(work);
+  const inSpaceOf = (id: number | undefined): Run => async (work) => (await run({ id }, work))!.result;
+  const own = inSpaceOf(undefined);
+  const at = (prefix: string | undefined): Run => async (work) => {
+    const found = await run({ prefix }, work);
+    return found ? found.result : own(work);
   };
   return {
     at,
-    own: at(undefined),
+    own,
+    in: inSpaceOf,
     members: {
       list: (id) => enter({ id }, (space) => memberList(db, space, person)),
       setRoles: (space, member, change) => enter({ id: space }, ({ id }) => setRoles(db, id, { member, ...change, by: person })),
@@ -139,10 +157,10 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption): Reach 
   };
 }
 
-type SeenProduct = Product & { id: number };
+type SeenProduct = SpaceProduct & { id: number };
 
 function seenProducts(db: Db, { id, access }: Space): Promise<SeenProduct[]> {
-  return inSpace(db, id, (tx) => tx.select({ id: products.id, name: products.name, prefix: products.prefix }).from(products).where(visibleTo(access)).orderBy(asc(sql`lower(${products.name})`), asc(products.prefix)));
+  return inSpace(db, id, (tx) => tx.select({ id: products.id, name: products.name, prefix: products.prefix, restricted: products.restricted }).from(products).where(visibleTo(access)).orderBy(asc(sql`lower(${products.name})`), asc(products.prefix)));
 }
 
 function productIds(seen: SeenProduct[], prefixes: string[]): number[] {
@@ -162,14 +180,16 @@ async function memberList(db: Db, space: Space, person: Person): Promise<MemberL
   const seen = await seenProducts(db, space);
   const administered = seen.filter(({ id }) => administers || included.get(id)?.has("administers"));
   const named = <T extends { id: number }>(own: T[]) => seen.flatMap(({ id, ...product }) => own.filter((o) => o.id === id).map((o) => ({ ...o, product })));
+  const withoutId = (list: SeenProduct[]): SpaceProduct[] => list.map(({ name, prefix, restricted }) => ({ name, prefix, restricted }));
   const members = (await listMembers(db, space.id)).filter(seesMember(seen, person)).map((m) => ({ ...m, products: named(m.products) }));
   const invites = administered.length === 0 && !administers ? [] : (await listInvites(db, space.id)).filter(({ productIds }) => administers || productIds?.every((id) => administered.some((p) => p.id === id)));
   return {
     id: space.id,
     space: space.name,
     members,
+    products: withoutId(seen),
     invites: invites.map(({ productIds, ...invite }) => ({ ...invite, products: productIds && named(productIds.map((id) => ({ id }))).map((p) => p.product) })),
-    administered,
+    administered: withoutId(administered),
     administers,
   };
 }

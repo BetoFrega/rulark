@@ -73,7 +73,7 @@ describe("invites", () => {
     expect(page.html).toMatch(/Join the space Acme\?[^]*ana-dev invited you[^]*take changes to build/);
     expect(await membersOf()).toEqual(["ana"]);
     expect((await join(bruno, token)).html).toContain("You joined Acme");
-    expect((await web(ana, "GET", "/members")).html).toMatch(/<h2>Bruno<\/h2><ul class="roles"><li>Builds <span class="soft">given by ana-dev on/);
+    expect((await web(ana, "GET", "/settings/members")).html).toMatch(/<h2>Bruno<\/h2><ul class="roles"><li>Builds <span class="soft">given by ana-dev on/);
   });
 
   it("without a role, the person reads the Rules and asks questions (RULARK-036 v2)", async () => {
@@ -85,9 +85,9 @@ describe("invites", () => {
   });
 
   it("without an email service, the page offers only the link to copy", async () => {
-    expect((await web(ana, "GET", "/members")).html).toContain('type="email"');
+    expect((await web(ana, "GET", "/settings/members")).html).toContain('type="email"');
     sendEmail = undefined;
-    expect((await web(ana, "GET", "/members")).html).not.toContain('type="email"');
+    expect((await web(ana, "GET", "/settings/members")).html).not.toContain('type="email"');
     expect((await invite(ana, ["writes"], "lead@example.com")).html).toMatch(/Send this link to the person\.[^]*\/join\?token=/);
     expect(await db.select({ email: spaceInvites.email }).from(spaceInvites)).toEqual([{ email: null }]);
   });
@@ -147,7 +147,7 @@ describe("invites", () => {
       expect((await open(bruno, token)).status).toBe(200);
       await db.update(spaceInvites).set({ madeAt: sql`now() - interval '8 days'` });
       await expectNotValid(bruno, token);
-      expect((await web(ana, "GET", "/members")).html).toContain("No open invites");
+      expect((await web(ana, "GET", "/settings/members")).html).toContain("No open invites");
       // Making another one erases what is left of it.
       await invite(ana, []);
       expect(await db.select().from(spaceInvites)).toHaveLength(1);
@@ -235,7 +235,7 @@ describe("invites", () => {
     await inBoth("ana");
     await inBoth("bruno");
     const inGlobex = { space: globex };
-    expect((await web(ana, "GET", `/members?space=${globex}`)).html).toContain("Members of Globex");
+    expect((await web(ana, "GET", `/settings/members?space=${globex}`)).html).toContain("Members of Globex");
     expect((await web(ana, "POST", "/invites", [["access", "whole"]], inGlobex)).html).toMatch(/Members of Globex[^]*The invite is ready/);
     const [made] = await db.select().from(spaceInvites);
     expect(made).toMatchObject({ spaceId: globex });
@@ -272,7 +272,7 @@ describe("invites", () => {
   it("only who administers the space invites, sees the open invites, cancels and removes", async () => {
     await join(bruno, tokenIn((await invite(ana, ["writes", "approves", "builds"])).html));
     await invite(ana, [], "lead@example.com");
-    const { html } = await web(bruno, "GET", "/members");
+    const { html } = await web(bruno, "GET", "/settings/members");
     expect(html).not.toMatch(/lead@example|Invite a person|Remove/);
     const [open] = await db.select({ id: spaceInvites.id }).from(spaceInvites).where(sql`closed_at is null`);
     for (const path of ["/invites", `/invites/${open!.id}/cancel`, "/members/ana/remove"]) {
@@ -345,7 +345,7 @@ describe("invites", () => {
   });
 
   it("nobody joins a Rulark without sign-in", async () => {
-    expect((await web(LOCAL_PERSON, "GET", "/members")).html).not.toContain("Invite a person");
+    expect((await web(LOCAL_PERSON, "GET", "/settings/members")).html).not.toContain("Invite a person");
     expect((await web(LOCAL_PERSON, "POST", "/invites")).status).toBe(422);
     expect((await web(LOCAL_PERSON, "GET", "/join")).status).toBe(422);
   });

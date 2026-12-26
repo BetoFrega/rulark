@@ -108,12 +108,22 @@ export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandl
   };
 }
 
-// Signing in brings the person back to the page they asked for, or to the Rule, the list, the products or the members whose form they sent.
+// Signing in brings the person back to the page they asked for, or to the Rule, the list or the Settings page whose form they sent.
 async function pathToSignIn(req: HonoRequest): Promise<string> {
   if (req.method === "GET") return signInPath({ next: returnPath(req.path + new URL(req.url).search) });
-  const sentFrom = req.path === "/archive" ? "/" : req.path.startsWith("/invites") ? "/members" : /^\/(products|members|join)\b|^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
+  const sentFrom = pageOfForm(req.path);
   if (!sentFrom) return "/sign-in";
   return signInPath({ next: returnPath(withQuery(sentFrom, readFilter(await req.parseBody()))), unsaved: true });
+}
+
+// The page that has the form sent to this path.
+function pageOfForm(path: string): string | undefined {
+  if (path === "/archive") return "/";
+  const product = /^(?:\/members\/[^/]+)?\/products\/([A-Za-z]{2,10})(?:\/|$)/.exec(path)?.[1];
+  if (product) return `/settings/products/${product}`;
+  if (path === "/products") return "/settings/new-product";
+  if (/^\/(invites|members)\b/.test(path)) return "/settings/members";
+  return /^\/join\b|^\/rules\/[^/]+(?=\/)/.exec(path)?.[0];
 }
 
 function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): string {
@@ -122,9 +132,9 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 }
 
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
-// filter, the products, the members or an invite: sign-in must not send the person to another site.
+// filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   return path ? withQuery(path, filterInQuery(new URLSearchParams(query))) : "/";
 }
 

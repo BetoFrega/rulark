@@ -26,7 +26,7 @@ The server listens on 127.0.0.1 only, because the Node entries have no login.
 
 ## Products
 
-One Rulark holds the Rules of several products. Register each one at `/products` or through an agent, with a name and a prefix. The prefix starts the ids of its Rules, as in `SHOP-001`, and cannot change once the product has a Rule.
+One Rulark holds the Rules of several products. Register each one in **Settings** or through an agent, with a name and a prefix. The prefix starts the ids of its Rules, as in `SHOP-001`, and cannot change once the product has a Rule.
 
 ## Sign-in on the Workers entry
 
@@ -47,7 +47,7 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `EMAIL_FROM` | variable, optional | The address that sends the invites ([below](#sending-invites-by-email)) |
 | `RULARK_MASTER_KEY` | secret | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
 
-An account that signs in for the first time is in no space, and Rulark says so. Someone who administers a space invites it on the **Members** page, with a link that works once, for 7 days. The account also has to be on the allowlist. In a new Rulark nobody can invite yet, so the maintainer adds the first person to the first space in the database, with every role. The Members page shows `<your login>` as who gave them:
+An account that signs in for the first time is in no space, and Rulark says so. Someone who administers a space invites it in **Settings**, under **Members and invites**, with a link that works once, for 7 days. The account also has to be on the allowlist. In a new Rulark nobody can invite yet, so the maintainer adds the first person to the first space in the database, with every role. That page shows `<your login>` as who gave them:
 
 ```sql
 WITH person AS (SELECT id FROM users WHERE github_login = '<login>'),
@@ -81,7 +81,7 @@ When an email cannot be sent, the page shows the link to copy, and the log has `
 
 The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it:
 
-1. In a Rulark that requires sign-in, open **Products** and connect the repository to the product, which needs the Administers role, or ask your agent, which uses `connect_repository`.
+1. In a Rulark that requires sign-in, open **Settings**, then the product, and connect the repository, which needs the Administers role, or ask your agent, which uses `connect_repository`.
 2. In the repository, add a job that names the product. It runs on pushes to `main`, after the job that tests, and also when that one fails:
 
    ```yaml

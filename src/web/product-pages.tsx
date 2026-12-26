@@ -1,7 +1,11 @@
 import type { Child } from "hono/jsx";
 import { type Product, productLabel, type ProductWithRepository } from "../core/products";
-import { HiddenFields, Icon, SinglePage } from "./layout";
+import { type Role, roleNames, roles } from "../core/roles";
+import { type MemberList, memberSees, type SeenMember } from "../core/spaces";
+import { HiddenFields, Icon } from "./layout";
+import { Refusal, type RefusedMembersForm, RoleTicks } from "./member-page";
 import { noFilter, withQuery } from "./rule-index";
+import { Outcome, SettingsLayout, type SettingsNotice, settingsPath, type SettingsViewer } from "./settings-layout";
 
 // The form Rulark refused, with what the person typed, so they can correct it.
 export interface RefusedProduct {
@@ -20,70 +24,221 @@ export interface RefusedRepository {
   text: string;
 }
 
-type ProductRow = ProductWithRepository & { rules: number; administers: boolean };
+export interface ProductPageProps {
+  viewer: SettingsViewer;
+  list: MemberList;
+  product: ProductWithRepository & { rules: number };
+  // Whether the person can change this product.
+  administers: boolean;
+  // The address of this Rulark, as the person reached it.
+  origin: string;
+  // The user id of the person who reads the page, or null when nobody signs in to this Rulark.
+  you: string | null;
+  notice?: SettingsNotice;
+  refused?: RefusedProduct;
+  refusedRepository?: RefusedRepository;
+  refusedPeople?: RefusedMembersForm;
+}
 
-// administers: whether the person can register products; each product says whether they can change it.
-export function ProductsPage({ products, administers, saved, refused, refusedRepository }: { products: ProductRow[]; administers: boolean; saved?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository }) {
+export function ProductPage(props: ProductPageProps) {
+  const { viewer, list, product, administers, origin, notice, refused, refusedRepository } = props;
+  const { prefix, repository, restricted, rules } = product;
+  const label = productLabel(product, list.products);
   return (
-    <SinglePage title="Products">
-      {saved && (
-        <div class="message" role="status" tabindex={-1} autofocus data-url="/products">
-          <Icon name="done" />
-          <p>{saved}</p>
-        </div>
-      )}
-      {products.length === 0 ? (
-        <p>No product yet. {administers ? "Register one, and your agent can write its Rules." : "Someone with the Administers role registers the first one."}</p>
-      ) : (
-        <ul class="products">
-          {products.map((product) => (
-            <li>
-              <h2>{product.name}</h2>
-              <p class="soft">
-                <span class="id">{product.prefix}</span>
-                {product.restricted && " · Restricted"} · {product.rules === 0 ? "No Rules yet" : <a href={withQuery("/", { ...noFilter, product: product.prefix })}>{product.rules === 1 ? "1 Rule" : `${product.rules} Rules`}</a>}
-              </p>
-              <p class="soft">
-                {product.repository ? (
-                  <>
-                    Repository <a href={`https://github.com/${product.repository.name}`}>{product.repository.name}</a>, connected by {product.repository.connectedBy}
-                  </>
-                ) : (
-                  "No repository, so its Rules show no marks"
-                )}
-              </p>
-              {product.administers && (
-                <>
-                  <details open={refused?.product === product.prefix}>
-                    <summary class="button small" aria-label={`Change ${productLabel(product, products)}`}>
-                      Change
-                    </summary>
-                    <ProductForm action={`/products/${product.prefix}`} id={product.prefix} values={product} about={productLabel(product, products)} fixedPrefix={product.rules > 0} refused={refused?.product === product.prefix ? refused : undefined} send="Save" />
-                  </details>
-                  <RepositoryForms product={product} label={productLabel(product, products)} refused={refusedRepository?.product === product.prefix ? refusedRepository : undefined} />
-                  <RestrictionForm product={product} label={productLabel(product, products)} />
-                </>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
-      {administers ? (
-        <section class="register" aria-labelledby="register">
-          <h2 id="register">Register a product</h2>
-          <ProductForm action="/products" id="new" refused={refused?.product === undefined ? refused : undefined} send="Register" />
-        </section>
-      ) : (
-        <p class="soft">Only a person with the Administers role on the whole space registers products.</p>
-      )}
-      <p>
-        <a href="/">All Rules</a>
+    <SettingsLayout title={label} viewer={viewer} space={list} current={settingsPath.product(prefix)}>
+      <h1>{product.name}</h1>
+      <p class="soft">
+        <span class="id">{prefix}</span>
+        {restricted && " · Restricted"} · {rules === 0 ? "No Rules yet" : <a href={withQuery("/", { ...noFilter, product: prefix })}>{rules === 1 ? "1 Rule" : `${rules} Rules`}</a>}
       </p>
-    </SinglePage>
+      {notice && <Outcome notice={notice} url={settingsPath.product(prefix)} />}
+      {administers && (
+        <details open={refused !== undefined}>
+          <summary class="button small" aria-label={`Change name and prefix of ${label}`}>
+            Change name and prefix
+          </summary>
+          <ProductForm action={`/products/${prefix}`} id={prefix} values={product} about={label} fixedPrefix={rules > 0} refused={refused} send="Save" />
+        </details>
+      )}
+      <section class="part" aria-labelledby="repository">
+        <h2 id="repository">Repository</h2>
+        <p>
+          {repository ? (
+            <>
+              <a href={`https://github.com/${repository.name}`}>{repository.name}</a>, connected by {repository.connectedBy}
+            </>
+          ) : (
+            "No repository, so its Rules show no marks"
+          )}
+        </p>
+        {administers && <RepositoryForms product={product} label={label} refused={refusedRepository} />}
+        {repository && <Autolink repository={repository.name} prefix={prefix} origin={origin} />}
+      </section>
+      <section class="part" aria-labelledby="visibility">
+        <h2 id="visibility">Who sees it</h2>
+        <p>{restricted ? "Restricted: only the people included in it, and whoever administers the whole space, see it." : "Everyone in the whole space sees it."}</p>
+        {administers && <RestrictionForm product={product} label={label} />}
+      </section>
+      <People {...props} label={label} />
+    </SettingsLayout>
   );
 }
 
-function RestrictionForm({ product, label }: { product: ProductRow; label: string }) {
+export function SpacePage({ viewer, list }: { viewer: SettingsViewer; list: MemberList }) {
+  return (
+    <SettingsLayout title="Space" viewer={viewer} space={list} current={settingsPath.space(list.id)}>
+      <h1>{list.space}</h1>
+      <p class="soft">The name of this space. Its products and members are on the other pages.</p>
+    </SettingsLayout>
+  );
+}
+
+export function NewProductPage({ viewer, list, refused }: { viewer: SettingsViewer; list: MemberList; refused?: RefusedProduct }) {
+  return (
+    <SettingsLayout title="Register a product" viewer={viewer} space={list} current={settingsPath.register(list.id)}>
+      <h1>Register a product</h1>
+      {list.products.length === 0 && <p>No product yet. {list.administers ? "Register one, and your agent can write its Rules." : "Someone with the Administers role registers the first one."}</p>}
+      {list.administers ? (
+        <ProductForm action="/products" id="new" refused={refused} send="Register" space={list.id} />
+      ) : (
+        <p class="soft">Only a person with the Administers role on the whole space registers products.</p>
+      )}
+    </SettingsLayout>
+  );
+}
+
+// What to type in the autolink settings of the repository, so that an id written on GitHub links to its Rule (RULARK-113).
+function Autolink({ repository, prefix, origin }: { repository: string; prefix: string; origin: string }) {
+  return (
+    <>
+      <h3>GitHub autolink</h3>
+      <p class="soft">
+        With it, an id such as {prefix}-12 in a pull request, issue or commit links to the Rule. Add one in the{" "}
+        <a href={`https://github.com/${repository}/settings/key_links`}>autolink settings of {repository}</a>, with these values:
+      </p>
+      <dl class="facts">
+        <dt>Format</dt>
+        <dd>Numeric</dd>
+        <dt>Reference prefix</dt>
+        <dd>{prefix}-</dd>
+        <dt>Target URL</dt>
+        <dd>
+          {origin}/rules/{prefix}-{"<num>"}
+        </dd>
+      </dl>
+    </>
+  );
+}
+
+// Everyone who sees the product, with their roles on it (RULARK-110).
+function People({ list, product, administers, you, refusedPeople, label }: ProductPageProps & { label: string }) {
+  const sees = list.members.filter((m) => memberSees(m, product));
+  const others = list.members.filter((m) => !sees.includes(m));
+  const refusedOf = (member: SeenMember) => (refusedPeople?.member === member.userId ? refusedPeople : undefined);
+  const added = others.find((m) => refusedOf(m));
+  return (
+    <section class="part" aria-labelledby="people">
+      <h2 id="people">People with access</h2>
+      {list.members.length === 0 && <p>Nobody signs in to this Rulark, so it has no members.</p>}
+      <ul class="people">
+        {sees.map((member) => (
+          <li>
+            <h3>
+              {member.login}
+              {member.userId === you && " (you)"}
+            </h3>
+            <RolesOn member={member} prefix={product.prefix} />
+            {administers && (
+              <details open={refusedOf(member) !== undefined}>
+                <summary class="button small" aria-label={`Change roles of ${member.login} on ${label}`}>
+                  Change roles
+                </summary>
+                <ProductRolesForm spaceId={list.id} member={member} prefix={product.prefix} label={label} refused={refusedOf(member)} />
+              </details>
+            )}
+          </li>
+        ))}
+      </ul>
+      {administers && others.length > 0 && <AddPersonForm spaceId={list.id} others={others} prefix={product.prefix} label={label} refused={added ? refusedOf(added) : undefined} />}
+    </section>
+  );
+}
+
+function RolesOn({ member, prefix }: { member: SeenMember; prefix: string }) {
+  const onProduct = member.products.find((p) => p.product.prefix === prefix)?.roles ?? [];
+  const given = roles.flatMap((role) => [
+    ...member.roles.filter((r) => r.role === role).map(() => ({ role, where: "space" })),
+    ...onProduct.filter((r) => r.role === role).map(() => ({ role, where: "product" })),
+  ]);
+  if (given.length === 0) return <p class="soft">No role</p>;
+  return (
+    <ul class="roles">
+      {given.map(({ role, where }) => (
+        <li>
+          {roleNames[role]} <span class="soft">given on the {where}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ProductRolesForm({ spaceId, member, prefix, label, refused }: { spaceId: number; member: SeenMember; prefix: string; label: string; refused: RefusedMembersForm | undefined }) {
+  const own: Role[] | undefined = member.products.find((p) => p.product.prefix === prefix)?.roles.map((r) => r.role);
+  return (
+    <form class="fields" method="post" action={`/members/${member.userId}/products/${prefix}`} autocomplete="off">
+      <HiddenFields fields={{ space: String(spaceId) }} />
+      {refused && <Refusal text={refused.text} />}
+      {own && <HiddenFields fields={{ was: "included" }} />}
+      {own?.map((role) => (
+        <input type="hidden" name="shown" value={role} />
+      ))}
+      <label class="tick">
+        <input type="checkbox" name="included" value="yes" checked={refused ? refused.included : own !== undefined} />
+        <span>
+          Included <span class="soft">{member.whole ? `Sees ${label} also while it is restricted` : `Sees ${label}`}. Any role below includes the person too</span>
+        </span>
+      </label>
+      <RoleTicks legend={`Roles of ${member.login} on ${label}`} ticked={refused?.ticked ?? own ?? []} />
+      <div class="send">
+        <button type="submit" class="button main" aria-label={`Save roles of ${member.login} on ${label}`}>
+          Save
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// For the members who do not see the product.
+function AddPersonForm({ spaceId, others, prefix, label, refused }: { spaceId: number; others: SeenMember[]; prefix: string; label: string; refused: RefusedMembersForm | undefined }) {
+  return (
+    <details open={refused !== undefined}>
+      <summary class="button small">Add a person to {label}</summary>
+      <form class="fields" method="post" action={`/products/${prefix}/people`} autocomplete="off">
+        <HiddenFields fields={{ space: String(spaceId) }} />
+        {refused && <Refusal text={refused.text} />}
+        <label>
+          Member
+          <select name="member" required>
+            <option value="">Choose a member</option>
+            {others.map((member) => (
+              <option value={member.userId} selected={refused?.member === member.userId}>
+                {member.login}
+              </option>
+            ))}
+          </select>
+        </label>
+        <RoleTicks legend={`Roles on ${label}`} ticked={refused?.ticked ?? []} />
+        <div class="send">
+          <button type="submit" class="button main">
+            Add to {label}
+          </button>
+        </div>
+      </form>
+    </details>
+  );
+}
+
+function RestrictionForm({ product, label }: { product: ProductPageProps["product"]; label: string }) {
   const { prefix, restricted } = product;
   return (
     <details>
@@ -95,8 +250,7 @@ function RestrictionForm({ product, label }: { product: ProductRow; label: strin
         <p>
           {restricted
             ? `Everyone in the whole space, and their agents, will see ${label} and its Rules at once.`
-            : `Only the people included in ${label}, and whoever administers the whole space, will see it. The others and their agents stop seeing it at once.`}{" "}
-          <a href="/members">See who is included</a>.
+            : `Only the people included in ${label}, and whoever administers the whole space, will see it. The others and their agents stop seeing it at once.`}
         </p>
         <button type="submit" class="button main">
           {restricted ? `Show ${label} to everyone` : `Restrict ${label}`}
@@ -106,7 +260,7 @@ function RestrictionForm({ product, label }: { product: ProductRow; label: strin
   );
 }
 
-function RepositoryForms({ product, label, refused }: { product: ProductRow; label: string; refused: RefusedRepository | undefined }) {
+function RepositoryForms({ product, label, refused }: { product: ProductPageProps["product"]; label: string; refused: RefusedRepository | undefined }) {
   const { prefix, repository } = product;
   const id = `${prefix}-repository`;
   const action = `/products/${prefix}/repository`;
@@ -168,14 +322,15 @@ function TextInput({ id, name, label, value, error, hint, capitals }: { id: stri
   );
 }
 
-function ProductForm(props: { action: string; id: string; values?: Product; about?: string; fixedPrefix?: boolean; refused: RefusedProduct | undefined; send: string }) {
-  const { action, id, values, about, fixedPrefix, refused, send } = props;
+function ProductForm(props: { action: string; id: string; values?: Product; about?: string; fixedPrefix?: boolean; refused: RefusedProduct | undefined; send: string; space?: number }) {
+  const { action, id, values, about, fixedPrefix, refused, send, space } = props;
   const shown = refused?.typed ?? values;
   const input = (field: keyof Product, label: string, hint?: string) => (
     <TextInput id={`${id}-${field}`} name={field} label={label} value={shown?.[field]} error={refused?.field === field ? refused.text : undefined} hint={hint} capitals={field === "prefix"} />
   );
   return (
     <form class="fields" method="post" action={action}>
+      {space !== undefined && <HiddenFields fields={{ space: String(space) }} />}
       {input("name", "Name")}
       {/* A form opened before the first Rule can still send another prefix. */}
       {fixedPrefix ? (

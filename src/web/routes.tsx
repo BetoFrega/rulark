@@ -16,9 +16,10 @@ import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage } from "./layout";
 import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
 import { NoSpacePage } from "./sign-in-pages";
-import { ProductsPage, type RefusedProduct, type RefusedRepository } from "./product-pages";
+import { NewProductPage, ProductPage, type ProductPageProps, SpacePage } from "./product-pages";
 import { type Filter, filterInQuery, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
+import { settingsPath } from "./settings-layout";
 
 // The Node entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
 export const LOCAL_PERSON: Person = { login: "local user", userId: null };
@@ -58,6 +59,8 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     await next();
   });
 
+  const viewer = (c: Context<WebEnv>) => ({ login: c.get("person").login, canSignOut });
+
   // The space that has the Rule.
   const atRule = (c: Context<WebEnv>, id: string | undefined) => c.get("reach").at(id === undefined ? undefined : prefixOf(id));
 
@@ -67,7 +70,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     filter: Filter,
     { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice; selection?: Selection } = {},
   ) {
-    const { records, products, rolesIn } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn }));
+    const { records, products, rolesIn, spaceId } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn, spaceId: space.spaceId }));
     const rules = records.map((r) => r.rule);
     const ruleId = id === undefined ? firstListed(rules.filter((r) => matches(r, filter)))?.id : normalizeRuleId(id);
     const open = records.find((r) => r.rule.id === ruleId);
@@ -79,7 +82,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
         open={open && { ...open, history: historyOf(open) }}
         reading={id !== undefined}
         filter={filter}
-        viewer={{ login: c.get("person").login, canSignOut, rolesIn }}
+        viewer={{ ...viewer(c), rolesIn, spaceId }}
         selection={selection}
         notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
@@ -177,36 +180,100 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     });
   }
 
-  async function showProducts(c: Context<WebEnv>, { saved, repository, restriction, ...refusals }: { saved?: string; repository?: string; restriction?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository } = {}) {
-    const { rules, listed, rolesIn } = await c.get("reach").own(async (space) => ({ rules: await space.countRules(), listed: await space.listProducts(), rolesIn: space.rolesIn }));
-    const products = listed.map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0, administers: rolesIn(p.prefix).has("administers") }));
-    // The address reports what was saved, so it is said only of a product that exists.
-    const said = (prefix: string | undefined, text: (product: (typeof products)[number], label: string) => string) => {
-      const product = products.find((p) => p.prefix === prefix);
-      return product && text(product, productLabel(product, products));
-    };
-    const message =
-      said(saved, ({ name, prefix }) => `${name} is saved, with the prefix ${prefix}.`) ??
-      said(repository, (product, label) => (product.repository ? `${product.repository.name} is connected to ${label}.` : `${label} has no repository now.`)) ??
-      said(restriction, ({ restricted }, label) => (restricted ? `${label} is restricted: only the people included in it, and whoever administers the whole space, see it.` : `Everyone in the whole space sees ${label}.`));
-    return <ProductsPage products={products} administers={rolesIn().has("administers")} saved={message} {...refusals} />;
+  // Their own space when none is named, or when the person is not in the one named.
+  async function spaceList(c: Context<WebEnv>, space: number | undefined): Promise<MemberList> {
+    const { list } = c.get("reach").members;
+    return list(space).catch((error: unknown) => {
+      if (error instanceof InvalidMember) return list();
+      throw error;
+    });
   }
 
-  web.get("/products", async (c) => c.html(await showProducts(c, { saved: c.req.query("saved"), repository: c.req.query("repository"), restriction: c.req.query("restriction") })));
+  const spaceInQuery = (c: Context<WebEnv>) => (c.req.query("space") === undefined ? undefined : readSpace(c.req.query("space")));
+
+  type ProductOutcome = Pick<ProductPageProps, "notice" | "refused" | "refusedRepository" | "refusedPeople">;
+
+  // The page of a product, or undefined when the person sees none with this prefix. said: what the page reports, which can
+  // depend on what the space has now.
+  async function productPage(c: Context<WebEnv>, prefix: string, said: (found: { product: ProductPageProps["product"]; label: string; list: MemberList }) => ProductOutcome) {
+    const wanted = prefix.toUpperCase();
+    const { spaceId, products, rules, administers } = await c.get("reach").at(wanted)(async (space) => ({
+      spaceId: space.spaceId,
+      products: await space.listProducts(),
+      rules: await space.countRules(),
+      administers: space.rolesIn(wanted).has("administers"),
+    }));
+    const found = products.find((p) => p.prefix === wanted);
+    if (!found) return undefined;
+    const product = { ...found, rules: rules.get(wanted) ?? 0 };
+    const list = await c.get("reach").members.list(spaceId);
+    const outcome = said({ product, label: productLabel(product, products), list });
+    return <ProductPage viewer={viewer(c)} list={list} product={product} administers={administers} origin={new URL(c.req.url).origin} you={c.get("person").userId} {...outcome} />;
+  }
+
+  const productNotFound = (c: Context<WebEnv>, message: string) => c.html(<MessagePage title="Product not found" message={message} />, 404);
+  const noProduct = (c: Context<WebEnv>, prefix: string) => productNotFound(c, `No product has the prefix ${prefix}.`);
+
+  web.get("/settings", (c) => c.redirect(`/settings/members${new URL(c.req.url).search}`));
+
+  web.get("/settings/space", async (c) => c.html(<SpacePage viewer={viewer(c)} list={await spaceList(c, spaceInQuery(c))} />));
+
+  web.get("/settings/new-product", async (c) => c.html(<NewProductPage viewer={viewer(c)} list={await spaceList(c, spaceInQuery(c))} />));
+
+  web.get("/settings/products/:product", async (c) => {
+    const prefix = c.req.param("product");
+    const { saved, repository, restriction, people } = c.req.query();
+    const page = await productPage(c, prefix, ({ product, label, list }) => {
+      // The address reports what was saved, so it is said only of this product and of a member.
+      const member = list.members.find((m) => m.userId === people);
+      const text =
+        saved === product.prefix
+          ? `${product.name} is saved, with the prefix ${product.prefix}.`
+          : repository === product.prefix
+            ? product.repository
+              ? `${product.repository.name} is connected to ${label}.`
+              : `${label} has no repository now.`
+            : restriction === product.prefix
+              ? product.restricted
+                ? `${label} is restricted: only the people included in it, and whoever administers the whole space, see it.`
+                : `Everyone in the whole space sees ${label}.`
+              : member && `The roles of ${member.login} are saved.`;
+      return { notice: text ? { text } : undefined };
+    });
+    return page ? c.html(page) : noProduct(c, prefix);
+  });
+
+  // The pages of products and members from before Settings.
+  web.get("/products", async (c) => {
+    const { saved, repository, restriction } = c.req.query();
+    const listed = await c.get("reach").own((space) => space.listProducts());
+    const named = listed.find((p) => p.prefix === (saved ?? repository ?? restriction));
+    const product = named ?? listed[0];
+    return c.redirect(product ? `${settingsPath.product(product.prefix)}${new URL(c.req.url).search}` : "/settings/new-product");
+  });
+
+  web.get("/members", (c) => c.redirect(`/settings/members${new URL(c.req.url).search}`));
 
   // Registers a product, or changes the one the address names. A form without the prefix keeps it.
   web.post("/products/:product?", async (c) => {
-    const product = c.req.param("product");
-    const { name, prefix, restricted } = await c.req.parseBody();
+    const product = c.req.param("product")?.toUpperCase();
+    const { name, prefix, restricted, space: field } = await c.req.parseBody();
     const typed = { name: typeof name === "string" ? name : "", prefix: typeof prefix === "string" ? prefix : "" };
+    const space = field === undefined ? undefined : readSpace(field);
     try {
-      const saved: Product = await c.get("reach").at(product)((space) =>
-        product === undefined ? space.registerProduct({ ...typed, restricted: restricted === "yes" }) : space.changeProduct(product, { name: typed.name, prefix: prefix === undefined ? undefined : typed.prefix }),
-      );
-      return c.redirect(`/products?${new URLSearchParams({ saved: saved.prefix })}`, 303);
+      const saved: Product =
+        product === undefined
+          ? await c.get("reach").in(space)((s) => s.registerProduct({ ...typed, restricted: restricted === "yes" }))
+          : await c.get("reach").at(product)((s) => s.changeProduct(product, { name: typed.name, prefix: prefix === undefined ? undefined : typed.prefix }));
+      return c.redirect(`${settingsPath.product(saved.prefix)}?${new URLSearchParams({ saved: saved.prefix })}`, 303);
     } catch (error) {
-      if (error instanceof InvalidProduct && (error.field === "name" || error.field === "prefix")) return c.html(await showProducts(c, { refused: { product, typed, restricted: restricted === "yes", field: error.field, text: error.message } }), 422);
-      if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
+      if (error instanceof InvalidProduct && (error.field === "name" || error.field === "prefix")) {
+        const refused = { product, typed, restricted: restricted === "yes", field: error.field, text: error.message };
+        if (product === undefined) return c.html(<NewProductPage viewer={viewer(c)} list={await spaceList(c, space)} refused={refused} />, 422);
+        const page = await productPage(c, product, () => ({ refused }));
+        if (page) return c.html(page, 422);
+      }
+      if (error instanceof InvalidProduct) return productNotFound(c, error.message);
       throw error;
     }
   });
@@ -217,9 +284,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     if (restricted !== "yes" && restricted !== "no") return c.html(<MessagePage title="Nothing was changed" message="The form did not say whether to restrict the product." />, 422);
     try {
       const { prefix } = await c.get("reach").at(c.req.param("product"))((space) => space.restrictProduct(c.req.param("product"), restricted === "yes"));
-      return c.redirect(`/products?${new URLSearchParams({ restriction: prefix })}`, 303);
+      return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ restriction: prefix })}`, 303);
     } catch (error) {
-      if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
+      if (error instanceof InvalidProduct) return productNotFound(c, error.message);
       throw error;
     }
   });
@@ -230,10 +297,13 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const product = c.req.param("product");
     try {
       const { prefix } = await c.get("reach").at(product)((space) => space.connectRepository(product, typed));
-      return c.redirect(`/products?${new URLSearchParams({ repository: prefix })}`, 303);
+      return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ repository: prefix })}`, 303);
     } catch (error) {
-      if (error instanceof InvalidProduct && error.field === "repository") return c.html(await showProducts(c, { refusedRepository: { product: product.toUpperCase(), typed, text: error.message } }), 422);
-      if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
+      if (error instanceof InvalidProduct && error.field === "repository") {
+        const page = await productPage(c, product, () => ({ refusedRepository: { product: product.toUpperCase(), typed, text: error.message } }));
+        if (page) return c.html(page, 422);
+      }
+      if (error instanceof InvalidProduct) return productNotFound(c, error.message);
       throw error;
     }
   });
@@ -241,35 +311,35 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   web.post("/products/:product/repository/disconnect", async (c) => {
     try {
       const { prefix } = await c.get("reach").at(c.req.param("product"))((space) => space.disconnectRepository(c.req.param("product")));
-      return c.redirect(`/products?${new URLSearchParams({ repository: prefix })}`, 303);
+      return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ repository: prefix })}`, 303);
     } catch (error) {
-      if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
+      if (error instanceof InvalidProduct) return productNotFound(c, error.message);
       throw error;
     }
   });
 
   function membersPage(c: Context<WebEnv>, list: MemberList, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
-    return <MembersPage {...list} you={c.get("person").userId} canEmail={sendEmail !== undefined} {...outcome} />;
+    return <MembersPage {...list} viewer={viewer(c)} you={c.get("person").userId} canEmail={sendEmail !== undefined} {...outcome} />;
   }
 
-  // Answers what the person asked for, or the page with the reason Rulark refused it: of the space they acted in, or of their own when
-  // they are not in that one.
+  // Answers what the person asked for, or the page with the reason Rulark refused it: that of the product whose roles the form
+  // gives, or else the members of the space they acted in, or of their own when they are not in that one.
   async function atMembers(c: Context<WebEnv>, space: number | undefined, answer: () => Promise<Response>, refused?: Omit<RefusedMembersForm, "text">) {
-    const { list } = c.get("reach").members;
     try {
       return await answer();
     } catch (error) {
       if (!(error instanceof InvalidMember || error instanceof InvalidInvite)) throw error;
-      const view = await list(space).catch((e: unknown) => {
-        if (e instanceof InvalidMember) return list();
-        throw e;
-      });
-      const hasForm =
-        refused &&
-        view.id === space &&
-        (refused.member === null || view.members.some((m) => m.userId === refused.member)) &&
-        (refused.product === undefined || view.administered.some((p) => p.prefix === refused.product));
-      return c.html(membersPage(c, view, hasForm ? { refused: { ...refused, text: error.message } } : { notice: { text: error.message, refused: true } }), 422);
+      const view = await spaceList(c, space);
+      const hasForm = refused && view.id === space && (refused.member === null || view.members.some((m) => m.userId === refused.member));
+      const notice = { text: error.message, refused: true as const };
+      if (refused?.product !== undefined && view.id === space) {
+        const page = await productPage(c, refused.product, ({ product, list }) => {
+          const listed = hasForm && list.administered.some((p) => p.prefix === product.prefix);
+          return listed ? { refusedPeople: { ...refused, text: error.message } } : { notice };
+        });
+        if (page) return c.html(page, 422);
+      }
+      return c.html(membersPage(c, view, hasForm && refused.product === undefined ? { refused: { ...refused, text: error.message } } : { notice }), 422);
     }
   }
 
@@ -278,8 +348,8 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     return c.html(membersPage(c, await c.get("reach").members.list(space), { notice }));
   }
 
-  web.get("/members", (c) => {
-    const space = c.req.query("space") === undefined ? undefined : readSpace(c.req.query("space"));
+  web.get("/settings/members", (c) => {
+    const space = spaceInQuery(c);
     return atMembers(c, space, async () => {
       const view = await c.get("reach").members.list(space);
       // The address reports whose roles were saved, so it is said only of a member.
@@ -295,33 +365,45 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const ticked = readRoles(form.role);
     const change = async () => {
       await c.get("reach").members.setRoles(space, member, { roles: ticked, shown: readRoles(form.shown) });
-      return c.redirect(`/members?${new URLSearchParams({ space: String(space), saved: member })}`, 303);
+      return c.redirect(`/settings/members?${new URLSearchParams({ space: String(space), saved: member })}`, 303);
     };
     return atMembers(c, space, change, { member, ticked });
   });
 
-  web.post("/members/:member/products/:product", async (c) => {
-    const { member, product } = c.req.param();
-    const form = await c.req.parseBody({ all: true });
+  // The roles of a member on one product, from the form of who the product lists and from the one that adds a person.
+  async function changeProductRoles(c: Context<WebEnv>, member: string, product: string, form: Record<string, string | File | (string | File)[]>) {
     const space = readSpace(form.space);
     const ticked = readRoles(form.role);
-    // A role needs the product, so ticking one includes the person.
-    const included = form.included === "yes" || ticked.length > 0;
+    // A role needs the product, so ticking one includes the person, and so does adding them.
+    const included = form.included === "yes" || ticked.length > 0 || form.member !== undefined;
     const change = async () => {
       // The ticks of the roles stay when the person unticks only Included, and saving them as they are would keep the access.
       if (form.was === "included" && form.included !== "yes" && ticked.length > 0) throw new InvalidMember("Nothing was changed: to remove the person from this product, untick their roles on it too.");
       // Read before the change, which can be the one that takes this person out of the space.
       const { space: name } = await c.get("reach").members.list(space);
       const { stays, login } = await c.get("reach").members.setProductRoles(space, member, product, { roles: included ? ticked : null, shown: form.was === "included" ? readRoles(form.shown) : null });
-      if (included) return c.redirect(`/members?${new URLSearchParams({ space: String(space), saved: member })}`, 303);
+      if (included) return c.redirect(`${settingsPath.product(product.toUpperCase())}?${new URLSearchParams({ people: member })}`, 303);
       if (!stays && member === c.get("person").userId) return leftSpace(c, name);
+      const removed = (list: MemberList) => {
+        const from = list.products.find((p) => p.prefix === product.toUpperCase());
+        // Who does not administer the whole space may not see the person's other products, so this does not say whether there are any.
+        const left = list.administers && !stays ? ` ${login} had access to no other product, and is no longer in this space.` : "";
+        return { notice: { text: `${login} is no longer included in ${from ? productLabel(from, list.products) : product}.${left}` } };
+      };
+      // Who took themselves out of a restricted product no longer has its page.
+      const page = await productPage(c, product, ({ list }) => removed(list));
+      if (page) return c.html(page);
       const list = await c.get("reach").members.list(space);
-      const from = list.administered.find((p) => p.prefix === product.toUpperCase());
-      // Who does not administer the whole space may not see the person's other products, so this does not say whether there are any.
-      const left = list.administers && !stays ? ` ${login} had access to no other product, and is no longer in this space.` : "";
-      return c.html(membersPage(c, list, { notice: { text: `${login} is no longer included in ${from ? productLabel(from, list.administered) : product}.${left}` } }));
+      return c.html(membersPage(c, list, removed(list)));
     };
     return atMembers(c, space, change, { member, product: product.toUpperCase(), included: form.included === "yes", ticked });
+  }
+
+  web.post("/members/:member/products/:product", async (c) => changeProductRoles(c, c.req.param("member"), c.req.param("product"), await c.req.parseBody({ all: true })));
+
+  web.post("/products/:product/people", async (c) => {
+    const form = await c.req.parseBody({ all: true });
+    return changeProductRoles(c, typeof form.member === "string" ? form.member : "", c.req.param("product"), form);
   });
 
   web.post("/members/:member/remove", async (c) => {
@@ -457,7 +539,7 @@ export function notFoundPage(c: Context) {
   return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);
 }
 
-// The space a form of the Members page is for. 0 is no space, so a form that names none changes nothing.
+// The space a form of Settings is for. 0 is no space, so a form that names none changes nothing.
 function readSpace(field: unknown): number {
   return typeof field === "string" && /^\d{1,9}$/.test(field) ? Number(field) : 0;
 }

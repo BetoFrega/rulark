@@ -21,6 +21,8 @@ The Rules do not cover these cases. Each is easy to change.
 - The addresses `/members` and `/products` redirect to their pages in Settings.
 - The theme, sign-out and other actions that belong to the person, not to a space, stay in the menu under their login.
 - The page of the space shows its name until renaming and deleting exist.
+- Settings opens on members and invites. `/products` goes to the page of the first product, or to the form that registers one.
+- A person in several spaces reaches the Settings of the space of the Rule they are reading. There is no space switcher.
 - Registering a product ([RULARK-079](https://rulark.frega.dev/rules/RULARK-079)) is offered in Settings, beside the list of products, to the role that [RULARK-040](https://rulark.frega.dev/rules/RULARK-040) gives it to.
 
 ## Exposure

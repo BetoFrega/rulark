@@ -102,7 +102,7 @@ describe("access to some products", () => {
     await restrictProduct(db, "SHOP", true);
     for (const person of [ana, bruno]) {
       expect(await seen(person)).toEqual(["TOYS"]);
-      expect((await web(beto, "POST", `/members/${person.userId}/products/SHOP`, [["included", "yes"]])).location).toBe(`/members?space=1&saved=${person.userId}`);
+      expect((await web(beto, "POST", `/members/${person.userId}/products/SHOP`, [["included", "yes"]])).location).toBe(`/settings/products/SHOP?people=${person.userId}`);
       expect(await seen(person)).toEqual(["SHOP", "TOYS"]);
     }
     await reachOf(db, ana).at("SHOP")((space) => space.changeRule("SHOP-001", { sentence: "Refunds take 2 days." }));
@@ -114,7 +114,7 @@ describe("access to some products", () => {
     await join(ana, [], false);
     await include(ana, "SHOP", "administers");
     expect((await web(ana, "POST", "/products/SHOP/repository", [["repository", "acme/shop"]])).status).toBe(303);
-    const { html } = await web(ana, "GET", "/products");
+    const { html } = await web(ana, "GET", "/settings/products/SHOP");
     expect(html).toContain("connected by Ana");
     expect(html).not.toMatch(/Toys|Register a product/);
     expect((await web(ana, "POST", "/products", [["name", "Mail"], ["prefix", "MAIL"]])).status).toBe(403);
@@ -126,8 +126,8 @@ describe("access to some products", () => {
       await include(ana, "SHOP", "administers");
       await join(bruno, ["writes"]);
       expect((await web(bruno, "POST", "/products/SHOP/restriction", [["restricted", "yes"]])).status).toBe(403);
-      expect((await web(ana, "POST", "/products/SHOP/restriction", [["restricted", "yes"]])).location).toBe("/products?restriction=SHOP");
-      expect((await web(ana, "GET", "/products?restriction=SHOP")).html).toContain("Bookshop is restricted: only the people included in it");
+      expect((await web(ana, "POST", "/products/SHOP/restriction", [["restricted", "yes"]])).location).toBe("/settings/products/SHOP?restriction=SHOP");
+      expect((await web(ana, "GET", "/settings/products/SHOP?restriction=SHOP")).html).toContain("Bookshop is restricted: only the people included in it");
       expect(await seen(bruno)).toEqual(["TOYS"]);
       expect(await seen(beto)).toEqual(["SHOP", "TOYS"]);
       expect((await web(ana, "POST", "/products/SHOP/restriction")).status).toBe(422);
@@ -182,21 +182,22 @@ describe("access to some products", () => {
       await join(bruno, [], false);
       await include(bruno, "SHOP");
       await include(beto, "SHOP", "writes");
-      const page = (await web(ana, "GET", "/members")).html;
-      expect(page).toMatch(/<h2>Ana \(you\)<\/h2><p class="soft">Only in some products<\/p><h3>On Toys<\/h3><ul class="roles"><li>Builds <span class="soft">given by Beto on /);
+      const page = (await web(ana, "GET", "/settings/members")).html;
+      expect(page).toMatch(/<h2>Ana \(you\)<\/h2><p class="soft">Only in some products<\/p><h3>On <a href="\/settings\/products\/TOYS">Toys<\/a><\/h3><ul class="roles"><li>Builds <span class="soft">given by Beto on /);
       expect(page).toContain("<h2>Beto</h2>");
       expect(page).not.toMatch(/Bruno|Bookshop|<summary class="button small" aria-label="Change/);
-      const all = (await web(beto, "GET", "/members")).html;
-      expect(all).toMatch(/<h2>Bruno<\/h2><p class="soft">Only in some products<\/p><h3>On Bookshop<\/h3><p class="soft">No role<\/p>/);
+      const all = (await web(beto, "GET", "/settings/members")).html;
+      expect(all).toMatch(/<h2>Bruno<\/h2><p class="soft">Only in some products<\/p><h3>On <a href="\/settings\/products\/SHOP">Bookshop<\/a><\/h3><p class="soft">No role<\/p>/);
     });
 
     it("lets who administers one product change its people, and no other, also by hand (RULARK-040 v1, RULARK-041 v1)", async () => {
       await join(ana, [], false);
       await include(ana, "SHOP", "administers");
       await join(bruno, []);
-      const page = (await web(ana, "GET", "/members")).html;
+      const page = (await web(ana, "GET", "/settings/products/SHOP")).html;
       expect(page).toContain('action="/members/bruno/products/SHOP"');
-      expect(page).not.toMatch(/products\/TOYS|members\/bruno\/(roles|remove)/);
+      const members = (await web(ana, "GET", "/settings/members")).html;
+      expect(page + members).not.toMatch(/products\/TOYS|members\/bruno\/(roles|remove)/);
       expect((await web(ana, "POST", "/members/bruno/products/SHOP", [["role", "writes"]])).status).toBe(303);
       expect(await db.select().from(productRoles).where(eq(productRoles.userId, "bruno"))).toMatchObject([{ role: "writes", givenBy: "Ana" }]);
       expect(await web(ana, "POST", "/members/bruno/products/TOYS", [["role", "writes"]])).toMatchObject({ status: 422, html: expect.stringContaining("No product of this space has the prefix TOYS.") });

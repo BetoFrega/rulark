@@ -12,9 +12,11 @@ export interface Viewer {
   canSignOut: boolean;
   // What the person can do in the space on the page.
   rolesIn: RolesIn;
+  // The space on the page.
+  spaceId: number;
 }
 
-function Document({ title, children }: { title: string; children: Child }) {
+export function Document({ title, children }: { title: string; children: Child }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
@@ -48,6 +50,50 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
   );
 }
 
+// space: where the Settings link leads. here: the page is one of its Settings.
+export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut">; filter: Filter; space: number; here?: boolean }) {
+  return (
+    <header class="top">
+      <Brand />
+      <form class="find" role="search" method="get" action="/">
+        <input type="search" name="q" value={filter.text} aria-label="Find a Rule by id, text or Area" placeholder="Find a Rule by id, text or Area" autocomplete="off" />
+        <HiddenFields fields={filterFields({ ...filter, text: "" })} />
+        <p id="found" class="hidden-text" aria-live="polite"></p>
+      </form>
+      <a class="settings" href={`/settings?space=${space}`} aria-current={here ? "true" : undefined}>
+        Settings
+      </a>
+      <details class="menu">
+        <summary>
+          <span class="login">{viewer.login}</span>
+          <span class="hidden-text">Your account</span>
+          <Icon name="chevron" />
+        </summary>
+        <div>
+          <p class="soft">
+            {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
+          </p>
+          <label hidden>
+            Theme
+            <select name="theme" autocomplete="off">
+              <option value="">Same as the system</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          {viewer.canSignOut && (
+            <form method="post" action="/sign-out">
+              <button type="submit" class="button small">
+                Sign out
+              </button>
+            </form>
+          )}
+        </div>
+      </details>
+    </header>
+  );
+}
+
 // The page with the list of Rules beside the open one. reading: the person opened this Rule, so on a narrow screen it
 // takes the place of the list.
 export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; children: Child }) {
@@ -60,43 +106,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
             Skip to the Rule
           </a>
         )}
-        <header class="top">
-          <Brand />
-          <form class="find" role="search" method="get" action="/">
-            <input type="search" name="q" value={filter.text} aria-label="Find a Rule by id, text or Area" placeholder="Find a Rule by id, text or Area" autocomplete="off" />
-            <HiddenFields fields={filterFields({ ...filter, text: "" })} />
-            <p id="found" class="hidden-text" aria-live="polite"></p>
-          </form>
-          <details class="menu">
-            <summary>
-              <span class="login">{viewer.login}</span>
-              <span class="hidden-text">Settings</span>
-              <Icon name="chevron" />
-            </summary>
-            <div>
-              <p class="soft">
-                {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
-              </p>
-              <a href="/products">Products</a>
-              <a href="/members">Members</a>
-              <label hidden>
-                Theme
-                <select name="theme" autocomplete="off">
-                  <option value="">Same as the system</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </label>
-              {viewer.canSignOut && (
-                <form method="post" action="/sign-out">
-                  <button type="submit" class="button small">
-                    Sign out
-                  </button>
-                </form>
-              )}
-            </div>
-          </details>
-        </header>
+        <TopBar viewer={viewer} filter={filter} space={viewer.spaceId} />
         <main class={`split ${reading ? "reading" : "listing"}`}>{children}</main>
       </div>
     </Document>

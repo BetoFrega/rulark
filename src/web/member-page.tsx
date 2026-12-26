@@ -3,7 +3,8 @@ import type { GivenRole } from "../core/members";
 import { type Product, productLabel } from "../core/products";
 import { type Role, roleNames, roles } from "../core/roles";
 import type { MemberList, SeenInvite, SeenMember } from "../core/spaces";
-import { HiddenFields, Icon, SinglePage, Time } from "./layout";
+import { HiddenFields, Icon, Time } from "./layout";
+import { Outcome, SettingsLayout, settingsPath, type SettingsNotice, type SettingsViewer } from "./settings-layout";
 
 const roleUses: Record<Role, string> = {
   writes: "Creates and changes Rules, and answers questions",
@@ -26,14 +27,13 @@ export interface RefusedMembersForm {
 }
 
 // The outcome of what the person just did. link: the one of a new invite, which is on this page only, because the database keeps no way back to it.
-export interface MembersNotice {
-  text: string;
+export interface MembersNotice extends SettingsNotice {
   link?: string;
-  refused?: true;
 }
 
 // Every form sends back the id of the space, so that it changes the space this page names.
 export interface MembersPageProps extends MemberList {
+  viewer: SettingsViewer;
   // The user id of the person who reads the page, or null when nobody signs in to this Rulark.
   you: string | null;
   // Whether this Rulark can send the link itself.
@@ -42,16 +42,11 @@ export interface MembersPageProps extends MemberList {
   refused?: RefusedMembersForm;
 }
 
-export function MembersPage({ id, space, members, invites, administered, you, administers, canEmail, notice, refused }: MembersPageProps) {
-  const seenProducts = [...administered, ...members.flatMap((m) => m.products.map((p) => p.product))];
+export function MembersPage({ viewer, id, space, products, members, invites, administered, you, administers, canEmail, notice, refused }: MembersPageProps) {
   return (
-    <SinglePage title="Members" heading={`Members of ${space}`}>
-      {notice && (
-        <div class={notice.refused ? "message refused" : "message"} role="status" tabindex={-1} autofocus data-url={`/members?space=${id}`}>
-          <Icon name={notice.refused ? "refused" : "done"} />
-          <p>{notice.text}</p>
-        </div>
-      )}
+    <SettingsLayout title="Members" viewer={viewer} space={{ id, space, products, administers }} current={settingsPath.members(id)}>
+      <h1>Members of {space}</h1>
+      {notice && <Outcome notice={notice} url={settingsPath.members(id)} />}
       {notice?.link && (
         <div class="fields">
           <label>
@@ -61,7 +56,7 @@ export function MembersPage({ id, space, members, invites, administered, you, ad
           <p class="soft">Copy it now: Rulark does not show it again. Whoever opens it can join, once, in the next {INVITE_DAYS} days.</p>
         </div>
       )}
-      <p>Every member reads the Rules of the products they see and asks questions. For anything else, a role is needed.</p>
+      <p>Every member reads the Rules of the products they see and asks questions. For anything else, a role is needed. Roles on one product are given on the page of that product.</p>
       {members.length === 0 && <p>Nobody signs in to this Rulark, so it has no members.</p>}
       <ul class="products">
         {members.map((member) => (
@@ -73,12 +68,13 @@ export function MembersPage({ id, space, members, invites, administered, you, ad
             {member.whole ? <Roles roles={member.roles} /> : <p class="soft">Only in some products</p>}
             {member.products.map(({ product, roles }) => (
               <>
-                <h3>On {productLabel(product, seenProducts)}</h3>
+                <h3>
+                  On <a href={settingsPath.product(product.prefix)}>{productLabel(product, products)}</a>
+                </h3>
                 <Roles roles={roles} />
               </>
             ))}
             {administers && member.whole && <RolesForm spaceId={id} member={member} refused={refused?.member === member.userId && refused.product === undefined ? refused : undefined} />}
-            {administered.length > 0 && <ProductRolesForms spaceId={id} member={member} administered={administered} refused={refused?.member === member.userId && refused.product !== undefined ? refused : undefined} />}
             {administers && you !== null && member.userId !== you && <RemoveForm spaceId={id} member={member} />}
             {member.userId === you && <LeaveForm spaceId={id} space={space} />}
           </li>
@@ -86,10 +82,7 @@ export function MembersPage({ id, space, members, invites, administered, you, ad
       </ul>
       {!administers && administered.length === 0 && <p class="soft">Only a person with the Administers role changes roles and invites people.</p>}
       {(administers || administered.length > 0) && you !== null && <Invites spaceId={id} invites={invites} administers={administers} administered={administered} canEmail={canEmail} refused={refused?.member === null ? refused : undefined} />}
-      <p>
-        <a href="/">All Rules</a>
-      </p>
-    </SinglePage>
+    </SettingsLayout>
   );
 }
 
@@ -229,7 +222,7 @@ function LeaveForm({ spaceId, space }: { spaceId: number; space: string }) {
   );
 }
 
-function Refusal({ text }: { text: string }) {
+export function Refusal({ text }: { text: string }) {
   return (
     <p class="error" role="status" tabindex={-1} autofocus>
       <Icon name="refused" /> {text}
@@ -237,7 +230,7 @@ function Refusal({ text }: { text: string }) {
   );
 }
 
-function RoleTicks({ legend, ticked }: { legend: string; ticked: Role[] }) {
+export function RoleTicks({ legend, ticked }: { legend: string; ticked: Role[] }) {
   return (
     <fieldset class="ticks">
       <legend class="hidden-text">{legend}</legend>
@@ -250,46 +243,6 @@ function RoleTicks({ legend, ticked }: { legend: string; ticked: Role[] }) {
         </label>
       ))}
     </fieldset>
-  );
-}
-
-// One form for each product that the person who reads the page administers.
-function ProductRolesForms({ spaceId, member, administered, refused }: { spaceId: number; member: SeenMember; administered: Product[]; refused: RefusedMembersForm | undefined }) {
-  return (
-    <details open={refused !== undefined}>
-      <summary class="button small" aria-label={`Change roles on a product: ${member.login}`}>
-        Change roles on a product
-      </summary>
-      {administered.map((product) => {
-        const label = productLabel(product, administered);
-        const own = member.products.find((p) => p.product.prefix === product.prefix)?.roles.map((r) => r.role);
-        const typed = refused?.product === product.prefix ? refused : undefined;
-        return (
-          <form class="fields" method="post" action={`/members/${member.userId}/products/${product.prefix}`} autocomplete="off">
-            <HiddenFields fields={{ space: String(spaceId) }} />
-            <h3>{label}</h3>
-            {typed && <Refusal text={typed.text} />}
-            {own && <HiddenFields fields={{ was: "included" }} />}
-            {own?.map((role) => (
-              <input type="hidden" name="shown" value={role} />
-            ))}
-            <label class="tick">
-              <input type="checkbox" name="included" value="yes" checked={typed ? typed.included : own !== undefined} />
-              <span>
-                Included{" "}
-                <span class="soft">{member.whole ? `Sees ${label} also while it is restricted` : `Sees ${label}`}. Any role below includes the person too</span>
-              </span>
-            </label>
-            <RoleTicks legend={`Roles of ${member.login} on ${label}`} ticked={typed?.ticked ?? own ?? []} />
-            <div class="send">
-              <button type="submit" class="button main" aria-label={`Save roles of ${member.login} on ${label}`}>
-                Save
-              </button>
-            </div>
-          </form>
-        );
-      })}
-    </details>
   );
 }
 

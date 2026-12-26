@@ -89,6 +89,8 @@ describe("spaces", () => {
 
   // Everything the first space keeps.
   const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db), await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "beto")), await listInvites(db, 1)]);
+  // The old addresses, which answer with a page of Settings.
+  const redirects: Record<string, RegExp> = { "/settings": /^302 \/settings\/members\n/, "/members": /^302 \/settings\/members\n/, "/products": /^302 \/settings\/products\/SHOP\n/ };
   // The same answer for a Rule or product that is in the other space and for one that nobody has.
   const sameName = (answer: string) => answer.replaceAll("NOBODY", "SHOP");
 
@@ -129,7 +131,7 @@ describe("spaces", () => {
         if (person() === ana) expect(answer).not.toMatch(/roles of Beto|<h2>Beto/);
         // The same request reaches the Rule or the product of a member, so the comparison above can fail.
         if (/:(id|product)|archive/.test(path) || (path.includes(":") && person() === ana)) expect({ route, answer: await send(beto, "SHOP") }).not.toEqual({ route, answer: sameName(await send(beto, "NOBODY")) });
-        else if (method === "GET" && path !== "/join") expect(await send(beto, "SHOP")).toMatch(path === "/members" ? /Change roles of Beto/ : /secret|Bookshop/);
+        else if (method === "GET" && path !== "/join") expect(await send(beto, "SHOP")).toMatch(path === "/settings/members" ? /Change roles of Beto/ : redirects[path] ?? /secret|Bookshop/);
       }
     });
 
