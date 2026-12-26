@@ -1,5 +1,5 @@
 {
-  "id": "5736226f-5879-47fa-a70b-97c1acb8d5e1",
+  "id": "6ab68fb5-3a8e-4c72-bd4d-5cf0a47a8c24",
   "prevId": "f0ae9236-edcb-4e41-b470-1a811f48ba34",
   "version": "7",
   "dialect": "postgresql",
@@ -227,15 +227,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "product_repositories_github_id_unique": {
-          "name": "product_repositories_github_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "github_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -261,13 +253,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "restricted": {
-          "name": "restricted",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "created_at": {
           "name": "created_at",

@@ -321,7 +321,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       const left = list.administers && !stays ? ` ${login} had access to no other product, and is no longer in this space.` : "";
       return c.html(membersPage(c, list, { notice: { text: `${login} is no longer included in ${from ? productLabel(from, list.administered) : product}.${left}` } }));
     };
-    return atMembers(c, space, change, { member, product: product.toUpperCase(), included, ticked });
+    return atMembers(c, space, change, { member, product: product.toUpperCase(), included: form.included === "yes", ticked });
   });
 
   web.post("/members/:member/remove", async (c) => {

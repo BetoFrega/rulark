@@ -1,4 +1,4 @@
-import { and, asc, count, DrizzleQueryError, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, DrizzleQueryError, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { formerPrefixes, productRepositories, products, rules } from "../db/space-schema";
 import type { Tx } from "./rules";
@@ -105,22 +105,13 @@ export async function restrictProduct(db: SpaceDb, prefix: string | undefined, r
 
 // Replaces the repository the product had. Its evidence counts once its own workflow names the product too (acceptEvidence).
 export async function connectRepository(db: SpaceDb, prefix: string | undefined, { repository, by }: { repository: string; by: string }): Promise<ProductWithRepository> {
-  return transaction(db, async (tx) => {
-    await lockProducts(tx);
-    const { id, ...product } = await findProduct(tx, prefix);
-    const name = validRepository(repository);
-    const [holder] = await tx
-      .select({ ...productColumns, seen: seenBy(tx) })
-      .from(productRepositories)
-      .innerJoin(products, eq(products.id, productRepositories.productId))
-      .where(and(ne(products.id, id), eq(sql`lower(${productRepositories.name})`, name.toLowerCase())));
-    if (holder) throw new InvalidProduct(`${name} is already connected to ${holder.seen ? `${holder.name} (${holder.prefix}). Disconnect it there first` : "another product"}.`, "repository");
-    const connection = { name, connectedBy: by, connectedAt: new Date() };
-    // Connecting the one it already has keeps its id, and so the marks.
-    const githubId = sql`case when lower(${productRepositories.name}) = ${name.toLowerCase()} then ${productRepositories.githubId} end`;
-    await tx.insert(productRepositories).values({ productId: id, ...connection }).onConflictDoUpdate({ target: productRepositories.productId, set: { ...connection, githubId } });
-    return { ...product, repository: connection };
-  });
+  const { id, ...product } = await findProduct(db, prefix);
+  const name = validRepository(repository);
+  const connection = { name, connectedBy: by, connectedAt: new Date() };
+  // Connecting the one it already has keeps its id, and so the marks.
+  const githubId = sql`case when lower(${productRepositories.name}) = ${name.toLowerCase()} then ${productRepositories.githubId} end`;
+  await db.insert(productRepositories).values({ productId: id, ...connection }).onConflictDoUpdate({ target: productRepositories.productId, set: { ...connection, githubId } });
+  return { ...product, repository: connection };
 }
 
 // The stored evidence stays, and counts again once the same repository is connected to the product again
@@ -131,28 +122,32 @@ export async function disconnectRepository(db: SpaceDb, prefix: string | undefin
   return { ...product, repository: null };
 }
 
-// The product, when the repository that speaks is the one connected to it; undefined otherwise. The first time, the name
-// decides and GitHub's id is stored; after that, only the id does.
-export async function acceptEvidence(db: Db | Tx, prefix: string, from: { githubId: number; name: string }): Promise<(Product & { id: number }) | undefined> {
-  return db.transaction(async (tx) => {
-    await lockProducts(tx);
-    const connections = await tx
-      .select({ id: products.id, ...productColumns, repository: { name: productRepositories.name, githubId: productRepositories.githubId } })
-      .from(productRepositories)
-      .innerJoin(products, eq(products.id, productRepositories.productId));
-    const own = connections.find((c) => c.prefix === prefix.trim().toUpperCase());
-    if (!own) return undefined;
-    const { repository, ...product } = own;
-    const known = connections.some((c) => c.repository.githubId === from.githubId);
-    const matches = repository.githubId === from.githubId || (!known && repository.githubId === null && repository.name.toLowerCase() === from.name.toLowerCase());
-    if (!matches) return undefined;
-    await tx.update(productRepositories).set(from).where(eq(productRepositories.productId, product.id));
-    return product;
-  });
+// The connections to the repository that speaks: by GitHub's id, or by the name until the first evidence stores the id.
+export function connectedTo(from: { githubId: number; name: string }) {
+  const { githubId, name } = productRepositories;
+  return or(eq(githubId, from.githubId), and(isNull(githubId), eq(sql`lower(${name})`, from.name.toLowerCase())));
 }
 
-// In one space, registering products, changing them and connecting their repositories run one at a time, so the checks see each
-// other. Between spaces, the database keeps each prefix unique (savingPrefix).
+// The product, when the repository that speaks is the one connected to it; undefined otherwise. Stores GitHub's id and the
+// current name.
+export async function acceptEvidence(db: Db | Tx, prefix: string, from: { githubId: number; name: string }): Promise<(Product & { id: number }) | undefined> {
+  const [product] = await db
+    .update(productRepositories)
+    .set(from)
+    .from(products)
+    .where(
+      and(
+        eq(products.id, productRepositories.productId),
+        eq(products.prefix, prefix.trim().toUpperCase()),
+        connectedTo(from),
+      ),
+    )
+    .returning({ id: products.id, ...productColumns });
+  return product;
+}
+
+// In one space, registering products and changing them run one at a time, so the checks see each other. Between spaces, the
+// database keeps each prefix unique (savingPrefix).
 async function lockProducts(tx: Tx): Promise<void> {
   // The first space keeps the key of the server from before spaces, so that no two versions running during a deploy have different ones.
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(case current_schema() when 'space_1' then 'products' else 'products of ' || current_schema() end))`);

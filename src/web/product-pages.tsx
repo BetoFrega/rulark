@@ -139,7 +139,7 @@ function RepositoryForms({ product, label, refused }: { product: ProductRow; lab
           <p class="soft">Without a repository, the Rules of {label} show no marks.</p>
           <div class="send">
             <button type="submit" class="button">
-              Disconnect {repository.name}
+              Disconnect {repository.name} from {label}
             </button>
           </div>
         </form>

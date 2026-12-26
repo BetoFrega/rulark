@@ -1,4 +1,4 @@
-import { and, arrayContains, asc, eq, isNull, notInArray, sql } from "drizzle-orm";
+import { and, arrayContained, arrayContains, asc, eq, isNull, not, notInArray, or, type SQL, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { missingRoleText, MissingRole, type Role } from "./roles";
@@ -85,7 +85,11 @@ export async function setRoles(db: Db, space: number, input: { member: string; r
     if (!member.whole) throw new InvalidMember(`${member.login} is only in some products of this space. Give them roles there, or invite them to the whole space.`);
     refuseStale(member, member.roles, input.shown);
     if (!input.roles.includes("administers") && isLastAdministrator(member, members)) throw new InvalidMember(lastAdministratorText(member));
-    if (!input.roles.includes("administers")) await closeInvitesOf(tx, space, member);
+    // Who also administers some products keeps the invites to those alone, which they can still make.
+    if (administers(member) && !input.roles.includes("administers")) {
+      const still = member.products.filter((p) => p.roles.some((r) => r.role === "administers")).map((p) => p.id);
+      await closeInvitesOf(tx, space, member, still.length === 0 ? undefined : or(isNull(spaceInvites.productIds), not(arrayContained(spaceInvites.productIds, still))));
+    }
     const own = and(eq(spaceRoles.spaceId, space), eq(spaceRoles.userId, member.userId));
     await tx.delete(spaceRoles).where(and(own, notInArray(spaceRoles.role, input.roles)));
     if (input.roles.length > 0) {
@@ -105,7 +109,7 @@ export async function setProductRoles(
   return administer(db, space, { by: input.by.userId, action: "change who is in a product", products: [product] }, async (tx, { members }) => {
     const member = findMember(members, input.member);
     refuseStale(member, member.products.find((p) => p.id === product)?.roles ?? null, input.shown);
-    if (!roles?.includes("administers") && !administers(member)) await closeInvitesOf(tx, space, member, product);
+    if (!roles?.includes("administers") && !administers(member)) await closeInvitesOf(tx, space, member, arrayContains(spaceInvites.productIds, [product]));
     if (roles === null) {
       if (!member.whole && member.products.every((p) => p.id === product)) {
         await deleteMember(tx, space, member);
@@ -181,10 +185,10 @@ async function deleteMember(tx: Tx, space: number, member: SpaceMember): Promise
 }
 
 // Whoever stops administering the space, or a product, could otherwise take their place or their role back with the link of an
-// invite they made. product: closes only the invites to it.
-async function closeInvitesOf(tx: Tx, space: number, { userId }: SpaceMember, product?: number): Promise<void> {
+// invite they made. which: closes only those.
+async function closeInvitesOf(tx: Tx, space: number, { userId }: SpaceMember, which?: SQL): Promise<void> {
   await tx
     .update(spaceInvites)
     .set({ closedAt: sql`now()`, email: null })
-    .where(and(eq(spaceInvites.spaceId, space), eq(spaceInvites.invitedBy, userId), isNull(spaceInvites.closedAt), product === undefined ? undefined : arrayContains(spaceInvites.productIds, [product])));
+    .where(and(eq(spaceInvites.spaceId, space), eq(spaceInvites.invitedBy, userId), isNull(spaceInvites.closedAt), which));
 }

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { connectRepository, registerProduct, restrictProduct } from "../src/core/products";
+import { registerProduct, restrictProduct } from "../src/core/products";
 import { type Role, roles } from "../src/core/roles";
 import { createRule, getRule } from "../src/core/rules";
 import { type Person, reachOf } from "../src/core/spaces";
@@ -151,14 +151,12 @@ describe("access to some products", () => {
   });
 
   it("a refusal does not name a product or a Rule that the person cannot see (RULARK-042 v1)", async () => {
-    await connectRepository(db, "SHOP", { repository: "acme/shop", by: "Beto" });
     await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Totals include tax.", idempotencyKey: "one" });
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await join(ana, [], false);
     await include(ana, "MAIL", ...roles);
     const as = reachOf(db, ana).at("MAIL");
     await expect(as((s) => s.changeProduct("MAIL", { prefix: "SHOP" }))).rejects.toThrow("The prefix SHOP is taken. Choose another one.");
-    await expect(as((s) => s.connectRepository("MAIL", "acme/shop"))).rejects.toThrow("acme/shop is already connected to another product.");
     await expect(as((s) => s.createRule({ product: "MAIL", area: "Sending", sentence: "Mail goes out.", idempotencyKey: "one" }))).rejects.toThrow("The idempotency key one is already used.");
   });
 
@@ -320,6 +318,19 @@ describe("access to some products", () => {
       expect(await web(beto, "POST", "/invites", [["access", "whole"], ["product", "SHOP"]])).toMatchObject({ status: 422, html: expect.stringMatching(/Choose one of the two\.[^]*value="SHOP" checked/) });
       expect(await inviteTo(beto, [])).toMatchObject({ status: 422, html: expect.stringContaining("the whole space, or at least one product") });
       expect(await db.select().from(spaceInvites)).toEqual([]);
+    });
+
+    it("stays open when its maker gets another role on the space, or stops administering it and not the product (RULARK-046 v2)", async () => {
+      await join(ana, []);
+      await include(ana, "SHOP", "administers");
+      const token = tokenIn((await inviteTo(ana, ["SHOP"])).html);
+      const roles = (next: Role[], shown: Role[]) => web(beto, "POST", "/members/ana/roles", [...shown.map((r): [string, string] => ["shown", r]), ...next.map((r): [string, string] => ["role", r])]);
+      expect((await roles(["writes"], [])).status).toBe(303);
+      expect((await roles(["administers"], ["writes"])).status).toBe(303);
+      const whole = tokenIn((await web(ana, "POST", "/invites", [["access", "whole"]])).html);
+      expect((await roles([], ["administers"])).status).toBe(303);
+      expect((await accept(bruno, whole)).status).toBe(404);
+      expect((await accept(bruno, token)).status).toBe(200);
     });
 
     it("stops working once who made it no longer administers the product", async () => {

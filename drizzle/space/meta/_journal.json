@@ -33,8 +33,15 @@
     {
       "idx": 4,
       "version": "7",
-      "when": 1798254699377,
-      "tag": "0004_restricted_products",
+      "when": 1798254939172,
+      "tag": "0004_repository_of_several_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798257294271,
+      "tag": "0005_restricted_products",
       "breakpoints": true
     }
   ]

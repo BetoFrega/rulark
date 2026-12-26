@@ -6,10 +6,10 @@ The products page and the MCP tools connect a GitHub repository to a product by 
 ## Expected output and done criteria
 - [x] The examples of RULARK-027 v3, RULARK-085 and RULARK-086 hold.
 - [x] The product shows its repository and who connected it, on the page and in `list_products`.
-- [x] Connecting a repository that another product has is refused with the name of that product, also when two people connect it at the same time.
+- [x] Several products of a space can have the same repository ([RULARK-099](https://rulark.frega.dev/rules/RULARK-099)).
 - [x] After the first accepted evidence, a renamed repository stays connected, and another repository that takes the old name is refused.
 - [x] The migration connects each repository that already sent evidence to the product whose Rules it names.
-- [x] The CI log warns about an Implements line that names a Rule of another product.
+- [x] The CI log warns about an Implements line that names a Rule of a product that does not have the repository.
 - [x] This repository's workflows name the product RULARK, the README explains how to connect a repository, and ADR 0004 records that both sides name each other.
 - [x] The page passes axe, works with the keyboard and shows a refusal next to the field it is about.
 

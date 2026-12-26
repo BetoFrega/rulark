@@ -441,6 +441,12 @@ describe("sign-in on the Workers entry", () => {
     }
   });
 
+  it("CLOUD-013 v1: says on the home page that Rulark is in alpha, unreleased and still changing", async () => {
+    const html = await (await visit("/")).text();
+    expect(html).toContain('<span class="stage">alpha</span>');
+    expect(html).toContain("Rulark is in alpha: no version has been released yet, and how it works can still change.");
+  });
+
   it("CLOUD-001 v1: shows a signed-in person the list of Rules at the same address", async () => {
     const browser = await signedIn("Beto");
     const cookie = [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ");

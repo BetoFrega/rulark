@@ -21,7 +21,7 @@ const abilities: Record<Role, string> = {
 
 // partial: the access is to only some products of the space, where who administers registers none.
 export function abilitiesOf({ roles, partial }: { roles: readonly Role[]; partial: boolean }): string[] {
-  return ["read the Rules and ask questions", ...roles.map((r) => (partial && r === "administers" ? "invite people, give roles, and connect repositories" : abilities[r]))];
+  return ["read the Rules and ask questions", ...roles.map((r) => (partial && r === "administers" ? "invite people, give roles, rename and restrict them, and connect repositories" : abilities[r]))];
 }
 
 export const placeOf = (partial: boolean) => (partial ? "In some products of this space" : "In this space");
