@@ -7,6 +7,7 @@ CREATE TABLE "approval_withdrawals" (
 	"outcome" text,
 	"outcome_at" timestamp with time zone,
 	"outcome_by" text,
+	"outcome_via" text,
 	"outcome_reason" text,
 	CONSTRAINT "approval_withdrawals_outcome_known" CHECK ("approval_withdrawals"."outcome" in ('approved', 'withdrawn', 'replaced', 'newer_waiting')),
 	CONSTRAINT "approval_withdrawals_outcome_dated" CHECK (("approval_withdrawals"."outcome" is null) = ("approval_withdrawals"."outcome_at" is null))

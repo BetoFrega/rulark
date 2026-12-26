@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
-import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "../src/core/deltas";
-import { approvalSeen, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, PendingChanged, withdrawApproval, withdrawPending } from "../src/core/rules";
+import { listUntakenDeltas } from "../src/core/deltas";
+import { approvalSeen, getRule, historyOf, listRules, load, PendingChanged } from "../src/core/rules";
 import type { SpaceDb } from "../src/core/texts";
 import { connect, send } from "./ci";
+import { changeRule, createRule, moveRule, recordPullRequest, releaseDelta, takeDelta, withdrawApproval, withdrawPending } from "./core";
 import { approvePending, withTestDb } from "./db";
 
 let db: SpaceDb;

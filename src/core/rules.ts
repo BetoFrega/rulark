@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client";
-import { approvalWithdrawals, deltaTakes, places, priorities, products, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "../db/space-schema";
+import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "../db/space-schema";
 import { type Evidence, isMerged, loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
 import { SEALED, type SpaceDb, type SpaceTx, type Texts, transaction } from "./texts";
@@ -13,6 +13,16 @@ export type RuleStatus = (typeof ruleStatuses)[number];
 export { places };
 export type Place = (typeof places)[number];
 
+// How an action reached Rulark.
+export { origins, requests };
+export type Origin = (typeof origins)[number];
+
+// Who does an action, and how.
+export interface Actor {
+  by: string;
+  via: Origin;
+}
+
 // How soon the Rule should be built.
 export { priorities };
 export type Priority = (typeof priorities)[number];
@@ -21,10 +31,12 @@ export interface Question {
   id: number;
   reason: string;
   askedBy: string;
+  askedVia: Origin | null;
   askedAt: Date;
   // All three are null while the question is open.
   answer: string | null;
   answeredBy: string | null;
+  answeredVia: Origin | null;
   answeredAt: Date | null;
 }
 
@@ -32,6 +44,7 @@ export interface Move {
   to: Place;
   reason: string;
   movedBy: string;
+  movedVia: Origin | null;
   movedAt: Date;
 }
 
@@ -40,12 +53,17 @@ export interface Take {
   fromVersion: number | null;
   toVersion: number;
   takenBy: string;
+  takenVia: Origin | null;
   takenAt: Date;
   releasedBy: string | null;
+  releasedVia: Origin | null;
   releasedAt: Date | null;
   releaseReason: string | null;
   // The address of the pull request that builds the Delta, once someone recorded it.
   pullRequest: string | null;
+  // Who recorded it last.
+  pullRequestBy: string | null;
+  pullRequestVia: Origin | null;
 }
 
 // A person taking back an approval of a version. The history keeps the approval it took back.
@@ -65,6 +83,8 @@ export interface RuleVersion {
   examples: string[];
   reason: string | null;
   createdAt: Date;
+  createdBy: string | null;
+  createdVia: Origin | null;
   // The approval in effect: null while it is withdrawn, and the latest one after the version is approved again.
   approvedAt: Date | null;
   approvedBy: string | null;
@@ -73,6 +93,7 @@ export interface RuleVersion {
   // A withdrawn version was pending and nobody approved it, or its approval was withdrawn before. It stays in the history.
   withdrawnAt: Date | null;
   withdrawnBy: string | null;
+  withdrawnVia: Origin | null;
   withdrawnReason: string | null;
   // A replaced version was pending, and questioned or approved before, when a new version took its place. It stays in the history.
   replacedAt: Date | null;
@@ -89,6 +110,9 @@ export interface Rule {
   status: RuleStatus;
   place: Place;
   priority: Priority;
+  // Both null when nobody set the priority, or did before Rulark kept this.
+  priorityBy: string | null;
+  priorityVia: Origin | null;
   approved: RuleVersion | null;
   pending: RuleVersion | null;
   // True once any version was approved, also when every approval is withdrawn now.
@@ -208,7 +232,7 @@ function requiredExamples(examples: string[]): string[] {
   return examples.map((e, i) => required(e, `example ${i + 1}`));
 }
 
-export async function createRule(db: SpaceDb, input: NewRule): Promise<Rule> {
+export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor): Promise<Rule> {
   const area = required(input.area, "area");
   const content = {
     sentence: required(input.sentence, "sentence"),
@@ -239,7 +263,7 @@ export async function createRule(db: SpaceDb, input: NewRule): Promise<Rule> {
     const [last] = await tx.select({ number: max(rules.number) }).from(rules).where(eq(rules.productId, product.id));
     const number = (last?.number ?? 0) + 1;
     const [created] = await tx.insert(rules).values({ productId: product.id, number, area, idempotencyKey: keys[0] }).returning({ id: rules.id });
-    await tx.insert(ruleVersions).values({ ruleId: created!.id, number: 1, ...(await sealVersion(tx.texts, { row: created!.id, number: 1 }, content)) });
+    await tx.insert(ruleVersions).values({ ruleId: created!.id, number: 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row: created!.id, number: 1 }, content)) });
     return formatRuleId(product.prefix, number);
   });
   return getRule(db, id);
@@ -351,11 +375,14 @@ const versionColumns = {
   examples: ruleVersions.examples,
   reason: ruleVersions.reason,
   createdAt: ruleVersions.createdAt,
+  createdBy: ruleVersions.createdBy,
+  createdVia: ruleVersions.createdVia,
   approvedAt: ruleVersions.approvedAt,
   approvedBy: ruleVersions.approvedBy,
   changeReason: ruleVersions.changeReason,
   withdrawnAt: ruleVersions.withdrawnAt,
   withdrawnBy: ruleVersions.withdrawnBy,
+  withdrawnVia: ruleVersions.withdrawnVia,
   withdrawnReason: ruleVersions.withdrawnReason,
   replacedAt: ruleVersions.replacedAt,
 };
@@ -364,9 +391,11 @@ const questionColumns = {
   id: versionQuestions.id,
   reason: versionQuestions.reason,
   askedBy: versionQuestions.askedBy,
+  askedVia: versionQuestions.askedVia,
   askedAt: versionQuestions.askedAt,
   answer: versionQuestions.answer,
   answeredBy: versionQuestions.answeredBy,
+  answeredVia: versionQuestions.answeredVia,
   answeredAt: versionQuestions.answeredAt,
 };
 
@@ -375,26 +404,30 @@ function applyWithdrawals(version: VersionRow, records: (typeof approvalWithdraw
   const history: ApprovalWithdrawal[] = [];
   let approval = { approvedAt: version.approvedAt, approvedBy: version.approvedBy };
   let ended: Partial<VersionRow> = {};
-  for (const { withdrawnAt, withdrawnBy, reason, outcome, outcomeAt, outcomeBy, outcomeReason } of records) {
+  for (const { withdrawnAt, withdrawnBy, reason, outcome, outcomeAt, outcomeBy, outcomeVia, outcomeReason } of records) {
     history.push({ approvedAt: approval.approvedAt!, approvedBy: approval.approvedBy!, withdrawnAt, withdrawnBy, reason, outcome });
     approval = outcome === "approved" ? { approvedAt: outcomeAt, approvedBy: outcomeBy } : { approvedAt: null, approvedBy: null };
-    if (outcome === "withdrawn") ended = { withdrawnAt: outcomeAt, withdrawnBy: outcomeBy, withdrawnReason: outcomeReason };
+    if (outcome === "withdrawn") ended = { withdrawnAt: outcomeAt, withdrawnBy: outcomeBy, withdrawnVia: outcomeVia, withdrawnReason: outcomeReason };
     if (outcome === "replaced") ended = { replacedAt: outcomeAt };
   }
   return { ...version, ...approval, ...ended, approvalWithdrawals: history };
 }
 
-const moveColumns = { to: ruleMoves.to, reason: ruleMoves.reason, movedBy: ruleMoves.movedBy, movedAt: ruleMoves.movedAt };
+const moveColumns = { to: ruleMoves.to, reason: ruleMoves.reason, movedBy: ruleMoves.movedBy, movedVia: ruleMoves.movedVia, movedAt: ruleMoves.movedAt };
 
 const takeColumns = {
   fromVersion: deltaTakes.fromVersion,
   toVersion: deltaTakes.toVersion,
   takenBy: deltaTakes.takenBy,
+  takenVia: deltaTakes.takenVia,
   takenAt: deltaTakes.takenAt,
   releasedBy: deltaTakes.releasedBy,
+  releasedVia: deltaTakes.releasedVia,
   releasedAt: deltaTakes.releasedAt,
   releaseReason: deltaTakes.releaseReason,
   pullRequest: deltaTakes.pullRequest,
+  pullRequestBy: deltaTakes.pullRequestBy,
+  pullRequestVia: deltaTakes.pullRequestVia,
 };
 
 export interface RuleRecord {
@@ -425,7 +458,7 @@ async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
 // In the order they were created. where can use the columns of rules and products.
 export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const rows = await q
-    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(where)
@@ -490,6 +523,8 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       status: pending ? "pending" : "approved",
       place: ownMoves.at(-1)?.to ?? "active",
       priority: row.priority,
+      priorityBy: row.priorityBy,
+      priorityVia: row.priorityVia,
       approved: own.filter((v) => v.approvedAt !== null).at(-1) ?? null,
       pending,
       wasApproved: own.some(wasApproved),
@@ -557,7 +592,7 @@ function sameReviewed(a: ReviewedVersion, b: ReviewedVersion): boolean {
 // See RuleChange for how fields are kept or cleared. On an approved Rule this creates a pending version and
 // readers keep the approved one. An existing pending version is overwritten, unless someone questioned it: then
 // it stays in the history and the change becomes the next version, and so does one whose approval was withdrawn.
-export async function changeRule(db: SpaceDb, id: string, change: RuleChange): Promise<Rule> {
+export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { by, via }: Actor): Promise<Rule> {
   return transaction(db, async (tx) => {
     const { row, rule, versions } = await load(tx, id, { lock: true });
     requireActive(rule);
@@ -592,13 +627,14 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange): P
       await refuseDuplicate(tx, rule.product.prefix, rule.area, next.sentence, row);
     }
     if (rule.pending && !kept) {
-      await updateVersion(tx, row, rule.pending, next);
+      // A call that leaves the version as it is, as a retry does, does not change who wrote it.
+      await updateVersion(tx, row, rule.pending, sameReviewed(rule.pending, next) ? next : { ...next, createdBy: by, createdVia: via });
     } else {
       // Before the insert: a Rule has at most one pending version.
       if (rule.pending && wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "replaced" });
       else if (rule.pending) await updateVersion(tx, row, rule.pending, { replacedAt: sql`now()` });
       const latest = Math.max(...versions.map((v) => v.number));
-      await tx.insert(ruleVersions).values({ ruleId: row, number: latest + 1, ...(await sealVersion(tx.texts, { row, number: latest + 1 }, next)) });
+      await tx.insert(ruleVersions).values({ ruleId: row, number: latest + 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row, number: latest + 1 }, next)) });
     }
     return (await load(tx, rule.id)).rule;
   });
@@ -621,12 +657,12 @@ async function settleWithdrawal(
   tx: SpaceTx,
   row: number,
   version: RuleVersion,
-  { outcome, by, reason }: { outcome: "approved" | "withdrawn" | "replaced"; by?: string; reason?: string },
+  { outcome, by, via, reason }: { outcome: "approved" | "withdrawn" | "replaced"; by?: string; via?: Origin; reason?: string },
 ): Promise<void> {
   const id = await versionRowId(tx, row, version.number);
   await tx
     .update(approvalWithdrawals)
-    .set({ outcome, outcomeAt: sql`now()`, outcomeBy: by, outcomeReason: reason === undefined ? undefined : await tx.texts.seal(reason, approvalOutcomePlace(id)) })
+    .set({ outcome, outcomeAt: sql`now()`, outcomeBy: by, outcomeVia: via, outcomeReason: reason === undefined ? undefined : await tx.texts.seal(reason, approvalOutcomePlace(id)) })
     .where(and(eq(approvalWithdrawals.versionId, id), isNull(approvalWithdrawals.outcome)));
 }
 
@@ -657,7 +693,7 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
 // stays in the history. Like the actions below, repeating it with the same text, as a double click or a retry
 // does, changes nothing. A Rule never approved has no version to fall back to, so it is refused.
 // reviewed: what the person saw, when they act from a page that may be stale (see approveRule).
-export async function withdrawPending(db: SpaceDb, id: string, input: { by: string; reason: string; reviewed?: ReviewedVersion }): Promise<Rule> {
+export async function withdrawPending(db: SpaceDb, id: string, input: Actor & { reason: string; reviewed?: ReviewedVersion }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return transaction(db, async (tx) => {
     const { row, rule, versions } = await load(tx, id, { lock: true });
@@ -673,8 +709,8 @@ export async function withdrawPending(db: SpaceDb, id: string, input: { by: stri
     }
     if (!rule.pending) throw new InvalidRule(`${rule.id} has no pending change to withdraw.`);
     if (input.reviewed && !sameReviewed(rule.pending, input.reviewed)) throw new PendingChanged(rule.id);
-    if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "withdrawn", by: input.by, reason });
-    else await updateVersion(tx, row, rule.pending, { withdrawnAt: sql`now()`, withdrawnBy: input.by, withdrawnReason: reason });
+    if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "withdrawn", by: input.by, via: input.via, reason });
+    else await updateVersion(tx, row, rule.pending, { withdrawnAt: sql`now()`, withdrawnBy: input.by, withdrawnVia: input.via, withdrawnReason: reason });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -687,7 +723,7 @@ export function approvalSeen({ approved, pending, takes }: Rule): string {
 // Takes back the approval of the version in effect: the one approved before it, if any, is in effect again. The version waits for
 // approval again, unless a newer one already waits. version: the one the person saw in effect.
 // seen: approvalSeen of the page they acted from.
-export async function withdrawApproval(db: SpaceDb, id: string, input: { version: number; by: string; reason: string; seen?: string }): Promise<Rule> {
+export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & { version: number; reason: string; seen?: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return transaction(db, async (tx) => {
     const { row, rule, versions, approvedIsMerged } = await load(tx, id, { lock: true });
@@ -720,14 +756,14 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: { version
     // Nobody builds what is not approved, so a take of this version ends with the same reason.
     await tx
       .update(deltaTakes)
-      .set({ releasedAt: sql`now()`, releasedBy: input.by, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
+      .set({ releasedAt: sql`now()`, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
       .where(and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, version.number), isNull(deltaTakes.releasedAt)));
     return (await load(tx, rule.id)).rule;
   });
 }
 
 // Records a doubt about the pending version or the approved one in effect, without changing its status.
-export async function askQuestion(db: SpaceDb, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
+export async function askQuestion(db: SpaceDb, id: string, input: Actor & { version: number; reason: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
@@ -739,13 +775,13 @@ export async function askQuestion(db: SpaceDb, id: string, input: { version: num
     }
     if (version.questions.some((q) => q.answeredAt === null && q.reason === reason && q.askedBy === input.by)) return rule;
     const asked = await versionRowId(tx, row, version.number);
-    await tx.insert(versionQuestions).values({ versionId: asked, reason: await tx.texts.seal(reason, questionPlace(asked)), askedBy: input.by });
+    await tx.insert(versionQuestions).values({ versionId: asked, reason: await tx.texts.seal(reason, questionPlace(asked)), askedBy: input.by, askedVia: input.via });
     return (await load(tx, rule.id)).rule;
   });
 }
 
 // Answers an open question on any version of the Rule, including one in the history.
-export async function answerQuestion(db: SpaceDb, id: string, input: { question: number; by: string; answer: string }): Promise<Rule> {
+export async function answerQuestion(db: SpaceDb, id: string, input: Actor & { question: number; answer: string }): Promise<Rule> {
   const answer = required(input.answer, "answer");
   return transaction(db, async (tx) => {
     const { rule, versions } = await load(tx, id, { lock: true });
@@ -754,18 +790,20 @@ export async function answerQuestion(db: SpaceDb, id: string, input: { question:
     if (!question) throw new InvalidRule(`${rule.id} has no question ${input.question}.`);
     if (question.answeredBy === input.by && question.answer === answer) return rule;
     if (question.answeredAt) throw new InvalidRule(`${question.answeredBy} already answered this question on ${rule.id}: ${question.answer}`);
-    await tx.update(versionQuestions).set({ answer: await tx.texts.seal(answer, answerPlace(question.id)), answeredBy: input.by, answeredAt: sql`now()` }).where(eq(versionQuestions.id, question.id));
+    await tx.update(versionQuestions).set({ answer: await tx.texts.seal(answer, answerPlace(question.id)), answeredBy: input.by, answeredVia: input.via, answeredAt: sql`now()` }).where(eq(versionQuestions.id, question.id));
     return (await load(tx, rule.id)).rule;
   });
 }
 
 // Changes no version, so it needs no approval. The Rule keeps the priority after it is built, until someone sets another.
-export async function setPriority(db: SpaceDb, id: string, priority: Priority): Promise<Rule> {
+export async function setPriority(db: SpaceDb, id: string, priority: Priority, { by, via }: Actor): Promise<Rule> {
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
-    await tx.update(rules).set({ priority }).where(eq(rules.id, row));
-    return { ...rule, priority };
+    // Setting the priority it already has changes nothing, so who set it stays.
+    if (rule.priority === priority) return rule;
+    await tx.update(rules).set({ priority, priorityBy: by, priorityVia: via }).where(eq(rules.id, row));
+    return { ...rule, priority, priorityBy: by, priorityVia: via };
   });
 }
 
@@ -796,8 +834,7 @@ export function moveRefusal(rule: Rule, kind: MoveKind): string | null {
 }
 
 // refuse: why this person cannot move the Rule, or null when they can.
-interface MoveInput {
-  by: string;
+interface MoveInput extends Actor {
   reason: string;
   refuse?: (rule: Rule, kind: MoveKind) => string | null;
 }
@@ -838,7 +875,7 @@ export async function archiveRules(db: SpaceDb, ids: string[], input: MoveInput)
 }
 
 // Moves all the Rules, or none when any of them cannot move. Callers hold their locks.
-async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, reason, refuse }: MoveInput, refusals: string[] = []): Promise<void> {
+async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, via, reason, refuse }: MoveInput, refusals: string[] = []): Promise<void> {
   const { to } = moveKinds[kind];
   // The same move again, as a double click or a retry sends it, changes nothing.
   const moving = found.filter(({ rule }) => {
@@ -847,7 +884,7 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, r
   });
   const all = [...refusals, ...moving.flatMap(({ rule }) => refuse?.(rule, kind) ?? moveRefusal(rule, kind) ?? [])];
   if (all.length > 0) throw new InvalidRule(all.join(" "));
-  const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by })));
+  const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by, movedVia: via })));
   if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
 }
 
@@ -886,7 +923,7 @@ export async function listRules(db: SpaceDb, { product, area, place = "active", 
     }));
 }
 
-export interface OpenQuestion extends Pick<Question, "id" | "reason" | "askedBy" | "askedAt"> {
+export interface OpenQuestion extends Pick<Question, "id" | "reason" | "askedBy" | "askedVia" | "askedAt"> {
   ruleId: string;
   area: string;
   version: number;
@@ -898,6 +935,6 @@ export async function listOpenQuestions(db: SpaceDb, product: string | undefined
   return (await loadAll(db, eq(rules.productId, id)))
     .filter(({ rule }) => rule.place === "active")
     .flatMap(({ rule }) =>
-      openQuestions(rule).map(({ version, question: { id, reason, askedBy, askedAt } }) => ({ ruleId: rule.id, area: rule.area, version, id, reason, askedBy, askedAt })),
+      openQuestions(rule).map(({ version, question: { id, reason, askedBy, askedVia, askedAt } }) => ({ ruleId: rule.id, area: rule.area, version, id, reason, askedBy, askedVia, askedAt })),
     );
 }

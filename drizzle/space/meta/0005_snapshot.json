@@ -1,132 +1,9 @@
 {
-  "id": "c5ae7dc9-10d0-4b59-b573-02ae6dfe4a77",
+  "id": "f4bf5d88-19eb-499a-83b7-d8422103b91f",
   "prevId": "6ab68fb5-3a8e-4c72-bd4d-5cf0a47a8c24",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.approval_withdrawals": {
-      "name": "approval_withdrawals",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "withdrawn_by": {
-          "name": "withdrawn_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "withdrawn_at": {
-          "name": "withdrawn_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_at": {
-          "name": "outcome_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_by": {
-          "name": "outcome_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_reason": {
-          "name": "outcome_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "approval_withdrawals_version": {
-          "name": "approval_withdrawals_version",
-          "columns": [
-            {
-              "expression": "version_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "approval_withdrawals_one_waiting": {
-          "name": "approval_withdrawals_one_waiting",
-          "columns": [
-            {
-              "expression": "version_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"approval_withdrawals\".\"outcome\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "approval_withdrawals_version_id_rule_versions_id_fk": {
-          "name": "approval_withdrawals_version_id_rule_versions_id_fk",
-          "tableFrom": "approval_withdrawals",
-          "tableTo": "rule_versions",
-          "columnsFrom": [
-            "version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "approval_withdrawals_outcome_known": {
-          "name": "approval_withdrawals_outcome_known",
-          "value": "\"approval_withdrawals\".\"outcome\" in ('approved', 'withdrawn', 'replaced', 'newer_waiting')"
-        },
-        "approval_withdrawals_outcome_dated": {
-          "name": "approval_withdrawals_outcome_dated",
-          "value": "(\"approval_withdrawals\".\"outcome\" is null) = (\"approval_withdrawals\".\"outcome_at\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.delta_takes": {
       "name": "delta_takes",
       "schema": "",
@@ -161,6 +38,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "taken_via": {
+          "name": "taken_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "taken_at": {
           "name": "taken_at",
           "type": "timestamp with time zone",
@@ -170,6 +53,12 @@
         },
         "released_by": {
           "name": "released_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_via": {
+          "name": "released_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -188,6 +77,18 @@
         },
         "pull_request": {
           "name": "pull_request",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pull_request_by": {
+          "name": "pull_request_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pull_request_via": {
+          "name": "pull_request_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -444,6 +345,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "moved_via": {
+          "name": "moved_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "moved_at": {
           "name": "moved_at",
           "type": "timestamp with time zone",
@@ -531,6 +438,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_via": {
+          "name": "created_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "approved_at": {
           "name": "approved_at",
           "type": "timestamp with time zone",
@@ -563,6 +482,12 @@
         },
         "withdrawn_reason": {
           "name": "withdrawn_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "withdrawn_via": {
+          "name": "withdrawn_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -695,6 +620,18 @@
         },
         "idempotency_key": {
           "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "priority_by": {
+          "name": "priority_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "priority_via": {
+          "name": "priority_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -908,6 +845,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "asked_via": {
+          "name": "asked_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "asked_at": {
           "name": "asked_at",
           "type": "timestamp with time zone",
@@ -923,6 +866,12 @@
         },
         "answered_by": {
           "name": "answered_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answered_via": {
+          "name": "answered_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false

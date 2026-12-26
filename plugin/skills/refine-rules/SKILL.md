@@ -35,3 +35,7 @@ When the person leaves a doubt open, record it with `question_version`; when the
 ## Finish
 
 The session ends when every topic is decided or set aside by the person. List the Rules ready for approval, each linked, and the topics set aside.
+
+## Say why you act
+
+Each write takes `request`: follow "Say why you act" in the `write-rules` skill.
