@@ -4,7 +4,7 @@ import { spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
 import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
 import { InvalidMember, leaveSpace, listMembers, removeMember, setRoles, type SpaceMember } from "./members";
 import { type Role, roles } from "./roles";
-import type { Tx } from "./rules";
+import type { Origin, Tx } from "./rules";
 import { type SpaceActions, spaceActions } from "./space-actions";
 import { type Encryption, textsOf, withTexts } from "./texts";
 
@@ -61,7 +61,14 @@ interface Space {
   roles: ReadonlySet<Role>;
 }
 
-export function reachOf(db: Db, person: Person, encryption?: Encryption): Reach {
+// via: where the request comes from, which every action records.
+export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption): Reach {
+  return reachesOf(db, person, encryption)(via);
+}
+
+// The same, for a request whose actions come in different ways: over MCP, each tool call declares its own. All of them share the
+// request's one database connection.
+export function reachesOf(db: Db, person: Person, encryption?: Encryption): (via: Origin) => Reach {
   // On Workers a request has one database connection. Its transactions take turns, or two of them would share a space.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -80,14 +87,14 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption): Reach 
       if (space === undefined) throw new NoSpace();
       return work(space);
     });
-  const at = (prefix: string | undefined): Run => (work) =>
+  const atAs = (via: Origin) => (prefix: string | undefined): Run => (work) =>
     enter({ prefix }, async ({ id, roles, textKey }) => {
       const texts = await textsOf(db, id, textKey, encryption);
-      return inSpace(db, id, (tx) => work({ roles, ...spaceActions(withTexts(tx, texts), { login: person.login, roles }) }));
+      return inSpace(db, id, (tx) => work({ roles, ...spaceActions(withTexts(tx, texts), { login: person.login, via, roles }) }));
     });
-  return {
-    at,
-    own: at(undefined),
+  return (via) => ({
+    at: atAs(via),
+    own: atAs(via)(undefined),
     members: {
       list: (space) =>
         enter({ id: space }, async ({ id, name, roles }) => ({ id, space: name, members: await listMembers(db, id), invites: roles.has("administers") ? await listInvites(db, id) : [], roles })),
@@ -101,7 +108,7 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption): Reach 
       read: () => inTurn(async () => readInvitation(db, token, signedIn())),
       accept: () => inTurn(async () => acceptInvite(db, token, signedIn())),
     }),
-  };
+  });
 }
 
 async function firstSpace(db: Db): Promise<Omit<Space, "roles">> {
