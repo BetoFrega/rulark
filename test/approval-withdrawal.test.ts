@@ -99,7 +99,7 @@ describe("withdrawing an approval (RULARK-119 v2)", () => {
     await expect(withdraw(id, 1)).rejects.toThrow(`${id} is archived`);
   });
 
-  it("refuses to bring back a sentence that another Rule in the Area now has", async () => {
+  it("refuses to bring back a sentence that another Rule in the Area now has (RULARK-141 v1)", async () => {
     const id = await twice();
     const other = await draft("Refunds take 5 days.");
     await expect(withdraw(id, 2)).rejects.toThrow(`v1 of ${id} cannot be in effect again: ${other} in Area Checkout now has its sentence.`);
