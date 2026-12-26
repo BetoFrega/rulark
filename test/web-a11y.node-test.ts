@@ -153,6 +153,17 @@ async function openAll() {
 }
 
 describe("web app accessibility", { timeout: 15_000 }, () => {
+  it("RULARK-105 v1: shows alpha beside the symbol on the list and on single pages, down to 320 px", async () => {
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      for (const path of ["/", "/products"]) {
+        await page.goto(base + path);
+        await page.getByRole("link", { name: "Rulark alpha: all Rules" }).getByText("alpha", { exact: true }).waitFor();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
   it("has no axe violations on the list, empty and with Rules", async () => {
     await expectAccessible("/");
     await createRule(db, { product: "SHOP", area: "Rules", sentence: "Only a person approves a Rule." });
@@ -365,9 +376,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.goto(`${base}/products`);
       await openAll();
       await expectNoViolations();
-      await page.locator("#MAIL-repository").fill("acme/shop");
+      await page.locator("#MAIL-repository").fill("shop");
       await page.keyboard.press("Enter");
-      await page.getByText("acme/shop is already connected to Bookshop").waitFor();
+      await page.getByText("Write the repository as owner/name").waitFor();
       await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("MAIL-repository");
       await expectNoViolations();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -427,6 +438,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.goto(origin);
         expect(await page.evaluate(async () => (await document.fonts.ready).check("16px 'Space Grotesk'"))).toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+        // The page clips what overflows, so the header is measured on its own: the brand must not run into the links.
+        const brand = (await page.locator(".nav .brand").boundingBox())!;
+        const links = (await page.locator(".nav nav").boundingBox())!;
+        expect(links.x - (brand.x + brand.width)).toBeGreaterThanOrEqual(16);
       }));
 
     it("tells added from removed words in forced colors, which drop backgrounds", () =>
@@ -580,7 +595,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome("acme/shop is connected to Bookshop.");
     await tabTo(page.getByLabel("Change repository of Bookshop"));
     await page.keyboard.press("Enter");
-    await tabTo(page.getByRole("button", { name: "Disconnect acme/shop" }));
+    await tabTo(page.getByRole("button", { name: "Disconnect acme/shop from Bookshop" }));
     await page.keyboard.press("Enter");
     await expectOutcome("Bookshop has no repository now.");
   });

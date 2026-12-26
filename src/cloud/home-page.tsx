@@ -40,7 +40,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
         </head>
         <body class="home">
           <header class="wrap nav">
-            <Brand label="Rulark" />
+            <Brand label="Rulark alpha" />
             <nav aria-label="Page">
               <a href="#how" class="wide">
                 How it works
@@ -86,7 +86,10 @@ function Opening() {
           </span>
         </h1>
         <div class="intro">
-          <p class="lead">Your agents write the rules of your product. Rulark records the person who approved each version, and shows which one production runs.</p>
+          <div>
+            <p class="lead">Your agents write the rules of your product. Rulark records the person who approved each version, and shows which one production runs.</p>
+            <p class="soft stage-note">Rulark is in alpha: no version has been released yet, and how it works can still change.</p>
+          </div>
           <p class="start-links">
             <a class="button main" href="#cloud">
               Start on Rulark Cloud
