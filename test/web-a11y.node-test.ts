@@ -617,6 +617,22 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible(`/rules/${id}`);
   });
 
+  it("shows with the keyboard only the Rules an agent wrote without being asked, and then all again (RULARK-125 v1)", async () => {
+    const own = await rules.createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." }, { by: "local user", via: "unasked" });
+    const other = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take 5 days." });
+    const listed = (id: string) => page.locator(".row").filter({ hasText: id });
+    await page.goto(base);
+    await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1" }));
+    await page.keyboard.press("Enter");
+    await listed(other.id).waitFor({ state: "detached" });
+    await listed(own.id).waitFor();
+    await expectNoViolations();
+    await page.goto(`${base}/?written=agent`);
+    await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1 · Remove filter" }));
+    await page.keyboard.press("Enter");
+    await listed(other.id).waitFor();
+  });
+
   it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {
     const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(`${base}/rules/${id}`);
