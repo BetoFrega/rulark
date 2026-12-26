@@ -11,7 +11,7 @@ import { createDb } from "../src/db/client";
 import { spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import type { Log } from "../src/log";
 import { type Email, inviteEmail, type SendEmail } from "../src/web/invite-email";
-import { createWebApp, LOCAL_PERSON, type WebEnv } from "../src/web/routes";
+import { createWebApp, INVITE_COOKIE, LOCAL_PERSON, type WebEnv } from "../src/web/routes";
 import { approvePending, connectInFirstSpace, newSpace, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
@@ -191,7 +191,7 @@ describe("invites", () => {
     expect((await join(bruno, token)).html).toContain("You joined Acme");
   });
 
-  it("a person who accepts two invites at the same moment gets the roles of one, and the other stays open (RULARK-046 v1)", async () => {
+  it("a person who accepts two invites at the same moment gets the roles of both", async () => {
     const tokens = [tokenIn((await invite(ana, ["writes"])).html), tokenIn((await invite(ana, ["approves"])).html)] as const;
     const others = [await connectInFirstSpace(), await connectInFirstSpace()] as const;
     try {
@@ -205,7 +205,22 @@ describe("invites", () => {
     } finally {
       for (const other of others) await other.end();
     }
-    expect(await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "bruno"))).toHaveLength(1);
+    expect(await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "bruno"))).toHaveLength(2);
+    expect(await db.select().from(spaceInvites).where(sql`closed_at is null`)).toHaveLength(0);
+  });
+
+  it("a member adds the roles of an invite to theirs, and one with nothing new for them stays open (RULARK-112 v1)", async () => {
+    await join(bruno, tokenIn((await invite(ana, ["writes"])).html));
+    const same = tokenIn((await invite(ana, ["writes"])).html);
+    const more = tokenIn((await invite(ana, ["writes", "approves"])).html);
+    const opened = (token: string) => web(bruno, "GET", "/join", [], { cookie: `${INVITE_COOKIE}=${token}` });
+    expect((await opened(same)).html).toContain("would not give you anything new");
+    await join(bruno, same);
+    expect(await db.select().from(spaceInvites).where(sql`closed_at is null`)).toHaveLength(2);
+    expect((await opened(more)).html).toContain("Add to my roles");
+    const added = await web(bruno, "POST", "/join", [["token", more], ["member", "1"]]);
+    expect(added.html).toContain("You are in Acme");
+    expect((await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "bruno"))).map((r) => r.role).sort()).toEqual(["approves", "writes"]);
     expect(await db.select().from(spaceInvites).where(sql`closed_at is null`)).toHaveLength(1);
   });
 

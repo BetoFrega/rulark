@@ -256,6 +256,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await press(page.getByRole("button", { name: "Join Rulark" }));
       await expectOutcome("You are in Rulark");
       await expectNoViolations();
+      // A member opens an invite that gives a role they do not have.
+      await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'bruno') on conflict do nothing`);
+      await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'bruno', 'administers') on conflict do nothing`);
+      const more = await makeInvite(db, 1, { roles: ["approves"], email: null, by: "bruno" });
+      await page.context().addCookies([{ name: INVITE_COOKIE, value: more.token, url: `${origin}/join` }]);
+      await expectAccessible("/join", origin);
+      await press(page.getByRole("button", { name: "Add to my roles" }));
+      await expectOutcome("You are in Rulark");
       await page.goto(`${origin}/members`);
       await press(page.getByText("Leave the space"));
       await press(page.getByRole("button", { name: "Leave Rulark" }));

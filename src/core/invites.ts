@@ -14,7 +14,7 @@ export interface OpenInvite {
   madeAt: Date;
 }
 
-// What an invite link opens. member: the person who reads it is in the space already.
+// What an invite link opens. member: the person who reads it is in the space already, and roles holds only those the link would add.
 export interface Invitation {
   space: string;
   roles: Role[];
@@ -74,24 +74,34 @@ export async function cancelInvite(db: Db, space: number, input: { invite: numbe
 
 export async function readInvitation(db: Db, token: string, userId: string): Promise<Invitation> {
   const found = await findInvite(db, token, userId);
-  return { space: found.space, roles: found.roles, invitedBy: found.invitedBy, member: found.member };
+  const gives = found.closedAt ? [] : found.member ? await rolesLacked(db, found.spaceId, userId, found.roles) : found.roles;
+  return { space: found.space, roles: gives, invitedBy: found.invitedBy, member: found.member };
 }
 
-// Puts the person in the space of the invite, with its roles. Returns the name of the space.
+// Puts the person in the space of the invite, and adds its roles to the ones they have there. Returns the name of the space.
 export async function acceptInvite(db: Db, token: string, userId: string): Promise<string> {
   return db.transaction(async (tx) => {
-    const { id, space, spaceId, roles, invitedBy } = await findInvite(tx, token, userId);
+    const { id, space, spaceId, roles, invitedBy, closedAt } = await findInvite(tx, token, userId);
     // The space first and then the invite, as every change to its members does, or the two could wait for each other.
     await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for("key share");
-    // A member keeps the roles they have, and the invite stays open. Of two invites that one person accepts at the same moment, the
-    // second one waits here and then finds a member.
-    const joined = await tx.insert(spaceMembers).values({ spaceId, userId }).onConflictDoNothing().returning({ userId: spaceMembers.userId });
-    if (joined.length === 0) return space;
-    // Of two people who join at the same moment, the second one waits here and then finds it closed, and does not join.
-    if (!(await close(tx, eq(spaceInvites.id, id)))) throw new InvalidInvite(NO_LONGER_VALID);
-    if (roles.length > 0) await tx.insert(spaceRoles).values(roles.map((role) => ({ spaceId, userId, role, givenBy: invitedBy })));
+    const joined = (await tx.insert(spaceMembers).values({ spaceId, userId }).onConflictDoNothing().returning({ userId: spaceMembers.userId })).length > 0;
+    const added = await rolesLacked(tx, spaceId, userId, roles);
+    // An invite with nothing for a member stays open.
+    if (!joined && (closedAt || added.length === 0)) return space;
+    // Of two who accept it at the same moment, the second one waits here and then finds it closed. That one is refused, unless it is
+    // the same member sending the form twice, who has the roles by now.
+    if (!(await close(tx, eq(spaceInvites.id, id)))) {
+      if (joined || (await rolesLacked(tx, spaceId, userId, roles)).length > 0) throw new InvalidInvite(NO_LONGER_VALID);
+      return space;
+    }
+    if (added.length > 0) await tx.insert(spaceRoles).values(added.map((role) => ({ spaceId, userId, role, givenBy: invitedBy }))).onConflictDoNothing();
     return space;
   });
+}
+
+async function rolesLacked(q: Db | Tx, space: number, userId: string, roles: Role[]): Promise<Role[]> {
+  const own = await q.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, space), eq(spaceRoles.userId, userId)));
+  return roles.filter((role) => !own.some((o) => o.role === role));
 }
 
 // A closed invite still answers to who is in its space, so that sending the form twice does not look like a failure.

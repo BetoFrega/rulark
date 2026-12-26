@@ -332,17 +332,17 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     join(c, async () => {
       const token = getCookie(c, INVITE_COOKIE) ?? "";
       const invitation = await c.get("reach").invitation(token).read();
-      if (invitation.member) return c.html(<MessagePage title={`You are in ${invitation.space}`} message="You already are a member of this space, so you do not need the invite." />);
+      if (invitation.member && invitation.roles.length === 0) return c.html(<MessagePage title={`You are in ${invitation.space}`} message="You already are a member of this space, and this invite would not give you anything new." />);
       return c.html(<JoinPage invitation={invitation} login={c.get("person").login} token={token} />);
     }),
   );
 
   web.post("/join", (c) =>
     join(c, async () => {
-      const { token } = await c.req.parseBody();
+      const { token, member } = await c.req.parseBody();
       const space = await c.get("reach").invitation(typeof token === "string" ? token : "").accept();
       deleteCookie(c, INVITE_COOKIE, { path: "/join" });
-      return c.html(<OutcomePage title={`You joined ${space}`} message={`You are in ${space}, and you see its products and Rules.`} />);
+      return c.html(<OutcomePage title={member ? `You are in ${space}` : `You joined ${space}`} message={`You are in ${space}, and you see its products and Rules.`} />);
     }),
   );
 
