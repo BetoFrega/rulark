@@ -167,7 +167,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 
 .page { max-width: 560px; margin: 0 auto; padding: 12vh 20px 40px; display: grid; gap: 16px; }
 .page h1 { font: 500 28px/1.25 var(--title); letter-spacing: -.02em; text-wrap: balance; }
-.page h2 { font: 600 15px/1.4 var(--sans); margin-bottom: 4px; }
+.page :is(h2, h3) { font: 600 15px/1.4 var(--sans); margin-bottom: 4px; }
 .page .message { margin: 0; }
 .page ul { padding-left: 20px; }
 .page form { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -180,7 +180,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .page .products { list-style: none; padding: 0; }
 .products > li { border-top: 1px solid var(--line); padding: 14px 0; }
 .products details { margin-top: 8px; }
-.products form { margin-top: 12px; }
+.page details > form, .products form { margin-top: 12px; }
 .page .roles { list-style: none; padding: 0; }
 .fields fieldset.ticks { display: grid; gap: 8px; }
 .ticks label { display: flex; gap: 10px; align-items: baseline; }

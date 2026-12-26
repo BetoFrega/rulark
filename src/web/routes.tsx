@@ -1,16 +1,20 @@
 import { type Context, type ErrorHandler, Hono } from "hono";
+import { deleteCookie, getCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { historyOf, InvalidRule, MalformedRuleId, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
+import { InvalidInvite } from "../core/invites";
 import { InvalidMember } from "../core/members";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
-import { MissingRole, roles } from "../core/roles";
+import { MissingRole, type Role, roles } from "../core/roles";
 import type { SpaceActions } from "../core/space-actions";
 import { NoSpace, type Person, type Reach } from "../core/spaces";
 import { describeError, type Log } from "../log";
-import { MessagePage } from "./layout";
-import { MembersPage, type RefusedRoles } from "./member-page";
+import { inviteEmail, type SendEmail } from "./invite-email";
+import { JoinPage } from "./join-pages";
+import { MessagePage, OutcomePage } from "./layout";
+import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
 import { NoSpacePage } from "./sign-in-pages";
 import { ProductsPage, type RefusedProduct, type RefusedRepository } from "./product-pages";
 import { type Filter, filterInQuery, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
@@ -23,6 +27,9 @@ export const LOCAL_PERSON: Person = { login: "local user", userId: null };
 // reach: the spaces of that person.
 // ruleIds: the Rules a request acts on when its path does not name one, for the log.
 export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: string } };
+
+// Holds the token of the invite link that the person opened, so that it stays out of the addresses that sign-in stores and logs keep.
+export const INVITE_COOKIE = "rulark_invite";
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
 const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null };
@@ -42,7 +49,7 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
 };
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut }: { reachOf: (person: Person) => Reach; log: Log; canSignOut: boolean }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf: (person: Person) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -223,27 +230,132 @@ export function createWebApp({ reachOf, log, canSignOut }: { reachOf: (person: P
     }
   });
 
-  async function showMembers(c: Context<WebEnv>, { saved, refused }: { saved?: string; refused?: RefusedRoles } = {}) {
-    const { members, roles } = await c.get("reach").members.list();
-    const { userId } = c.get("person");
-    return <MembersPage members={members} you={userId} administers={roles.has("administers")} saved={members.find((m) => m.userId === saved)?.login} refused={refused} />;
+  type MembersView = Awaited<ReturnType<Reach["members"]["list"]>>;
+
+  function membersPage(c: Context<WebEnv>, { roles, ...view }: MembersView, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
+    return <MembersPage {...view} you={c.get("person").userId} administers={roles.has("administers")} canEmail={sendEmail !== undefined} {...outcome} />;
   }
 
-  web.get("/members", async (c) => c.html(await showMembers(c, { saved: c.req.query("saved") })));
+  // Answers what the person asked for, or the page with the reason Rulark refused it: of the space they acted in, or of their own when
+  // they are not in that one.
+  async function atMembers(c: Context<WebEnv>, space: number | undefined, answer: () => Promise<Response>, refused?: Omit<RefusedMembersForm, "text">) {
+    const { list } = c.get("reach").members;
+    try {
+      return await answer();
+    } catch (error) {
+      if (!(error instanceof InvalidMember || error instanceof InvalidInvite)) throw error;
+      const view = await list(space).catch((e: unknown) => {
+        if (e instanceof InvalidMember) return list();
+        throw e;
+      });
+      const hasForm = refused && view.id === space && (refused.member === null || view.members.some((m) => m.userId === refused.member));
+      return c.html(membersPage(c, view, hasForm ? { refused: { ...refused, text: error.message } } : { notice: { text: error.message, refused: true } }), 422);
+    }
+  }
+
+  // The page after a change in the space.
+  async function changedMembers(c: Context<WebEnv>, space: number, notice: MembersNotice) {
+    return c.html(membersPage(c, await c.get("reach").members.list(space), { notice }));
+  }
+
+  web.get("/members", (c) => {
+    const space = c.req.query("space") === undefined ? undefined : readSpace(c.req.query("space"));
+    return atMembers(c, space, async () => {
+      const view = await c.get("reach").members.list(space);
+      // The address reports whose roles were saved, so it is said only of a member.
+      const member = view.members.find((m) => m.userId === c.req.query("saved"));
+      return c.html(membersPage(c, view, { notice: member && { text: `The roles of ${member.login} are saved.` } }));
+    });
+  });
 
   web.post("/members/:member/roles", async (c) => {
     const member = c.req.param("member");
     const form = await c.req.parseBody({ all: true });
-    const named = (field: string) => roles.filter((r) => [form[field] ?? []].flat().includes(r));
-    const ticked = named("role");
-    try {
-      await c.get("reach").members.setRoles(member, { roles: ticked, shown: named("shown") });
-      return c.redirect(`/members?${new URLSearchParams({ saved: member })}`, 303);
-    } catch (error) {
-      if (error instanceof InvalidMember) return c.html(await showMembers(c, { refused: { member, ticked, text: error.message } }), 422);
-      throw error;
-    }
+    const space = readSpace(form.space);
+    const ticked = readRoles(form.role);
+    const change = async () => {
+      await c.get("reach").members.setRoles(space, member, { roles: ticked, shown: readRoles(form.shown) });
+      return c.redirect(`/members?${new URLSearchParams({ space: String(space), saved: member })}`, 303);
+    };
+    return atMembers(c, space, change, { member, ticked });
   });
+
+  web.post("/members/:member/remove", async (c) => {
+    const space = readSpace((await c.req.parseBody()).space);
+    return atMembers(c, space, async () => {
+      const login = await c.get("reach").members.remove(space, c.req.param("member"));
+      return changedMembers(c, space, { text: `${login} is no longer in this space.` });
+    });
+  });
+
+  web.post("/members/leave", async (c) => {
+    const space = readSpace((await c.req.parseBody()).space);
+    return atMembers(c, space, async () => {
+      const name = await c.get("reach").members.leave(space);
+      return c.html(<OutcomePage title={`You left ${name}`} message={`You and your agents no longer see the products and Rules of ${name}.`} />);
+    });
+  });
+
+  web.post("/invites", async (c) => {
+    const form = await c.req.parseBody({ all: true });
+    const space = readSpace(form.space);
+    const ticked = readRoles(form.role);
+    const email = typeof form.email === "string" ? form.email.trim() : "";
+    const change = async () => {
+      if (email && !z.email().safeParse(email).success) throw new InvalidInvite("This is not an email address. Correct it, or leave it empty to only copy the link.");
+      const to = sendEmail && email ? email : null;
+      const { token, space: name } = await c.get("reach").members.invite(space, { roles: ticked, email: to });
+      const link = `${new URL(c.req.url).origin}/join?${new URLSearchParams({ token })}`;
+      if (!sendEmail || !to) return changedMembers(c, space, { text: "The invite is ready. Send this link to the person.", link });
+      try {
+        await sendEmail(inviteEmail({ to, invitedBy: c.get("person").login, space: name, roles: ticked, link }));
+      } catch (error) {
+        // Without the message, which can quote the address (OBSERVABILITY.md §4).
+        log("invite.email_failed", { error: { code: error instanceof Error && "code" in error ? error.code : undefined, name: error instanceof Error ? error.name : typeof error } });
+        return changedMembers(c, space, { text: `Rulark could not send the email to ${to}. The invite is open: send this link yourself.`, link, refused: true });
+      }
+      return changedMembers(c, space, { text: `The invite is on its way to ${to}. You can also send this link yourself.`, link });
+    };
+    return atMembers(c, space, change, { member: null, ticked, email });
+  });
+
+  web.post("/invites/:invite{[0-9]{1,9}}/cancel", async (c) => {
+    const space = readSpace((await c.req.parseBody()).space);
+    return atMembers(c, space, async () => {
+      await c.get("reach").members.cancelInvite(space, Number(c.req.param("invite")));
+      return changedMembers(c, space, { text: "The invite is cancelled, and its link no longer works." });
+    });
+  });
+
+  // The page of an invite link, whose token waits in a cookie while the person signs in (src/web/sign-in.tsx).
+  web.get("/join", (c) =>
+    join(c, async () => {
+      const token = getCookie(c, INVITE_COOKIE) ?? "";
+      const invitation = await c.get("reach").invitation(token).read();
+      if (invitation.member && invitation.roles.length === 0) return c.html(<MessagePage title={`You are in ${invitation.space}`} message="You already are a member of this space, and this invite would not give you anything new." />);
+      return c.html(<JoinPage invitation={invitation} login={c.get("person").login} token={token} />);
+    }),
+  );
+
+  web.post("/join", (c) =>
+    join(c, async () => {
+      const { token, member } = await c.req.parseBody();
+      const space = await c.get("reach").invitation(typeof token === "string" ? token : "").accept();
+      deleteCookie(c, INVITE_COOKIE, { path: "/join" });
+      return c.html(<OutcomePage title={member ? `You are in ${space}` : `You joined ${space}`} message={`You are in ${space}, and you see its products and Rules.`} />);
+    }),
+  );
+
+  async function join(c: Context<WebEnv>, run: () => Promise<Response>) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!(error instanceof InvalidInvite || error instanceof InvalidMember)) throw error;
+      const [title, status] = error instanceof InvalidInvite ? (["Invite not valid", 404] as const) : (["Nobody to join", 422] as const);
+      // After the form, the person hears why they did not join.
+      return c.html(c.req.method === "POST" ? <OutcomePage title={title} message={error.message} refused /> : <MessagePage title={title} message={error.message} />, status);
+    }
+  }
 
   const otherErrors = errorPage(log);
   web.onError((error, c) => (error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c)));
@@ -292,6 +404,15 @@ export function tooManyRequestsPage(c: Context) {
 // For the whole app: a sub-app's notFound handler does not apply once it is mounted.
 export function notFoundPage(c: Context) {
   return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);
+}
+
+// The space a form of the Members page is for. 0 is no space, so a form that names none changes nothing.
+function readSpace(field: unknown): number {
+  return typeof field === "string" && /^\d{1,9}$/.test(field) ? Number(field) : 0;
+}
+
+function readRoles(field: string | File | (string | File)[] | undefined): Role[] {
+  return roles.filter((r) => [field ?? []].flat().includes(r));
 }
 
 // The Approve and Withdraw forms carry the content the person reviewed (see approveRule).

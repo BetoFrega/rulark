@@ -44,9 +44,10 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `GITHUB_CLIENT_ID` | variable | Client ID of the GitHub OAuth App, whose callback URL is `<BETTER_AUTH_URL>/api/auth/callback/github` |
 | `GITHUB_CLIENT_SECRET` | secret | Client secret of that GitHub OAuth App |
 | `BETTER_AUTH_SECRET` | secret | A random value of at least 32 characters, such as the output of `openssl rand -base64 32` |
+| `EMAIL_FROM` | variable, optional | The address that sends the invites ([below](#sending-invites-by-email)) |
 | `RULARK_MASTER_KEY` | secret | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
 
-An account that signs in for the first time is in no space, and Rulark says so. Until invites exist, the maintainer adds it to the first space in the database, with every role. The Members page shows `<your login>` as who gave them:
+An account that signs in for the first time is in no space, and Rulark says so. Someone who administers a space invites it on the **Members** page, with a link that works once, for 7 days. The account also has to be on the allowlist. In a new Rulark nobody can invite yet, so the maintainer adds the first person to the first space in the database, with every role. The Members page shows `<your login>` as who gave them:
 
 ```sql
 WITH person AS (SELECT id FROM users WHERE github_login = '<login>'),
@@ -57,7 +58,7 @@ INSERT INTO space_roles (space_id, user_id, role, given_by)
 
 It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no account has this login, or that the person already has every role.
 
-Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
+Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `/join`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
 
 ### The master key
 
@@ -65,6 +66,16 @@ The master key encrypts the text of each space in the database ([ADR 0006](docs/
 
 - **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY` (with `--config wrangler.hosted.jsonc` for your own Rulark).
 - **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
+
+### Sending invites by email
+
+Without this, an administrator copies the link of each invite and sends it. To have Rulark email it, with [Cloudflare Email Service](https://developers.cloudflare.com/email-service/):
+
+1. Set up a [sending domain](https://developers.cloudflare.com/email-service/configuration/domains/). On the Workers Free plan it sends only to the verified addresses of your account; Workers Paid sends to any address.
+2. In `wrangler.hosted.jsonc`, add the binding, with your address: `"send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@rulark.example.com"] }]`.
+3. Set the variable `EMAIL_FROM` in the same file to that address, and deploy.
+
+When an email cannot be sent, the page shows the link to copy, and the log has `invite.email_failed` with the [error code](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/#error-codes).
 
 ### Connecting a repository
 

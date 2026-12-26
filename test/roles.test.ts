@@ -213,14 +213,14 @@ describe("roles", () => {
 
   describe("the members page", () => {
     const submit = (by: Person, member: Person, shown: Role[], own: Role[]) =>
-      web(by, "POST", `/members/${member.userId}/roles`, [...shown.map((r): [string, string] => ["shown", r]), ...own.map((r): [string, string] => ["role", r])]);
+      web(by, "POST", `/members/${member.userId}/roles`, [["space", "1"], ...shown.map((r): [string, string] => ["shown", r]), ...own.map((r): [string, string] => ["role", r])]);
     // Saves from a page opened just now.
     const save = async (by: Person, member: Person, ...own: Role[]) =>
       submit(by, member, (await db.select().from(spaceRoles).where(sql`user_id = ${member.userId}`)).map((r) => r.role), own);
 
     it("lets an administrator change roles, and shows everybody who gave each one and when (RULARK-044 v1)", async () => {
-      expect((await save(beto, ana, "writes", "administers")).location).toBe("/members?saved=ana");
-      expect((await web(beto, "GET", "/members?saved=ana")).html).toContain("The roles of Ana are saved.");
+      expect((await save(beto, ana, "writes", "administers")).location).toBe("/members?space=1&saved=ana");
+      expect((await web(beto, "GET", "/members?space=1&saved=ana")).html).toContain("The roles of Ana are saved.");
       await db.update(spaceRoles).set({ givenAt: new Date("2026-12-01T10:00:00Z") });
       // A role that stays keeps who gave it.
       await save(ana, ana, "writes", "administers", "approves");
@@ -230,7 +230,7 @@ describe("roles", () => {
       expect(html).toMatch(/<h2>Ana<\/h2><ul class="roles"><li>Writes <span class="soft">given by Beto on <time datetime="2026-12-01T10:00:00.000Z">/);
       expect(html).toMatch(/<li>Approves <span class="soft">given by Ana on /);
       expect(html).toMatch(/<h2>Beto \(you\)<\/h2><p class="soft">No role<\/p>/);
-      expect(html).not.toContain("<form");
+      expect(html).not.toMatch(/action="\/(members\/[^"]+\/(roles|remove)|invites[^"]*)"/);
     });
 
     it("refuses a person without the Administers role, and a person outside the space (RULARK-040 v1)", async () => {

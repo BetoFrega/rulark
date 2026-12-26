@@ -10,9 +10,11 @@ import { clientConfig } from "#test-env";
 import { createRule, getRule } from "../src/core/rules";
 import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
+import { makeInvite } from "../src/core/invites";
 import { reachOf } from "../src/core/spaces";
 import cloud from "../src/cloud/worker";
-import worker, { atRequestedUrl, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
+import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
+import { INVITE_COOKIE } from "../src/web/routes";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -248,13 +250,14 @@ describe("sign-in on the Workers entry", () => {
       ["POST", "/api/auth/oauth2/register"],
       ["POST", "/api/auth/oauth2/token"],
       ["POST", "/sign-in/github"],
+      ["GET", "/join?token=abc"],
       ["POST", "/status-evidence"],
     ];
     for (const [method, path] of open) {
       const response = await app.fetch(new Request(origin + path!, { method, headers: { origin } }));
       expect({ path, status: response.status }).toEqual({ path, status: 429 });
       expect(response.headers.get("retry-after")).toBe("60");
-      if (path === "/sign-in/github") expect(await response.text()).toContain("<title>Too many requests");
+      if (/^\/(sign-in|join)/.test(path!)) expect(await response.text()).toContain("<title>Too many requests");
     }
     const limited = vi.fn(async () => false);
     const signInPage = await createApp({ db, log: failOnLog, signIn: config, limitOpenRoutes: limited }).fetch(new Request(`${origin}/sign-in`));
@@ -374,6 +377,29 @@ describe("sign-in on the Workers entry", () => {
     browser.cookies.clear();
     await browser.submit(await browser.open("/products/SHOP", { method: "POST", headers, body: "name=Books" }));
     expect(browser.url).toBe(`${origin}/products`);
+  });
+
+  it("keeps an invite through GitHub's sign-in, without its token in an address or in the database (RULARK-046 v2)", async () => {
+    await signedIn("Ana");
+    const [ana] = await db.select({ id: users.id }).from(users);
+    const { token, space } = await makeInvite(db, 1, { roles: ["builds"], email: null, by: ana!.id });
+    config.allowedGithubIds = new Set(["1", "2"]);
+    githubLogin = "Bruno";
+    githubId = 2;
+    const browser = new Browser();
+    const signIn = await browser.open(`/join?token=${token}`);
+    expect(browser.url).toBe(`${origin}/sign-in?next=%2Fjoin`);
+    expect(await signIn.clone().text()).not.toContain(token);
+    const github = await hosted(new Request(`${origin}/sign-in/github`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: "next=/join" }));
+    expect(github.status).toBe(303);
+    const { rows } = await db.execute(sql`select value from verifications`);
+    expect(rows).not.toEqual([]);
+    expect(JSON.stringify(rows)).not.toContain(token);
+    const page = await browser.submit(signIn);
+    expect(browser.url).toBe(`${origin}/join`);
+    expect(await (await browser.submit(page)).text()).toContain(`You joined ${space}`);
+    expect(browser.cookies.has(INVITE_COOKIE)).toBe(false);
+    expect(await (await browser.open("/members")).text()).toContain("Bruno (you)");
   });
 
   it("signs out: the page offers it, and the session then opens nothing", async () => {
@@ -584,6 +610,15 @@ describe("Workers entry configuration", () => {
     expect(() => signInConfig({ ...env, BETTER_AUTH_SECRET: "", ALLOWED_GITHUB_IDS: " " })).toThrow(
       "Rulark's sign-in is not configured: BETTER_AUTH_SECRET, ALLOWED_GITHUB_IDS not set",
     );
+  });
+
+  it("sends email only with the binding and the address, and from that address", async () => {
+    const sent: unknown[] = [];
+    const EMAIL = { send: async (email: unknown) => sent.push(email) };
+    for (const partial of [{ EMAIL }, { EMAIL_FROM: "no-reply@rulark.test" }]) expect(emailSender({ ...env, ...partial })).toBeUndefined();
+    const email = { to: "lead@example.com", subject: "Hello", text: "Hello", html: "<p>Hello</p>" };
+    await emailSender({ ...env, EMAIL, EMAIL_FROM: "no-reply@rulark.test" })!(email);
+    expect(sent).toEqual([{ ...email, from: { email: "no-reply@rulark.test", name: "Rulark" } }]);
   });
 
   it("refuses a missing or short master key (RULARK-073 v1)", () => {

@@ -43,6 +43,21 @@ export const spaceRoles = pgTable(
   ],
 );
 
+// The links that let a person join a space. Each one works once, for 7 days (src/core/invites.ts).
+export const spaceInvites = pgTable("space_invites", {
+  id: serial("id").primaryKey(),
+  spaceId: integer("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+  // The SHA-256 of the token in the link. The token itself is never stored.
+  tokenHash: text("token_hash").notNull().unique(),
+  roles: text("roles", { enum: roles }).array().notNull(),
+  // Where Rulark sent the link, while the invite is open.
+  email: text("email"),
+  invitedBy: text("invited_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+  madeAt: timestamp("made_at", { withTimezone: true }).notNull().defaultNow(),
+  // When someone joined with it or an administrator cancelled it.
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+});
+
 // Every prefix that a product has or had, in any space. The database fills it when a product is saved.
 export const spacePrefixes = pgTable("space_prefixes", {
   prefix: text("prefix").primaryKey(),
