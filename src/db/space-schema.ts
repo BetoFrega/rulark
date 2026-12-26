@@ -153,8 +153,8 @@ export const statusEvidence = pgTable(
   "status_evidence",
   {
     id: serial("id").primaryKey(),
-    // The product that the workflow named. Null only in old rows of a repository that no product had any more when a migration
-    // filled the others in; no product counts them.
+    // The product that the workflow named. Null only in old rows whose repository no connection held by GitHub's id when a
+    // migration filled the others in; no product counts them.
     productId: integer("product_id").references(() => products.id),
     repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
     // owner/name when the evidence was sent; the id above survives a rename.
