@@ -22,6 +22,8 @@ export interface Confirmed extends DeletionLink {
   deletesAt: Date | null;
   // Where to say that the deletion was scheduled: everyone who administers the space.
   administrators: string[];
+  // Why the space that was to be erased at once still waits for the next run.
+  failure?: unknown;
 }
 
 const NO_LONGER_VALID = "This link is no longer valid. It works once, for one hour, and only for the person who asked for it. Ask again from the space's page.";

@@ -15,7 +15,7 @@ import { createMcpServer } from "../src/mcp/server";
 import type { Email, SendEmail } from "../src/web/invite-email";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { merged, post, report, shop, token } from "./ci";
-import { newSpace, withTestDb } from "./db";
+import { connectInFirstSpace, newSpace, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
 const origin = "http://rulark.test";
@@ -208,6 +208,21 @@ describe("deleting a space", () => {
     await reachOf(db, ana).in(acme)((s) => s.createRule({ product: "CHECKOUT", area: "A", sentence: "Another." }));
   });
 
+  it("refuses a write that was starting when the deletion was scheduled (RULARK-055 v1)", async () => {
+    const other = await connectInFirstSpace();
+    try {
+      await other.query("begin");
+      await other.query("update public.spaces set deletes_at = now() + interval '7 days' where id = $1", [acme]);
+      const write = reachOf(db, ana).in(acme)((s) => s.createRule({ product: "CHECKOUT", area: "A", sentence: "Late." }));
+      const refused = expect(write).rejects.toThrow(SpaceFrozen);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      await other.query("commit");
+      await refused;
+    } finally {
+      await other.end();
+    }
+  });
+
   it("erases it at once after its name and a second link (RULARK-057 v1)", async () => {
     await schedule();
     await web(ana, "POST", `/spaces/${acme}/delete-now`, { name: "acme corp" });
@@ -216,7 +231,10 @@ describe("deleting a space", () => {
     const token = tokenIn(sent[0]!);
     expect((await open(ana, token)).html).toContain("Erase Acme now");
     expect(await rowsOf(acme)).toContain("schema");
+    const logged: unknown[] = [];
+    log = (event, fields) => void logged.push([event, fields]);
     expect((await confirm(ana, token)).html).toContain("Acme is deleted");
+    expect(logged).toEqual([["space.erased", { space: acme }]]);
     expect(await rowsOf(acme)).toEqual([]);
   });
 

@@ -195,9 +195,12 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
       confirm: (token) =>
         inTurn(async () => {
           const confirmed = await confirmDeletion(db, token, signedIn());
+          if (confirmed.deletesAt) return confirmed;
           // A failure leaves the space due, and the next run erases it.
-          if (!confirmed.deletesAt) await eraseSpace(db, confirmed.space);
-          return confirmed;
+          return eraseSpace(db, confirmed.space).then(
+            () => confirmed,
+            (failure: unknown) => ({ ...confirmed, failure }),
+          );
         }),
       cancel: (space) => enter({ id: space }, ({ id }) => cancelDeletion(db, id, signedIn())),
     },
@@ -306,28 +309,30 @@ async function includedProducts(db: Db, space: number, userId: string): Promise<
 
 // The space that has the product with this prefix, whoever asks: for the CI of a repository, which proves who it is on its own.
 export async function spaceOfPrefix(db: Db, prefix: string): Promise<(<T>(work: (tx: Tx) => Promise<T>) => Promise<T>) | undefined> {
-  const [found] = await db
-    .select({ id: spacePrefixes.spaceId, deletesAt: spaces.deletesAt })
-    .from(spacePrefixes)
-    .innerJoin(spaces, eq(spaces.id, spacePrefixes.spaceId))
-    .where(eq(spacePrefixes.prefix, prefix.trim().toUpperCase()));
-  return found && ((work) => inSpace(db, found.id!, work, found.deletesAt));
+  const [found] = await db.select({ id: spacePrefixes.spaceId }).from(spacePrefixes).where(eq(spacePrefixes.prefix, prefix.trim().toUpperCase()));
+  const space = found?.id;
+  return space ? (work) => inSpace(db, space, work) : undefined;
 }
 
 // The only place that knows where a space is. The role cannot read the shared tables, and the setting shows it the rows of this
 // space alone (ADR 0005). All three end with the transaction.
-// frozenUntil: the date of a scheduled deletion, when the transaction is read-only, so no action can forget to refuse (RULARK-055).
-export async function inSpace<T>(db: Db, space: number, work: (tx: Tx) => Promise<T>, frozenUntil: Date | null = null): Promise<T> {
+// While the deletion of the space is scheduled, the transaction is read-only, so no action can forget to refuse (RULARK-055).
+// The lock makes a deletion wait for the writes that are running, and every later one see it.
+export async function inSpace<T>(db: Db, space: number, work: (tx: Tx) => Promise<T>): Promise<T> {
   const schema = `space_${space}`;
+  let frozen: Date | null = null;
   try {
     return await atomically(db, async (tx) => {
+      // Before the role, which does not reach the shared tables.
+      const [own] = await tx.select({ deletesAt: spaces.deletesAt }).from(spaces).where(eq(spaces.id, space)).for("share");
       await tx.execute(sql`select set_config('role', 'rulark_space', true), set_config('search_path', ${schema}, true), set_config('rulark.space', ${schema}, true)`);
-      if (frozenUntil) await tx.execute(sql`set transaction read only`);
+      frozen = own?.deletesAt ?? null;
+      if (frozen) await tx.execute(sql`set transaction read only`);
       return work(tx);
     });
   } catch (error) {
     // 25006: a write in a read-only transaction.
-    if (frozenUntil && error instanceof DrizzleQueryError && (error.cause as { code?: string } | undefined)?.code === "25006") throw new SpaceFrozen(frozenUntil);
+    if (frozen && error instanceof DrizzleQueryError && (error.cause as { code?: string } | undefined)?.code === "25006") throw new SpaceFrozen(frozen);
     throw error;
   }
 }

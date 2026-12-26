@@ -481,9 +481,16 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   web.post("/delete-space", (c) =>
     confirmation(c, async () => {
       const { token } = await c.req.parseBody();
-      const { space, name, deletesAt, administrators } = await c.get("reach").deletion.confirm(typeof token === "string" ? token : "");
+      const { space, name, deletesAt, administrators, failure } = await c.get("reach").deletion.confirm(typeof token === "string" ? token : "");
       deleteCookie(c, DELETION_COOKIE, { path: "/delete-space" });
-      if (!deletesAt) return c.html(<OutcomePage title={`${name} is deleted`} message={`Everything in ${name} is erased.`} />);
+      if (failure) {
+        log("space.erasure_failed", { space, error: describeError(failure) });
+        return c.html(<OutcomePage title={`${name} is not erased yet`} message={`Rulark could not erase ${name} now. It tries again within a day.`} refused />, 500);
+      }
+      if (!deletesAt) {
+        log("space.erased", { space });
+        return c.html(<OutcomePage title={`${name} is deleted`} message={`Everything in ${name} is erased.`} />);
+      }
       const link = `${new URL(c.req.url).origin}${settingsPath.space(space)}`;
       if (sendEmail) {
         for (const to of administrators) await trySending(sendEmail, scheduledDeletionEmail({ to, space: name, by: c.get("person").login, deletesAt, link }), "deletion.email_failed");

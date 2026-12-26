@@ -275,6 +275,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await expectAccessible("/settings/space", origin);
         await press(page.getByRole("button", { name: "Cancel the deletion" }));
         await expectOutcome("The deletion is canceled.");
+        await expectAccessible("/members", origin);
+        await expectAccessible("/delete-space", origin);
+        await page.getByRole("heading", { name: "Link not valid" }).waitFor();
+        await page.goto(`${origin}/members`);
         // Scheduled again, for the form that deletes now. The test stops at the last button, because the other tests need this space.
         await press(page.getByText("Delete Rulark", { exact: true }));
         await press(page.getByRole("button", { name: "Email me the link to delete Rulark" }));
