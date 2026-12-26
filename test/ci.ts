@@ -2,6 +2,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
 import { createApp } from "../src/app";
 import { connectRepository } from "../src/core/products";
 import type { StatusReport } from "../src/core/status-report";
+import type { SpaceDb } from "../src/core/texts";
 import type { Db } from "../src/db/client";
 import { failOnLog } from "./mcp-client";
 
@@ -13,7 +14,7 @@ const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(github.publicKey))
 export const shop = { id: "42", name: "acme/shop" };
 export const mail = { id: "43", name: "acme/mail" };
 
-export const connect = (db: Db, prefix = "SHOP", repository = shop.name) => connectRepository(db, prefix, { repository, by: "Beto" });
+export const connect = (db: SpaceDb, prefix = "SHOP", repository = shop.name) => connectRepository(db, prefix, { repository, by: "Beto" });
 
 export const signIn = {
   baseUrl: RULARK,

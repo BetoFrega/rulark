@@ -43,6 +43,13 @@
       "when": 1798257293588,
       "tag": "0005_action_origin",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798292699259,
+      "tag": "0006_restricted_products",
+      "breakpoints": true
     }
   ]
 }

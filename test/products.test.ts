@@ -5,7 +5,6 @@ import { createApp } from "../src/app";
 import { listUntakenDeltas } from "../src/core/deltas";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { getRule, listAreas, listRules } from "../src/core/rules";
-import { createDb } from "../src/db/client";
 import { connect } from "./ci";
 import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
@@ -43,16 +42,16 @@ describe("products", () => {
   describe("registering", () => {
     it("on the web makes a product that Rules can be created in (RULARK-079 v1)", async () => {
       const response = await submit("/products", { name: " Mail ", prefix: "mail" });
-      expect([response.status, response.headers.get("location")]).toEqual([303, "/products?saved=MAIL"]);
-      expect(await page("/products?saved=MAIL")).toContain("Mail is saved, with the prefix MAIL.");
+      expect([response.status, response.headers.get("location")]).toEqual([303, "/settings/products/MAIL?saved=MAIL"]);
+      expect(await page("/settings/products/MAIL?saved=MAIL")).toContain("Mail is saved, with the prefix MAIL.");
       expect((await newRule("MAIL", "Mail goes out.")).id).toBe("MAIL-001");
     });
 
     it("through an agent shows on the web too (RULARK-079 v1)", async () => {
       const agent = await connectMcp({ db, log: failOnLog });
       expect((await agent.callTool({ name: "register_product", arguments: mail })).structuredContent).toEqual(mail);
-      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP", repository: null }, { ...mail, repository: null }] });
-      expect(await page("/products")).toContain("<h2>Mail</h2>");
+      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP", restricted: false, repository: null }, { ...mail, restricted: false, repository: null }] });
+      expect(await page("/settings/products/MAIL")).toContain("<h1>Mail</h1>");
     });
 
     it("refuses a prefix another product has, in any case, or once had (RULARK-080 v1)", async () => {
@@ -65,7 +64,7 @@ describe("products", () => {
     });
 
     it("gives one product and one refusal to two people who use the same prefix at once (RULARK-080 v1)", async () => {
-      const results = await Promise.allSettled([registerProduct(db, mail), registerProduct(createDb(other), { name: "Letters", prefix: "MAIL" })]);
+      const results = await Promise.allSettled([registerProduct(db, mail), registerProduct(spaceDb(other), { name: "Letters", prefix: "MAIL" })]);
       expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
       expect(results.find((r) => r.status === "rejected")!.reason).toMatchObject({ field: "prefix", message: expect.stringContaining("has the prefix MAIL") });
       expect(await listProducts(db)).toHaveLength(2);
@@ -113,8 +112,8 @@ describe("products", () => {
 
     it("on the web shows it on the page and over MCP, with who did it", async () => {
       const response = await submit("/products/SHOP/repository", { repository: " https://github.com/acme/shop.git " });
-      expect([response.status, response.headers.get("location")]).toEqual([303, "/products?repository=SHOP"]);
-      const html = await page("/products?repository=SHOP");
+      expect([response.status, response.headers.get("location")]).toEqual([303, "/settings/products/SHOP?repository=SHOP"]);
+      const html = await page("/settings/products/SHOP?repository=SHOP");
       expect(html).toContain("acme/shop is connected to Bookshop.");
       expect(html).toMatch(/<a href="https:\/\/github\.com\/acme\/shop">acme\/shop<\/a>, connected by local user/);
       const agent = await connectMcp({ db, log: failOnLog });
@@ -126,16 +125,16 @@ describe("products", () => {
       for (const repository of ["acme/shop", "acme/books"]) {
         expect((await agent.callTool({ name: "connect_repository", arguments: { product: "SHOP", repository } })).structuredContent).toMatchObject({ prefix: "SHOP", repository: { name: repository } });
       }
-      expect(await page("/products")).toContain("acme/books");
-      expect((await agent.callTool({ name: "disconnect_repository", arguments: { product: "SHOP" } })).structuredContent).toEqual({ name: "Bookshop", prefix: "SHOP", repository: null });
-      expect(await page("/products")).toContain("No repository");
+      expect(await page("/settings/products/SHOP")).toContain("acme/books");
+      expect((await agent.callTool({ name: "disconnect_repository", arguments: { product: "SHOP" } })).structuredContent).toEqual({ name: "Bookshop", prefix: "SHOP", restricted: false, repository: null });
+      expect(await page("/settings/products/SHOP")).toContain("No repository");
     });
 
     it("on the web can be undone", async () => {
       await connect(db);
-      expect((await submit("/products/SHOP/repository/disconnect", {})).headers.get("location")).toBe("/products?repository=SHOP");
+      expect((await submit("/products/SHOP/repository/disconnect", {})).headers.get("location")).toBe("/settings/products/SHOP?repository=SHOP");
       expect(await names()).toEqual([["SHOP", undefined]]);
-      expect(await page("/products?repository=SHOP")).toContain("Bookshop has no repository now.");
+      expect(await page("/settings/products/SHOP?repository=SHOP")).toContain("Bookshop has no repository now.");
     });
 
     it("on the web refuses text that is no owner/name, and shows why next to the field", async () => {
@@ -152,7 +151,7 @@ describe("products", () => {
       await connect(db);
       expect((await submit("/products/MAIL/repository", { repository: "acme/shop" })).status).toBe(303);
       expect(await names()).toEqual([["SHOP", "acme/shop"], ["MAIL", "acme/shop"]]);
-      expect([...(await page("/products")).matchAll(/>acme\/shop<\/a>, connected by/g)]).toHaveLength(2);
+      for (const prefix of ["SHOP", "MAIL"]) expect(await page(`/settings/products/${prefix}`)).toMatch(/>acme\/shop<\/a>, connected by/);
     });
 
     it("refuses text that is no owner/name, and an unknown product", async () => {
@@ -237,8 +236,8 @@ describe("products", () => {
       expect(html).toMatch(/href="\/\?product=MAIL"[^>]*>Bookshop \(MAIL\)</);
       await registerProduct(db, { name: "Bookshop", prefix: "BOOK" });
       expect(await page("/?product=BOOK")).toContain("No Rule in Bookshop (BOOK)");
-      const products = await page("/products");
-      expect(products).toContain('aria-label="Change Bookshop (BOOK)"');
+      const products = await page("/settings/products/BOOK");
+      expect(products).toContain('aria-label="Change name and prefix of Bookshop (BOOK)"');
       expect(products).toContain('aria-label="Save: Bookshop (BOOK)"');
     });
 

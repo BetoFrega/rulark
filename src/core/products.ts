@@ -2,6 +2,7 @@ import { and, asc, count, DrizzleQueryError, eq, inArray, isNull, ne, or, sql } 
 import type { Db } from "../db/client";
 import { formerPrefixes, productRepositories, products, rules } from "../db/space-schema";
 import type { Tx } from "./rules";
+import { type SpaceDb, type SpaceTx, transaction } from "./texts";
 
 export interface Product {
   name: string;
@@ -16,7 +17,8 @@ export interface ConnectedRepository {
   connectedAt: Date;
 }
 
-export type ProductWithRepository = Product & { repository: ConnectedRepository | null };
+// A restricted product is seen only by the people included in it and by whoever administers the whole space.
+export type ProductWithRepository = Product & { restricted: boolean; repository: ConnectedRepository | null };
 
 export class InvalidProduct extends Error {
   // field: what to correct; undefined when the call names no product or one that does not exist.
@@ -31,16 +33,17 @@ export class InvalidProduct extends Error {
 const repositoryColumns = { name: productRepositories.name, connectedBy: productRepositories.connectedBy, connectedAt: productRepositories.connectedAt };
 const productColumns = { name: products.name, prefix: products.prefix };
 
-export async function listProducts(q: Db | Tx): Promise<ProductWithRepository[]> {
+export async function listProducts(q: SpaceDb): Promise<ProductWithRepository[]> {
   return q
-    .select({ ...productColumns, repository: repositoryColumns })
+    .select({ ...productColumns, restricted: products.restricted, repository: repositoryColumns })
     .from(products)
     .leftJoin(productRepositories, eq(productRepositories.productId, products.id))
+    .where(q.visible)
     .orderBy(asc(sql`lower(${products.name})`), asc(products.prefix));
 }
 
-export async function countRules(db: Db | Tx): Promise<Map<string, number>> {
-  const counted = await db.select({ prefix: products.prefix, rules: count() }).from(rules).innerJoin(products, eq(products.id, rules.productId)).groupBy(products.prefix);
+export async function countRules(db: SpaceDb): Promise<Map<string, number>> {
+  const counted = await db.select({ prefix: products.prefix, rules: count() }).from(rules).innerJoin(products, eq(products.id, rules.productId)).where(db.visible).groupBy(products.prefix);
   return new Map(counted.map((p) => [p.prefix, p.rules]));
 }
 
@@ -51,9 +54,9 @@ export function productLabel(product: Product, all: Product[]): string {
 
 // The product a call names by its prefix. With lock, creating Rules in it, changing their sentences and changing its
 // prefix run one at a time until the transaction ends.
-export async function findProduct(q: Db | Tx, prefix: string | undefined, { lock = false } = {}): Promise<Product & { id: number }> {
+export async function findProduct(q: SpaceDb, prefix: string | undefined, { lock = false } = {}): Promise<Product & { id: number; restricted: boolean }> {
   if (prefix?.trim()) {
-    const query = q.select({ id: products.id, ...productColumns }).from(products).where(eq(products.prefix, prefix.trim().toUpperCase()));
+    const query = q.select({ id: products.id, ...productColumns, restricted: products.restricted }).from(products).where(and(eq(products.prefix, prefix.trim().toUpperCase()), q.visible));
     const [found] = await (lock ? query.for("update") : query);
     if (found) return found;
   }
@@ -63,19 +66,19 @@ export async function findProduct(q: Db | Tx, prefix: string | undefined, { lock
   );
 }
 
-export async function registerProduct(db: Db | Tx, input: Product): Promise<Product> {
+export async function registerProduct(db: SpaceDb, { restricted = false, ...input }: Product & { restricted?: boolean }): Promise<Product> {
   const product = { name: validName(input.name), prefix: validPrefix(input.prefix) };
-  await db.transaction(async (tx) => {
+  await transaction(db, async (tx) => {
     await lockProducts(tx);
     await refuseUsedPrefix(tx, product.prefix);
-    await savingPrefix(product.prefix, () => tx.insert(products).values(product));
+    await savingPrefix(product.prefix, () => tx.insert(products).values({ ...product, restricted }));
   });
   return product;
 }
 
 // Fields left out keep their value. The prefix can change only before the first Rule, whose id starts with it.
-export async function changeProduct(db: Db | Tx, prefix: string | undefined, change: Partial<Product>): Promise<Product> {
-  return db.transaction(async (tx) => {
+export async function changeProduct(db: SpaceDb, prefix: string | undefined, change: Partial<Product>): Promise<Product> {
+  return transaction(db, async (tx) => {
     await lockProducts(tx);
     const product = await findProduct(tx, prefix, { lock: true });
     const next = {
@@ -94,8 +97,14 @@ export async function changeProduct(db: Db | Tx, prefix: string | undefined, cha
   });
 }
 
+export async function restrictProduct(db: SpaceDb, prefix: string | undefined, restricted: boolean): Promise<Product> {
+  const { id, name, prefix: own } = await findProduct(db, prefix);
+  await db.update(products).set({ restricted }).where(eq(products.id, id));
+  return { name, prefix: own };
+}
+
 // Replaces the repository the product had. Its evidence counts once its own workflow names the product too (acceptEvidence).
-export async function connectRepository(db: Db | Tx, prefix: string | undefined, { repository, by }: { repository: string; by: string }): Promise<ProductWithRepository> {
+export async function connectRepository(db: SpaceDb, prefix: string | undefined, { repository, by }: { repository: string; by: string }): Promise<ProductWithRepository> {
   const { id, ...product } = await findProduct(db, prefix);
   const name = validRepository(repository);
   const connection = { name, connectedBy: by, connectedAt: new Date() };
@@ -107,7 +116,7 @@ export async function connectRepository(db: Db | Tx, prefix: string | undefined,
 
 // The stored evidence stays, and counts again once the same repository is connected to the product again
 // and sends evidence.
-export async function disconnectRepository(db: Db | Tx, prefix: string | undefined): Promise<ProductWithRepository> {
+export async function disconnectRepository(db: SpaceDb, prefix: string | undefined): Promise<ProductWithRepository> {
   const { id, ...product } = await findProduct(db, prefix);
   await db.delete(productRepositories).where(eq(productRepositories.productId, id));
   return { ...product, repository: null };
@@ -144,12 +153,18 @@ async function lockProducts(tx: Tx): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(case current_schema() when 'space_1' then 'products' else 'products of ' || current_schema() end))`);
 }
 
-async function refuseUsedPrefix(tx: Tx, prefix: string, except = 0): Promise<void> {
+// Whether the person sees the product of a row, for a refusal that would name it.
+const seenBy = (tx: SpaceTx) => sql<boolean>`${tx.visible ?? sql`true`}`;
+
+const takenPrefix = (prefix: string) => new InvalidProduct(`The prefix ${prefix} is taken. Choose another one.`, "prefix");
+
+async function refuseUsedPrefix(tx: SpaceTx, prefix: string, except = 0): Promise<void> {
   const former = tx.select({ id: formerPrefixes.productId }).from(formerPrefixes).where(eq(formerPrefixes.prefix, prefix));
   const [holder] = await tx
-    .select(productColumns)
+    .select({ ...productColumns, seen: seenBy(tx) })
     .from(products)
     .where(and(ne(products.id, except), or(eq(products.prefix, prefix), inArray(products.id, former))));
+  if (holder && !holder.seen) throw takenPrefix(prefix);
   if (holder) throw new InvalidProduct(`${holder.name} ${holder.prefix === prefix ? "has" : "once had"} the prefix ${prefix}. Choose another one.`, "prefix");
 }
 
@@ -160,7 +175,7 @@ async function savingPrefix(prefix: string, save: () => PromiseLike<unknown>): P
     await save();
   } catch (error) {
     const cause = error instanceof DrizzleQueryError ? (error.cause as { constraint?: string } | undefined) : undefined;
-    if (cause?.constraint === "space_prefixes_pkey") throw new InvalidProduct(`The prefix ${prefix} is taken. Choose another one.`, "prefix");
+    if (cause?.constraint === "space_prefixes_pkey") throw takenPrefix(prefix);
     throw error;
   }
 }

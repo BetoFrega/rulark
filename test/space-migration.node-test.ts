@@ -59,6 +59,7 @@ describe("moving the products to the first space", () => {
     // The core writes and reads these columns, which later migrations of each space add.
     await client.query("alter table rules add column priority text not null default 'normal'");
     await client.query("alter table status_evidence add column product_id integer");
+    await client.query("alter table products add column restricted boolean not null default false");
     // And these, which record how each action came.
     const added = {
       rules: ["priority_by", "priority_via"],
@@ -96,6 +97,7 @@ describe("moving the products to the first space", () => {
     await alter("drop");
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
+    await client.query("alter table products drop column restricted");
   });
   afterEach(() => client.end());
 

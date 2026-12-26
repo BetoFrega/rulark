@@ -82,6 +82,7 @@ const marksField = z
 const productShape = z.object({ name: z.string(), prefix: z.string().describe("Starts the id of each Rule of the product, as SHOP in SHOP-001.") });
 
 const productWithRepositoryShape = productShape.extend({
+  restricted: z.boolean().describe("Only the people included in the product, and whoever administers the whole space, see it."),
   repository: z
     .object({ name: z.string().describe("owner/name on GitHub."), connectedBy: z.string(), connectedAt: z.string() })
     .nullable()
@@ -227,7 +228,11 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
       description:
         "Register a product, so that people and agents can write its Rules. Do it only when the person asked, with the prefix they chose: " +
         "once the product has a Rule, the prefix cannot change.",
-      inputSchema: z.object({ name: nameField, prefix: prefixField }),
+      inputSchema: z.object({
+        name: nameField,
+        prefix: prefixField,
+        restricted: z.boolean().optional().describe("true to show the product only to the people included in it and to whoever administers the whole space. Only the web app can change it later."),
+      }),
       outputSchema: productShape,
     },
     (input) => respond("register_product", undefined, () => reach.own((space) => space.registerProduct(input))),
