@@ -1,5 +1,5 @@
 {
-  "id": "56cce4ad-7ea9-4a10-b479-98d77e1fd30e",
+  "id": "f4bf5d88-19eb-499a-83b7-d8422103b91f",
   "prevId": "6ab68fb5-3a8e-4c72-bd4d-5cf0a47a8c24",
   "version": "7",
   "dialect": "postgresql",
@@ -38,6 +38,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "taken_via": {
+          "name": "taken_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "taken_at": {
           "name": "taken_at",
           "type": "timestamp with time zone",
@@ -47,6 +53,12 @@
         },
         "released_by": {
           "name": "released_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "released_via": {
+          "name": "released_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -65,6 +77,18 @@
         },
         "pull_request": {
           "name": "pull_request",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pull_request_by": {
+          "name": "pull_request_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pull_request_via": {
+          "name": "pull_request_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -254,13 +278,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "restricted": {
-          "name": "restricted",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -327,6 +344,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "moved_via": {
+          "name": "moved_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "moved_at": {
           "name": "moved_at",
@@ -415,6 +438,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_via": {
+          "name": "created_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "approved_at": {
           "name": "approved_at",
           "type": "timestamp with time zone",
@@ -447,6 +482,12 @@
         },
         "withdrawn_reason": {
           "name": "withdrawn_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "withdrawn_via": {
+          "name": "withdrawn_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -579,6 +620,18 @@
         },
         "idempotency_key": {
           "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "priority_by": {
+          "name": "priority_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "priority_via": {
+          "name": "priority_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -792,6 +845,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "asked_via": {
+          "name": "asked_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "asked_at": {
           "name": "asked_at",
           "type": "timestamp with time zone",
@@ -807,6 +866,12 @@
         },
         "answered_by": {
           "name": "answered_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answered_via": {
+          "name": "answered_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false

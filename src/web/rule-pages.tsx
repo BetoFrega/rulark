@@ -5,7 +5,7 @@ import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
-import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
+import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
 import { type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
@@ -222,11 +222,13 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
     icebox: "",
     archived: "",
   }[group.id];
+  const taken = group.id === "in-effect" && !pending ? holder(rule) : undefined;
   return (
     <a class="row" href={rulePath(rule.id, filter)} aria-current={open ? "page" : undefined}>
       <span class="state">
         <Icon name={inEffect ? "in-effect" : stateIcon(rule)} class="state-icon" />
         <span class="id">{rule.id}</span> <PriorityText rule={rule} /> {state && <span>{state}</span>}{" "}
+        {taken && <Via via={taken.takenVia} by={taken.takenBy} />}{" "}
         {questions > 0 && (
           <span class="questions">
             <Icon name="question" />
@@ -238,7 +240,7 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
       <span class="sentence">{(inEffect ? approved! : currentVersions(rule)[0]!).sentence}</span>{" "}
       {rule.place !== "active" && (
         <span class="moved">
-          {rule.moves.at(-1)!.movedBy}: {rule.moves.at(-1)!.reason}
+          {rule.moves.at(-1)!.movedBy}: {rule.moves.at(-1)!.reason} <Via via={rule.moves.at(-1)!.movedVia} by={rule.moves.at(-1)!.movedBy} />
         </span>
       )}
     </a>
@@ -312,6 +314,7 @@ export function RuleView({ rule, history, context }: { rule: Rule; history: Hist
     <>
       <p class="meta">
         <span class="id">{rule.id}</span> <span>{areaName(rule, context.products)}</span> <State rule={rule} /> {!canPrioritize && <PriorityText rule={rule} />}
+        {!canPrioritize && <PrioritySetter rule={rule} />}
       </p>
       <MarksView rule={rule} />
       <h1 class="rule">
@@ -334,7 +337,18 @@ function PriorityText({ rule: { priority } }: { rule: Rule }) {
   return priority === "high" ? <b>{text}</b> : <span>{text}</span>;
 }
 
-function PriorityForm({ rule: { id, priority }, context }: { rule: Rule; context: Context }) {
+// Nothing to say of the priority every Rule starts with, until someone sets one.
+function PrioritySetter({ rule: { priority, priorityBy, priorityVia } }: { rule: Rule }) {
+  if (priorityBy === null && priority === "normal") return null;
+  return (
+    <span class="soft">
+      {priorityBy === null ? "Priority set" : `Priority set by ${priorityBy}`} <Via via={priorityVia} by={priorityBy} />
+    </span>
+  );
+}
+
+function PriorityForm({ rule, context }: { rule: Rule; context: Context }) {
+  const { id, priority } = rule;
   return (
     <form class="priority" method="post" action={`/rules/${id}/priority`}>
       <HiddenFields fields={filterFields(context.filter)} />
@@ -345,6 +359,7 @@ function PriorityForm({ rule: { id, priority }, context }: { rule: Rule; context
           {priorityNames[p]}
         </button>
       ))}
+      <PrioritySetter rule={rule} />
     </form>
   );
 }
@@ -358,8 +373,9 @@ function State({ rule }: { rule: Rule }) {
       <>
         {icon} <b>{place === "icebox" ? "In the icebox" : "Archived"}</b>{" "}
         <span>
-          by {move.movedBy} on <Time at={move.movedAt} />: {move.reason}
-        </span>
+          by {move.movedBy} <Via via={move.movedVia} by={move.movedBy} /> on <Time at={move.movedAt} />: {move.reason}
+        </span>{" "}
+        {pending && <Writer version={pending} />}
       </>
     );
   }
@@ -368,7 +384,7 @@ function State({ rule }: { rule: Rule }) {
       <>
         {icon} <b>v{approved!.number} in effect</b>{" "}
         <span>
-          approved by {approved!.approvedBy ?? "unknown"} on <Time at={approved!.approvedAt!} />
+          approved by {approved!.approvedBy ?? "unknown"} <Via via="web" by={approved!.approvedBy} /> on <Time at={approved!.approvedAt!} />
         </span>
       </>
     );
@@ -379,8 +395,17 @@ function State({ rule }: { rule: Rule }) {
       <span>
         since <Time at={pending.createdAt} />
       </span>{" "}
+      <Writer version={pending} />{" "}
       <span>{approved ? `v${approved.number} stays in effect until then` : "New Rule"}</span>
     </>
+  );
+}
+
+function Writer({ version: { createdBy, createdVia } }: { version: RuleVersion }) {
+  return (
+    <span>
+      {createdBy === null ? "Written" : `Written by ${createdBy}`} <Via via={createdVia} by={createdBy} />
+    </span>
   );
 }
 
@@ -508,18 +533,18 @@ function Questions({ rule, context }: { rule: Rule; context: Context }) {
 }
 
 function QuestionView({ rule, version, question, context }: { rule: Rule; version: RuleVersion; question: Question; context: Context }) {
-  const { id, reason, askedBy, askedAt, answer, answeredBy, answeredAt } = question;
+  const { id, reason, askedBy, askedVia, askedAt, answer, answeredBy, answeredVia, answeredAt } = question;
   return (
     <div class="question">
       <p>{reason}</p>
       <p class="soft">
-        {askedBy} asked about v{version.number} on <Time at={askedAt} />
+        {askedBy} <Via via={askedVia} by={askedBy} /> asked about v{version.number} on <Time at={askedAt} />
       </p>
       {answeredAt ? (
         <>
           <p>{answer}</p>
           <p class="soft">
-            {answeredBy} answered on <Time at={answeredAt} />
+            {answeredBy} <Via via={answeredVia} by={answeredBy} /> answered on <Time at={answeredAt} />
           </p>
         </>
       ) : rule.place !== "active" ? (
@@ -545,7 +570,7 @@ function Build({ rule }: { rule: Rule }) {
           </>
         ) : (
           <>
-            {take!.takenBy} took v{take!.toVersion} to build{" "}
+            {take!.takenBy} <Via via={take!.takenVia} by={take!.takenBy} /> took v{take!.toVersion} to build{" "}
             <span class="soft">
               on <Time at={take!.takenAt} />
             </span>
@@ -574,7 +599,7 @@ function History({ rule, history, context }: { rule: Rule; history: HistoryEntry
       line(
         m.movedAt,
         <>
-          {moved[m.to]} by {m.movedBy} on <Time at={m.movedAt} />: {m.reason}
+          {moved[m.to]} by {m.movedBy} <Via via={m.movedVia} by={m.movedBy} /> on <Time at={m.movedAt} />: {m.reason}
         </>,
       ),
     ),
@@ -584,7 +609,7 @@ function History({ rule, history, context }: { rule: Rule; history: HistoryEntry
             line(
               t.releasedAt,
               <>
-                {t.releasedBy} released {range(t.fromVersion, t.toVersion)} on <Time at={t.releasedAt} />: {t.releaseReason}
+                {t.releasedBy} <Via via={t.releasedVia} by={t.releasedBy} /> released {range(t.fromVersion, t.toVersion)} on <Time at={t.releasedAt} />: {t.releaseReason}
               </>,
             ),
           ]
@@ -592,7 +617,12 @@ function History({ rule, history, context }: { rule: Rule; history: HistoryEntry
       line(
         t.takenAt,
         <>
-          {t.takenBy} took {range(t.fromVersion, t.toVersion)} on <Time at={t.takenAt} />
+          {t.takenBy} <Via via={t.takenVia} by={t.takenBy} /> took {range(t.fromVersion, t.toVersion)} on <Time at={t.takenAt} />
+          {t.pullRequest !== null && (
+            <>
+              . {t.pullRequestBy === null ? "Pull request recorded" : `Pull request recorded by ${t.pullRequestBy}`} <Via via={t.pullRequestVia} by={t.pullRequestBy} />
+            </>
+          )}
         </>,
       ),
     ]),
@@ -618,7 +648,7 @@ function endOf(version: RuleVersion): Date {
 }
 
 function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }, context }: { rule: Rule; entry: HistoryEntry; context: Context }) {
-  const { number, approvedAt, approvedBy, withdrawnAt, withdrawnBy, withdrawnReason } = version;
+  const { number, approvedAt, approvedBy, withdrawnAt, withdrawnBy, withdrawnVia, withdrawnReason } = version;
   const ended = approvedAt
     ? `Approved by ${approvedBy ?? "unknown"}`
     : withdrawnAt
@@ -630,11 +660,14 @@ function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }
         <Icon name="chevron" />
         <span class="id">v{number}</span>
         <span>
-          {ended} on <Time at={endOf(version)} />
+          {ended} {(approvedAt || withdrawnAt) && <Via via={approvedAt ? "web" : withdrawnVia} by={approvedAt ? approvedBy : withdrawnBy} />} on <Time at={endOf(version)} />
           {withdrawnReason && `: ${withdrawnReason}`}
         </span>
       </summary>
       <div class="version">
+        <p class="soft">
+          <Writer version={version} />
+        </p>
         {changes && <p class="soft">{approvedAt ? `What it changed in v${comparedWith}:` : `What it would have changed in v${comparedWith}. It never took effect.`}</p>}
         <p>
           <Text text={version.sentence} change={changes?.sentence} />

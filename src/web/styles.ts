@@ -29,6 +29,12 @@ summary::-webkit-details-marker { display: none; }
 .skip:focus { top: 8px; }
 .id { font: 500 13px/1.5 var(--mono); white-space: nowrap; }
 .soft { color: var(--soft); }
+/* Who did it says how: the outline and the icon differ, so it reads without colour. */
+.via { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 99px; font-size: 12px; font-weight: 500; line-height: 18px; color: var(--ink); }
+.via.asked, .via.step { border-color: currentColor; }
+.via.unasked { border: 1px dashed currentColor; font-weight: 700; }
+.via.unrecorded { color: var(--soft); border-style: dashed; }
+.via .icon { width: 12px; height: 12px; }
 .icon { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 .top { display: flex; align-items: center; gap: 16px; padding: 0 20px; height: 56px; border-bottom: 1px solid var(--line); flex: none; }
@@ -127,15 +133,15 @@ ins { background: var(--tint); text-decoration: underline; text-decoration-color
 .question .soft { font-size: 14px; }
 .question > .action { margin-top: 6px; }
 .build { margin-top: 28px; display: flex; gap: 10px; }
-.build .icon { margin-top: 4px; }
+.build > .icon { margin-top: 4px; }
 .history { margin-top: 28px; border-top: 1px solid var(--line); }
 .history > h2 { padding-top: 16px; }
 .history > ul { list-style: none; padding: 0; }
 .history > ul > li { border-bottom: 1px solid var(--line); }
 .entry { padding: 10px 0; display: flex; gap: 14px; }
-.entry .icon { margin-top: 4px; }
+.entry > .icon { margin-top: 4px; }
 p.entry { padding-left: 29px; }
-.history [open] > .entry .icon { rotate: 90deg; }
+.history [open] > .entry > .icon { rotate: 90deg; }
 .version { padding: 0 0 20px 29px; display: grid; gap: 14px; }
 .version > p { max-width: 68ch; }
 .version .columns { margin-top: 0; }
@@ -160,7 +166,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 @keyframes arm { 0%, 99% { pointer-events: none; } }
 
 .message { display: flex; gap: 10px; background: var(--tint); border-radius: 8px; padding: 10px 16px; margin-bottom: 20px; }
-.message .icon { margin-top: 4px; }
+.message > .icon { margin-top: 4px; }
 /* A refusal looks different from an outcome without borrowing the colors of test results. */
 .message.refused { background: var(--ink); color: var(--canvas); }
 .message.refused a { color: inherit; }
@@ -220,6 +226,6 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 /* Zoomed in, a fixed bar would cover most of the text. */
 @media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read { overflow: visible; } .bar { position: static; } }
 @media (prefers-reduced-motion: no-preference) {
-  .history .entry .icon { transition: rotate .15s; }
+  .history .entry > .icon { transition: rotate .15s; }
 }
 `;
