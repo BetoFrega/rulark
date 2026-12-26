@@ -448,6 +448,18 @@ describe("sign-in on the Workers entry", () => {
     expect(html).toContain("Rulark is in alpha: no version has been released yet, and how it works can still change.");
   });
 
+  // The Rule leaves the wording free, so new copy changes these texts and keeps one for each argument.
+  it("CLOUD-015 v1: makes the four arguments for Rulark on the home page", async () => {
+    const html = await (await visit("/")).text();
+    const texts = {
+      "a person approves the Rules agents write": "Your agent has no tool to approve rules.",
+      "what changed between versions": "What exactly changed?",
+      "which version is in production": "Which refund period is in production?",
+      "which version an agent should build": "What should the coding agent build?",
+    };
+    for (const [argument, text] of Object.entries(texts)) expect(html, argument).toContain(text);
+  });
+
   it("CLOUD-001 v1: shows a signed-in person the list of Rules at the same address", async () => {
     const browser = await signedIn("Beto");
     const cookie = [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ");
