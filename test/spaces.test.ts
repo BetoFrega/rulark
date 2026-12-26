@@ -217,16 +217,24 @@ describe("spaces", () => {
       expect([response.status, await response.text()]).toEqual([403, refusal]);
     });
 
-    it("lets one of two spaces that connect it at once", async () => {
+    it("lets the space that proves it keep it through a rename, over one that only typed the new name", async () => {
+      await send(db, {});
+      await inGlobex("acme/books");
+      await send(db, {}, { repository: { id: shop.id, name: "acme/books" } });
+    });
+
+    it("makes a second space that connects it at the same moment wait, and then refuses it", async () => {
       await disconnectRepository(db, "SHOP");
       const other = new pg.Client(clientConfig());
       await other.connect();
       try {
-        const results = await Promise.allSettled([
-          inSpace(db, 1, (tx) => connectRepository(tx, "SHOP", { repository: "acme/new", by: "Beto" })),
-          inSpace(createDb(other), globex, (tx) => connectRepository(tx, "MAIL", { repository: "acme/new", by: "Ana" })),
-        ]);
-        expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+        let second: Promise<unknown>;
+        await inSpace(db, 1, async (tx) => {
+          await connectRepository(tx, "SHOP", { repository: "acme/new", by: "Beto" });
+          second = inSpace(createDb(other), globex, (elsewhere) => connectRepository(elsewhere, "MAIL", { repository: "acme/new", by: "Ana" })).then(() => "connected", (error: Error) => error.message);
+          expect(await Promise.race([second, new Promise((resolve) => setTimeout(resolve, 200, "waiting"))])).toBe("waiting");
+        });
+        expect(await second!).toBe(refusal);
       } finally {
         await other.end();
       }

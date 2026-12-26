@@ -92,6 +92,8 @@ describe("moving the products to the first space", () => {
     const { rows } = await client.query<{ name: string }>("select relname as name from pg_class where relnamespace = 'space_1'::regnamespace and relkind = 'r'");
     for (const { name } of rows) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });
     expect(await inFirstSpace()).toEqual(before);
+    // The connections from before count against the other spaces.
+    expect((await client.query("select space_id, name from public.space_repositories")).rows).toEqual([{ space_id: 1, name: shop.name }]);
     expect(await send(db, { pullRequests: [merged], deployment: { id: 2, pullRequests: [] } }, { runId: 2 })).toEqual([]);
     expect((await inFirstSpace()).rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks.deployed).toBeNull();
     // Every member could do everything, and nobody gave them these roles.

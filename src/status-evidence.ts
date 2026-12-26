@@ -35,14 +35,12 @@ export function createStatusEvidenceApp({ db, audience, keys }: { db: Db; audien
     if (!report.success) return c.text(`This is not a status report: ${z.prettifyError(report.error)}`, 400);
     const repositoryId = Number(claims.repository_id);
     const inSpace = await spaceOfPrefix(db, report.data.product);
-    const save = () =>
-      inSpace?.(async (tx) => {
+    let ignored;
+    try {
+      ignored = await inSpace?.(async (tx) => {
         const product = await acceptEvidence(tx, report.data.product, { githubId: repositoryId, name: claims.repository });
         return product && saveStatusReport(tx, { product, repositoryId, repository: claims.repository, runId: claims.run_id }, report.data);
       });
-    let ignored;
-    try {
-      ignored = await save();
     } catch (error) {
       if (error instanceof InvalidProduct && error.field === "repository") return c.text(error.message, 403);
       throw error;

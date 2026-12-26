@@ -120,7 +120,7 @@ export function connectedTo(from: { githubId: number; name: string }) {
 }
 
 // The product, when the repository that speaks is the one connected to it; undefined otherwise. Stores GitHub's id and the
-// current name.
+// current name. Throws InvalidProduct when another space has proven the same repository.
 export async function acceptEvidence(db: Db | Tx, prefix: string, from: { githubId: number; name: string }): Promise<(Product & { id: number }) | undefined> {
   const [product] = await savingRepository(() =>
     db

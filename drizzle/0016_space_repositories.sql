@@ -17,14 +17,20 @@ DECLARE
 BEGIN
 	IF TG_OP = 'DELETE' THEN
 		DELETE FROM public.space_repositories r WHERE r.space_id = own AND r.product_id = OLD.product_id;
-		RETURN OLD;
+		RETURN NULL;
+	END IF;
+	-- Every run of a CI saves its connection again, mostly with nothing new, and then there is nothing to wait for.
+	IF EXISTS (SELECT FROM public.space_repositories r WHERE r.space_id = own AND r.product_id = NEW.product_id AND r.name = lower(NEW.name) AND r.github_id IS NOT DISTINCT FROM NEW.github_id) THEN
+		RETURN NULL;
 	END IF;
 	-- Two spaces that connect the same repository at once take turns, so the second one sees the first.
 	PERFORM pg_advisory_xact_lock(hashtext('rulark repositories'));
-	IF EXISTS (SELECT FROM public.space_repositories r WHERE r.space_id <> own AND (r.name = lower(NEW.name) OR r.github_id = NEW.github_id)) THEN
+	-- A run of the CI proves GitHub's id, which then says which repository it is: a space that only typed the name, or one that had
+	-- it before a rename, does not stand in its way.
+	IF EXISTS (SELECT FROM public.space_repositories r WHERE r.space_id <> own AND CASE WHEN NEW.github_id IS NULL THEN r.name = lower(NEW.name) ELSE r.github_id = NEW.github_id END) THEN
 		RAISE EXCEPTION 'the repository % is connected in another space', NEW.name USING ERRCODE = 'unique_violation', CONSTRAINT = 'space_repositories_one_space';
 	END IF;
 	INSERT INTO public.space_repositories (space_id, product_id, name, github_id) VALUES (own, NEW.product_id, lower(NEW.name), NEW.github_id)
 		ON CONFLICT (space_id, product_id) DO UPDATE SET name = excluded.name, github_id = excluded.github_id;
-	RETURN NEW;
+	RETURN NULL;
 END $$;
