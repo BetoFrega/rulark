@@ -238,12 +238,12 @@ export function ProductFilter({ filter, products }: { filter: Filter; products: 
   );
 }
 
-// A switch of the list: following it narrows the list to what it names, and following it again shows all.
+// A switch of the list: following it narrows the list to what it names, and following it again takes that narrowing off.
 export function FilterLink({ filter, by, icon, name, count }: { filter: Filter; by: "openQuestions" | "agentWrote"; icon: IconName; name: string; count: number }) {
   return (
     <a href={withQuery("/", { ...filter, [by]: !filter[by] })} aria-current={filter[by] ? "true" : undefined}>
       <Icon name={icon} />
-      {filter[by] ? `${name} ${count} · Show all` : `${name} ${count}`}
+      {filter[by] ? `${name} ${count} · Remove filter` : `${name} ${count}`}
     </a>
   );
 }
