@@ -407,6 +407,9 @@ describe("web app", () => {
     await callTool(agent, "change_rule", { id, sentence: "Refunds take 5 days.", changeReason: "Faster.", request: "step" });
     await callTool(agent, "change_rule", { id, changeReason: "Faster.", request: "unasked" });
     expect(await signed()).toContain("Written by local user Agent · says it was a step of a request");
+    // Another reason for the change is another text of the version.
+    await callTool(agent, "change_rule", { id, changeReason: "Cheaper.", request: "unasked" });
+    expect(await signed()).not.toContain("Written by local user Agent · says it was a step of a request");
     await callTool(agent, "withdraw_pending_change", { id, reason: "No.", request: "asked" });
     const after = await signed();
     expect(after).toContain("local user Agent · says local user asked answered on");

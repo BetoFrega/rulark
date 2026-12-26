@@ -41,8 +41,8 @@ export function createStatusEvidenceApp({ db, audience, keys }: { db: Db; audien
     });
     if (!ignored) {
       // The connection holds GitHub's id, while the products page shows a name. So the page can show this name under the product when
-      // the id is of a deleted repository, or when another product holds this id under an earlier name.
-      return c.text(`${claims.repository} is not connected to a product with the prefix ${report.data.product} in this Rulark. If the products page shows it under ${report.data.product}, disconnect it there and connect it again. If it is still refused, another product may have this repository under an earlier name: disconnect it there first.`, 403);
+      // the id is of a deleted repository.
+      return c.text(`${claims.repository} is not connected to a product with the prefix ${report.data.product} in this Rulark. If the products page shows it under ${report.data.product}, disconnect it there and connect it again.`, 403);
     }
     return c.json({ ignored });
   });

@@ -1,5 +1,5 @@
 {
-  "id": "84a73d2a-cf68-4fbe-ae1c-ff37521b429a",
+  "id": "6ab68fb5-3a8e-4c72-bd4d-5cf0a47a8c24",
   "prevId": "f0ae9236-edcb-4e41-b470-1a811f48ba34",
   "version": "7",
   "dialect": "postgresql",
@@ -38,12 +38,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "taken_via": {
-          "name": "taken_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "taken_at": {
           "name": "taken_at",
           "type": "timestamp with time zone",
@@ -53,12 +47,6 @@
         },
         "released_by": {
           "name": "released_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "released_via": {
-          "name": "released_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -77,18 +65,6 @@
         },
         "pull_request": {
           "name": "pull_request",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pull_request_by": {
-          "name": "pull_request_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pull_request_via": {
-          "name": "pull_request_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -251,15 +227,7 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "product_repositories_github_id_unique": {
-          "name": "product_repositories_github_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "github_id"
-          ]
-        }
-      },
+      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -353,12 +321,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "moved_via": {
-          "name": "moved_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "moved_at": {
           "name": "moved_at",
           "type": "timestamp with time zone",
@@ -446,18 +408,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_via": {
-          "name": "created_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "approved_at": {
           "name": "approved_at",
           "type": "timestamp with time zone",
@@ -490,12 +440,6 @@
         },
         "withdrawn_reason": {
           "name": "withdrawn_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "withdrawn_via": {
-          "name": "withdrawn_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -628,18 +572,6 @@
         },
         "idempotency_key": {
           "name": "idempotency_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "priority_by": {
-          "name": "priority_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "priority_via": {
-          "name": "priority_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -853,12 +785,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "asked_via": {
-          "name": "asked_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "asked_at": {
           "name": "asked_at",
           "type": "timestamp with time zone",
@@ -874,12 +800,6 @@
         },
         "answered_by": {
           "name": "answered_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "answered_via": {
-          "name": "answered_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false

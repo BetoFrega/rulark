@@ -2,7 +2,7 @@
 
 Rulark stores your product's rules and shows, for each one, whether it is in a ticket, in the code, in production, and tested.
 
-Status: early. Agents write Rules through MCP, and a person approves them in the web app ([slice 1](docs/slices/slice-1.md)). Agents then list the approved changes nobody is building, called Deltas, and take one; people and agents question versions, and set Rules nobody will build aside in an icebox or an archive ([slice 2](docs/slices/slice-2.md)). Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of its product's repository sends ([slice 3](docs/slices/slice-3.md), [slice 6](docs/slices/slice-6.md)). It runs locally for one person, or on Cloudflare Workers with GitHub sign-in.
+Status: **alpha**. No version has been released yet, and how Rulark works can still change. Agents write Rules through MCP, and a person approves them in the web app ([slice 1](docs/slices/slice-1.md)). Agents then list the approved changes nobody is building, called Deltas, and take one; people and agents question versions, and set Rules nobody will build aside in an icebox or an archive ([slice 2](docs/slices/slice-2.md)). Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of its product's repository sends ([slice 3](docs/slices/slice-3.md), [slice 6](docs/slices/slice-6.md)). It runs locally for one person, or on Cloudflare Workers with GitHub sign-in.
 
 ## Run it locally
 
@@ -113,6 +113,8 @@ The marks Merged, Deployed and Tested of a product's Rules come from the GitHub 
    ```
 
    Each report is the JSON one of Vitest or Playwright, which the job that tests uploads as an artifact. When a listed report is missing or incomplete, no test counts as passed. Keep this job apart from the tests: its token is the one Rulark trusts.
+
+   When several products share the repository, connect it to each one and run this job once for each, here and in the next step, with `strategy: { fail-fast: false, matrix: { product: [SHOP, GIFT] } }` and `product: ${{ matrix.product }}`. Put the matrix on a job that only sends, not on one that deploys. Rulark refuses a product that is not connected, which fails only the job of that product.
 3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, as a job with `environment: production` does, and run the action after it, without `test-reports`. [deployment.yml](.github/workflows/deployment.yml) does both for Workers Builds.
 
 A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, SHOP-006 v2` in its description, or one recorded over MCP with `record_pull_request`; for Tested, tests with `SHOP-005 v1` in their names. The CI log lists the Implements lines Rulark cannot use.

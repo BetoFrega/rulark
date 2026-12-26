@@ -138,21 +138,21 @@ describe("products", () => {
       expect(await page("/products?repository=SHOP")).toContain("Bookshop has no repository now.");
     });
 
-    it("refuses the repository of another product, in any case, and shows why next to the field", async () => {
-      await registerProduct(db, mail);
-      await connect(db);
-      const response = await submit("/products/MAIL/repository", { repository: "Acme/Shop" });
+    it("on the web refuses text that is no owner/name, and shows why next to the field", async () => {
+      const response = await submit("/products/SHOP/repository", { repository: "shop" });
       expect(response.status).toBe(422);
       const html = await response.text();
-      expect(html).toMatch(/<input id="MAIL-repository"[^>]*value="Acme\/Shop"[^>]*aria-describedby="MAIL-repository-error/);
-      expect(html).toContain("Acme/Shop is already connected to Bookshop (SHOP). Disconnect it there first.");
-      expect(await names()).toEqual([["SHOP", "acme/shop"], ["MAIL", undefined]]);
+      expect(html).toMatch(/<input id="SHOP-repository"[^>]*value="shop"[^>]*aria-describedby="SHOP-repository-error/);
+      expect(html).toContain("Write the repository as owner/name");
+      expect(await names()).toEqual([["SHOP", undefined]]);
     });
 
-    it("gives it to one of two products that ask at once", async () => {
+    it("lets two products have the same one, and both show it (RULARK-099 v1)", async () => {
       await registerProduct(db, mail);
-      const results = await Promise.allSettled([connect(db), connect(createDb(other), "MAIL")]);
-      expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      await connect(db);
+      expect((await submit("/products/MAIL/repository", { repository: "acme/shop" })).status).toBe(303);
+      expect(await names()).toEqual([["SHOP", "acme/shop"], ["MAIL", "acme/shop"]]);
+      expect([...(await page("/products")).matchAll(/>acme\/shop<\/a>, connected by/g)]).toHaveLength(2);
     });
 
     it("refuses text that is no owner/name, and an unknown product", async () => {

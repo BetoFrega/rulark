@@ -1,11 +1,9 @@
-import { desc } from "drizzle-orm";
 import { generateKeyPair } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { createApp } from "../src/app";
 import { disconnectRepository, listProducts, registerProduct } from "../src/core/products";
 import { getRule } from "../src/core/rules";
-import { statusEvidence, type StatusEvidence } from "../src/db/space-schema";
 import { connect, mail, merged, post, report, send, shop, token } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
@@ -162,14 +160,6 @@ describe("status evidence", () => {
       expect((await marks()).tested?.version).toBe(1);
     });
 
-    it("counts the latest run also when the Worker from before the product column stored it", async () => {
-      await send(db, { tests: [passed(`${id} v1`)] }, { runId: 12 });
-      const [last] = await db.select().from(statusEvidence).orderBy(desc(statusEvidence.id)).limit(1);
-      const { versions } = last!.content as Extract<StatusEvidence, { kind: "tests" }>;
-      await db.insert(statusEvidence).values({ ...last!, id: undefined, productId: null, runId: 14, sequence: 14, content: { kind: "tests", versions: versions.map((v) => ({ ...v, passed: false })) } });
-      expect((await marks()).tested).toBeNull();
-    });
-
     it("stays when a run without tests sends its evidence", async () => {
       await send(db, { tests: [passed(`${id} v1`)] });
       await send(db, {}, { runId: 2 });
@@ -217,6 +207,52 @@ describe("status evidence", () => {
     });
   });
 
+  describe("a repository of two products (RULARK-099 v1)", () => {
+    const every = { merged: { version: 1 }, deployed: { version: 1 }, tested: { version: 1 } };
+    let gift: string;
+    // What one run sends to both products: a pull request and tests for a Rule of each.
+    const all = () => ({ pullRequests: [implementsV1(), merged(13, `Implements ${gift} v1`)], deployment: { id: 501, pullRequests: [12, 13] }, tests: [passed(`${id} v1`), passed(`${gift} v1`)] });
+
+    beforeEach(async () => {
+      await registerProduct(db, { name: "Gift Cards", prefix: "GIFT" });
+      gift = (await approvePending(db, (await createRule(db, { product: "GIFT", area: "Sale", sentence: "A card never expires." })).id)).id;
+      await connect(db, "GIFT");
+    });
+
+    it("gives each product the marks of its own Rules, and changes none of the other", async () => {
+      await send(db, all(), { product: "GIFT" });
+      expect(await marks(gift)).toMatchObject(every);
+      expect(await marks()).toEqual(none);
+      await send(db, all());
+      expect(await marks()).toMatchObject(every);
+      // A later run whose step for the other product did not send.
+      await send(db, { tests: [failed(`${gift} v1`)] }, { product: "GIFT", runId: 2 });
+      expect(await marks()).toMatchObject(every);
+      expect((await marks(gift)).tested).toBeNull();
+    });
+
+    it("does not warn about the Implements lines of the other product, also before that one sends", async () => {
+      expect(await send(db, { pullRequests: [merged(13, `Implements ${gift} v1, MAIL-001 v1`)] })).toEqual(["Pull request #13: MAIL-001 is not a Rule of Bookshop (SHOP)."]);
+    });
+
+    it("keeps the marks of one product when the other disconnects it", async () => {
+      await send(db, all());
+      await send(db, all(), { product: "GIFT" });
+      await disconnectRepository(db, "GIFT");
+      expect(await marks()).toMatchObject(every);
+      expect(await marks(gift)).toEqual(none);
+    });
+
+    it("can be connected to the second one under its new name after a rename", async () => {
+      const renamed = { id: shop.id, name: "acme/books" };
+      await send(db, all());
+      await connect(db, "GIFT", renamed.name);
+      await send(db, all(), { product: "GIFT", repository: renamed });
+      expect(await marks(gift)).toMatchObject(every);
+      expect(await marks()).toMatchObject(every);
+    });
+  });
+
   describe("Outdated (RULARK-026 v1)", () => {
     const all = () => ({ pullRequests: [implementsV1()], deployment: { id: 501, pullRequests: [12] }, tests: [passed(`${id} v1`)] });
 
@@ -251,7 +287,7 @@ describe("status evidence", () => {
       await connect(db, "MAIL", mail.name);
       for (const run of [{ repository: mail, product: "SHOP" }, { product: "MAIL" }, { product: "NONE" }]) {
         const response = await post(db, await token(run), report({ pullRequests: [implementsV1()] }, run.product));
-        expect([response.status, await response.text()]).toEqual([403, `${(run.repository ?? shop).name} is not connected to a product with the prefix ${run.product} in this Rulark. If the products page shows it under ${run.product}, disconnect it there and connect it again. If it is still refused, another product may have this repository under an earlier name: disconnect it there first.`]);
+        expect([response.status, await response.text()]).toEqual([403, `${(run.repository ?? shop).name} is not connected to a product with the prefix ${run.product} in this Rulark. If the products page shows it under ${run.product}, disconnect it there and connect it again.`]);
       }
       expect(await marks()).toEqual(none);
     });
@@ -262,13 +298,6 @@ describe("status evidence", () => {
       expect((await marks()).merged?.url).toBe("https://github.com/acme/books/pull/12");
       expect((await listProducts(db))[0]!.repository?.name).toBe("acme/books");
       expect((await post(db, await token({ repository: { id: "44", name: "acme/books" } }), report())).status).toBe(403);
-    });
-
-    it("refuses a repository that reached the name typed for a product while it is connected to another one", async () => {
-      await send(db, {});
-      await registerProduct(db, { name: "Mail", prefix: "MAIL" });
-      await connect(db, "MAIL", "acme/books");
-      expect((await post(db, await token({ repository: { id: shop.id, name: "acme/books" } }), report({}, "MAIL"))).status).toBe(403);
     });
 
     it("refuses a token GitHub did not sign, and text that is no token", async () => {

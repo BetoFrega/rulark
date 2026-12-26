@@ -5,7 +5,7 @@ inputs:
     description: The address of the Rulark, without a slash at the end.
     required: true
   product:
-    description: The prefix of the product that this repository is connected to, such as SHOP.
+    description: The prefix of the product that this repository is connected to, such as SHOP. Run the action once for each product of the repository.
     required: true
   test-reports:
     description: The paths of the JSON reports of Vitest or Playwright, one per line. Leave it out in a job that runs after a deployment, not after the tests.
