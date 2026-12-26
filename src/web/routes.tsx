@@ -32,7 +32,7 @@ export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: stri
 export const INVITE_COOKIE = "rulark_invite";
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
-const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null };
+const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null, approvalWithdrawals: [] };
 
 type FormInput = { text: string; target: number; reviewed: ReviewedVersion | undefined; seen: string };
 
@@ -417,7 +417,7 @@ function readRoles(field: string | File | (string | File)[] | undefined): Role[]
 }
 
 // The Approve and Withdraw forms carry the content the person reviewed (see approveRule).
-const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable() });
+const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable(), approvalWithdrawals: z.array(z.unknown()) });
 
 function readReviewed(field: unknown): ReviewedVersion | undefined {
   return reviewedShape.safeParse(typeof field === "string" ? safeJson(field) : undefined).data;

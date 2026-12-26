@@ -868,8 +868,9 @@ function TextAction(props: {
 }
 
 // What the person saw, so the server can refuse when the version changed meanwhile.
-function Reviewed({ version: { sentence, examples, reason, changeReason } }: { version: RuleVersion }) {
-  return <input type="hidden" name="reviewed" value={JSON.stringify({ sentence, examples, reason, changeReason })} />;
+function Reviewed({ version: { sentence, examples, reason, changeReason, approvalWithdrawals } }: { version: RuleVersion }) {
+  const reviewed = { sentence, examples, reason, changeReason, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt) };
+  return <input type="hidden" name="reviewed" value={JSON.stringify(reviewed)} />;
 }
 
 // ids: the Rules the URL says were archived together.

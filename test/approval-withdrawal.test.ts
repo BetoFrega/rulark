@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { listUntakenDeltas } from "../src/core/deltas";
-import { approvalSeen, getRule, historyOf, listRules, load, PendingChanged } from "../src/core/rules";
+import { approvalSeen, approveRule, getRule, historyOf, listRules, load, PendingChanged } from "../src/core/rules";
 import type { SpaceDb } from "../src/core/texts";
 import { connect, send } from "./ci";
 import { changeRule, createRule, moveRule, recordPullRequest, releaseDelta, takeDelta, withdrawApproval, withdrawPending } from "./core";
@@ -109,6 +109,24 @@ describe("withdrawing an approval (RULARK-119 v2)", () => {
     // The advice of the refusal lifts it.
     await change(other, "Refunds take 7 days.");
     expect(await withdraw(id, 2)).toMatchObject({ approved: { number: 1 } });
+  });
+
+  it("refuses to approve from a page loaded before the approval was withdrawn, though the text is the same (RULARK-119 v2)", async () => {
+    const id = await approved();
+    await change(id, "Refunds take 2 days.");
+    const reviewed = (await getRule(db, id)).pending!;
+    await approvePending(db, id);
+    await withdraw(id, 2);
+    await expect(approveRule(db, id, { by, reviewed })).rejects.toThrow(PendingChanged);
+
+  });
+
+  it("keeps why a waiting change was made when only its sentence changes and no version is in effect (RULARK-119 v2)", async () => {
+    const id = await approved();
+    await change(id, "Refunds take 2 days.");
+    await withdraw(id, 1);
+    await changeRule(db, id, { sentence: "Refunds take 1 day." });
+    expect(await getRule(db, id)).toMatchObject({ approved: null, pending: { changeReason: "Faster." } });
   });
 
   it("refuses the withdrawal from a page where no newer version waited yet", async () => {

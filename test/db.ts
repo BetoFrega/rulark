@@ -49,5 +49,5 @@ export async function connectInFirstSpace(): Promise<pg.Client> {
 // Approves what is pending now, as a person who just reviewed it would.
 export async function approvePending(db: SpaceDb, id: string, by = "Beto"): Promise<Rule> {
   const { pending } = await getRule(db, id);
-  return approveRule(db, id, { by, reviewed: pending ?? { sentence: "", examples: [], reason: null, changeReason: null } });
+  return approveRule(db, id, { by, reviewed: pending ?? { sentence: "", examples: [], reason: null, changeReason: null, approvalWithdrawals: [] } });
 }

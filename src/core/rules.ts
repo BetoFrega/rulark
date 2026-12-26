@@ -155,7 +155,8 @@ export interface RuleChange {
 }
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
-export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason">;
+// approvalWithdrawals: only how many there are counts, so a page loaded before one is refused though the text is the same.
+export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[] };
 
 // What changed from one version to another; null where a field is unchanged. Examples are an
 // ordered list (ADR 0002), so a reorder is a change too.
@@ -585,8 +586,14 @@ function sameContent(a: VersionContent, b: VersionContent): boolean {
   return a.sentence === b.sentence && a.reason === b.reason && sameList(a.examples, b.examples);
 }
 
-function sameReviewed(a: ReviewedVersion, b: ReviewedVersion): boolean {
+type Written = VersionContent & Pick<RuleVersion, "changeReason">;
+
+function sameWritten(a: Written, b: Written): boolean {
   return sameContent(a, b) && a.changeReason === b.changeReason;
+}
+
+function sameReviewed(pending: RuleVersion, reviewed: ReviewedVersion): boolean {
+  return sameWritten(pending, reviewed) && pending.approvalWithdrawals.length === reviewed.approvalWithdrawals.length;
 }
 
 // See RuleChange for how fields are kept or cleared. On an approved Rule this creates a pending version and
@@ -602,8 +609,9 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
       examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
       reason: change.reason === undefined ? current.reason : change.reason === null ? null : required(change.reason, "reason", "; pass null to remove it"),
       changeReason:
+        // A version whose approval was withdrawn keeps the reason it had.
         change.changeReason === undefined && !rule.approved
-          ? null
+          ? current.changeReason
           : required(change.changeReason ?? "", "the reason for the change", `: ${rule.id} is approved, so say why it changes`),
     };
     if (rule.approved && sameContent(rule.approved, next)) {
@@ -628,7 +636,7 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     }
     if (rule.pending && !kept) {
       // A call that leaves the version as it is, as a retry does, does not change who wrote it.
-      await updateVersion(tx, row, rule.pending, sameReviewed(rule.pending, next) ? next : { ...next, createdBy: by, createdVia: via });
+      await updateVersion(tx, row, rule.pending, sameWritten(rule.pending, next) ? next : { ...next, createdBy: by, createdVia: via });
     } else {
       // Before the insert: a Rule has at most one pending version.
       if (rule.pending && wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "replaced" });
