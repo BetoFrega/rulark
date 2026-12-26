@@ -222,6 +222,8 @@ describe("spaces", () => {
       await send(db, {});
       await inGlobex("acme/books");
       await send(db, {}, { repository: { id: shop.id, name: "acme/books" } });
+      await registerProduct(db, { name: "Gifts", prefix: "GIFT" });
+      await connectRepository(db, "GIFT", { repository: "acme/books", by: "Beto" });
     });
 
     it("makes a second space that connects it at the same moment wait, and then refuses it", async () => {

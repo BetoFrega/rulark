@@ -25,9 +25,10 @@ BEGIN
 	END IF;
 	-- Two spaces that connect the same repository at once take turns, so the second one sees the first.
 	PERFORM pg_advisory_xact_lock(hashtext('rulark repositories'));
-	-- A run of the CI proves GitHub's id, which then says which repository it is: a space that only typed the name, or one that had
-	-- it before a rename, does not stand in its way.
-	IF EXISTS (SELECT FROM public.space_repositories r WHERE r.space_id <> own AND CASE WHEN NEW.github_id IS NULL THEN r.name = lower(NEW.name) ELSE r.github_id = NEW.github_id END) THEN
+	-- A run of the CI proves GitHub's id, which then says which repository it is: a space that only typed the name does not stand
+	-- in its way, also for the other products of the space that proved it. A name alone stays taken until its space disconnects it
+	-- or sends from the repository again, even when GitHub has renamed that repository meanwhile (RULARK-142).
+	IF EXISTS (SELECT FROM public.space_repositories r WHERE r.space_id <> own AND CASE WHEN NEW.github_id IS NULL THEN r.name = lower(NEW.name) AND NOT EXISTS (SELECT FROM public.space_repositories o WHERE o.space_id = own AND o.name = r.name AND o.github_id IS NOT NULL) ELSE r.github_id = NEW.github_id END) THEN
 		RAISE EXCEPTION 'the repository % is connected in another space', NEW.name USING ERRCODE = 'unique_violation', CONSTRAINT = 'space_repositories_one_space';
 	END IF;
 	INSERT INTO public.space_repositories (space_id, product_id, name, github_id) VALUES (own, NEW.product_id, lower(NEW.name), NEW.github_id)
