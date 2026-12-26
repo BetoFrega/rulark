@@ -379,7 +379,7 @@ describe("sign-in on the Workers entry", () => {
     expect(browser.url).toBe(`${origin}/products`);
   });
 
-  it("keeps an invite through GitHub's sign-in, without its token in an address or in the database (RULARK-046 v1)", async () => {
+  it("keeps an invite through GitHub's sign-in, without its token in an address or in the database (RULARK-046 v2)", async () => {
     await signedIn("Ana");
     const [ana] = await db.select({ id: users.id }).from(users);
     const { token, space } = await makeInvite(db, 1, { roles: ["builds"], email: null, by: ana!.id });

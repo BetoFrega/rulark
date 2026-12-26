@@ -126,14 +126,14 @@ describe("invites", () => {
       expect(await membersOf()).not.toContain(person.userId);
     };
 
-    it("once someone joined with it, who can send the form twice (RULARK-046 v1)", async () => {
+    it("once someone joined with it, who can send the form twice (RULARK-046 v2)", async () => {
       const token = tokenIn((await invite(ana, [])).html);
       await join(bruno, token);
       await expectNotValid(carla, token);
       expect((await join(bruno, token)).html).toContain("You joined Acme");
     });
 
-    it("once an administrator cancels it (RULARK-046 v1)", async () => {
+    it("once an administrator cancels it (RULARK-046 v2)", async () => {
       const token = tokenIn((await invite(ana, [])).html);
       const [{ id }] = (await db.select({ id: spaceInvites.id }).from(spaceInvites)) as [{ id: number }];
       expect((await web(ana, "POST", `/invites/${id}/cancel`)).html).toMatch(/The invite is cancelled[^]*No open invites/);
@@ -141,7 +141,7 @@ describe("invites", () => {
       await expectNotValid(bruno, token);
     });
 
-    it("7 days after it was made (RULARK-046 v1)", async () => {
+    it("7 days after it was made (RULARK-046 v2)", async () => {
       const token = tokenIn((await invite(ana, [])).html);
       await db.update(spaceInvites).set({ madeAt: sql`now() - interval '6 days 23 hours'` });
       expect((await open(bruno, token)).status).toBe(200);
@@ -153,7 +153,7 @@ describe("invites", () => {
       expect(await db.select().from(spaceInvites)).toHaveLength(1);
     });
 
-    it("for the second of two people who join at the same moment (RULARK-046 v1)", async () => {
+    it("for the second of two people who join at the same moment (RULARK-046 v2)", async () => {
       const token = tokenIn((await invite(ana, [])).html);
       const other: pg.Client = await connectInFirstSpace();
       try {
@@ -315,7 +315,7 @@ describe("invites", () => {
       expect((await web(ana, "GET", `/rules/${id}`)).html).toMatch(/pproved by Bruno/);
     });
 
-    it("a person who was removed, left or lost the Administers role cannot come back with an invite they made", async () => {
+    it("a person who was removed, left or lost the Administers role cannot come back with an invite they made (RULARK-046 v2)", async () => {
       const own: [string, string][] = [["shown", "approves"], ["shown", "administers"]];
       const ways: [Person, string, [string, string][]][] = [
         [ana, "/members/bruno/remove", []],
