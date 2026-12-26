@@ -1,6 +1,6 @@
 # Slice 7: A space is administered in one place
 
-Status: accepted (2026-12-25) · Decided by: Beto Frega, who chose a page per product and approved RULARK-109 to RULARK-111 · Waits for: tickets [04](../../.scratch/slice-5/issues/04-invites.md) and [05](../../.scratch/slice-5/issues/05-roles-on-a-product.md) of slice 5
+Status: accepted (2026-12-25) · Decided by: Beto Frega, who chose a page per product and approved RULARK-109 to RULARK-111 and RULARK-113 · Waits for: ticket [05](../../.scratch/slice-5/issues/05-roles-on-a-product.md) of slice 5
 
 ## Usable result
 An administrator opens Settings from any page, sees the members, the space and each product, and on the page of a product reads who can do what there and changes it.
@@ -10,7 +10,7 @@ The Rules are the contract; read them in Rulark.
 
 | Ticket | Rules |
 | --- | --- |
-| [01](../../.scratch/slice-7/issues/01-settings.md): Settings, with a page for each product | [109](https://rulark.frega.dev/rules/RULARK-109), [110](https://rulark.frega.dev/rules/RULARK-110), [111](https://rulark.frega.dev/rules/RULARK-111) |
+| [01](../../.scratch/slice-7/issues/01-settings.md): Settings, with a page for each product | [109](https://rulark.frega.dev/rules/RULARK-109), [110](https://rulark.frega.dev/rules/RULARK-110), [111](https://rulark.frega.dev/rules/RULARK-111), [113](https://rulark.frega.dev/rules/RULARK-113) |
 
 ## Out of this slice
 A panel for the operator of a Rulark; renaming and deleting a space (tickets 03 and 08 of slice 5); paid plans and referrals.
