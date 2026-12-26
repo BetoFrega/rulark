@@ -39,11 +39,12 @@ Start one agent for all the drafts you have at once. Brief it with the path of [
 
 Then act on each verdict:
 
-- `fix`: apply it and write, without troubling the person. Only a fix that changed the behavior the draft states is reviewed again, once. A second Rule the reviewer proposes is written only when the person asked for that behavior.
-- `ask`: ask the person before you write that Rule.
-- When you disagree with a finding, tell the person the finding and your reason when you report the Rule.
+- `fix`: apply it and write, without troubling the person. A second Rule the reviewer proposes is written only when the person asked for that behavior. A fix that changes what the product does is an `ask`.
+- `ask`: ask the person, and do not write that Rule before they answer, even when you disagree with the finding.
 
-When the person dictated the words, keep them: show the findings and let the person choose.
+When you set a `fix` aside, tell the person the finding and your reason when you report the Rule. When the person dictated the words, apply no fix: show them the findings and write after they choose.
+
+A wording the person approved after it passed this review is written without another one.
 
 ## Creating
 
