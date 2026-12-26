@@ -111,7 +111,7 @@ describe("withdrawing an approval (RULARK-119 v2)", () => {
     expect(await withdraw(id, 2)).toMatchObject({ approved: { number: 1 } });
   });
 
-  it("refuses to approve from a page loaded before the approval was withdrawn, though the text is the same (RULARK-119 v2)", async () => {
+  it("refuses to approve from a page loaded before the approval was withdrawn, though the text is the same (RULARK-148 v1)", async () => {
     const id = await approved();
     await change(id, "Refunds take 2 days.");
     const reviewed = (await getRule(db, id)).pending!;
@@ -129,7 +129,7 @@ describe("withdrawing an approval (RULARK-119 v2)", () => {
     expect(await getRule(db, id)).toMatchObject({ approved: null, pending: { changeReason: "Faster." } });
   });
 
-  it("refuses an action from a page whose versions changed under it (RULARK-119 v2)", async () => {
+  it("refuses an action from a page whose versions changed under it (RULARK-148 v1)", async () => {
     const id = await twice();
     await change(id, "Refunds take 1 day.");
     const seen = approvalSeen(await getRule(db, id));
@@ -142,7 +142,7 @@ describe("withdrawing an approval (RULARK-119 v2)", () => {
     await expect(approveRule(db, id, { by, reviewed })).rejects.toThrow(PendingChanged);
   });
 
-  it("refuses the withdrawal from a page where no newer version waited yet", async () => {
+  it("refuses the withdrawal from a page where no newer version waited yet (RULARK-148 v1)", async () => {
     const id = await twice();
     const seen = approvalSeen(await getRule(db, id));
     await change(id, "Refunds take 1 day.");
