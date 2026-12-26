@@ -5,7 +5,7 @@ export function NewSpacePage({ refused }: { refused?: { typed: string; text: str
   return (
     <SinglePage title="New space">
       <p>A space holds the products and Rules of one team. You start as its only member, with every role.</p>
-      <form class="fields" method="post" action="/spaces">
+      <form class="fields" method="post" action="/spaces" data-once>
         <TextInput id="space-name" name="name" label="Name of the space" value={refused?.typed} error={refused?.text} />
         <div class="send">
           <button type="submit" class="button main">

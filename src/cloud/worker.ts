@@ -3,6 +3,7 @@ import { getSessionCookie } from "better-auth/cookies";
 import { mcpResource } from "../auth";
 import { createWorker } from "../entry/worker";
 import { asksForHome, homeResponse } from "./home-page";
+import { plans } from "./plans";
 
 export default createWorker(async (request, signIn, answer) => {
   if (!asksForHome(request)) return answer();
@@ -11,4 +12,4 @@ export default createWorker(async (request, signIn, answer) => {
   const response = await answer();
   // The cookie outlives its session: the app asks this person to sign in, so they see the home page too.
   return response.headers.get("location")?.startsWith("/sign-in") ? homeResponse(mcpResource(signIn)) : response;
-});
+}, { limits: plans });

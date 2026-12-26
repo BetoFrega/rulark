@@ -1,6 +1,5 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
-import type { Db } from "../src/db/client";
 import type { Log } from "../src/log";
 
 export const failOnLog: Log = (event, fields) => {
@@ -20,7 +19,7 @@ export function declare(client: Client): Client {
   return client;
 }
 
-export async function connectMcp(app: { db: Db; log: Log }): Promise<Client> {
+export async function connectMcp(app: Parameters<typeof createApp>[0]): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL("http://rulark.test/mcp"), {
     fetch: async (input, init) => createApp(app).fetch(new Request(input, init)),
   });

@@ -2,6 +2,7 @@ import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
 import { encryptTexts } from "../core/encrypt-texts";
+import type { Limits } from "../core/limits";
 import type { Encryption } from "../core/texts";
 import { createDb } from "../db/client";
 import { describeError, logToStderr } from "../log";
@@ -129,7 +130,12 @@ interface Worker {
 // lets the app answer.
 type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
 
-export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer()): Worker => ({
+// What an instance adds to a hosted Rulark (ADR 0008).
+export interface Additions {
+  limits?: Limits;
+}
+
+export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer(), { limits }: Additions = {}): Worker => ({
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
@@ -142,7 +148,7 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
       const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
       await client.connect();
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env) }).fetch(request);
+      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), limits }).fetch(request);
       ctx.waitUntil(client.end());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(encryptExisting(env.HYPERDRIVE.connectionString, encryption));
