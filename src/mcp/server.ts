@@ -290,7 +290,7 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
         "Change a Rule's sentence, examples or reason. Fields left out keep their current value. " +
         "On an approved Rule this creates a pending version; readers keep the approved version until a person " +
         "approves the change in the Rulark web app. Changing a Rule that already has a pending version replaces it; " +
-        "a pending version someone questioned stays in the history. A Rule in the icebox or archived cannot be changed.",
+        "a pending version someone questioned or once approved stays in the history. A Rule in the icebox or archived cannot be changed.",
       inputSchema: z.object({
         id: idField,
         sentence: z.string().optional().describe("The new sentence."),
@@ -490,7 +490,7 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
   server.registerTool(
     "list_rules",
     {
-      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area, or only the Rules that mention a text. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule with no approved version) and their status, with whether each is merged, deployed and tested, optionally only one Area, or only the Rules that mention a text. Lists the active Rules unless place asks for the icebox or the archived ones.",
       inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },

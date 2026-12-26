@@ -10,7 +10,7 @@ import { createApp } from "../src/app";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { makeInvite } from "../src/core/invites";
 import { registerProduct } from "../src/core/products";
-import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
+import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawApproval, withdrawPending } from "../src/core/rules";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
@@ -595,6 +595,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await expectAccessible(`/rules/${id}`);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }
+    // With a newer version waiting, the withdrawn one is a history entry of its own.
+    await approvePending(db, id);
+    await changeRule(db, id, { sentence: "Refunds take 1 day.", changeReason: "Faster." });
+    await withdrawApproval(db, id, { version: 2, by: "Beto", reason: "Wrong." });
+    await expectAccessible(`/rules/${id}`);
   });
 
   it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {

@@ -63,7 +63,7 @@ export function spaceActions(tx: SpaceTx, { login: by, roles }: Membership) {
     answerQuestion: only("writes", "answer a question", (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, by })),
 
     approveRule: only("approves", "approve a version", (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
-    withdrawApproval: only("approves", "withdraw an approval", (id: string, input: { version: number; reason: string }) => withdrawApproval(tx, id, { ...input, by })),
+    withdrawApproval: only("approves", "withdraw an approval", (id: string, input: { version: number; reason: string; seen?: string }) => withdrawApproval(tx, id, { ...input, by })),
     setPriority: only("approves", "set the priority of a Rule", (id: string, priority: Priority) => setPriority(tx, id, priority)),
     moveRule: (id: string, kind: MoveKind, reason: string) => moveRule(tx, id, kind, { by, reason, refuse }),
     archiveRules: (ids: string[], reason: string) => archiveRules(tx, ids, { by, reason, refuse }),

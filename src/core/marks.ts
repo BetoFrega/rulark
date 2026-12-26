@@ -50,6 +50,7 @@ export async function loadEvidence(q: Db | Tx): Promise<Map<number, Evidence>> {
 
 type Built = { row: number; versions: RuleVersion[]; takes: Take[] };
 
+// A withdrawal releases the take in its own transaction, so releasedAt and withdrawnAt are the same instant.
 // The merged pull requests that build a version: they say so, or whoever holds its Delta did. A take that ended because the
 // approval of the version was withdrawn still counts, so code merged afterwards shows.
 function builtBy(rule: Built, { url, pullRequests }: Evidence, version: RuleVersion) {

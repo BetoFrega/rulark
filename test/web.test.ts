@@ -494,7 +494,10 @@ describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
     await approve(id);
     return id;
   }
-  const withdraw = (id: string, target: string, text: string, headers?: Record<string, string>) => postForm(id, "withdraw_approval", { target, text }, headers);
+  const withdraw = async (id: string, target: string, text: string, headers?: Record<string, string>) => {
+    const seen = /name="seen" value="([^"]*)"/.exec(await (await request(`/rules/${id}`)).text())?.[1] ?? "";
+    return postForm(id, "withdraw_approval", { target, text, seen: unescapeHtml(seen) }, headers);
+  };
 
   it("says what will happen, then shows the version waiting again with who approved and who withdrew", async () => {
     const id = await twice();
@@ -512,6 +515,26 @@ describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
 
     await approve(id);
     expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect approved by local user");
+  });
+
+  it("names the version just withdrawn, and the one that replaced a version in the history", async () => {
+    const id = await twice();
+    await withdraw(id, "2", "Approved by mistake.");
+    await withdraw(id, "1", "Also wrong.");
+    expect((await read(`/rules/${id}?result=withdraw_approval`)).rule).toContain(`The approval of ${id} v1 is withdrawn.`);
+    const agent = await mcp();
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 3 days.", changeReason: "Faster." });
+    expect((await read(`/rules/${id}`)).rule).toContain("Replaced by v3 on");
+  });
+
+  it("refuses a form from a page that did not show the change now waiting", async () => {
+    const id = await twice();
+    const page = await (await request(`/rules/${id}`)).text();
+    const seen = unescapeHtml(/name="seen" value="([^"]*)"/.exec(page)![1]!);
+    await callTool(await mcp(), "change_rule", { id, sentence: "Refunds take 1 day.", changeReason: "Faster." });
+    const response = await postForm(id, "withdraw_approval", { target: "2", text: "Wrong.", seen });
+    expect(response.status).toBe(409);
+    expect(parts(await response.text()).rule).toContain(`Nothing was withdrawn: ${id} changed after you opened it.`);
   });
 
   it("keeps the text of a refused form, and refuses a form sent from another site", async () => {

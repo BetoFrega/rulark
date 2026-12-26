@@ -30,7 +30,7 @@ You can do only what the person signed in can do in that space. Writes creates a
 
 ## Changing
 
-- Read the Rule with `get_rule` first. On an approved Rule, `change_rule` creates a pending version and the approved one stays in effect. Send `changeReason`, why the behavior changes now; it is required on an approved Rule, and whoever approves and builds the change reads it. It is not the Rule's own `reason`, which says why the Rule exists. If a pending version exists, `change_rule` replaces it, and keeps it in the history only when someone questioned it: unless the person asked for exactly that change, show them the pending version you would replace and get their go-ahead.
+- Read the Rule with `get_rule` first. On an approved Rule, `change_rule` creates a pending version and the approved one stays in effect. Send `changeReason`, why the behavior changes now; it is required on an approved Rule, and whoever approves and builds the change reads it. It is not the Rule's own `reason`, which says why the Rule exists. If a pending version exists, `change_rule` replaces it, and keeps it in the history only when someone questioned it or once approved it: unless the person asked for exactly that change, show them the pending version you would replace and get their go-ahead.
 - `examples` replaces the whole list: send every example to keep. `reason: null` removes the reason.
 - When the person no longer wants a pending change on an approved Rule, call `withdraw_pending_change` with the reason. A Rule never approved cannot be withdrawn: change it, or set it aside.
 

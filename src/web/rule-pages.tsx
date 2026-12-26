@@ -3,7 +3,7 @@ import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
-import { type ApprovalWithdrawal, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, wasApproved } from "../core/rules";
+import { type ApprovalWithdrawal, approvalSeen, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, wasApproved } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
 import { type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, withQuery } from "./rule-index";
@@ -79,7 +79,7 @@ export function RulesPage(props: {
         </section>
         {open && (
           <div class={`bar ${notice ? "just-acted" : ""}`}>
-            <Actions rule={open.rule} next={nextWaiting(rules, open.rule.id, filter)} context={context} />
+            <Actions rule={open.rule} approvedIsMerged={open.approvedIsMerged} next={nextWaiting(rules, open.rule.id, filter)} context={context} />
           </div>
         )}
       </div>
@@ -288,7 +288,7 @@ function holder(rule: Rule) {
 
 function NoticeView({ notice: { text, refused, about }, context, open }: { notice: Notice; context: Context; open: RuleRecord | undefined }) {
   // The form usually has the text again; when the Rule no longer allows the action, there is no form.
-  const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, context.roles, openQuestionIn(open.versions, refused.target)) ? refused.text.trim() : "";
+  const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, context.roles, openQuestionIn(open.versions, refused.target), open.approvedIsMerged) ? refused.text.trim() : "";
   return (
     // Focus moves here after an action, so the outcome is read out first.
     <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
@@ -593,7 +593,7 @@ function History({ rule, versions, history, context }: { rule: Rule; versions: R
     ]),
   );
   const events = [
-    ...history.map((entry) => ({ at: endOf(entry.version), view: <HistoryVersion rule={rule} entry={entry} context={context} /> })),
+    ...history.map((entry) => ({ at: endOf(entry.version), view: <HistoryVersion rule={rule} versions={versions} entry={entry} context={context} /> })),
     ...withdrawn.toReversed(),
     ...rule.moves.toReversed().map((m) =>
       line(
@@ -642,14 +642,15 @@ function endOf(version: RuleVersion): Date {
   return (version.approvedAt ?? version.withdrawnAt ?? version.replacedAt ?? version.approvalWithdrawals.at(-1)?.withdrawnAt)!;
 }
 
-function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }, context }: { rule: Rule; entry: HistoryEntry; context: Context }) {
+function HistoryVersion({ rule, versions, entry: { version, comparedWith, delta: changes }, context }: { rule: Rule; versions: RuleVersion[]; entry: HistoryEntry; context: Context }) {
   const { number, approvedAt, approvedBy, withdrawnAt, withdrawnBy, withdrawnReason } = version;
   const ended = approvedAt
     ? `Approved by ${approvedBy ?? "unknown"}`
     : withdrawnAt
       ? `Withdrawn by ${withdrawnBy ?? "unknown"}`
       : version.replacedAt
-        ? `Replaced by v${number + 1}${version.approvalWithdrawals.length === 0 ? " after a question" : ""}`
+        ? // The version that took its place was written in the same transaction.
+        `Replaced by v${versions.find((v) => v.createdAt.getTime() === version.replacedAt!.getTime())?.number ?? number + 1}${version.approvalWithdrawals.length === 0 ? " after a question" : ""}`
         : `Approval withdrawn by ${version.approvalWithdrawals.at(-1)!.withdrawnBy}`;
   return (
     <details open={context.refused?.action === "answer" && openQuestionIn([version], context.refused.target)}>
@@ -685,7 +686,7 @@ function canMove(rule: Rule, kind: MoveKind, roles: ReadonlySet<Role>): boolean 
 
 // Whether the Rule, as it is now, has a form for this action and this person. questionOpen: for an answer, whether its
 // question is open.
-function allows(rule: Rule, action: FormAction, roles: ReadonlySet<Role>, questionOpen = false): boolean {
+function allows(rule: Rule, action: FormAction, roles: ReadonlySet<Role>, questionOpen = false, approvedIsMerged = false): boolean {
   const { place, pending, approved } = rule;
   const active = place === "active";
   switch (action) {
@@ -696,8 +697,7 @@ function allows(rule: Rule, action: FormAction, roles: ReadonlySet<Role>, questi
     case "withdraw":
       return active && pending !== null && approved !== null && roles.has("writes");
     case "withdraw_approval":
-      // Core refuses a Merged version. The form is hidden when its mark already says so.
-      return active && approved !== null && roles.has("approves") && rule.marks.merged?.version !== approved.number;
+      return active && approved !== null && roles.has("approves") && !approvedIsMerged;
     case "put_in_icebox":
     case "archive":
     case "unarchive":
@@ -707,7 +707,7 @@ function allows(rule: Rule, action: FormAction, roles: ReadonlySet<Role>, questi
 }
 
 // Every action on the Rule itself, and the way to the next one waiting; answering is next to each question.
-function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; context: Context }) {
+function Actions({ rule, approvedIsMerged, next, context }: { rule: Rule; approvedIsMerged: boolean; next: Rule | undefined; context: Context }) {
   const { id, place, pending, approved } = rule;
   const forms: { action: FormAction; name: string; label: string; send: string }[] = [
     { action: "question", name: "Ask", label: "Your question", send: "Ask" },
@@ -733,7 +733,7 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
         </form>
       )}
       {forms
-        .filter(({ action }) => allows(rule, action, context.roles))
+        .filter(({ action }) => allows(rule, action, context.roles, false, approvedIsMerged))
         .map((form) => (
           <TextAction rule={rule} context={context} about={id} {...form} />
         ))}
@@ -782,7 +782,12 @@ function TextAction(props: {
         <HiddenFields fields={filterFields(context.filter)} />
         {action === "withdraw" && <Reviewed version={rule.pending!} />}
         {question !== undefined && <input type="hidden" name="target" value={String(question)} />}
-        {action === "withdraw_approval" && <input type="hidden" name="target" value={String(rule.approved!.number)} />}
+        {action === "withdraw_approval" && (
+          <>
+            <input type="hidden" name="target" value={String(rule.approved!.number)} />
+            <input type="hidden" name="seen" value={approvalSeen(rule)} />
+          </>
+        )}
         {action === "question" &&
           (versions.length === 1 ? (
             <input type="hidden" name="target" value={String(chosen.number)} />
@@ -850,7 +855,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
     case "withdraw":
       return approved && versions.some((v) => v.withdrawnAt) ? `The change to ${id} is withdrawn. v${approved.number} stays in effect.${nowWaiting}` : undefined;
     case "withdraw_approval": {
-      const last = versions.findLast((v) => v.approvalWithdrawals.length > 0 && v.approvedAt === null);
+      const at = (v: RuleVersion) => (v.approvedAt === null ? (v.approvalWithdrawals.at(-1)?.withdrawnAt.getTime() ?? 0) : 0);
+      const last = versions.filter((v) => at(v) > 0).sort((a, b) => at(a) - at(b)).at(-1);
       if (!last) return undefined;
       const inEffect = approved ? ` Agents get v${approved.number}.` : " No version is in effect.";
       const waits = pending ? ` v${pending.number} waits for approval.` : "";

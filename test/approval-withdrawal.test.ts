@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "../src/core/deltas";
-import { changeRule, createRule, getRule, historyOf, listRules, load, moveRule, withdrawApproval, withdrawPending } from "../src/core/rules";
+import { approvalSeen, changeRule, createRule, getRule, historyOf, listRules, load, moveRule, PendingChanged, withdrawApproval, withdrawPending } from "../src/core/rules";
 import type { SpaceDb } from "../src/core/texts";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
@@ -97,6 +97,39 @@ describe("withdrawing an approval (RULARK-119 v2)", () => {
     await expect(withdrawApproval(db, id, { version: 1, by, reason: " " })).rejects.toThrow("reason must not be blank");
     await moveRule(db, id, "archive", { by, reason: "Old." });
     await expect(withdraw(id, 1)).rejects.toThrow(`${id} is archived`);
+  });
+
+  it("refuses to bring back a sentence that another Rule in the Area now has", async () => {
+    const id = await twice();
+    const other = await draft("Refunds take 5 days.");
+    await expect(withdraw(id, 2)).rejects.toThrow(`v1 of ${id} cannot be in effect again: ${other} in Area Checkout now has its sentence.`);
+    expect(await getRule(db, id)).toMatchObject({ status: "approved", approved: { number: 2 } });
+  });
+
+  it("refuses the withdrawal from a page where no newer version waited yet", async () => {
+    const id = await twice();
+    const seen = approvalSeen(await getRule(db, id));
+    await change(id, "Refunds take 1 day.");
+    await expect(withdrawApproval(db, id, { version: 2, by, reason: why, seen })).rejects.toThrow(PendingChanged);
+    expect(await getRule(db, id)).toMatchObject({ approved: { number: 2 }, pending: { number: 3 } });
+  });
+
+  it("withdraws a change that waits again below one already withdrawn with the same reason", async () => {
+    const id = await twice();
+    const dropped = { by, reason: "Not wanted." };
+    await change(id, "Refunds take 1 day.");
+    await withdrawPending(db, id, dropped);
+    await withdraw(id, 2);
+    expect(await withdrawPending(db, id, dropped)).toMatchObject({ approved: { number: 1 }, pending: null });
+    expect(await withdrawPending(db, id, dropped)).toMatchObject({ approved: { number: 1 }, pending: null });
+  });
+
+  it("says why a waiting change cannot be withdrawn when no version is approved now", async () => {
+    const id = await approved();
+    await change(id, "Refunds take 2 days.");
+    await withdraw(id, 1);
+    await expect(withdrawPending(db, id, { by, reason: "Not wanted." })).rejects.toThrow(`${id} has no approved version now`);
+    await expect(moveRule(db, id, "put_in_icebox", { by, reason: "Later." })).rejects.toThrow(/only never-approved Rules can be put in the icebox\.$/);
   });
 
   it("still counts the Rule as approved once, so it cannot go to the icebox", async () => {

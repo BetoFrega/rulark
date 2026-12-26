@@ -70,11 +70,11 @@ export interface RuleVersion {
   approvedBy: string | null;
   // Why this version changes the approved one; the reason above says why the Rule exists.
   changeReason: string | null;
-  // A withdrawn version was pending and never took effect; it stays in the history.
+  // A withdrawn version was pending and nobody approved it, or its approval was withdrawn before. It stays in the history.
   withdrawnAt: Date | null;
   withdrawnBy: string | null;
   withdrawnReason: string | null;
-  // A replaced version was pending and questioned when the next version took its place; it stays in the history.
+  // A replaced version was pending, and questioned or approved before, when a new version took its place. It stays in the history.
   replacedAt: Date | null;
   // Oldest first.
   approvalWithdrawals: ApprovalWithdrawal[];
@@ -249,7 +249,21 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 // Two Rules in one Area of a product must not say the same thing. Compares with each other Rule's sentence in effect and its
 // pending one, not with superseded versions. Callers hold the product's lock.
-async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, sentence: string, except?: number): Promise<void> {
+async function refuseDuplicate(
+  tx: SpaceTx,
+  prefix: string,
+  area: string,
+  sentence: string,
+  except?: number,
+  refusal = (other: Rule) => {
+    const next = {
+      active: "Change that Rule with change_rule",
+      icebox: "It is in the icebox: take it out",
+      archived: "It is archived: unarchive it",
+    }[other.place];
+    return `${other.id} in Area ${area} already has this sentence. ${next}, or write a different sentence.`;
+  },
+): Promise<void> {
   // The database compares the readable sentences. The encrypted ones are compared here.
   const candidates = await tx
     .select({ row: rules.id, rule: rules.number, number: ruleVersions.number, sentence: ruleVersions.sentence })
@@ -273,12 +287,7 @@ async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, senten
   const duplicate = candidates[sentences.indexOf(sentence)];
   if (duplicate) {
     const { rule } = await load(tx, formatRuleId(prefix, duplicate.rule));
-    const next = {
-      active: "Change that Rule with change_rule",
-      icebox: "It is in the icebox: take it out",
-      archived: "It is archived: unarchive it",
-    }[rule.place];
-    throw new InvalidRule(`${rule.id} in Area ${area} already has this sentence. ${next}, or write a different sentence.`);
+    throw new InvalidRule(refusal(rule));
   }
 }
 
@@ -392,8 +401,8 @@ export interface RuleRecord {
   // The id of the Rule's row, which the other tables refer to.
   row: number;
   rule: Rule;
-  // The versions that a merged pull request built.
-  merged: ReadonlySet<number>;
+  // A merged pull request built the version in effect, so its approval stands.
+  approvedIsMerged: boolean;
   // Oldest first.
   versions: RuleVersion[];
 }
@@ -489,8 +498,8 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       marks: marksOf({ row: row.id, versions: own, takes: ownTakes }, evidence.get(row.productId)),
     };
     const proof: Evidence | undefined = evidence.get(row.productId);
-    const merged = new Set(own.filter((v) => isMerged({ row: row.id, versions: own, takes: ownTakes }, proof, v)).map((v) => v.number));
-    return { row: row.id, rule, merged, versions: own };
+    const approvedIsMerged = rule.approved !== null && isMerged({ row: row.id, versions: own, takes: ownTakes }, proof, rule.approved);
+    return { row: row.id, rule, approvedIsMerged, versions: own };
   });
 }
 
@@ -653,11 +662,15 @@ export async function withdrawPending(db: SpaceDb, id: string, input: { by: stri
   return transaction(db, async (tx) => {
     const { row, rule, versions } = await load(tx, id, { lock: true });
     requireActive(rule);
+    // The last change withdrawn is not always the latest version: an earlier one waits again when its approval is withdrawn.
+    const last = versions.filter((v) => v.withdrawnAt).sort((a, b) => a.withdrawnAt!.getTime() - b.withdrawnAt!.getTime()).at(-1);
+    if (!rule.pending && last?.withdrawnBy === input.by && last.withdrawnReason === reason) return rule;
     if (!rule.approved) {
-      throw new InvalidRule(`${rule.id} was never approved, so there is no approved version to go back to. Change it, archive it or put it in the icebox instead.`);
+      const why = rule.wasApproved
+        ? "has no approved version now, so there is none to go back to. Change it or archive it instead."
+        : "was never approved, so there is no approved version to go back to. Change it, archive it or put it in the icebox instead.";
+      throw new InvalidRule(`${rule.id} ${why}`);
     }
-    const latest = versions.at(-1)!;
-    if (latest.withdrawnBy === input.by && latest.withdrawnReason === reason) return rule;
     if (!rule.pending) throw new InvalidRule(`${rule.id} has no pending change to withdraw.`);
     if (input.reviewed && !sameReviewed(rule.pending, input.reviewed)) throw new PendingChanged(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "withdrawn", by: input.by, reason });
@@ -666,12 +679,18 @@ export async function withdrawPending(db: SpaceDb, id: string, input: { by: stri
   });
 }
 
+// What the form to withdraw an approval says will happen, so that a page that is stale by then is refused.
+export function approvalSeen({ approved, pending, takes }: Rule): string {
+  return JSON.stringify([approved?.approvedAt, pending?.number, takes.find((t) => t.releasedAt === null && t.toVersion === approved?.number)?.takenBy]);
+}
+
 // Takes back the approval of the version in effect: the one approved before it, if any, is in effect again. The version waits for
 // approval again, unless a newer one already waits. version: the one the person saw in effect.
-export async function withdrawApproval(db: SpaceDb, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
+// seen: approvalSeen of the page they acted from.
+export async function withdrawApproval(db: SpaceDb, id: string, input: { version: number; by: string; reason: string; seen?: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return transaction(db, async (tx) => {
-    const { row, rule, versions, merged } = await load(tx, id, { lock: true });
+    const { row, rule, versions, approvedIsMerged } = await load(tx, id, { lock: true });
     requireActive(rule);
     const version = rule.approved;
     if (version?.number !== input.version) {
@@ -679,8 +698,16 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: { version
       if (last?.withdrawnBy === input.by && last.reason === reason) return rule;
       throw new InvalidRule(`v${input.version} of ${rule.id} is not in effect, so it has no approval to withdraw.`);
     }
-    if (merged.has(version.number)) {
+    if (input.seen !== undefined && input.seen !== approvalSeen(rule)) throw new PendingChanged(rule.id);
+    if (approvedIsMerged) {
       throw new InvalidRule(`v${version.number} of ${rule.id} is Merged, so its approval cannot be withdrawn. To change the behavior, change the Rule and approve the change.`);
+    }
+    const previous = versions.findLast((v) => v.number < version.number && v.approvedAt !== null);
+    if (previous && previous.sentence !== version.sentence) {
+      await findProduct(tx, rule.product.prefix, { lock: true });
+      await refuseDuplicate(tx, rule.product.prefix, rule.area, previous.sentence, row, (other) =>
+        `v${previous.number} of ${rule.id} cannot be in effect again: ${other.id} in Area ${rule.area} now has its sentence. Change or archive ${other.id} first.`,
+      );
     }
     const versionId = await versionRowId(tx, row, version.number);
     const waits = rule.pending === null;
@@ -711,11 +738,8 @@ export async function askQuestion(db: SpaceDb, id: string, input: { version: num
       throw new InvalidRule(`v${input.version} of ${rule.id} is neither pending nor in effect. ${rule.id} has ${current}.`);
     }
     if (version.questions.some((q) => q.answeredAt === null && q.reason === reason && q.askedBy === input.by)) return rule;
-    const [asked] = await tx
-      .select({ id: ruleVersions.id })
-      .from(ruleVersions)
-      .where(and(eq(ruleVersions.ruleId, row), eq(ruleVersions.number, version.number)));
-    await tx.insert(versionQuestions).values({ versionId: asked!.id, reason: await tx.texts.seal(reason, questionPlace(asked!.id)), askedBy: input.by });
+    const asked = await versionRowId(tx, row, version.number);
+    await tx.insert(versionQuestions).values({ versionId: asked, reason: await tx.texts.seal(reason, questionPlace(asked)), askedBy: input.by });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -760,7 +784,7 @@ export function moveRefusal(rule: Rule, kind: MoveKind): string | null {
   const from: readonly Place[] = moveKinds[kind].from;
   if (!from.includes(rule.place)) return `${rule.id} is ${placeText[rule.place]}, not ${from.map((p) => placeText[p]).join(" or ")}.`;
   if (kind === "put_in_icebox" && rule.wasApproved) {
-    return `${rule.id} ${rule.approved ? "has an approved version" : "was approved before"}, and only never-approved Rules can be put in the icebox.${rule.pending ? ` Withdraw its pending v${rule.pending.number} instead.` : ""}`;
+    return `${rule.id} ${rule.approved ? "has an approved version" : "was approved before"}, and only never-approved Rules can be put in the icebox.${rule.approved && rule.pending ? ` Withdraw its pending v${rule.pending.number} instead.` : ""}`;
   }
   if (kind === "archive") {
     // Merged comes first: a built Delta stays taken, and releasing it is not the way out.
