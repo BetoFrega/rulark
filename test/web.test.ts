@@ -377,7 +377,7 @@ describe("web app", () => {
     expect(parts(await unknown.text()).rule).toContain("Nothing was changed: Choose High, Normal or Low.");
   });
 
-  it("shows on each action whether the person did it in the web app or their agent did it over MCP, with what the agent declared (RULARK-102 v1, RULARK-104 v2)", async () => {
+  it("shows on each action whether the person did it in the web app or their agent did it over MCP, with what the agent declared (RULARK-102 v2, RULARK-104 v2)", async () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds.", request: "unasked" })).id as string;
     const path = `/rules/${id}`;
@@ -426,7 +426,7 @@ describe("web app", () => {
     expect((await callTool(agent, "get_rule", { id })).approved).toMatchObject({ createdBy: "local user", createdVia: "unasked", questions: [{ askedVia: "web" }] });
   });
 
-  it("says when the origin of an action was not recorded, and that an approval was in the web app (RULARK-102 v1)", async () => {
+  it("says when the origin of an action was not recorded, and that an approval was in the web app (RULARK-102 v2)", async () => {
     const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
     await approve(id);
     await act(`/rules/${id}`, id, "question", "All of them?");
