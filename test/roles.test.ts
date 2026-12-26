@@ -90,6 +90,7 @@ describe("roles", () => {
       registerProduct: [["administers"], (s) => s.registerProduct({ name: "Mail", prefix: "MAIL" })],
       changeProduct: [["administers"], (s) => s.changeProduct("SHOP", { name: "Books" })],
       restrictProduct: [["administers"], (s) => s.restrictProduct("SHOP", true)],
+      limitWithdrawal: [["administers"], (s) => s.limitWithdrawal("SHOP", "always")],
       connectRepository: [["administers"], (s) => s.connectRepository("SHOP", "acme/shop")],
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };
