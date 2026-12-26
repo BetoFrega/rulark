@@ -508,11 +508,11 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_rules",
     {
-      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area. Lists the active Rules unless place asks for the icebox or the archived ones.",
-      inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active.") }),
+      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area, or only the Rules that mention a text. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
-    ({ product, area, place }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((space) => space.listRules({ product, area, place }))).map(withUrl) })),
+    ({ product, area, place, text }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((space) => space.listRules({ product, area, place, text }))).map(withUrl) })),
   );
 
   return server;

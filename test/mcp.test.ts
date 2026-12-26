@@ -161,6 +161,24 @@ describe("MCP", () => {
     expect((await bare.callTool({ name: "list_rules", arguments: { product: "SHOP" } })).structuredContent).toEqual({ rules: [] });
   });
 
+  it("lists only the Rules that mention a text (RULARK-101 v1)", async () => {
+    const client = await connect();
+    const call = async (name: string, args: Record<string, unknown>) => data(await client.callTool({ name, arguments: args }));
+    const create = async (area: string, args: Record<string, unknown>) => ((await call("create_rule", { product: "SHOP", area, ...args })) as { id: string }).id;
+    const inSentence = await create("Checkout", { sentence: "A Refund takes 5 days." });
+    const inExample = await create("Checkout", { sentence: "Payments are final.", examples: ["Given a refund, then it is listed."] });
+    const inReason = await create("Stock", { sentence: "Returned items go back.", reason: "A refund frees the item." });
+    await create("Stock", { sentence: "Stock is counted daily." });
+    const inPending = await create("Stock", { sentence: "Damaged items are discarded." });
+    await approvePending(db, inPending);
+    await call("change_rule", { id: inPending, sentence: "Damaged items get a refund.", changeReason: "Customers asked." });
+
+    const found = async (args: Record<string, unknown>) => ((await call("list_rules", { product: "SHOP", ...args })) as { rules: { id: string }[] }).rules.map((r) => r.id);
+    expect(await found({ text: "refund" })).toEqual([inSentence, inExample, inReason, inPending]);
+    expect(await found({ text: "refund", area: "Checkout" })).toEqual([inSentence, inExample]);
+    expect(await found({ text: "voucher" })).toEqual([]);
+  });
+
   it("questions, answers, sets aside and brings back a Rule", async () => {
     const client = await connect();
     const call = async (name: string, args: Record<string, unknown>) => data(await client.callTool({ name, arguments: args }));

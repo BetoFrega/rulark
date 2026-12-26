@@ -479,6 +479,13 @@ export function openQuestions(rule: Rule): { version: number; question: Question
   return currentVersions(rule).flatMap(({ number, questions }) => questions.filter((q) => !q.answeredAt).map((question) => ({ version: number, question })));
 }
 
+// The search of the web app and of list_rules: the id, the Area, and the text of the current versions, whatever the case.
+export function mentions(rule: Rule, text: string): boolean {
+  const wanted = text.trim().toLowerCase();
+  const searched = [rule.id, rule.area, ...currentVersions(rule).flatMap((v) => [v.sentence, v.reason ?? "", ...v.examples])];
+  return searched.some((s) => s.toLowerCase().includes(wanted));
+}
+
 // A Rule set aside can only be read or moved.
 export function requireActive(rule: Rule): void {
   if (rule.place === "icebox") throw new InvalidRule(`${rule.id} is in the icebox. Take it out of the icebox first.`);
@@ -756,11 +763,11 @@ export async function listRuleRecords(db: SpaceDb): Promise<RuleRecord[]> {
 }
 
 // The Rules of a product in one place, by id, with the sentence in effect: the approved one, or the pending one of a Rule never approved.
-export async function listRules(db: SpaceDb, { product, area, place = "active" }: { product: string | undefined; area?: string; place?: Place }): Promise<RuleSummary[]> {
+export async function listRules(db: SpaceDb, { product, area, place = "active", text = "" }: { product: string | undefined; area?: string; place?: Place; text?: string }): Promise<RuleSummary[]> {
   const { id } = await findProduct(db, product);
   const records = await loadAll(db, and(eq(rules.productId, id), area ? eq(rules.area, area) : undefined));
   return records
-    .filter(({ rule }) => rule.place === place)
+    .filter(({ rule }) => rule.place === place && mentions(rule, text))
     .map(({ rule }) => ({
       id: rule.id,
       area: rule.area,
