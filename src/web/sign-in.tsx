@@ -113,7 +113,9 @@ async function pathToSignIn(req: HonoRequest): Promise<string> {
   if (req.method === "GET") return signInPath({ next: returnPath(req.path + new URL(req.url).search) });
   const sentFrom = pageOfForm(req.path);
   if (!sentFrom) return "/sign-in";
-  return signInPath({ next: returnPath(withQuery(sentFrom, readFilter(await req.parseBody()))), unsaved: true });
+  const form = await req.parseBody();
+  const space = sentFrom.startsWith("/settings") && typeof form.space === "string" ? `?${new URLSearchParams({ space: form.space })}` : "";
+  return signInPath({ next: returnPath(space ? sentFrom + space : withQuery(sentFrom, readFilter(form))), unsaved: true });
 }
 
 // The page that has the form sent to this path.
@@ -135,7 +137,11 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 // filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
   const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
-  return path ? withQuery(path, filterInQuery(new URLSearchParams(query))) : "/";
+  if (!path) return "/";
+  const params = new URLSearchParams(query);
+  // A page of Settings keeps the space it was of.
+  const space = path.startsWith("/settings") && /^\d{1,9}$/.exec(params.get("space") ?? "")?.[0];
+  return space ? `${path}?space=${space}` : withQuery(path, filterInQuery(params));
 }
 
 // The signed authorization request Better Auth adds to the sign-in and consent URLs, read as its client plugin

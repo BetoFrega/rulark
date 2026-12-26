@@ -267,8 +267,10 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
           : await c.get("reach").at(product)((s) => s.changeProduct(product, { name: typed.name, prefix: prefix === undefined ? undefined : typed.prefix }));
       return c.redirect(`${settingsPath.product(saved.prefix)}?${new URLSearchParams({ saved: saved.prefix })}`, 303);
     } catch (error) {
+      // The person left the space, or was removed from it, while the form that registers was open.
+      if (error instanceof InvalidMember) return c.html(<MessagePage title="Nothing was changed" message={error.message} />, 422);
       if (error instanceof InvalidProduct && (error.field === "name" || error.field === "prefix")) {
-        const refused = { product, typed, restricted: restricted === "yes", field: error.field, text: error.message };
+        const refused = { typed, restricted: restricted === "yes", field: error.field, text: error.message };
         if (product === undefined) return c.html(<NewProductPage viewer={viewer(c)} list={await spaceList(c, space)} refused={refused} />, 422);
         const page = await productPage(c, product, () => ({ refused }));
         if (page) return c.html(page, 422);
@@ -300,7 +302,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ repository: prefix })}`, 303);
     } catch (error) {
       if (error instanceof InvalidProduct && error.field === "repository") {
-        const page = await productPage(c, product, () => ({ refusedRepository: { product: product.toUpperCase(), typed, text: error.message } }));
+        const page = await productPage(c, product, () => ({ refusedRepository: { typed, text: error.message } }));
         if (page) return c.html(page, 422);
       }
       if (error instanceof InvalidProduct) return productNotFound(c, error.message);
@@ -396,7 +398,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       const list = await c.get("reach").members.list(space);
       return c.html(membersPage(c, list, removed(list)));
     };
-    return atMembers(c, space, change, { member, product: product.toUpperCase(), included: form.included === "yes", ticked });
+    return atMembers(c, space, change, { member, product: product.toUpperCase(), included: form.included === "yes" || form.member !== undefined, ticked });
   }
 
   web.post("/members/:member/products/:product", async (c) => changeProductRoles(c, c.req.param("member"), c.req.param("product"), await c.req.parseBody({ all: true })));

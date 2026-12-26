@@ -9,7 +9,7 @@ import type { SpaceDb } from "../src/core/texts";
 import { productMembers, productRoles, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import { products } from "../src/db/space-schema";
 import { createWebApp, LOCAL_PERSON, type WebEnv } from "../src/web/routes";
-import { withTestDb } from "./db";
+import { newSpace, withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
 const origin = "https://rulark.acme.example";
@@ -117,6 +117,15 @@ describe("Settings", () => {
     });
   });
 
+  it("registers a product in the space of the page, and refuses a space the person is not in", async () => {
+    const { id } = await newSpace(db, "Globex", "gina");
+    await db.insert(spaceMembers).values({ spaceId: id, userId: "beto" });
+    await db.insert(spaceRoles).values({ spaceId: id, userId: "beto", role: "administers", givenBy: "Gina" });
+    expect((await web(beto, "POST", "/products", [["space", String(id)], ["name", "Mail"], ["prefix", "MAIL"]])).status).toBe(303);
+    expect(await listed(beto, `/settings/members?space=${id}`)).toEqual(["Members and invites", "Space", "Mail", "Register a product"]);
+    expect(await web(beto, "POST", "/products", [["space", "999"], ["name", "Maps"], ["prefix", "MAPS"]])).toMatchObject({ status: 422, html: expect.stringContaining("you are not a member of the space") });
+  });
+
   describe("the people of a product (RULARK-110 v1)", () => {
     it("lists who sees it, with each role and where it was given", async () => {
       await include(ana, "SHOP");
@@ -159,6 +168,14 @@ describe("Settings", () => {
     it("refuses to add a person who was not chosen", async () => {
       const refused = await web(beto, "POST", "/products/SHOP/people", [["space", "1"], ["member", ""], ["role", "writes"]]);
       expect(refused).toMatchObject({ status: 422, html: expect.stringContaining("This person is not a member of the space.") });
+    });
+
+    it("keeps Included ticked when someone else added the person first, so that saving again does not remove them", async () => {
+      await restrictProduct(db, "BILL", true);
+      await include(carla, "BILL");
+      const refused = await web(beto, "POST", "/products/BILL/people", [["space", "1"], ["member", "carla"], ["role", "writes"]]);
+      expect(refused).toMatchObject({ status: 422, html: expect.stringContaining("changed after you opened this page") });
+      expect(refused.html).toMatch(/name="included" value="yes" checked/);
     });
 
     it("shows who does not administer it the repository and the people, with no control", async () => {

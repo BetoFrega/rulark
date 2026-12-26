@@ -377,6 +377,11 @@ describe("sign-in on the Workers entry", () => {
     browser.cookies.clear();
     await browser.submit(await browser.open("/products/SHOP", { method: "POST", headers, body: "name=Books" }));
     expect(browser.url).toBe(`${origin}/settings/products/SHOP`);
+
+    // The form that registers goes back to the space it was for.
+    browser.cookies.clear();
+    await browser.submit(await browser.open("/products", { method: "POST", headers, body: "space=1&name=Mail&prefix=MAIL" }));
+    expect(browser.url).toBe(`${origin}/settings/new-product?space=1`);
   });
 
   it("keeps an invite through GitHub's sign-in, without its token in an address or in the database (RULARK-046 v2)", async () => {

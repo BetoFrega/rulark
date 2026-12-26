@@ -328,6 +328,41 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     });
   });
 
+  it("has no axe violations on adding a person to a product, reached from the list with the keyboard alone", async () => {
+    await asAna(["administers"], async (origin) => {
+      await db.insert(users).values({ id: "bruno", name: "Bruno", email: "bruno@example.com" });
+      await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'bruno')`);
+      await db.execute(sql`update products set restricted = true`);
+      const press = async (control: Locator) => {
+        await tabTo(control);
+        await page.keyboard.press("Enter");
+      };
+      await page.goto(origin);
+      await press(page.getByRole("link", { name: "Settings", exact: true }));
+      await page.getByRole("heading", { level: 1, name: "Members of Rulark" }).waitFor();
+      await press(page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Bookshop" }));
+      await page.getByRole("heading", { level: 1, name: "Bookshop" }).waitFor();
+      await press(page.getByText("Add a person to Bookshop"));
+      await expectNoViolations();
+      await tabTo(page.getByLabel("Member"));
+      await page.keyboard.type("Bruno");
+      // Someone else adds them meanwhile, so the page refuses.
+      await db.execute(sql`insert into product_members (space_id, user_id, product_id) select 1, 'bruno', id from space_1.products`);
+      await press(page.getByRole("button", { name: "Add to Bookshop" }));
+      await page.getByText("changed after you opened this page").waitFor();
+      await expectNoViolations();
+      await expectContrastInDark();
+      await db.execute(sql`delete from product_members`);
+      await page.goto(`${origin}/settings/products/SHOP`);
+      await press(page.getByText("Add a person to Bookshop"));
+      await tabTo(page.getByLabel("Member"));
+      await page.keyboard.type("Bruno");
+      await press(page.getByRole("button", { name: "Add to Bookshop" }));
+      await expectOutcome("The roles of Bruno are saved.");
+      await expectNoViolations();
+    });
+  });
+
   it("has no axe violations on the Rule page in each state", async () => {
     const rule = await createRule(db, {
       product: "SHOP",
@@ -399,7 +434,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/nope");
   });
 
-  it("has no axe violations on the products page and on the list with several products", async () => {
+  it("has no axe violations on the pages of products and on the list with several products", async () => {
     await createRule(db, { product: "SHOP", area: "Rules", sentence: "Totals include tax." });
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await createRule(db, { product: "MAIL", area: "Rules", sentence: "Mail goes out." });
@@ -414,7 +449,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
-  it("has no axe violations on the products page with its forms open or refused, and moves the focus to the refused field", async () => {
+  it("has no axe violations on the page of a product with its forms open or refused, and moves the focus to the refused field", async () => {
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await connect(db);
     for (const width of [1280, 320]) {

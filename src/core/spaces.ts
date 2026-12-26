@@ -64,11 +64,6 @@ export interface MemberList {
 
 export type SpaceProduct = Product & { restricted: boolean };
 
-// Whether this member sees the product (RULARK-042): the same condition as visibleTo, for someone other than who asks.
-export function memberSees({ whole, roles: own, products }: SeenMember, { prefix, restricted }: SpaceProduct): boolean {
-  return own.some((r) => r.role === "administers") || (whole && !restricted) || products.some((p) => p.product.prefix === prefix);
-}
-
 export class NoSpace extends Error {
   constructor() {
     super("You are not in any space of this Rulark, so there is no product or Rule to show or change.");

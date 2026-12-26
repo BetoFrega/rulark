@@ -1,7 +1,8 @@
 import type { Child } from "hono/jsx";
 import { type Product, productLabel, type ProductWithRepository } from "../core/products";
+import { memberSees } from "../core/access";
 import { type Role, roleNames, roles } from "../core/roles";
-import { type MemberList, memberSees, type SeenMember } from "../core/spaces";
+import type { MemberList, SeenMember } from "../core/spaces";
 import { HiddenFields, Icon } from "./layout";
 import { Refusal, type RefusedMembersForm, RoleTicks } from "./member-page";
 import { noFilter, withQuery } from "./rule-index";
@@ -9,8 +10,6 @@ import { Outcome, SettingsLayout, type SettingsNotice, settingsPath, type Settin
 
 // The form Rulark refused, with what the person typed, so they can correct it.
 export interface RefusedProduct {
-  // The prefix of the product being changed; undefined for the form that registers one.
-  product?: string;
   typed: Product;
   restricted: boolean;
   field: keyof Product;
@@ -19,7 +18,6 @@ export interface RefusedProduct {
 
 // The same for the form that connects a repository to a product.
 export interface RefusedRepository {
-  product: string;
   typed: string;
   text: string;
 }

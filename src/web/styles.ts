@@ -191,7 +191,6 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .ticks label, .fields label.tick { display: flex; gap: 10px; align-items: baseline; }
 .ticks label .soft, .tick .soft { display: block; }
 .ticks label.under { margin-left: 28px; }
-.register { border-top: 1px solid var(--line); padding-top: 20px; display: grid; gap: 8px; }
 .page .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 16px 32px; }
 .page .where { border: 1px solid var(--edge); border-radius: 8px; padding: 12px 16px; }
 .page .where b { display: block; font: 500 17px/1.5 var(--mono); }

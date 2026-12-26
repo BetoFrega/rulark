@@ -23,6 +23,14 @@ export function visibleTo({ roles, whole, products: included }: Access): SQL | u
   return or(inArray(products.id, [...included.keys()]), whole ? eq(products.restricted, false) : sql`false`);
 }
 
+// The same condition for a member listed to someone else, whose access is not loaded as an Access.
+export function memberSees(
+  { whole, roles: own, products: included }: { whole: boolean; roles: { role: Role }[]; products: { product: { prefix: string } }[] },
+  { prefix, restricted }: { prefix: string; restricted: boolean },
+): boolean {
+  return own.some((r) => r.role === "administers") || (whole && !restricted) || included.some((p) => p.product.prefix === prefix);
+}
+
 export async function rolesInProducts(q: SpaceDb, access: Access): Promise<RolesIn> {
   const withRoles = [...access.products].filter(([, own]) => own.size > 0).map(([id]) => id);
   const rows = withRoles.length === 0 ? [] : await q.select({ id: products.id, prefix: products.prefix }).from(products).where(inArray(products.id, withRoles));
