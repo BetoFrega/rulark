@@ -12,7 +12,8 @@ permissions: {}
 
 env:
   GITHUB_TOKEN: ${{ github.token }}
-  RULARK_URL: https://rulark.frega.dev
+  # Not rulark.frega.dev: the bot protection of the frega.dev zone answers GitHub's runners with a challenge.
+  RULARK_URL: https://rulark.frega.workers.dev
 
 jobs:
   record:
