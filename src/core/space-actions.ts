@@ -10,6 +10,7 @@ import {
   createRule,
   getRule,
   listAreas,
+  listOpenQuestions,
   listRuleRecords,
   listRules,
   type MoveKind,
@@ -51,6 +52,7 @@ export function spaceActions(tx: SpaceTx, { login: by, roles }: Membership) {
     listRuleRecords: () => listRuleRecords(tx),
     listRules: (filter: Parameters<typeof listRules>[1]) => listRules(tx, filter),
     listAreas: (product: string | undefined) => listAreas(tx, product),
+    listOpenQuestions: (product: string | undefined) => listOpenQuestions(tx, product),
     listUntakenDeltas: (product: string | undefined) => listUntakenDeltas(tx, product),
     askQuestion: (id: string, input: { version: number; reason: string }) => askQuestion(tx, id, { ...input, by }),
 
