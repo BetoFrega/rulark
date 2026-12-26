@@ -359,6 +359,30 @@ describe("web app", () => {
     expect((await read(`${path}?result=archive`)).rule).toContain("someone moved it again since then");
   });
 
+  it("marks a Rule for refinement, says who did, and shows only the marked ones (RULARK-126 v1, RULARK-127 v1, RULARK-139 v1)", async () => {
+    const agent = await mcp();
+    const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string;
+    const id = await create("Refunds.");
+    await create("Gift cards.");
+
+    const set = await postForm(id, "refinement", { marked: "yes" });
+    expect(set.headers.get("location")).toBe(`/rules/${id}?result=refinement`);
+    const { rule, list } = await read(set.headers.get("location")!);
+    expect(rule).toContain(`${id} is marked for refinement.`);
+    expect(rule).toContain("Remove refinement mark Marked for refinement by local user");
+    expect(list).toContain("To refine 1");
+    expect(list).toContain(`${id} New To refine Refunds.`);
+
+    const only = (await read("/?refinement=marked")).list;
+    expect(only).toContain("To refine 1 · Remove filter");
+    expect(only).toContain("Refunds.");
+    expect(only).not.toContain("Gift cards.");
+
+    await postForm(id, "refinement", { marked: "no" });
+    expect((await read(`/rules/${id}`)).list).toContain("To refine 0");
+    expect((await postForm(id, "refinement", {})).status).toBe(422);
+  });
+
   it("sets the priority of a Rule in effect, with nothing left to approve, and shows it in the list (RULARK-096 v1)", async () => {
     const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
     await approve(id);

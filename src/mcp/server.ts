@@ -95,6 +95,7 @@ const ruleShape = z.object({
   priority: priorityField,
   priorityBy: z.string().nullable(),
   priorityVia: viaField,
+  refinement: z.object({ by: z.string(), via: viaField }).nullable().describe("Who marked the Rule for refinement; null while it is not marked."),
   url: urlField,
   status: z.enum(ruleStatuses),
   place: placeField,
@@ -161,6 +162,7 @@ const summaryShape = z.object({
   status: z.enum(ruleStatuses),
   place: placeField,
   priority: priorityField,
+  markedForRefinement: z.boolean(),
   marks: marksField,
   lastMove: moveShape.nullable().describe("The latest time the Rule was set aside or brought back, with who and why."),
   url: urlField,
@@ -379,6 +381,18 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     ({ id, request, priority }) => respond("set_priority", id, async () => withUrl(withNote(await atRule(id, request)((space) => space.setPriority(id, priority))))),
   );
 
+  server.registerTool(
+    "set_refinement",
+    {
+      description:
+        "Mark a Rule for refinement, when it needs another look and the question is not yet known, or remove the mark. The Rule's versions and status stay as they are. " +
+        "Changing the Rule's text or approving a version removes the mark by itself. A Rule in the icebox or archived is refused.",
+      inputSchema: z.object({ id: idField, request: requestField, marked: z.boolean().describe("true marks the Rule; false removes the mark.") }),
+      outputSchema: ruleShape,
+    },
+    ({ id, request, marked }) => respond("set_refinement", id, async () => withUrl(withNote(await atRule(id, request)((space) => space.setRefinement(id, marked))))),
+  );
+
   const moveTools: [name: string, kind: MoveKind, description: string][] = [
     ["archive_rule", "archive", "Archive a Rule nobody wants, from the active Rules or the icebox. An approved Rule leaves the Deltas to build; it is refused when a version is Merged or someone holds its Delta. It can be unarchived."],
     ["unarchive_rule", "unarchive", "Bring an archived Rule back to the active Rules as it was, pending or approved, with the same versions and questions. An approved one is in effect again."],
@@ -509,11 +523,11 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_rules",
     {
-      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area, or only the Rules that mention a text. Lists the active Rules unless place asks for the icebox or the archived ones.",
-      inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app.") }),
+      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area, only the Rules that mention a text, or only the ones marked for refinement. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app."), markedForRefinement: z.boolean().optional().describe("true: only the Rules marked for refinement.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
-    ({ product, area, place, text }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((space) => space.listRules({ product, area, place, text }))).map(withUrl) })),
+    ({ product, area, place, text, markedForRefinement }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((space) => space.listRules({ product, area, place, text, markedForRefinement }))).map(withUrl) })),
   );
 
   return server;
