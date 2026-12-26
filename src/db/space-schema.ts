@@ -19,14 +19,15 @@ export const formerPrefixes = pgTable("former_prefixes", {
   productId: integer("product_id").notNull().references(() => products.id),
 });
 
-// The GitHub repository whose CI sends the evidence for the marks of a product. One product has one, and the other way round.
+// The GitHub repository whose CI sends the evidence for the marks of a product. One product has one, and several
+// products can have the same one.
 export const productRepositories = pgTable("product_repositories", {
   productId: integer("product_id").primaryKey().references(() => products.id),
   // owner/name, as a person typed it or as GitHub gave it with the latest evidence.
   name: text("name").notNull(),
   // GitHub's id, known from the first evidence accepted. From then on it decides, because someone else can take the name
   // after a rename.
-  githubId: bigint("github_id", { mode: "number" }).unique(),
+  githubId: bigint("github_id", { mode: "number" }),
   connectedBy: text("connected_by").notNull(),
   connectedAt: timestamp("connected_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -152,8 +153,8 @@ export const statusEvidence = pgTable(
   "status_evidence",
   {
     id: serial("id").primaryKey(),
-    // The product that the workflow named. Null in the rows that a Worker from before this column stored: they are of the
-    // product that had the repository.
+    // The product that the workflow named. Null only in old rows of a repository that no product had any more when a migration
+    // filled the others in; no product counts them.
     productId: integer("product_id").references(() => products.id),
     repositoryId: bigint("repository_id", { mode: "number" }).notNull(),
     // owner/name when the evidence was sent; the id above survives a rename.

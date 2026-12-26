@@ -365,9 +365,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.goto(`${base}/products`);
       await openAll();
       await expectNoViolations();
-      await page.locator("#MAIL-repository").fill("acme/shop");
+      await page.locator("#MAIL-repository").fill("shop");
       await page.keyboard.press("Enter");
-      await page.getByText("acme/shop is already connected to Bookshop").waitFor();
+      await page.getByText("Write the repository as owner/name").waitFor();
       await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("MAIL-repository");
       await expectNoViolations();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -580,7 +580,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome("acme/shop is connected to Bookshop.");
     await tabTo(page.getByLabel("Change repository of Bookshop"));
     await page.keyboard.press("Enter");
-    await tabTo(page.getByRole("button", { name: "Disconnect acme/shop" }));
+    await tabTo(page.getByRole("button", { name: "Disconnect acme/shop from Bookshop" }));
     await page.keyboard.press("Enter");
     await expectOutcome("Bookshop has no repository now.");
   });
