@@ -226,7 +226,7 @@ export function createMcpServer({ reach, log, webOrigin }: { reach: Reach; log: 
       description:
         "Connect a GitHub repository to a product, in place of the one it had, so the marks of the product's Rules come from that repository. Do it only when the person asked. " +
         "The repository's own workflow also has to send its status to this Rulark and name this product: https://github.com/BetoFrega/rulark#connecting-a-repository",
-      inputSchema: z.object({ product: productField, repository: z.string().describe("owner/name on GitHub, e.g. acme/shop. No other product may have it.") }),
+      inputSchema: z.object({ product: productField, repository: z.string().describe("owner/name on GitHub, e.g. acme/shop. Several products can have the same one.") }),
       outputSchema: productWithRepositoryShape,
     },
     ({ product, repository }) => respond("connect_repository", undefined, () => reach.at(product)((space) => space.connectRepository(product, repository))),

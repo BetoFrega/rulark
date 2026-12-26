@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, or } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { productRepositories, statusEvidence, type StatusEvidence } from "../db/space-schema";
 import type { RuleVersion, Take, Tx } from "./rules";
@@ -31,7 +31,7 @@ export async function loadEvidence(q: Db | Tx): Promise<Map<number, Evidence>> {
   const rows = await q
     .selectDistinctOn([productId, kind], { productId, repository, runId, content })
     .from(statusEvidence)
-    .innerJoin(productRepositories, and(eq(productRepositories.githubId, repositoryId), or(eq(statusEvidence.productId, productId), isNull(statusEvidence.productId))))
+    .innerJoin(productRepositories, and(eq(productRepositories.githubId, repositoryId), eq(statusEvidence.productId, productId)))
     .orderBy(desc(productId), desc(kind), desc(sequence), desc(id));
   const byProduct = new Map<number, Evidence>();
   for (const [product, own] of Map.groupBy(rows, (r) => r.productId)) {

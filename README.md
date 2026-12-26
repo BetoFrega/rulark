@@ -113,6 +113,8 @@ The marks Merged, Deployed and Tested of a product's Rules come from the GitHub 
    ```
 
    Each report is the JSON one of Vitest or Playwright, which the job that tests uploads as an artifact. When a listed report is missing or incomplete, no test counts as passed. Keep this job apart from the tests: its token is the one Rulark trusts.
+
+   When several products share the repository, connect it to each one and run this job once for each, here and in the next step, with `strategy: { fail-fast: false, matrix: { product: [SHOP, GIFT] } }` and `product: ${{ matrix.product }}`. Put the matrix on a job that only sends, not on one that deploys. Rulark refuses a product that is not connected, which fails only the job of that product.
 3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, as a job with `environment: production` does, and run the action after it, without `test-reports`. [deployment.yml](.github/workflows/deployment.yml) does both for Workers Builds.
 
 A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, SHOP-006 v2` in its description, or one recorded over MCP with `record_pull_request`; for Tested, tests with `SHOP-005 v1` in their names. The CI log lists the Implements lines Rulark cannot use.

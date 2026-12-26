@@ -7,7 +7,7 @@ A signed-in person creates a space from the web app, after reading where the dat
 - [ ] The examples of these Rules hold.
 - [ ] The README tells another team how to run its own Rulark with sign-in, and the notice links to it.
 - [ ] Creating a space needs no deploy, and the Worker's database role can create spaces only through the database function of ADR 0005.
-- [ ] Before a second space exists, the shared schema keeps each connected repository in one product of one space. A test with two spaces connects the same repository by its name, in another letter case, and by its GitHub id after a rename, and connects it in the second space once the first one disconnects it.
+- [ ] Before a second space exists, the shared schema keeps each connected repository in one space, where several products can have it ([RULARK-099](https://rulark.frega.dev/rules/RULARK-099)). A test with two spaces connects the same repository by its name, in another letter case, and by its GitHub id after a rename, and connects it in the second space once the first one disconnects it.
 - [ ] A creation that fails halfway leaves no space behind.
 - [ ] The core receives the limit of a space from the Worker's entry, so what only Rulark Cloud limits stays in `src/cloud` ([ADR 0008](../../../docs/adr/0008-cloud-code-in-its-own-folder.md)). Whether a hosted Rulark has a limit follows RULARK-052 until [CLOUD-003](https://rulark.frega.dev/rules/CLOUD-003), which gives it none, is approved and replaces it.
 - [ ] Two agents creating Rules at the same time cannot take a space past its limit.
