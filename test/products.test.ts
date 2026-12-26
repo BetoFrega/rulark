@@ -5,7 +5,6 @@ import { createApp } from "../src/app";
 import { listUntakenDeltas } from "../src/core/deltas";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { getRule, listAreas, listRules } from "../src/core/rules";
-import { createDb } from "../src/db/client";
 import { connect } from "./ci";
 import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
@@ -51,7 +50,7 @@ describe("products", () => {
     it("through an agent shows on the web too (RULARK-079 v1)", async () => {
       const agent = await connectMcp({ db, log: failOnLog });
       expect((await agent.callTool({ name: "register_product", arguments: mail })).structuredContent).toEqual(mail);
-      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP", repository: null }, { ...mail, repository: null }] });
+      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP", restricted: false, repository: null }, { ...mail, restricted: false, repository: null }] });
       expect(await page("/products")).toContain("<h2>Mail</h2>");
     });
 
@@ -65,7 +64,7 @@ describe("products", () => {
     });
 
     it("gives one product and one refusal to two people who use the same prefix at once (RULARK-080 v1)", async () => {
-      const results = await Promise.allSettled([registerProduct(db, mail), registerProduct(createDb(other), { name: "Letters", prefix: "MAIL" })]);
+      const results = await Promise.allSettled([registerProduct(db, mail), registerProduct(spaceDb(other), { name: "Letters", prefix: "MAIL" })]);
       expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
       expect(results.find((r) => r.status === "rejected")!.reason).toMatchObject({ field: "prefix", message: expect.stringContaining("has the prefix MAIL") });
       expect(await listProducts(db)).toHaveLength(2);
@@ -127,7 +126,7 @@ describe("products", () => {
         expect((await agent.callTool({ name: "connect_repository", arguments: { product: "SHOP", repository } })).structuredContent).toMatchObject({ prefix: "SHOP", repository: { name: repository } });
       }
       expect(await page("/products")).toContain("acme/books");
-      expect((await agent.callTool({ name: "disconnect_repository", arguments: { product: "SHOP" } })).structuredContent).toEqual({ name: "Bookshop", prefix: "SHOP", repository: null });
+      expect((await agent.callTool({ name: "disconnect_repository", arguments: { product: "SHOP" } })).structuredContent).toEqual({ name: "Bookshop", prefix: "SHOP", restricted: false, repository: null });
       expect(await page("/products")).toContain("No repository");
     });
 

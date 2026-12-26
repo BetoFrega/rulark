@@ -12,7 +12,7 @@ import { homeCss } from "./home-styles";
 const REPOSITORY = "https://github.com/BetoFrega/rulark";
 
 // The sample screen shows what a person with every role sees.
-const everyRole = new Set(roles);
+const everyRole = () => new Set(roles);
 
 // Whether a request is for Rulark's address itself, which shows the home page to who is not signed in. The link of a
 // filtered list is not.
@@ -104,9 +104,9 @@ function Opening() {
         </div>
         <div class="held screen" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged and tested, and production still runs version 1.">
           <div inert>
-            <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} roles={everyRole} />
+            <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} rolesIn={everyRole} />
             <div class="open-rule">
-              <RuleView rule={refundRule} history={[]} context={{ filter: noFilter, products: [refundRule.product], roles: everyRole }} />
+              <RuleView rule={refundRule} history={[]} context={{ filter: noFilter, products: [refundRule.product], rolesIn: everyRole }} />
             </div>
           </div>
         </div>

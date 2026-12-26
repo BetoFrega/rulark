@@ -1,0 +1,36 @@
+import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { products } from "../db/space-schema";
+import type { Role } from "./roles";
+import type { SpaceDb } from "./texts";
+
+// What one person reaches in a space, and as what.
+export interface Access {
+  // The roles on the space, which hold for every product the person sees.
+  roles: ReadonlySet<Role>;
+  // Whether they are in the whole space, or only in the products below.
+  whole: boolean;
+  // The products they were included in, by id, with the roles they have on that product alone.
+  products: ReadonlyMap<number, ReadonlySet<Role>>;
+}
+
+// The roles of a person in the product with this prefix. In one they do not see, as in one that does not exist, and without a
+// prefix, these are the roles on the space.
+export type RolesIn = (prefix?: string) => ReadonlySet<Role>;
+
+// Which products the person sees (RULARK-042), as a condition on the table products; undefined for all of them.
+export function visibleTo({ roles, whole, products: included }: Access): SQL | undefined {
+  if (roles.has("administers")) return undefined;
+  return or(inArray(products.id, [...included.keys()]), whole ? eq(products.restricted, false) : sql`false`);
+}
+
+export async function rolesInProducts(q: SpaceDb, access: Access): Promise<RolesIn> {
+  const withRoles = [...access.products].filter(([, own]) => own.size > 0).map(([id]) => id);
+  const rows = withRoles.length === 0 ? [] : await q.select({ id: products.id, prefix: products.prefix }).from(products).where(inArray(products.id, withRoles));
+  const byPrefix = new Map(rows.map(({ id, prefix }) => [prefix, new Set([...access.roles, ...access.products.get(id)!])]));
+  return (prefix) => byPrefix.get(prefix?.trim().toUpperCase() ?? "") ?? access.roles;
+}
+
+export async function seesProduct(q: SpaceDb, prefix: string): Promise<boolean> {
+  const [found] = await q.select({ id: products.id }).from(products).where(and(eq(products.prefix, prefix.trim().toUpperCase()), q.visible));
+  return found !== undefined;
+}

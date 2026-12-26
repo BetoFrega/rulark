@@ -1,8 +1,6 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type SpaceDb, transaction } from "../src/core/texts";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpHandler } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
 import type pg from "pg";
 import { InvalidMember, setRoles } from "../src/core/members";
@@ -12,11 +10,10 @@ import { type Membership, type SpaceActions, spaceActions } from "../src/core/sp
 import { type Person, reachOf } from "../src/core/spaces";
 import { createDb } from "../src/db/client";
 import { spaceMembers, spaceRoles, users } from "../src/db/schema";
-import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { connect } from "./ci";
 import { approvePending, connectInFirstSpace, withTestDb } from "./db";
-import { failOnLog, declare } from "./mcp-client";
+import { connectAs, failOnLog } from "./mcp-client";
 import { takeDelta, changeRule, createRule } from "./core";
 
 const origin = "http://rulark.test";
@@ -56,13 +53,6 @@ describe("roles", () => {
     const response = await app.fetch(new Request(origin + path, method === "GET" ? {} : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'"), location: response.headers.get("location") };
   };
-  const agentOf = async (person: Person): Promise<Client> => {
-    const fetch = async (input: string | URL | Request, init?: RequestInit) =>
-      createMcpHandler(() => createMcpServer({ reachAs: (via) => reachOf(db, person, via), log: failOnLog, webOrigin: origin })).fetch(new Request(input, init));
-    const client = declare(new Client({ name: "test", version: "0.0.0" }));
-    await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { fetch }));
-    return client;
-  };
 
   it("each action of the core asks for its role, whatever the others are (RULARK-036 v2, RULARK-037 v1, RULARK-038 v3, RULARK-039 v2, RULARK-040 v1) (fitness function)", async () => {
     const pending = await draft();
@@ -96,10 +86,11 @@ describe("roles", () => {
       releaseDelta: [["builds"], (s) => s.releaseDelta(built, { version: 1, reason: why })],
       registerProduct: [["administers"], (s) => s.registerProduct({ name: "Mail", prefix: "MAIL" })],
       changeProduct: [["administers"], (s) => s.changeProduct("SHOP", { name: "Books" })],
+      restrictProduct: [["administers"], (s) => s.restrictProduct("SHOP", true)],
       connectRepository: [["administers"], (s) => s.connectRepository("SHOP", "acme/shop")],
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };
-    const membership = (own: Role[]): Membership => ({ login: "Ana", via: "web", roles: new Set(own) });
+    const membership = (own: Role[]): Membership => ({ login: "Ana", via: "web", rolesIn: () => new Set(own) });
     expect(await transaction(db, async (tx) => Object.keys(spaceActions(tx, membership([]))).sort())).toEqual(Object.keys(actions).sort());
 
     const undo = new Error("undo");
@@ -124,7 +115,7 @@ describe("roles", () => {
   });
 
   describe("moving a Rule", () => {
-    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", roles: new Set(own) })));
+    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", rolesIn: () => new Set(own) })));
 
     it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v2)", async () => {
       const id = await approved();
@@ -153,7 +144,7 @@ describe("roles", () => {
   it("an agent can do what the person can, and loses a role with them (RULARK-030 v1, RULARK-011 v2)", async () => {
     const id = await approved();
     await give(ana, "builds");
-    const agent = await agentOf(ana);
+    const agent = await connectAs(db, ana);
     expect(await agent.callTool({ name: "change_rule", arguments: { id, sentence: "New.", changeReason: "Why" } })).toMatchObject({
       isError: true,
       content: [{ text: "You need the Writes role in this space to change a Rule. Someone who administers the space can give it to you. You can ask a question on a Rule without any role." }],
@@ -167,7 +158,7 @@ describe("roles", () => {
   it("an agent of a person who only builds cannot set a priority (RULARK-038 v3)", async () => {
     const id = await approved();
     await give(ana, "builds");
-    const refused = await (await agentOf(ana)).callTool({ name: "set_priority", arguments: { id, priority: "high" } });
+    const refused = await (await connectAs(db, ana)).callTool({ name: "set_priority", arguments: { id, priority: "high" } });
     expect(refused).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("the Approves role") }] });
     expect((await getRule(db, id)).priority).toBe("normal");
   });
