@@ -61,7 +61,7 @@ summary::-webkit-details-marker { display: none; }
 .app { height: 100dvh; display: flex; flex-direction: column; }
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
 .index { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 24px; scrollbar-color: var(--edge) transparent; scroll-padding-top: 48px; }
-.filters { padding: 14px 20px 0; }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 20px 0; }
 ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: none; }
 .filters a { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); color: var(--ink); padding: 5px 12px; font-size: 14px; text-decoration: none; }
 .filters a[aria-current] { background: var(--tint); border-color: var(--accent); }
@@ -78,7 +78,7 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .row .state b { color: var(--ink); font-weight: 600; }
 .row .questions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
 .row .sentence { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14px; line-height: 1.45; margin-top: 2px; }
-.row .moved { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; }
+.row .moved, .row .wrote { display: block; color: var(--soft); font-size: 13px; margin-top: 2px; }
 /* The checkbox has a column of its own, level with the id: it never touches the markers of the open Rule or the focus
    ring of the link, and a finger can press all 44px around it. */
 .pick { position: absolute; top: 0; right: 0; width: 44px; height: 44px; padding-top: 9px; display: grid; place-items: start center; cursor: pointer; }
