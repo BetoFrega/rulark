@@ -1,11 +1,12 @@
 import { Hono, type HonoRequest, type MiddlewareHandler } from "hono";
+import { setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import type { Log } from "../log";
 import { MessagePage } from "./layout";
 import { filterInQuery, readFilter, withQuery } from "./rule-index";
-import { errorPage, type WebEnv } from "./routes";
+import { errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
 // Pages anyone may open: they start GitHub sign-in (ADR 0003).
@@ -13,6 +14,14 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
   const app = new Hono();
   app.use(csrf());
   app.onError(errorPage(log));
+
+  // An invite link. Opening it changes nothing: mail servers open links too.
+  app.get("/join", async (c, next) => {
+    const token = c.req.query("token");
+    if (token === undefined) return next();
+    setCookie(c, INVITE_COOKIE, token, { path: "/join", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 });
+    return c.redirect("/join", 303);
+  });
 
   app.get("/sign-in", (c) => {
     const error = c.req.query("error");
@@ -99,10 +108,10 @@ export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandl
   };
 }
 
-// Signing in brings the person back to the page they asked for, or to the Rule, the list or the products whose form they sent.
+// Signing in brings the person back to the page they asked for, or to the Rule, the list, the products or the members whose form they sent.
 async function pathToSignIn(req: HonoRequest): Promise<string> {
   if (req.method === "GET") return signInPath({ next: returnPath(req.path + new URL(req.url).search) });
-  const sentFrom = req.path === "/archive" ? "/" : /^\/products\b|^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
+  const sentFrom = req.path === "/archive" ? "/" : req.path.startsWith("/invites") ? "/members" : /^\/(products|members|join)\b|^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
   if (!sentFrom) return "/sign-in";
   return signInPath({ next: returnPath(withQuery(sentFrom, readFilter(await req.parseBody()))), unsaved: true });
 }
@@ -113,9 +122,9 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 }
 
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
-// filter, or the products: sign-in must not send the person to another site.
+// filter, the products, the members or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   return path ? withQuery(path, filterInQuery(new URLSearchParams(query))) : "/";
 }
 

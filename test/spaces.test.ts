@@ -8,10 +8,11 @@ import type { SpaceDb, SpaceTx } from "../src/core/texts";
 import { clientConfig } from "#test-env";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { getRule, listRuleRecords, type Tx } from "../src/core/rules";
+import { listInvites, makeInvite } from "../src/core/invites";
 import { roles } from "../src/core/roles";
 import { inSpace, type Person, reachOf } from "../src/core/spaces";
 import { createDb } from "../src/db/client";
-import { spaceMembers, spaceRoles, users } from "../src/db/schema";
+import { spaceInvites, spaceMembers, spaceRoles, users } from "../src/db/schema";
 import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { mail, merged, send, shop } from "./ci";
@@ -30,6 +31,8 @@ describe("spaces", () => {
   // Ana is only in Globex, which has Mail with MAIL-001.
   let ana: Person;
   let globex: number;
+  // An open invite to the first space.
+  let invite: number;
 
   beforeEach(async () => {
     ({ db, close } = await withTestDb());
@@ -40,6 +43,9 @@ describe("spaces", () => {
     const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Another secret of Acme." });
     await askQuestion(db, id, { version: 1, by: "Beto", reason: "Is it?" });
     await connectRepository(db, "SHOP", { repository: shop.name, by: "Beto" });
+
+    await makeInvite(db, 1, { roles: ["builds"], email: "invited@acme.example", by: "beto" });
+    invite = (await listInvites(db, 1))[0]!.id;
 
     ({ id: globex, person: ana } = await newSpace(db, "Globex", "ana"));
     await inReadableSpace(db, globex, async (tx) => {
@@ -72,7 +78,7 @@ describe("spaces", () => {
   const call = async (agent: Client, name: string, args: Record<string, unknown>) => JSON.stringify(await agent.callTool({ name, arguments: args }));
 
   // Everything the first space keeps.
-  const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db), await db.select().from(spaceRoles).where(eq(spaceRoles.spaceId, 1))]);
+  const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db), await db.select().from(spaceRoles).where(eq(spaceRoles.spaceId, 1)), await listInvites(db, 1)]);
   // The same answer for a Rule or product that is in the other space and for one that nobody has.
   const sameName = (answer: string) => answer.replaceAll("NOBODY", "SHOP");
 
@@ -83,19 +89,22 @@ describe("spaces", () => {
       expect(routes.length).toBeGreaterThan(10);
       for (const route of routes) {
         const [method, path] = route.split(" ") as [string, string];
-        const send = (person: Person, prefix: string) => {
-          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", prefix === "SHOP" ? "beto" : "nobody").replace("?", "");
+        const send = async (person: Person, prefix: string) => {
+          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", prefix === "SHOP" ? "beto" : "nobody").replace(":invite{[0-9]{1,9}}", prefix === "SHOP" ? String(invite) : "0").replace("?", "");
           if (filled.includes(":")) throw new Error(`Say what to send in the new parameter of ${route}.`);
-          return web(person, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}" });
+          const answer = await web(person, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", space: prefix === "SHOP" ? "1" : "999" });
+          // What a new invite differs in from the one of the other request.
+          await db.delete(spaceInvites).where(eq(spaceInvites.invitedBy, "ana"));
+          return answer.replace(/token=\w+|invites\/\d+|made on [\d: -]+|<time.*?<\/time>/g, "");
         };
         const before = await kept();
         const answer = await send(ana, "SHOP");
         expect({ route, answer }).toEqual({ route, answer: sameName(await send(ana, "NOBODY")) });
         expect(await kept()).toBe(before);
-        expect(answer).not.toMatch(/secret|Bookshop|acme\/shop|roles of Beto/i);
+        expect(answer).not.toMatch(/secret|Bookshop|acme\/shop|roles of Beto|invited@acme/i);
         // The same request reaches the Rule or the product of a member, so the comparison above can fail.
         if (/:|archive/.test(path)) expect({ route, answer: await send(beto, "SHOP") }).not.toEqual({ route, answer: sameName(await send(beto, "NOBODY")) });
-        else if (method === "GET") expect(await send(beto, "SHOP")).toMatch(path === "/members" ? /Change roles of Beto/ : /secret|Bookshop/);
+        else if (method === "GET" && path !== "/join") expect(await send(beto, "SHOP")).toMatch(path === "/members" ? /Change roles of Beto/ : /secret|Bookshop/);
       }
     });
 
