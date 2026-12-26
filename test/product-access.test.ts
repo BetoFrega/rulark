@@ -301,17 +301,19 @@ describe("access to some products", () => {
       expect((await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "ana"))).map((r) => r.role)).toEqual(["approves"]);
     });
 
-    it("comes from who administers that product, who sees and cancels only those (RULARK-041 v1)", async () => {
+    it("comes from who administers that product, who sees and cancels only those (RULARK-041 v1, RULARK-116 v1)", async () => {
       await join(ana, []);
       await include(ana, "SHOP", "administers");
       await inviteTo(beto, ["TOYS"], [], "toys@example.com");
       await inviteTo(beto, ["SHOP", "TOYS"], [], "both@example.com");
+      await web(beto, "POST", "/invites", [["access", "whole"], ["email", "whole@example.com"]]);
       const { html } = await inviteTo(ana, ["SHOP"], [], "shop@example.com");
       expect(html).toContain("shop@example.com");
-      expect(html).not.toMatch(/toys@example|both@example|name="access"/);
+      expect(html).not.toMatch(/toys@example|both@example|whole@example|name="access"/);
       const invites = await db.select({ id: spaceInvites.id, email: spaceInvites.email }).from(spaceInvites);
       const cancel = (email: string) => web(ana, "POST", `/invites/${invites.find((i) => i.email === email)!.id}/cancel`);
       expect((await cancel("both@example.com")).status).toBe(403);
+      expect((await cancel("whole@example.com")).status).toBe(403);
       expect((await cancel("shop@example.com")).status).toBe(200);
     });
 
