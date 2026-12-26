@@ -34,6 +34,7 @@ summary::-webkit-details-marker { display: none; }
 .top { display: flex; align-items: center; gap: 16px; padding: 0 20px; height: 56px; border-bottom: 1px solid var(--line); flex: none; }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; font: 500 19px/1 var(--title); letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
 .brand svg { width: 24px; height: 24px; }
+.stage { margin-left: -2px; border: 1px solid var(--edge); border-radius: 4px; padding: 3px 5px; font: 500 11px/1 var(--mono); letter-spacing: 0; color: var(--soft); }
 .find { flex: 0 1 420px; margin-inline: auto; }
 .find input { width: 100%; height: 36px; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 12px; }
 ::placeholder { color: var(--soft); opacity: 1; }
@@ -214,7 +215,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .page { padding-top: 32px; }
   .columns { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 420px) { .app .brand span { display: none; } .priority span { flex-basis: 100%; } }
+@media (max-width: 420px) { .app .brand .name { display: none; } .priority span { flex-basis: 100%; } }
 /* Zoomed in, a fixed bar would cover most of the text. */
 @media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read { overflow: visible; } .bar { position: static; } }
 @media (prefers-reduced-motion: no-preference) {
