@@ -1,3 +1,4 @@
+import { desc } from "drizzle-orm";
 import { generateKeyPair } from "jose";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
@@ -5,6 +6,7 @@ import { createApp } from "../src/app";
 import { recordPullRequest, releaseDelta, takeDelta } from "../src/core/deltas";
 import { disconnectRepository, listProducts, registerProduct } from "../src/core/products";
 import { changeRule, createRule, getRule } from "../src/core/rules";
+import { statusEvidence, type StatusEvidence } from "../src/db/space-schema";
 import { connect, mail, merged, post, report, send, shop, token } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
@@ -160,6 +162,14 @@ describe("status evidence", () => {
       expect((await marks()).tested?.version).toBe(1);
     });
 
+    it("counts the latest run also when the Worker from before the product column stored it", async () => {
+      await send(db, { tests: [passed(`${id} v1`)] }, { runId: 12 });
+      const [last] = await db.select().from(statusEvidence).orderBy(desc(statusEvidence.id)).limit(1);
+      const { versions } = last!.content as Extract<StatusEvidence, { kind: "tests" }>;
+      await db.insert(statusEvidence).values({ ...last!, id: undefined, productId: null, runId: 14, sequence: 14, content: { kind: "tests", versions: versions.map((v) => ({ ...v, passed: false })) } });
+      expect((await marks()).tested).toBeNull();
+    });
+
     it("stays when a run without tests sends its evidence", async () => {
       await send(db, { tests: [passed(`${id} v1`)] });
       await send(db, {}, { runId: 2 });
@@ -180,6 +190,16 @@ describe("status evidence", () => {
       await send(db, all());
       await send(db, { deployment: { id: 900, pullRequests: [] }, tests: [failed(`${id} v1`)] }, { ...fromMail, runId: 9 });
       expect(await marks()).toMatchObject(every);
+    });
+
+    it("gives a product only the reports for it, not a later one for the product that had the repository before", async () => {
+      await send(db, { tests: [passed(`${id} v1`)] }, { runId: 14 });
+      await disconnectRepository(db, "SHOP");
+      await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+      const letter = (await approvePending(db, (await createRule(db, { product: "MAIL", area: "Letters", sentence: "A letter has a stamp." })).id)).id;
+      await connect(db, "MAIL");
+      await send(db, { tests: [passed(`${letter} v1`)] }, { product: "MAIL", runId: 12 });
+      expect((await marks(letter)).tested?.version).toBe(1);
     });
 
     it("keeps the marks when connected again, takes them away when disconnected or replaced, and brings them back once it is connected and sends again", async () => {

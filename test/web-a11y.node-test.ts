@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { SpaceDb } from "../src/core/texts";
 import { createApp } from "../src/app";
 import { releaseDelta, takeDelta } from "../src/core/deltas";
+import { makeInvite } from "../src/core/invites";
 import { registerProduct } from "../src/core/products";
 import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
 import { users } from "../src/db/schema";
@@ -15,7 +16,7 @@ import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
-import { createWebApp, type WebEnv } from "../src/web/routes";
+import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
@@ -136,7 +137,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -212,6 +213,73 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectNoViolations();
     await page.setViewportSize({ width: 320, height: 740 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  });
+
+  it("has no axe violations on the invites, and invites, cancels, removes and leaves with the keyboard alone", async () => {
+    await asAna(["administers"], async (origin) => {
+      await db.insert(users).values({ id: "bruno", name: "Bruno", email: "bruno@example.com" });
+      await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'bruno')`);
+      await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'bruno', 'administers')`);
+      await expectAccessible("/members", origin);
+      const press = async (control: Locator) => {
+        await tabTo(control);
+        await page.keyboard.press("Enter");
+      };
+      await press(page.getByText("Invite a person"));
+      await expectNoViolations();
+      await tabTo(page.getByLabel("Email, if Rulark should send the link"));
+      await page.keyboard.type("lead@example.com");
+      await press(page.getByRole("button", { name: "Make the invite" }));
+      await expectOutcome("The invite is on its way to lead@example.com.");
+      await expectNoViolations();
+      await expectContrastInDark();
+      const link = new URL(await page.getByLabel("Invite link").inputValue());
+      expect(new URL(page.url()).pathname).toBe("/members");
+      await press(page.getByRole("button", { name: "Cancel the invite to lead@example.com" }));
+      await expectOutcome("The invite is cancelled");
+      await press(page.getByLabel("Remove Bruno"));
+      await expectNoViolations();
+      await press(page.getByRole("button", { name: "Remove Bruno" }));
+      await expectOutcome("Bruno is no longer in this space.");
+      await press(page.getByText("Leave the space"));
+      await press(page.getByRole("button", { name: "Leave Rulark" }));
+      await expectOutcome("You did not leave");
+      await expectNoViolations();
+      await page.setViewportSize({ width: 320, height: 740 });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+
+      // The cancelled link, and then an open one, for Ana after she left.
+      const { token } = await makeInvite(db, 1, { roles: ["builds"], email: null, by: "ana" });
+      await db.execute(sql`delete from space_members where user_id = 'ana'`);
+      for (const [opened, heading] of [[link.searchParams.get("token")!, "Invite not valid"], [token, "Join the space Rulark?"]] as const) {
+        await page.context().addCookies([{ name: INVITE_COOKIE, value: opened, url: `${origin}/join` }]);
+        await expectAccessible("/join", origin);
+        await page.getByRole("heading", { name: heading }).waitFor();
+      }
+      // The link closes while the page is open.
+      await db.execute(sql`update space_invites set closed_at = now()`);
+      await press(page.getByRole("button", { name: "Join Rulark" }));
+      await expectOutcome("This invite is no longer valid. Ask the person who sent it for a new one.");
+      await expectNoViolations();
+      await expectContrastInDark();
+      await db.execute(sql`update space_invites set closed_at = null where id = (select max(id) from space_invites)`);
+      await expectAccessible("/join", origin);
+      await press(page.getByRole("button", { name: "Join Rulark" }));
+      await expectOutcome("You are in Rulark");
+      await expectNoViolations();
+      // A member opens an invite that gives a role they do not have.
+      await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'bruno') on conflict do nothing`);
+      await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'bruno', 'administers') on conflict do nothing`);
+      const more = await makeInvite(db, 1, { roles: ["approves"], email: null, by: "bruno" });
+      await page.context().addCookies([{ name: INVITE_COOKIE, value: more.token, url: `${origin}/join` }]);
+      await expectAccessible("/join", origin);
+      await press(page.getByRole("button", { name: "Add to my roles" }));
+      await expectOutcome("You are in Rulark");
+      await page.goto(`${origin}/members`);
+      await press(page.getByText("Leave the space"));
+      await press(page.getByRole("button", { name: "Leave Rulark" }));
+      await expectOutcome("You and your agents no longer see");
+    });
   });
 
   it("has no axe violations on the Rule page in each state", async () => {
@@ -681,7 +749,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await unpicked(`it: ${mine.id}`);
       await expectAccessible("/products", origin);
       await expectAccessible("/members", origin);
-      await page.getByText("Only a person with the Administers role changes roles.").waitFor();
+      await page.getByText("Only a person with the Administers role changes roles and invites people.").waitFor();
     });
   });
 

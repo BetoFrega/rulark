@@ -134,6 +134,21 @@ export function MessagePage({ title, message, ruleId }: { title: string; message
   );
 }
 
+// The outcome of a form that leaves no other page to go back to. Reloading it opens the list instead of sending the form again.
+export function OutcomePage({ title, message, refused = false }: { title: string; message: string; refused?: boolean }) {
+  return (
+    <SinglePage title={title}>
+      <div class={refused ? "message refused" : "message"} role="status" tabindex={-1} autofocus data-url="/">
+        <Icon name={refused ? "refused" : "done"} />
+        <p>{message}</p>
+      </div>
+      <p>
+        <a href="/">All Rules</a>
+      </p>
+    </SinglePage>
+  );
+}
+
 export function HiddenFields({ fields }: { fields: Record<string, string> }) {
   return (
     <>

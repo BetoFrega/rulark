@@ -10,6 +10,8 @@
   // 30 requests a minute per IP (per /64 for IPv6) and Cloudflare location on the routes anyone can call (src/app.ts). The
   // namespace_id is any integer unique to the account.
   "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
+  // Sends the invites from the address in EMAIL_FROM (README, "Sending invites by email").
+  "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@rulark.frega.dev"] }],
   // Without workers_dev, Wrangler turns the former URL off because routes is set.
   "routes": [{ "pattern": "rulark.frega.dev", "custom_domain": true }],
   "workers_dev": true,
@@ -18,7 +20,8 @@
     "BETTER_AUTH_URL": "https://rulark.frega.dev",
     "FORMER_URL": "https://rulark.frega.workers.dev",
     "GITHUB_CLIENT_ID": "Ov23limZNsULOBRuHqd5",
-    "ALLOWED_GITHUB_IDS": "637874"
+    "ALLOWED_GITHUB_IDS": "637874",
+    "EMAIL_FROM": "no-reply@rulark.frega.dev"
   },
   "hyperdrive": [
     {
