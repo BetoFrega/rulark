@@ -417,7 +417,7 @@ function readRoles(field: string | File | (string | File)[] | undefined): Role[]
 }
 
 // The Approve and Withdraw forms carry the content the person reviewed (see approveRule).
-const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable(), approvalWithdrawals: z.array(z.unknown()) });
+const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable(), approvalWithdrawals: z.array(z.unknown()), approved: z.number().nullable() });
 
 function readReviewed(field: unknown): ReviewedVersion | undefined {
   return reviewedShape.safeParse(typeof field === "string" ? safeJson(field) : undefined).data;

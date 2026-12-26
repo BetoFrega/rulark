@@ -156,7 +156,7 @@ export interface RuleChange {
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
 // approvalWithdrawals: only how many there are counts, so a page loaded before one is refused though the text is the same.
-export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[] };
+export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null };
 
 // What changed from one version to another; null where a field is unchanged. Examples are an
 // ordered list (ADR 0002), so a reorder is a change too.
@@ -690,7 +690,9 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
     if (!rule.pending) throw new NothingToApprove(rule.id);
-    if (!reviewed || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
+    // The approval in effect can be withdrawn while the change waits, so a page says which one it compared with.
+    const moved = reviewed?.approved !== undefined && reviewed.approved !== (rule.approved?.number ?? null);
+    if (!reviewed || moved || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
     else await updateVersion(tx, row, rule.pending, { approvedAt: sql`now()`, approvedBy: approver });
     return (await load(tx, rule.id)).rule;
@@ -725,7 +727,8 @@ export async function withdrawPending(db: SpaceDb, id: string, input: Actor & { 
 
 // What the form to withdraw an approval says will happen, so that a page that is stale by then is refused.
 export function approvalSeen({ approved, pending, takes }: Rule): string {
-  return JSON.stringify([approved?.approvedAt, pending?.number, takes.find((t) => t.releasedAt === null && t.toVersion === approved?.number)?.takenBy]);
+  const waiting = pending && [pending.number, pending.sentence, pending.examples, pending.reason, pending.changeReason];
+  return JSON.stringify([approved?.approvedAt, waiting, takes.find((t) => t.releasedAt === null && t.toVersion === approved?.number)?.takenBy]);
 }
 
 // Takes back the approval of the version in effect: the one approved before it, if any, is in effect again. The version waits for

@@ -772,7 +772,7 @@ function Actions({ rule, approvedIsMerged, next, context }: { rule: Rule; approv
     <div class="actions">
       {place === "active" && pending && context.roles.has("approves") && (
         <form method="post" action={`/rules/${id}/approve`}>
-          <Reviewed version={pending} />
+          <Reviewed rule={rule} />
           <HiddenFields fields={filterFields(context.filter)} />
           <button type="submit" class="button main">
             Approve {id} v{pending.number}
@@ -827,7 +827,7 @@ function TextAction(props: {
       </summary>
       <form class="fields" method="post" action={`/rules/${rule.id}/${action}`} data-question={question}>
         <HiddenFields fields={filterFields(context.filter)} />
-        {action === "withdraw" && <Reviewed version={rule.pending!} />}
+        {action === "withdraw" && <Reviewed rule={rule} />}
         {question !== undefined && <input type="hidden" name="target" value={String(question)} />}
         {action === "withdraw_approval" && (
           <>
@@ -868,8 +868,9 @@ function TextAction(props: {
 }
 
 // What the person saw, so the server can refuse when the version changed meanwhile.
-function Reviewed({ version: { sentence, examples, reason, changeReason, approvalWithdrawals } }: { version: RuleVersion }) {
-  const reviewed = { sentence, examples, reason, changeReason, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt) };
+function Reviewed({ rule }: { rule: Rule }) {
+  const { sentence, examples, reason, changeReason, approvalWithdrawals } = rule.pending!;
+  const reviewed = { sentence, examples, reason, changeReason, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt), approved: rule.approved?.number ?? null };
   return <input type="hidden" name="reviewed" value={JSON.stringify(reviewed)} />;
 }
 

@@ -129,6 +129,19 @@ describe("withdrawing an approval (RULARK-119 v2)", () => {
     expect(await getRule(db, id)).toMatchObject({ approved: null, pending: { changeReason: "Faster." } });
   });
 
+  it("refuses an action from a page whose versions changed under it (RULARK-119 v2)", async () => {
+    const id = await twice();
+    await change(id, "Refunds take 1 day.");
+    const seen = approvalSeen(await getRule(db, id));
+    const reviewed = { ...(await getRule(db, id)).pending!, approved: 2 };
+    await change(id, "Refunds take 3 days.");
+    await expect(withdrawApproval(db, id, { version: 2, by, reason: why, seen })).rejects.toThrow(PendingChanged);
+
+    await change(id, "Refunds take 1 day.");
+    await withdraw(id, 2);
+    await expect(approveRule(db, id, { by, reviewed })).rejects.toThrow(PendingChanged);
+  });
+
   it("refuses the withdrawal from a page where no newer version waited yet", async () => {
     const id = await twice();
     const seen = approvalSeen(await getRule(db, id));
