@@ -1,6 +1,7 @@
 import type { Child } from "hono/jsx";
+import type { SpaceRef } from "../core/spaces";
 import { type Product, productLabel, type ProductWithRepository } from "../core/products";
-import { Icon, SinglePage } from "./layout";
+import { HiddenFields, Icon, SinglePage } from "./layout";
 import { noFilter, withQuery } from "./rule-index";
 
 // The form Rulark refused, with what the person typed, so they can correct it.
@@ -22,9 +23,9 @@ export interface RefusedRepository {
 type ProductRow = ProductWithRepository & { rules: number };
 
 // administers: whether the person can change the products.
-export function ProductsPage({ products, administers, saved, refused, refusedRepository }: { products: ProductRow[]; administers: boolean; saved?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository }) {
+export function ProductsPage({ space, products, administers, saved, refused, refusedRepository }: { space: SpaceRef; products: ProductRow[]; administers: boolean; saved?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository }) {
   return (
-    <SinglePage title="Products">
+    <SinglePage title="Products" heading={`Products of ${space.name}`}>
       {saved && (
         <div class="message" role="status" tabindex={-1} autofocus data-url="/products">
           <Icon name="done" />
@@ -68,7 +69,7 @@ export function ProductsPage({ products, administers, saved, refused, refusedRep
       {administers ? (
         <section class="register" aria-labelledby="register">
           <h2 id="register">Register a product</h2>
-          <ProductForm action="/products" id="new" refused={refused?.product === undefined ? refused : undefined} send="Register" />
+          <ProductForm space={space.id} action="/products" id="new" refused={refused?.product === undefined ? refused : undefined} send="Register" />
         </section>
       ) : (
         <p class="soft">Only a person with the Administers role changes the products.</p>
@@ -122,7 +123,7 @@ function RepositoryForms({ product, label, refused }: { product: ProductRow; lab
   );
 }
 
-function TextInput({ id, name, label, value, error, hint, capitals }: { id: string; name: string; label: string; value: string | undefined; error: string | undefined; hint?: Child; capitals?: boolean }) {
+export function TextInput({ id, name, label, value, error, hint, capitals }: { id: string; name: string; label: string; value: string | undefined; error: string | undefined; hint?: Child; capitals?: boolean }) {
   const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ");
   return (
     <div>
@@ -142,14 +143,15 @@ function TextInput({ id, name, label, value, error, hint, capitals }: { id: stri
   );
 }
 
-function ProductForm(props: { action: string; id: string; values?: Product; about?: string; fixedPrefix?: boolean; refused: RefusedProduct | undefined; send: string }) {
-  const { action, id, values, about, fixedPrefix, refused, send } = props;
+function ProductForm(props: { space?: number; action: string; id: string; values?: Product; about?: string; fixedPrefix?: boolean; refused: RefusedProduct | undefined; send: string }) {
+  const { space, action, id, values, about, fixedPrefix, refused, send } = props;
   const shown = refused?.typed ?? values;
   const input = (field: keyof Product, label: string, hint?: string) => (
     <TextInput id={`${id}-${field}`} name={field} label={label} value={shown?.[field]} error={refused?.field === field ? refused.text : undefined} hint={hint} capitals={field === "prefix"} />
   );
   return (
     <form class="fields" method="post" action={action}>
+      {space !== undefined && <HiddenFields fields={{ space: String(space) }} />}
       {input("name", "Name")}
       {/* A form opened before the first Rule can still send another prefix. */}
       {fixedPrefix ? (
