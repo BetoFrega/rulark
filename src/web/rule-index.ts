@@ -1,4 +1,4 @@
-import { currentVersions, openQuestions, type Priority, type Rule } from "../core/rules";
+import { mentions, openQuestions, type Priority, type Rule } from "../core/rules";
 
 // What the person narrowed the list of Rules to. It travels in the URL, so it survives opening a Rule or acting on one.
 export interface Filter {
@@ -33,8 +33,7 @@ export function matches(rule: Rule, filter: Filter): boolean {
   const { text, openQuestions: onlyOpen } = filter;
   if (!ofProduct(rule, filter)) return false;
   if (onlyOpen && openQuestions(rule).length === 0) return false;
-  const searched = [rule.id, rule.area, ...currentVersions(rule).flatMap((v) => [v.sentence, v.reason ?? "", ...v.examples])];
-  return searched.some((s) => s.toLowerCase().includes(text.toLowerCase()));
+  return mentions(rule, text);
 }
 
 // The Rule to open when the person names none: the first one in the order the list shows them.

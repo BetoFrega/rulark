@@ -48,4 +48,4 @@ Setting a Rule aside always takes a reason. `put_in_icebox` is for "it may be wo
 
 ## Reporting
 
-Compare the text in each tool result, which is what Rulark stored, with what you meant: an escaped quote (`\"`) in a parameter can be stored with its backslash. A Rule is in effect only when `get_rule` shows the version under `approved`. After writing, tell the person which Rules wait for their approval, each one linked.
+Compare the text in each tool result, which is what Rulark stored, with what you meant: an escaped quote (`\"`) in a parameter can be stored with its backslash. A Rule is in effect only when `get_rule` shows the version under `approved`. After writing, tell the person which Rules wait for their approval, each one linked. When Rulark itself made the work harder than it should be, offer a request through [request-feature](../request-feature/SKILL.md).
