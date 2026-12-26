@@ -79,6 +79,7 @@ describe("roles", () => {
       getRule: ["everybody", (s) => s.getRule(pending)],
       listRuleRecords: ["everybody", (s) => s.listRuleRecords()],
       listRules: ["everybody", (s) => s.listRules({ product: "SHOP" })],
+      listOpenQuestions: ["everybody", (s) => s.listOpenQuestions("SHOP")],
       listAreas: ["everybody", (s) => s.listAreas("SHOP")],
       listUntakenDeltas: ["everybody", (s) => s.listUntakenDeltas("SHOP")],
       askQuestion: ["everybody", (s) => s.askQuestion(pending, { version: 1, reason: why })],

@@ -300,14 +300,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.locator("#MAIL-repository").fill("acme/shop");
       await page.keyboard.press("Enter");
       await page.getByText("acme/shop is already connected to Bookshop").waitFor();
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe("MAIL-repository");
+      await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("MAIL-repository");
       await expectNoViolations();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.locator("#new-name").fill("Other");
       await page.locator("#new-prefix").fill("shop");
       await page.keyboard.press("Enter");
       await page.getByText("Bookshop has the prefix SHOP.").waitFor();
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe("new-prefix");
+      await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe("new-prefix");
       await expectNoViolations();
       await expectContrastInDark();
     }

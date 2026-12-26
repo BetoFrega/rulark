@@ -3,10 +3,10 @@ import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
-import { type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
+import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { currentVersions, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, openQuestions, priorityNames, rulePath, withQuery } from "./rule-index";
+import { type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -120,7 +120,7 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       <p class="message" data-unpicked hidden></p>
       {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
-        <FilterLink filter={filter} count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r), 0)} />
+        <FilterLink filter={filter} count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r).length, 0)} />
       </p>
       {found.length === 0 && isFiltering(filter) && (
         <p class="soft">
@@ -214,7 +214,7 @@ function ArchiveSelected({ rules, roles, filter, selection, cancel }: { rules: R
 function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: Filter; open: boolean }) {
   const { approved, pending } = rule;
   const inEffect = group.id === "in-effect";
-  const questions = openQuestions(rule);
+  const questions = openQuestions(rule).length;
   const state = {
     waiting: approved ? `Change to v${approved.number}` : "New",
     "in-effect": pending ? `Change waits, v${pending.number}` : holder(rule) ? `Taken by ${holder(rule)!.takenBy}` : "Not taken to build",
@@ -686,7 +686,7 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
     { action: "unarchive", name: "Unarchive", label: `Why unarchive ${id}? ${approved ? `v${approved.number} is in effect again.` : "It waits for approval again."}`, send: "Unarchive" },
     { action: "archive", name: "Archive", label: `Why archive ${id}? ${approved ? "Nobody will build it" : "It stops waiting for approval"}, and you can unarchive it at any time.`, send: "Archive" },
   ];
-  const questions = openQuestions(rule);
+  const questions = openQuestions(rule).length;
   const waitingHint = questions === 0 ? context.roles.has("approves") ? "Agents get this version once you approve it" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
   const hint = { active: pending && waitingHint, icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
   return (
