@@ -206,8 +206,8 @@ export const pageScript = `(() => {
           if (fields.has("q")) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "q", value: fields.get("q") }));
         }
         for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
-        const place = $(".place");
-        if (place) place.textContent = $(".place", page)?.textContent ?? "";
+        const position = $(".position");
+        if (position) position.textContent = $(".position", page)?.textContent ?? "";
         // Updated in place, so it keeps the focus of who already moved on to it.
         const next = $(".next");
         const nextFound = $(".next", page);

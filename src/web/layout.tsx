@@ -5,7 +5,7 @@ import type { Role } from "../core/roles";
 import type { Origin } from "../core/rules";
 import { type Filter, filterFields, withQuery } from "./rule-index";
 import { pageScript, headScript } from "./script";
-import { css } from "./styles";
+import { css, ruleTransitionCss } from "./styles";
 
 // Who uses the page; canSignOut is false on the Node entries, which have no sign-in.
 export interface Viewer {
@@ -15,7 +15,7 @@ export interface Viewer {
   roles: ReadonlySet<Role>;
 }
 
-function Document({ title, children }: { title: string; children: Child }) {
+function Document({ title, head, children }: { title: string; head?: Child; children: Child }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
@@ -26,6 +26,7 @@ function Document({ title, children }: { title: string; children: Child }) {
           <title>{title} · Rulark</title>
           <script>{raw(headScript)}</script>
           <style>{raw(css)}</style>
+          {head}
         </head>
         <body>
           {children}
@@ -54,7 +55,16 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
 export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; children: Child }) {
   const { title, viewer, filter, reading, children } = props;
   return (
-    <Document title={title}>
+    <Document
+      title={title}
+      head={
+        <>
+          <style>{raw(ruleTransitionCss)}</style>
+          {/* The first paint waits for the Rule, so that the transition has it to slide in. */}
+          <link rel="expect" href="#rule" blocking="render" />
+        </>
+      }
+    >
       <div class="app">
         {reading && (
           <a class="skip" href="#rule">

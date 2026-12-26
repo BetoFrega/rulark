@@ -862,6 +862,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator(".row").allInnerTexts()).toEqual([expect.stringContaining("Refunds are free.")]);
     expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Gift cards expire.");
     expect(new URL(page.url()).search).toBe("?q=refund");
+    // Its position is in the narrowed list too, which does not hold it.
+    expect(await page.locator(".position").innerText()).toBe("");
     // The next Rule comes from the narrowed list, which stays narrowed.
     expect(await page.getByRole("link", { name: `Next Rule: ${refunds.id}` }).getAttribute("href")).toBe(`/rules/${refunds.id}?q=refund`);
     await page.getByRole("button", { name: `Approve ${open.id} v1` }).click();
@@ -1012,6 +1014,12 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       return page.locator("html").getAttribute("data-moved");
     };
     expect(await open(first.id, second.id)).toBe("enter leave");
+    // The same Rule, shown again with the page scrolled, stays in place.
+    await page.setViewportSize({ width: 375, height: 400 });
+    await page.evaluate(() => scrollTo(0, 200));
+    await page.goto(`${base}/rules/${second.id}?result=priority`);
+    await page.locator("html[data-moved]").waitFor();
+    expect(await page.locator("html").getAttribute("data-moved")).toBe("");
     await page.emulateMedia({ reducedMotion: "reduce" });
     expect(await open(first.id, second.id)).toBe("");
   });

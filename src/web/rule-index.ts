@@ -50,14 +50,14 @@ export function firstListed(rules: Rule[]): Rule | undefined {
   return groups.flatMap((g) => rules.filter(g.holds))[0];
 }
 
-// The next Rule to review after this one, decided or not: the first one waiting below it in the list, or else from the top.
 // Where a Rule stands among the ones waiting that the filter shows, in the order of the list.
-export function placeWaiting(rules: Rule[], id: string, filter: Filter): string | undefined {
+export function waitingPosition(rules: Rule[], id: string, filter: Filter): string | undefined {
   const waiting = rules.filter((r) => groups[0].holds(r) && matches(r, filter));
   const at = waiting.findIndex((r) => r.id === id);
   return at < 0 ? undefined : `${at + 1} of ${waiting.length} waiting`;
 }
 
+// The next Rule to review after this one, decided or not: the first one waiting below it in the list, or else from the top.
 export function nextWaiting(rules: Rule[], id: string, filter: Filter): Rule | undefined {
   const at = rules.findIndex((r) => r.id === id);
   return [...rules.slice(at + 1), ...rules.slice(0, at)].find((r) => groups[0].holds(r) && matches(r, filter));

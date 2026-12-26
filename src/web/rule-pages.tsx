@@ -6,7 +6,7 @@ import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, placeWaiting, priorityNames, rulePath, withQuery } from "./rule-index";
+import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -74,7 +74,7 @@ export function RulesPage(props: {
               </a>
             )}
             {notice && <NoticeView notice={notice} context={context} open={open} />}
-            {open ? <RuleView {...open} place={placeWaiting(rules, open.rule.id, filter)} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.roles} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
+            {open ? <RuleView {...open} position={waitingPosition(rules, open.rule.id, filter)} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.roles} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
           </div>
         </section>
         {open && (
@@ -312,7 +312,7 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
   );
 }
 
-export function RuleView({ rule, history, place, context }: { rule: Rule; history: HistoryEntry[]; place?: string; context: Context }) {
+export function RuleView({ rule, history, position, context }: { rule: Rule; history: HistoryEntry[]; position?: string; context: Context }) {
   const canPrioritize = rule.place === "active" && context.roles.has("approves");
   const { pending, approved } = rule;
   const version = (pending ?? approved)!;
@@ -320,7 +320,7 @@ export function RuleView({ rule, history, place, context }: { rule: Rule; histor
   return (
     <>
       <p class="opened">
-        <span class="id">{rule.id}</span> <span class="place">{place}</span>
+        <span class="id">{rule.id}</span> <span class="position">{position}</span>
       </p>
       <p class="meta">
         <span>{areaName(rule, context.products)}</span> <State rule={rule} /> {!canPrioritize && <PriorityText rule={rule} />}
