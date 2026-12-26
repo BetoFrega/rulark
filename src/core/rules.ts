@@ -555,7 +555,8 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
       await refuseDuplicate(tx, rule.product.prefix, rule.area, next.sentence, row);
     }
     if (rule.pending && !questioned) {
-      await updateVersion(tx, row, rule.pending, { ...next, createdBy: by, createdVia: via });
+      // A call that leaves the text as it is, as a retry does, does not change who wrote it.
+      await updateVersion(tx, row, rule.pending, sameContent(rule.pending, next) ? next : { ...next, createdBy: by, createdVia: via });
     } else {
       // Before the insert: a Rule has at most one pending version.
       if (rule.pending) await updateVersion(tx, row, rule.pending, { replacedAt: sql`now()` });

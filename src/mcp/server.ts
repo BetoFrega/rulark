@@ -13,7 +13,7 @@ const viaField = z
 
 // Required in every tool that changes something about a Rule (RULARK-103).
 const requestField = z
-  .enum(requests, { error: `request is missing: say ${requests.join(", ")}. Nothing was changed.` })
+  .enum(requests, { error: `request is missing or unknown: say ${requests.join(", ")}. Nothing was changed.` })
   .describe(
     "Why you are doing this, as you will be shown to have declared it. asked: a message of the person asked for this very action. " +
       "step: you chose it to do something the person asked for. unasked: nothing the person asked for needed it.",
@@ -183,10 +183,11 @@ type ToolResult = { content: { type: "text"; text: string }[]; structuredContent
 // webOrigin: the origin of this Rulark's web app, which each url opens.
 export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Origin) => Reach; log: Log; webOrigin: string }): McpServer {
   const server = new McpServer({ name: "rulark", version: "0.0.0" });
-  // For the tools that record no action on a Rule, so what they pass is stored nowhere.
+  // For reading, and for the products: neither records an action on a Rule, so what this passes is stored nowhere. A tool that
+  // changes something about a Rule takes atRule or reachAs with the request it declared.
   const reach = reachAs("unasked");
   // The space that has the Rule, to act on it.
-  const atRule = (id: string, request: Origin = "unasked") => reachAs(request).at(prefixOf(id));
+  const atRule = (id: string, request: Origin) => reachAs(request).at(prefixOf(id));
   const ruleUrl = (id: string) => `${webOrigin}/rules/${id}`;
   const withUrl = <T extends { id: string }>(rule: T): T & { url: string } => ({ ...rule, url: ruleUrl(rule.id) });
 
@@ -479,7 +480,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
     },
-    ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await atRule(id)((space) => space.getRule(id))))),
+    ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await reach.at(prefixOf(id))((space) => space.getRule(id))))),
   );
 
   server.registerTool(

@@ -157,7 +157,7 @@ describe("MCP", () => {
 
     const refused = await bare.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: "Undeclared." } });
     expect(refused.isError).toBe(true);
-    expect(JSON.stringify(refused.content)).toContain("request is missing: say asked, step, unasked. Nothing was changed.");
+    expect(JSON.stringify(refused.content)).toContain("request is missing or unknown: say asked, step, unasked. Nothing was changed.");
     expect((await bare.callTool({ name: "list_rules", arguments: { product: "SHOP" } })).structuredContent).toEqual({ rules: [] });
   });
 

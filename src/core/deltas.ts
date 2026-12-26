@@ -86,9 +86,12 @@ export async function recordPullRequest(db: SpaceDb, id: string, input: Actor & 
   if (!address) throw new InvalidRule(`${input.pullRequest} is not the address of a GitHub pull request, such as https://github.com/owner/name/pull/12.`);
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
-    if (!held(rule).some((t) => t.toVersion === input.version)) {
+    const take = held(rule).find((t) => t.toVersion === input.version);
+    if (!take) {
       throw new InvalidRule(`Nobody holds a Delta of ${rule.id} up to v${input.version}. Take it with take_delta before you record its pull request.`);
     }
+    // Recording the same one again changes nothing, so who recorded it stays.
+    if (take.pullRequest === address) return rule;
     await tx.update(deltaTakes).set({ pullRequest: address, pullRequestBy: input.by, pullRequestVia: input.via }).where(heldTake(row, input.version));
     return (await load(tx, rule.id)).rule;
   });

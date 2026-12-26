@@ -162,11 +162,7 @@ const iconPaths = {
       <path d="M8 5V2.5M6 9h.01M10 9h.01" />
     </>
   ),
-  unrecorded: (
-    <>
-      <circle cx="8" cy="8" r="5.5" stroke-dasharray="2 2" />
-    </>
-  ),
+  unrecorded: <circle cx="8" cy="8" r="5.5" stroke-dasharray="2 2" />,
   new: <circle cx="8" cy="8" r="5.5" />,
   change: (
     <>

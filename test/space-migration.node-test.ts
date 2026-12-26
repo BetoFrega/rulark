@@ -6,7 +6,7 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { migrateDatabase } from "../scripts/migrate-database";
-import { listUntakenDeltas, } from "../src/core/deltas";
+import { listUntakenDeltas } from "../src/core/deltas";
 import { acceptEvidence, changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
 import { listRuleRecords } from "../src/core/rules";
 import { reachOf } from "../src/core/spaces";

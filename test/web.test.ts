@@ -397,6 +397,29 @@ describe("web app", () => {
     expect(page).toContain("Pull request recorded by local user Agent · says it was a step of a request");
     expect(page).toContain("Taken by local user Agent · says it was a step of a request");
 
+    // Neither a change that keeps the text nor the same pull request again changes who did it.
+    await callTool(agent, "record_pull_request", { id, version: 1, pullRequest: "https://github.com/acme/shop/pull/1", request: "unasked" });
+    expect(await signed()).toContain("Pull request recorded by local user Agent · says it was a step of a request");
+
+    const question = ((await callTool(agent, "get_rule", { id })).approved as { questions: { id: number }[] }).questions[0]!.id;
+    await callTool(agent, "answer_question", { id, question, answer: "Yes.", request: "asked" });
+    await callTool(agent, "release_delta", { id, version: 1, reason: "Wrong repository.", request: "unasked" });
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 5 days.", changeReason: "Faster.", request: "step" });
+    await callTool(agent, "change_rule", { id, changeReason: "Faster.", request: "unasked" });
+    expect(await signed()).toContain("Written by local user Agent · says it was a step of a request");
+    await callTool(agent, "withdraw_pending_change", { id, reason: "No.", request: "asked" });
+    const after = await signed();
+    expect(after).toContain("local user Agent · says local user asked answered on");
+    expect(after).toContain("local user Agent · says nobody asked released the Delta up to v1");
+    expect(after).toContain("Withdrawn by local user Agent · says local user asked");
+
+    // A Rule set aside still says who wrote the text that waits.
+    const aside = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Gift cards expire.", request: "unasked" })).id as string;
+    await act(`/rules/${aside}`, aside, "put_in_icebox", "Later");
+    const iced = visibleText(await (await request(`/rules/${aside}`)).text(), { origins: true });
+    expect(iced).toContain("In the icebox by local user In the web app");
+    expect(iced).toContain("Written by local user Agent · says nobody asked");
+
     expect((await callTool(agent, "get_rule", { id })).approved).toMatchObject({ createdBy: "local user", createdVia: "unasked", questions: [{ askedVia: "web" }] });
   });
 

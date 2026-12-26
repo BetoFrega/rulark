@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encryptTexts } from "../src/core/encrypt-texts";
 import { type Person, reachOf } from "../src/core/spaces";
 import { type Encryption, isSealed, type SpaceDb, textsOf } from "../src/core/texts";
-
 import { createDb } from "../src/db/client";
 import { spaces } from "../src/db/schema";
 import { connectInFirstSpace, newSpace, withTestDb } from "./db";

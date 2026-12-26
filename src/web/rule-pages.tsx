@@ -373,7 +373,8 @@ function State({ rule }: { rule: Rule }) {
         {icon} <b>{place === "icebox" ? "In the icebox" : "Archived"}</b>{" "}
         <span>
           by {move.movedBy} <Via via={move.movedVia} by={move.movedBy} /> on <Time at={move.movedAt} />: {move.reason}
-        </span>
+        </span>{" "}
+        {pending && <Writer version={pending} />}
       </>
     );
   }

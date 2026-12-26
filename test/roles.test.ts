@@ -6,7 +6,6 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
 import type pg from "pg";
 import { InvalidMember, setRoles } from "../src/core/members";
-
 import { MissingRole, type Role, roleNames, roles } from "../src/core/roles";
 import { getRule } from "../src/core/rules";
 import { type Membership, type SpaceActions, spaceActions } from "../src/core/space-actions";

@@ -6,8 +6,8 @@ import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
+import * as rules from "../src/core/rules";
 import { createApp } from "../src/app";
-
 import { registerProduct } from "../src/core/products";
 import { getRule, listRules } from "../src/core/rules";
 import { users } from "../src/db/schema";
@@ -174,6 +174,20 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/?q=nothing");
     await page.setViewportSize({ width: 375, height: 740 });
     await expectAccessible("/");
+  });
+
+  it("has no axe violations where actions of an agent, and actions with no origin recorded, show how they came (RULARK-104 v2)", async () => {
+    const written = (sentence: string, via: "step" | "unasked") => rules.createRule(db, { product: "SHOP", area: "Rules", sentence }, { by: "Beto", via });
+    const { id } = await written("Refunds take 5 days.", "unasked");
+    await rules.askQuestion(db, id, { version: 1, by: "Beto", via: "step", reason: "Working days?" });
+    await askQuestion(db, id, { version: 1, by: "Beto", reason: "Since when?" });
+    await db.execute(sql`update space_1.version_questions set asked_via = null where asked_via = 'web'`);
+    await rules.moveRule(db, (await written("Gift cards expire.", "step")).id, "put_in_icebox", { by: "Beto", via: "unasked", reason: "Later." });
+    await expectAccessible("/");
+    await expectAccessible(`/rules/${id}`);
+    await expectContrastInDark();
+    await page.setViewportSize({ width: 320, height: 740 });
+    await expectAccessible(`/rules/${id}`);
   });
 
   it("has no axe violations on the members, and changes roles with the keyboard alone", async () => {
