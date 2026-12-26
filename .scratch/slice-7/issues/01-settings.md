@@ -20,4 +20,4 @@ Web tests on Node and inside the Workers runtime, as an administrator, as a memb
 Tickets [04](../../slice-5/issues/04-invites.md) and [05](../../slice-5/issues/05-roles-on-a-product.md) of slice 5 merged to `main`: both change the pages that this ticket moves.
 
 ## Readiness
-Needs info. Waits for the merge of tickets 04 and 05 of slice 5.
+Blocked by slice-5 04, 05.
