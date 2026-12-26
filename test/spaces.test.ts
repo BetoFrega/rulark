@@ -89,7 +89,7 @@ describe("spaces", () => {
       for (const route of routes) {
         const [method, path] = route.split(" ") as [string, string];
         const send = async (person: Person, prefix: string) => {
-          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", prefix === "SHOP" ? "beto" : "nobody").replace(":invite{[0-9]{1,9}}", prefix === "SHOP" ? String(invite) : "0").replace("?", "");
+          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", prefix === "SHOP" ? "beto" : "nobody").replace(":space{[0-9]{1,9}}", prefix === "SHOP" ? "1" : "999").replace(":invite{[0-9]{1,9}}", prefix === "SHOP" ? String(invite) : "0").replace("?", "");
           if (filled.includes(":")) throw new Error(`Say what to send in the new parameter of ${route}.`);
           const answer = await web(person, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", space: prefix === "SHOP" ? "1" : "999" });
           // What a new invite differs in from the one of the other request.
@@ -103,7 +103,7 @@ describe("spaces", () => {
         expect(answer).not.toMatch(/secret|Bookshop|acme\/shop|roles of Beto|invited@acme/i);
         // The same request reaches the Rule or the product of a member, so the comparison above can fail.
         if (/:|archive/.test(path)) expect({ route, answer: await send(beto, "SHOP") }).not.toEqual({ route, answer: sameName(await send(beto, "NOBODY")) });
-        else if (method === "GET" && path !== "/join") expect(await send(beto, "SHOP")).toMatch(path === "/members" ? /Change roles of Beto/ : /secret|Bookshop/);
+        else if (method === "GET" && path !== "/join" && path !== "/spaces/new") expect(await send(beto, "SHOP")).toMatch(path === "/members" ? /Change roles of Beto/ : /secret|Bookshop/);
       }
     });
 

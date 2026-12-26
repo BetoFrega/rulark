@@ -1,5 +1,6 @@
 import { type Context, type ErrorHandler, Hono } from "hono";
-import { deleteCookie, getCookie } from "hono/cookie";
+import type { Child } from "hono/jsx";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -9,13 +10,15 @@ import { InvalidMember } from "../core/members";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
 import { MissingRole, type Role, roles } from "../core/roles";
 import type { SpaceActions } from "../core/space-actions";
-import { NoSpace, type Person, type Reach } from "../core/spaces";
+import { InvalidSpaceName } from "../core/space-name";
+import { NoSpace, type Person, type Reach, type Run } from "../core/spaces";
 import { describeError, type Log } from "../log";
 import { inviteEmail, type SendEmail } from "./invite-email";
 import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage } from "./layout";
 import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
 import { NoSpacePage } from "./sign-in-pages";
+import { NewSpacePage } from "./space-pages";
 import { ProductsPage, type RefusedProduct, type RefusedRepository } from "./product-pages";
 import { type Filter, filterInQuery, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
@@ -30,6 +33,9 @@ export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: stri
 
 // Holds the token of the invite link that the person opened, so that it stays out of the addresses that sign-in stores and logs keep.
 export const INVITE_COOKIE = "rulark_invite";
+
+// The space the person chose last on this browser.
+const SPACE_COOKIE = "rulark_space";
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
 const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null };
@@ -49,12 +55,13 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
 };
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf: (person: Person) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail }): Hono<WebEnv> {
+// spaceNotice: what an instance says on the page that creates a space (ADR 0008).
+export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail; spaceNotice?: Child }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
   web.use(async (c, next) => {
-    c.set("reach", reachOf(c.get("person")));
+    c.set("reach", reachOf(c.get("person"), readSpace(getCookie(c, SPACE_COOKIE))));
     await next();
   });
 
@@ -65,9 +72,11 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   async function showRules(
     c: Context<WebEnv>,
     filter: Filter,
-    { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice; selection?: Selection } = {},
+    { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | { created: true } | Notice; selection?: Selection } = {},
   ) {
-    const { records, products, roles } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), roles: space.roles }));
+    const { records, products, roles, space } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), roles: space.roles, space: { id: space.id, name: space.name } }));
+    const spaces = await c.get("reach").spaces.list();
+    rememberSpace(c, space.id);
     const rules = records.map((r) => r.rule);
     const ruleId = id === undefined ? firstListed(rules.filter((r) => matches(r, filter)))?.id : normalizeRuleId(id);
     const open = records.find((r) => r.rule.id === ruleId);
@@ -79,9 +88,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
         open={open && { ...open, history: historyOf(open) }}
         reading={id !== undefined}
         filter={filter}
-        viewer={{ login: c.get("person").login, canSignOut, roles }}
+        viewer={{ login: c.get("person").login, canSignOut, roles, space, spaces }}
         selection={selection}
-        notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : notice)}
+        notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? { text: `${space.name} is created. You are its only member, with every role.` } : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
       />
     );
@@ -98,7 +107,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     }
   }
 
-  web.get("/", async (c) => c.html(await showRules(c, filterInQuery(new URL(c.req.url).searchParams))));
+  web.get("/", async (c) => c.html(await showRules(c, filterInQuery(new URL(c.req.url).searchParams), { notice: c.req.query("created") === undefined ? undefined : { created: true } })));
 
   web.get("/rules/:id", async (c) => {
     const id = c.req.param("id");
@@ -175,8 +184,10 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     });
   }
 
-  async function showProducts(c: Context<WebEnv>, { saved, repository, ...refusals }: { saved?: string; repository?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository } = {}) {
-    const { rules, listed, administers } = await c.get("reach").own(async (space) => ({ rules: await space.countRules(), listed: await space.listProducts(), administers: space.roles.has("administers") }));
+  // run: the space that was acted in, which another tab may have left for a different one since.
+  async function showProducts(c: Context<WebEnv>, run: Run, { saved, repository, ...refusals }: { saved?: string; repository?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository } = {}) {
+    const { rules, listed, administers, space } = await run(async (space) => ({ rules: await space.countRules(), listed: await space.listProducts(), administers: space.roles.has("administers"), space: { id: space.id, name: space.name } }));
+    rememberSpace(c, space.id);
     const products = listed.map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0 }));
     // The address reports what was saved, so it is said only of a product that exists.
     const product = products.find((p) => p.prefix === saved);
@@ -184,24 +195,32 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const message = product
       ? `${product.name} is saved, with the prefix ${product.prefix}.`
       : connection && (connection.repository ? `${connection.repository.name} is connected to ${productLabel(connection, products)}.` : `${productLabel(connection, products)} has no repository now.`);
-    return <ProductsPage products={products} administers={administers} saved={message} {...refusals} />;
+    return <ProductsPage space={space} products={products} administers={administers} saved={message} {...refusals} />;
   }
 
-  web.get("/products", async (c) => c.html(await showProducts(c, { saved: c.req.query("saved"), repository: c.req.query("repository") })));
+  web.get("/products", async (c) => {
+    const { saved, repository } = c.req.query();
+    return c.html(await showProducts(c, c.get("reach").at(saved ?? repository), { saved, repository }));
+  });
 
   // Registers a product, or changes the one the address names. A form without the prefix keeps it.
   web.post("/products/:product?", async (c) => {
     const product = c.req.param("product");
-    const { name, prefix } = await c.req.parseBody();
+    const { name, prefix, space: shown } = await c.req.parseBody();
     const typed = { name: typeof name === "string" ? name : "", prefix: typeof prefix === "string" ? prefix : "" };
+    // A new product goes to the space that the page showed, even when another tab chose a different one since.
+    const reach = c.get("reach");
+    const run = product !== undefined ? reach.at(product) : shown === undefined ? reach.own : reach.in(readSpace(shown));
     try {
-      const saved: Product = await c.get("reach").at(product)((space) =>
+      const saved: Product = await run((space) =>
         product === undefined ? space.registerProduct(typed) : space.changeProduct(product, { name: typed.name, prefix: prefix === undefined ? undefined : typed.prefix }),
       );
       return c.redirect(`/products?${new URLSearchParams({ saved: saved.prefix })}`, 303);
     } catch (error) {
-      if (error instanceof InvalidProduct && (error.field === "name" || error.field === "prefix")) return c.html(await showProducts(c, { refused: { product, typed, field: error.field, text: error.message } }), 422);
+      if (error instanceof InvalidProduct && (error.field === "name" || error.field === "prefix")) return c.html(await showProducts(c, run, { refused: { product, typed, field: error.field, text: error.message } }), 422);
       if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
+      // The person left the space that the page showed.
+      if (error instanceof InvalidMember) return c.html(<MessagePage title="Nothing was saved" message={error.message} />, 422);
       throw error;
     }
   });
@@ -214,7 +233,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       const { prefix } = await c.get("reach").at(product)((space) => space.connectRepository(product, typed));
       return c.redirect(`/products?${new URLSearchParams({ repository: prefix })}`, 303);
     } catch (error) {
-      if (error instanceof InvalidProduct && error.field === "repository") return c.html(await showProducts(c, { refusedRepository: { product: product.toUpperCase(), typed, text: error.message } }), 422);
+      if (error instanceof InvalidProduct && error.field === "repository") return c.html(await showProducts(c, c.get("reach").at(product), { refusedRepository: { product: product.toUpperCase(), typed, text: error.message } }), 422);
       if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
       throw error;
     }
@@ -228,6 +247,46 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       if (error instanceof InvalidProduct) return c.html(<MessagePage title="Product not found" message={error.message} />, 404);
       throw error;
     }
+  });
+
+  // The space a page shows stays chosen, so that the links on it lead to the same one.
+  function rememberSpace(c: Context<WebEnv>, space: number) {
+    if (c.get("person").userId === null || readSpace(getCookie(c, SPACE_COOKIE)) === space) return;
+    setCookie(c, SPACE_COOKIE, String(space), { path: "/", httpOnly: true, sameSite: "Lax", secure: new URL(c.req.url).protocol === "https:", maxAge: 60 * 60 * 24 * 365 });
+  }
+
+  web.get("/spaces/new", (c) => c.html(<NewSpacePage notice={spaceNotice} />));
+
+  web.post("/spaces", async (c) => {
+    const { name } = await c.req.parseBody();
+    const typed = typeof name === "string" ? name : "";
+    try {
+      rememberSpace(c, await c.get("reach").spaces.create(typed));
+      return c.redirect("/?created", 303);
+    } catch (error) {
+      if (error instanceof InvalidSpaceName) return c.html(<NewSpacePage notice={spaceNotice} refused={{ typed, text: error.message }} />, 422);
+      if (error instanceof InvalidMember) return c.html(<MessagePage title="No space to create" message={error.message} />, 422);
+      throw error;
+    }
+  });
+
+  web.post("/spaces/:space{[0-9]{1,9}}/switch", async (c) => {
+    const space = Number(c.req.param("space"));
+    return atMembers(c, space, async () => {
+      // Refuses a space that is not theirs.
+      await c.get("reach").in(space)(async () => {});
+      rememberSpace(c, space);
+      return c.redirect("/", 303);
+    });
+  });
+
+  web.post("/spaces/:space{[0-9]{1,9}}/name", async (c) => {
+    const space = Number(c.req.param("space"));
+    const { name } = await c.req.parseBody();
+    return atMembers(c, space, async () => {
+      await c.get("reach").spaces.rename(space, typeof name === "string" ? name : "");
+      return c.redirect(`/members?${new URLSearchParams({ space: String(space), renamed: "" })}`, 303);
+    });
   });
 
   type MembersView = Awaited<ReturnType<Reach["members"]["list"]>>;
@@ -264,7 +323,8 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       const view = await c.get("reach").members.list(space);
       // The address reports whose roles were saved, so it is said only of a member.
       const member = view.members.find((m) => m.userId === c.req.query("saved"));
-      return c.html(membersPage(c, view, { notice: member && { text: `The roles of ${member.login} are saved.` } }));
+      const renamed = c.req.query("renamed") === undefined ? undefined : { text: `This space is now named ${view.space}.` };
+      return c.html(membersPage(c, view, { notice: member ? { text: `The roles of ${member.login} are saved.` } : renamed }));
     });
   });
 
@@ -406,7 +466,7 @@ export function notFoundPage(c: Context) {
   return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);
 }
 
-// The space a form of the Members page is for. 0 is no space, so a form that names none changes nothing.
+// The space that a form, an address or the cookie names. 0 is no space, so one that names none changes nothing.
 function readSpace(field: unknown): number {
   return typeof field === "string" && /^\d{1,9}$/.test(field) ? Number(field) : 0;
 }

@@ -58,6 +58,7 @@ export function MembersPage({ id, space, members, invites, you, administers, can
           <p class="soft">Copy it now: Rulark does not show it again. Whoever opens it can join, once, in the next {INVITE_DAYS} days.</p>
         </div>
       )}
+      {administers && you !== null && <RenameForm spaceId={id} space={space} />}
       <p>Every member reads all the Rules and asks questions. For anything else, a role is needed.</p>
       {members.length === 0 && <p>Nobody signs in to this Rulark, so it has no members.</p>}
       <ul class="products">
@@ -99,6 +100,25 @@ export function MembersPage({ id, space, members, invites, you, administers, can
         <a href="/">All Rules</a>
       </p>
     </SinglePage>
+  );
+}
+
+function RenameForm({ spaceId, space }: { spaceId: number; space: string }) {
+  return (
+    <details>
+      <summary class="button small">Rename the space</summary>
+      <form class="fields" method="post" action={`/spaces/${spaceId}/name`} autocomplete="off">
+        <label>
+          Name of the space
+          <input type="text" name="name" value={space} required />
+        </label>
+        <div class="send">
+          <button type="submit" class="button main">
+            Save the name
+          </button>
+        </div>
+      </form>
+    </details>
   );
 }
 

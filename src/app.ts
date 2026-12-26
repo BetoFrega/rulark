@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { Child } from "hono/jsx";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
@@ -37,8 +38,8 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // encryption: how the text of each space is encrypted; without it, every text is stored readable (ADR 0006).
 // sendEmail: sends the invites; without it, an administrator can only copy the link.
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail }): Hono<WebEnv> {
-  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail } = options;
+export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; spaceNotice?: Child }): Hono<WebEnv> {
+  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, spaceNotice } = options;
   const serveMcp = async (request: Request, person: Person) => {
     const handler = createMcpHandler(() => createMcpServer({ reach: reachOf(db, person, encryption), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
@@ -89,7 +90,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person) => reachOf(db, person, encryption), log, canSignOut: signIn !== undefined, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, encryption, preferred), log, canSignOut: signIn !== undefined, sendEmail, spaceNotice }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

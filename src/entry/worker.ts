@@ -1,3 +1,4 @@
+import type { Child } from "hono/jsx";
 import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
@@ -129,7 +130,14 @@ interface Worker {
 // lets the app answer.
 type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
 
-export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer()): Worker => ({
+// What an instance adds to a hosted Rulark (ADR 0008).
+export interface Additions {
+  handle?: Handler;
+  // What the page that creates a space says before the person creates it.
+  spaceNotice?: Child;
+}
+
+export const createWorker = ({ handle = (_request, _signIn, answer) => answer(), spaceNotice }: Additions = {}): Worker => ({
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
@@ -142,7 +150,7 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
       const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
       await client.connect();
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env) }).fetch(request);
+      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), spaceNotice }).fetch(request);
       ctx.waitUntil(client.end());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(encryptExisting(env.HYPERDRIVE.connectionString, encryption));
