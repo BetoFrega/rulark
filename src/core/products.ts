@@ -101,7 +101,7 @@ export async function connectRepository(db: Db | Tx, prefix: string | undefined,
   const connection = { name, connectedBy: by, connectedAt: new Date() };
   // Connecting the one it already has keeps its id, and so the marks.
   const githubId = sql`case when lower(${productRepositories.name}) = ${name.toLowerCase()} then ${productRepositories.githubId} end`;
-  await db.insert(productRepositories).values({ productId: id, ...connection }).onConflictDoUpdate({ target: productRepositories.productId, set: { ...connection, githubId } });
+  await savingRepository(() => db.insert(productRepositories).values({ productId: id, ...connection }).onConflictDoUpdate({ target: productRepositories.productId, set: { ...connection, githubId } }));
   return { ...product, repository: connection };
 }
 
@@ -122,18 +122,20 @@ export function connectedTo(from: { githubId: number; name: string }) {
 // The product, when the repository that speaks is the one connected to it; undefined otherwise. Stores GitHub's id and the
 // current name.
 export async function acceptEvidence(db: Db | Tx, prefix: string, from: { githubId: number; name: string }): Promise<(Product & { id: number }) | undefined> {
-  const [product] = await db
-    .update(productRepositories)
-    .set(from)
-    .from(products)
-    .where(
-      and(
-        eq(products.id, productRepositories.productId),
-        eq(products.prefix, prefix.trim().toUpperCase()),
-        connectedTo(from),
-      ),
-    )
-    .returning({ id: products.id, ...productColumns });
+  const [product] = await savingRepository(() =>
+    db
+      .update(productRepositories)
+      .set(from)
+      .from(products)
+      .where(
+        and(
+          eq(products.id, productRepositories.productId),
+          eq(products.prefix, prefix.trim().toUpperCase()),
+          connectedTo(from),
+        ),
+      )
+      .returning({ id: products.id, ...productColumns }),
+  );
   return product;
 }
 
@@ -156,11 +158,20 @@ async function refuseUsedPrefix(tx: Tx, prefix: string, except = 0): Promise<voi
 // The database refuses a prefix that a product of another space has or had. The message leaves that product out: the person may
 // not be in its space.
 async function savingPrefix(prefix: string, save: () => PromiseLike<unknown>): Promise<void> {
+  await refusedAs("space_prefixes_pkey", new InvalidProduct(`The prefix ${prefix} is taken. Choose another one.`, "prefix"), save);
+}
+
+// The database refuses a repository that another space has connected, by its name or by GitHub's id.
+function savingRepository<T>(save: () => PromiseLike<T>): Promise<T> {
+  return refusedAs("space_repositories_one_space", new InvalidProduct("This repository is connected in another space. It has to be disconnected there first.", "repository"), save);
+}
+
+async function refusedAs<T>(constraint: string, refusal: InvalidProduct, save: () => PromiseLike<T>): Promise<T> {
   try {
-    await save();
+    return await save();
   } catch (error) {
     const cause = error instanceof DrizzleQueryError ? (error.cause as { constraint?: string } | undefined) : undefined;
-    if (cause?.constraint === "space_prefixes_pkey") throw new InvalidProduct(`The prefix ${prefix} is taken. Choose another one.`, "prefix");
+    if (cause?.constraint === constraint) throw refusal;
     throw error;
   }
 }

@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from "jose";
 import { z } from "zod";
-import { acceptEvidence } from "./core/products";
+import { acceptEvidence, InvalidProduct } from "./core/products";
 import { saveStatusReport } from "./core/status-report";
 import { spaceOfPrefix } from "./core/spaces";
 import type { Db } from "./db/client";
@@ -35,10 +35,18 @@ export function createStatusEvidenceApp({ db, audience, keys }: { db: Db; audien
     if (!report.success) return c.text(`This is not a status report: ${z.prettifyError(report.error)}`, 400);
     const repositoryId = Number(claims.repository_id);
     const inSpace = await spaceOfPrefix(db, report.data.product);
-    const ignored = await inSpace?.(async (tx) => {
-      const product = await acceptEvidence(tx, report.data.product, { githubId: repositoryId, name: claims.repository });
-      return product && saveStatusReport(tx, { product, repositoryId, repository: claims.repository, runId: claims.run_id }, report.data);
-    });
+    const save = () =>
+      inSpace?.(async (tx) => {
+        const product = await acceptEvidence(tx, report.data.product, { githubId: repositoryId, name: claims.repository });
+        return product && saveStatusReport(tx, { product, repositoryId, repository: claims.repository, runId: claims.run_id }, report.data);
+      });
+    let ignored;
+    try {
+      ignored = await save();
+    } catch (error) {
+      if (error instanceof InvalidProduct && error.field === "repository") return c.text(error.message, 403);
+      throw error;
+    }
     if (!ignored) {
       // The connection holds GitHub's id, while the products page shows a name. So the page can show this name under the product when
       // the id is of a deleted repository.

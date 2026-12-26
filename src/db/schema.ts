@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, foreignKey, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, check, foreignKey, index, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { roles } from "../core/roles";
 import { users } from "./auth-schema";
 
@@ -63,6 +63,20 @@ export const spacePrefixes = pgTable("space_prefixes", {
   prefix: text("prefix").primaryKey(),
   spaceId: integer("space_id").references(() => spaces.id, { onDelete: "set null" }),
 });
+
+// The repositories connected in every space, so that each one is in one space alone (RULARK-053). The database fills it when a
+// space saves its connections.
+export const spaceRepositories = pgTable(
+  "space_repositories",
+  {
+    spaceId: integer("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+    productId: integer("product_id").notNull(),
+    // In lowercase, because GitHub ignores the case of a name.
+    name: text("name").notNull(),
+    githubId: bigint("github_id", { mode: "number" }),
+  },
+  (t) => [primaryKey({ columns: [t.spaceId, t.productId] }), index("space_repositories_name").on(t.name), index("space_repositories_github_id").on(t.githubId)],
+);
 
 // The files of drizzle/space, which the database runs when a space is created. Each deploy writes them.
 export const spaceMigrations = pgTable("space_migrations", {

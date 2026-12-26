@@ -6,7 +6,7 @@ import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb, SpaceTx } from "../src/core/texts";
 import { clientConfig } from "#test-env";
-import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
+import { changeProduct, connectRepository, disconnectRepository, listProducts, registerProduct } from "../src/core/products";
 import { askQuestion, createRule, getRule, listRuleRecords, type Tx } from "../src/core/rules";
 import { listInvites, makeInvite } from "../src/core/invites";
 import { roles } from "../src/core/roles";
@@ -15,7 +15,7 @@ import { createDb } from "../src/db/client";
 import { spaceInvites, spaceMembers, spaceRoles, users } from "../src/db/schema";
 import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
-import { mail, merged, send, shop } from "./ci";
+import { mail, merged, post, report, send, shop, token } from "./ci";
 import { approvePending, inReadableSpace, newSpace, withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -177,6 +177,60 @@ describe("spaces", () => {
     });
     expect(await send(db, { pullRequests: [merged(1, "Implements MAIL-001 v1")] }, { repository: mail, product: "MAIL" })).toEqual([]);
     expect((await inReadableSpace(db, globex, (tx) => getRule(tx, "MAIL-001"))).marks.merged).not.toBeNull();
+  });
+
+  describe("a repository connects in one space (RULARK-053 v1)", () => {
+    const refusal = "This repository is connected in another space. It has to be disconnected there first.";
+    const inGlobex = (name: string) => inReadableSpace(db, globex, (tx) => connectRepository(tx, "MAIL", { repository: name, by: "Ana" }));
+
+    it("refuses the second space, in any letter case, without naming the first", async () => {
+      await expect(inGlobex("Acme/SHOP")).rejects.toThrow(refusal);
+      expect(await web(ana, "POST", "/products/MAIL/repository", { repository: shop.name })).toContain(refusal);
+      expect(await call(await agentOf(ana), "connect_repository", { product: "MAIL", repository: shop.name })).toContain(refusal);
+    });
+
+    it("takes it once the first space disconnects it, or connects another one", async () => {
+      await connectRepository(db, "SHOP", { repository: "acme/other", by: "Beto" });
+      await inGlobex(shop.name);
+      await disconnectRepository(db, "SHOP");
+      await inGlobex("acme/other");
+    });
+
+    it("keeps it in the space while any of its products has it", async () => {
+      await registerProduct(db, { name: "Gifts", prefix: "GIFT" });
+      await connectRepository(db, "GIFT", { repository: shop.name, by: "Beto" });
+      await disconnectRepository(db, "SHOP");
+      await expect(inGlobex(shop.name)).rejects.toThrow(refusal);
+    });
+
+    it("knows the repository by its new name once it sends from it", async () => {
+      await send(db, {});
+      await send(db, {}, { repository: { id: shop.id, name: "acme/books" } });
+      await expect(inGlobex("acme/books")).rejects.toThrow(refusal);
+    });
+
+    it("knows it by GitHub's id when a second space connects a name it has not sent from yet", async () => {
+      await send(db, {});
+      const renamed = { id: shop.id, name: "acme/books" };
+      await inGlobex(renamed.name);
+      const response = await post(db, await token({ repository: renamed }), report({}, "MAIL"));
+      expect([response.status, await response.text()]).toEqual([403, refusal]);
+    });
+
+    it("lets one of two spaces that connect it at once", async () => {
+      await disconnectRepository(db, "SHOP");
+      const other = new pg.Client(clientConfig());
+      await other.connect();
+      try {
+        const results = await Promise.allSettled([
+          inSpace(db, 1, (tx) => connectRepository(tx, "SHOP", { repository: "acme/new", by: "Beto" })),
+          inSpace(createDb(other), globex, (tx) => connectRepository(tx, "MAIL", { repository: "acme/new", by: "Ana" })),
+        ]);
+        expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+      } finally {
+        await other.end();
+      }
+    });
   });
 
   it("a person in no space is told so, on the web and through an agent", async () => {
