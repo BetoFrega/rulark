@@ -22,7 +22,7 @@ import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
-import { releaseDelta, takeDelta, answerQuestion, askQuestion, changeRule, createRule, moveRule, withdrawPending } from "./core";
+import { releaseDelta, takeDelta, answerQuestion, askQuestion, changeRule, createRule, moveRule, withdrawApproval, withdrawPending } from "./core";
 
 // ACCESSIBILITY.md §5: an axe check for each web page in each state, in a real browser so that
 // contrast and focus are checked too. Node only: the browser cannot run inside the Workers runtime.
@@ -587,6 +587,34 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("button", { name: `Archive: ${rule.id}` }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("withdraws an approval with the keyboard alone, with no axe violations before or after (RULARK-119 v2)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." });
+    await approvePending(db, id);
+    await changeRule(db, id, { sentence: "Refunds take 2 days.", changeReason: "Faster." });
+    await approvePending(db, id);
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.locator("summary").and(page.getByLabel(`Withdraw approval: ${id}`)));
+    await page.keyboard.press("Enter");
+    await expectNoViolations();
+    await tabTo(page.getByLabel("Why withdraw the approval of v2?"));
+    await page.keyboard.type("Approved by mistake.");
+    await tabTo(page.getByRole("button", { name: `Withdraw approval: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`The approval of ${id} v2 is withdrawn.`);
+    await expectNoViolations();
+    await expectContrastInDark();
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      await expectAccessible(`/rules/${id}`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    // With a newer version waiting, the withdrawn one is a history entry of its own.
+    await approvePending(db, id);
+    await changeRule(db, id, { sentence: "Refunds take 1 day.", changeReason: "Faster." });
+    await withdrawApproval(db, id, { version: 2, by: "Beto", reason: "Wrong." });
+    await expectAccessible(`/rules/${id}`);
   });
 
   it("shows with the keyboard only the Rules an agent wrote without being asked, and then all again (RULARK-125 v1)", async () => {

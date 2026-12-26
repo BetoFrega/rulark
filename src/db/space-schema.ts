@@ -95,6 +95,35 @@ export const ruleVersions = pgTable(
   ],
 );
 
+// How a withdrawal of an approval ended: the version was approved again, its pending change was withdrawn, or a change took its
+// place. newer_waiting: another version already waited, so it never waited.
+export const withdrawalOutcomes = ["approved", "withdrawn", "replaced", "newer_waiting"] as const;
+
+// A withdrawal of the approval of a version. The version's own row never changes (ADR 0002), so what happens to it afterwards is
+// recorded here. While outcome is null the version waits for approval again.
+export const approvalWithdrawals = pgTable(
+  "approval_withdrawals",
+  {
+    id: serial("id").primaryKey(),
+    versionId: integer("version_id").notNull().references(() => ruleVersions.id),
+    withdrawnBy: text("withdrawn_by").notNull(),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }).notNull().defaultNow(),
+    reason: text("reason").notNull(),
+    outcome: text("outcome", { enum: withdrawalOutcomes }),
+    outcomeAt: timestamp("outcome_at", { withTimezone: true }),
+    // Who approved it again or withdrew the pending change; outcomeReason says why it was withdrawn.
+    outcomeBy: text("outcome_by"),
+    outcomeVia: origin("outcome_via"),
+    outcomeReason: text("outcome_reason"),
+  },
+  (t) => [
+    index("approval_withdrawals_version").on(t.versionId),
+    uniqueIndex("approval_withdrawals_one_waiting").on(t.versionId).where(sql`${t.outcome} is null`),
+    check("approval_withdrawals_outcome_known", sql`${t.outcome} in ('approved', 'withdrawn', 'replaced', 'newer_waiting')`),
+    check("approval_withdrawals_outcome_dated", sql`(${t.outcome} is null) = (${t.outcomeAt} is null)`),
+  ],
+);
+
 export const versionQuestions = pgTable(
   "version_questions",
   {

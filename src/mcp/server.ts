@@ -4,6 +4,7 @@ import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
 import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import { NoSpace, type Reach } from "../core/spaces";
+import { withdrawalOutcomes } from "../db/space-schema";
 import { describeError, type Log } from "../log";
 
 const viaField = z
@@ -43,6 +44,18 @@ const versionShape = z.object({
   withdrawnVia: viaField,
   withdrawnReason: z.string().nullable(),
   replacedAt: z.string().nullable(),
+  approvalWithdrawals: z
+    .array(
+      z.object({
+        approvedAt: z.string(),
+        approvedBy: z.string(),
+        withdrawnAt: z.string(),
+        withdrawnBy: z.string(),
+        reason: z.string(),
+        outcome: z.enum(withdrawalOutcomes).nullable(),
+      }),
+    )
+    .describe("Each time a person took back an approval of this version, oldest first. approvedAt and approvedBy above are null while it is not approved."),
   questions: z
     .array(
       askedShape.extend({
@@ -68,6 +81,7 @@ const markShape = z
     version: z.number(),
     url: z.string().describe("The page on GitHub that proves it."),
     outdated: z.boolean().describe("True when a newer version is approved."),
+    approvalWithdrawn: z.boolean().describe("True when a person withdrew the approval of this version."),
   })
   .nullable();
 
@@ -100,6 +114,7 @@ const ruleShape = z.object({
   place: placeField,
   approved: versionShape.nullable(),
   pending: versionShape.nullable(),
+  wasApproved: z.boolean().describe("True once any version was approved, also when every approval is withdrawn now."),
   marks: marksField,
   moves: z.array(moveShape).describe("Every time the Rule was set aside or brought back, oldest first."),
   takes: z
@@ -145,7 +160,7 @@ const deltaShape = z.object({
 // Agents must not mistake a pending version, or a Rule set aside, for the rule in effect.
 function withNote(rule: Rule): Rule & { note?: string } {
   if (rule.place !== "active") {
-    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : " and was never approved"}. Do not build it.` };
+    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : rule.wasApproved ? " and has no approved version" : " and was never approved"}. Do not build it.` };
   }
   if (!rule.approved || !rule.pending) return rule;
   return {
@@ -303,7 +318,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
         "Change a Rule's sentence, examples or reason. Fields left out keep their current value. " +
         "On an approved Rule this creates a pending version; readers keep the approved version until a person " +
         "approves the change in the Rulark web app. Changing a Rule that already has a pending version replaces it; " +
-        "a pending version someone questioned stays in the history. A Rule in the icebox or archived cannot be changed.",
+        "a pending version someone questioned or once approved stays in the history. A Rule in the icebox or archived cannot be changed.",
       inputSchema: z.object({
         id: idField,
         request: requestField,
@@ -509,7 +524,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_rules",
     {
-      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area, or only the Rules that mention a text. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule with no approved version) and their status, with whether each is merged, deployed and tested, optionally only one Area, or only the Rules that mention a text. Lists the active Rules unless place asks for the icebox or the archived ones.",
       inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
