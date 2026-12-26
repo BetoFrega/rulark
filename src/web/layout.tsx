@@ -239,12 +239,12 @@ export function ProductFilter({ filter, products }: { filter: Filter; products: 
   );
 }
 
-// A filter the person turns on and off, with how many it finds.
-export function FilterLink({ filter, only, icon, name, count }: { filter: Filter; only: "openQuestions" | "markedForRefinement"; icon: IconName; name: string; count: number }) {
+// A switch of the list: following it narrows the list to what it names, and following it again takes that narrowing off.
+export function FilterLink({ filter, by, icon, name, count }: { filter: Filter; by: "openQuestions" | "agentWrote" | "markedForRefinement"; icon: IconName; name: string; count: number }) {
   return (
-    <a href={withQuery("/", { ...filter, [only]: !filter[only] })} aria-current={filter[only] ? "true" : undefined}>
+    <a href={withQuery("/", { ...filter, [by]: !filter[by] })} aria-current={filter[by] ? "true" : undefined}>
       <Icon name={icon} />
-      {filter[only] ? `${name} ${count} · Show all` : `${name} ${count}`}
+      {filter[by] ? `${name} ${count} · Remove filter` : `${name} ${count}`}
     </a>
   );
 }

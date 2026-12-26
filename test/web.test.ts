@@ -374,7 +374,7 @@ describe("web app", () => {
     expect(list).toContain(`${id} New To refine Refunds.`);
 
     const only = (await read("/?refinement=marked")).list;
-    expect(only).toContain("To refine 1 · Show all");
+    expect(only).toContain("To refine 1 · Remove filter");
     expect(only).toContain("Refunds.");
     expect(only).not.toContain("Gift cards.");
 
@@ -464,6 +464,32 @@ describe("web app", () => {
     const page = visibleText(await (await request(`/rules/${id}`)).text(), { origins: true });
     expect(page).toContain("local user Origin not recorded asked about v1");
     expect(page).toContain("approved by local user In the web app");
+  });
+
+  it("marks in the list each Rule an agent wrote without being asked for that change, and can show only those (RULARK-125 v1)", async () => {
+    const agent = await mcp();
+    const create = async (sentence: string, request: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence, request })).id as string;
+    const own = await create("Refunds take 5 days.", "unasked");
+    const changed = await create("Gift cards expire.", "asked");
+    const asked = await create("Taxes are shown.", "asked");
+    const old = await create("Carts are kept.", "unasked");
+    await approve(own);
+    await approve(changed);
+    await callTool(agent, "change_rule", { id: changed, sentence: "Gift cards never expire.", changeReason: "Law.", request: "step" });
+    // As a Rule written before Rulark recorded where actions come from.
+    const client = new pg.Client(clientConfig());
+    await client.connect();
+    await client.query("update space_1.rule_versions set created_via = null, created_by = null where rule_id = (select id from space_1.rules order by id desc limit 1)");
+    await client.end();
+
+    const rows = async (path: string) => {
+      const html = await (await request(path)).text();
+      return [...html.slice(0, html.indexOf('<section id="rule"')).matchAll(/<a class="row"[^]*?<\/a>/g)].map(([row]) => [/SHOP-\d+/.exec(row)![0], row.includes('class="wrote"')]);
+    };
+    // The changed Rule is listed where its change waits, marked, and where it is in effect, showing the text without the mark.
+    expect(await rows("/")).toEqual([[changed, true], [asked, false], [old, false], [own, true], [changed, false]]);
+    expect(await rows("/?written=agent")).toEqual([[changed, true], [own, true], [changed, false]]);
+    expect(await (await request("/")).text()).toContain("Agent wrote unasked 2");
   });
 
   it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {
