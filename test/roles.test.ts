@@ -6,9 +6,9 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
 import type pg from "pg";
 import { InvalidMember, setRoles } from "../src/core/members";
-import { takeDelta } from "../src/core/deltas";
+
 import { MissingRole, type Role, roleNames, roles } from "../src/core/roles";
-import { changeRule, createRule, getRule } from "../src/core/rules";
+import { getRule } from "../src/core/rules";
 import { type Membership, type SpaceActions, spaceActions } from "../src/core/space-actions";
 import { type Person, reachOf } from "../src/core/spaces";
 import { createDb } from "../src/db/client";
@@ -17,7 +17,8 @@ import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { connect } from "./ci";
 import { approvePending, connectInFirstSpace, withTestDb } from "./db";
-import { failOnLog } from "./mcp-client";
+import { failOnLog, declare } from "./mcp-client";
+import { takeDelta, changeRule, createRule } from "./core";
 
 const origin = "http://rulark.test";
 
@@ -51,15 +52,15 @@ describe("roles", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true }));
+    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true }));
     const form = { method, headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() };
     const response = await app.fetch(new Request(origin + path, method === "GET" ? {} : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'"), location: response.headers.get("location") };
   };
   const agentOf = async (person: Person): Promise<Client> => {
     const fetch = async (input: string | URL | Request, init?: RequestInit) =>
-      createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log: failOnLog, webOrigin: origin })).fetch(new Request(input, init));
-    const client = new Client({ name: "test", version: "0.0.0" });
+      createMcpHandler(() => createMcpServer({ reachAs: (via) => reachOf(db, person, via), log: failOnLog, webOrigin: origin })).fetch(new Request(input, init));
+    const client = declare(new Client({ name: "test", version: "0.0.0" }));
     await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { fetch }));
     return client;
   };
@@ -99,7 +100,7 @@ describe("roles", () => {
       connectRepository: [["administers"], (s) => s.connectRepository("SHOP", "acme/shop")],
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };
-    const membership = (own: Role[]): Membership => ({ login: "Ana", roles: new Set(own) });
+    const membership = (own: Role[]): Membership => ({ login: "Ana", via: "web", roles: new Set(own) });
     expect(await transaction(db, async (tx) => Object.keys(spaceActions(tx, membership([]))).sort())).toEqual(Object.keys(actions).sort());
 
     const undo = new Error("undo");
@@ -124,7 +125,7 @@ describe("roles", () => {
   });
 
   describe("moving a Rule", () => {
-    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", roles: new Set(own) })));
+    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", roles: new Set(own) })));
 
     it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v2)", async () => {
       const id = await approved();
@@ -274,7 +275,7 @@ describe("roles", () => {
   it("the person who creates a space starts with the four roles", async () => {
     await db.delete(spaceMembers);
     await db.execute(sql`select rulark_create_space('Globex', 'ana')`);
-    const { members } = await reachOf(db, ana).members.list();
+    const { members } = await reachOf(db, ana, "web").members.list();
     expect(members).toMatchObject([{ login: "Ana" }]);
     expect(members[0]!.roles.map((r) => [r.role, r.givenBy]).sort()).toEqual(["administers", "approves", "builds", "writes"].map((r) => [r, "Ana"]));
   });

@@ -7,12 +7,12 @@ const product = { name: "Bookshop", prefix: "SHOP" };
 const proofs = "https://github.com/acme/bookshop";
 
 function approved(number: number, day: string, text: { sentence: string; examples: string[]; reason: string; changeReason?: string }): RuleVersion {
-  const version = { ...text, changeReason: text.changeReason ?? null, number, createdAt: new Date(`${day}T13:05Z`), approvedAt: new Date(`${day}T15:32Z`), approvedBy: "marina" };
-  return { ...version, withdrawnAt: null, withdrawnBy: null, withdrawnReason: null, replacedAt: null, questions: [] };
+  const version = { ...text, changeReason: text.changeReason ?? null, number, createdAt: new Date(`${day}T13:05Z`), createdBy: "theo", createdVia: "asked" as const, approvedAt: new Date(`${day}T15:32Z`), approvedBy: "marina" };
+  return { ...version, withdrawnAt: null, withdrawnBy: null, withdrawnVia: null, withdrawnReason: null, replacedAt: null, questions: [] };
 }
 
 function taken(toVersion: number, day: string): Take {
-  return { fromVersion: toVersion === 1 ? null : toVersion - 1, toVersion, takenBy: "theo", takenAt: new Date(`${day}T08:45Z`), releasedBy: null, releasedAt: null, releaseReason: null, pullRequest: null };
+  return { fromVersion: toVersion === 1 ? null : toVersion - 1, toVersion, takenBy: "theo", takenVia: "step", takenAt: new Date(`${day}T08:45Z`), releasedBy: null, releasedVia: null, releasedAt: null, releaseReason: null, pullRequest: null, pullRequestBy: null, pullRequestVia: null };
 }
 
 const live: Marks = {
@@ -23,7 +23,7 @@ const live: Marks = {
 
 function inEffect(id: string, area: string, sentence: string): Rule {
   const version = approved(1, "2026-11-02", { sentence, examples: [], reason: "" });
-  return { id, product, area, priority: "normal", status: "approved", place: "active", approved: version, pending: null, moves: [], takes: [taken(1, "2026-11-03")], marks: live };
+  return { id, product, area, priority: "normal", priorityBy: null, priorityVia: null, status: "approved", place: "active", approved: version, pending: null, moves: [], takes: [taken(1, "2026-11-03")], marks: live };
 }
 
 const reason = "Customers buy more when they know they can return a book.";

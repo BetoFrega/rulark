@@ -6,15 +6,16 @@ import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { migrateDatabase } from "../scripts/migrate-database";
-import { listUntakenDeltas, recordPullRequest, takeDelta } from "../src/core/deltas";
+import { listUntakenDeltas, } from "../src/core/deltas";
 import { acceptEvidence, changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
-import { askQuestion, changeRule, createRule, listRuleRecords, moveRule, withdrawPending } from "../src/core/rules";
+import { listRuleRecords } from "../src/core/rules";
 import { reachOf } from "../src/core/spaces";
 import { saveStatusReport } from "../src/core/status-report";
 import { users } from "../src/db/schema";
 import { databaseUrl } from "#test-env";
 import { send, shop } from "./ci";
 import { approvePending, inReadableSpace, spaceDb } from "./db";
+import { takeDelta, askQuestion, changeRule, createRule, moveRule, withdrawPending, recordPullRequest } from "./core";
 
 // Moving the existing products to the first space, on a database of its own. Node only: the scripts read files.
 const url = databaseUrl().replace(/\/[^/]+$/, "/rulark_test_migration");
@@ -57,6 +58,18 @@ describe("moving the products to the first space", () => {
     await migrate(db, { migrationsFolder: folder });
     // The core writes and reads this column, which a later migration of each space adds.
     await client.query("alter table rules add column priority text not null default 'normal'");
+    // And these, which record how each action came.
+    const added = {
+      rules: ["priority_by", "priority_via"],
+      rule_versions: ["created_by", "created_via", "withdrawn_via"],
+      version_questions: ["asked_via", "answered_via"],
+      rule_moves: ["moved_via"],
+      delta_takes: ["taken_via", "released_via", "pull_request_by", "pull_request_via"],
+    };
+    const alter = async (action: "add" | "drop") => {
+      for (const [table, columns] of Object.entries(added)) await client.query(`alter table ${table} ${columns.map((c) => `${action} column ${c}${action === "add" ? " text" : ""}`).join(", ")}`);
+    };
+    await alter("add");
 
     await db.insert(users).values({ id: "beto", name: "Beto", email: "beto@example.com" });
     await registerProduct(db, { name: "Mail", prefix: "POST" });
@@ -75,7 +88,11 @@ describe("moving the products to the first space", () => {
     const from = { githubId: Number(shop.id), name: shop.name };
     const product = (await acceptEvidence(db, "SHOP", from))!;
     await saveStatusReport(db, { product, repositoryId: from.githubId, repository: from.name, runId: 1 }, { pullRequests: [merged], deployment: null });
+    // What was recorded before has none of it.
+    await alter("drop");
+    await alter("add");
     before = await kept(db);
+    await alter("drop");
     await client.query("alter table rules drop column priority");
   });
   afterEach(() => client.end());
@@ -92,10 +109,10 @@ describe("moving the products to the first space", () => {
     expect(await send(db, { pullRequests: [merged], deployment: { id: 1, pullRequests: [1] } }, { runId: 2 })).toEqual([]);
     expect((await inFirstSpace()).rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks.deployed).not.toBeNull();
     // Every member could do everything, and nobody gave them these roles.
-    const { members } = await reachOf(db, beto).members.list();
+    const { members } = await reachOf(db, beto, "web").members.list();
     expect(members.map((m) => [m.login, m.roles.map((r) => r.role).sort(), m.roles.some((r) => r.givenBy !== null)])).toEqual([["Beto", ["administers", "approves", "builds", "writes"], false]]);
     // A former prefix stays reserved.
-    await expect(reachOf(db, beto).own((space) => space.registerProduct({ name: "Other", prefix: "POST" }))).rejects.toThrow("Mail once had the prefix POST.");
+    await expect(reachOf(db, beto, "web").own((space) => space.registerProduct({ name: "Other", prefix: "POST" }))).rejects.toThrow("Mail once had the prefix POST.");
   });
 
   it("lets the maintainer add a person as the README says, with who gave the roles", async () => {
@@ -103,7 +120,7 @@ describe("moving the products to the first space", () => {
     await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com", githubLogin: "ana" });
     const [, command] = /```sql\n(WITH person[^]*?)```/.exec(readFileSync("README.md", "utf8"))!;
     await client.query(command!.replace("<login>", "ana").replace("<your login>", "Beto"));
-    const { members } = await reachOf(db, beto).members.list();
+    const { members } = await reachOf(db, beto, "web").members.list();
     expect(members.map((m) => [m.login, m.roles.map((r) => r.givenBy)])).toEqual([["ana", Array(4).fill("Beto")], ["Beto", Array(4).fill(null)]]);
   });
 

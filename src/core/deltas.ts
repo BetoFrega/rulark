@@ -1,7 +1,7 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { deltaTakes, rules } from "../db/space-schema";
 import { findProduct } from "./products";
-import { type Delta, delta, InvalidRule, load, loadAll, priorities, type Priority, releasePlace, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
+import { type Actor, type Delta, delta, InvalidRule, load, loadAll, priorities, type Priority, releasePlace, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
 import { type SpaceDb, transaction } from "./texts";
 
 // The approved change of a Rule that nobody has taken, which someone still has to build.
@@ -61,7 +61,7 @@ export async function listUntakenDeltas(db: SpaceDb, product: string | undefined
 }
 
 // version is where the Delta the caller read ends, so an approval since then is not taken unseen.
-export async function takeDelta(db: SpaceDb, id: string, { version, by }: { version: number; by: string }): Promise<Rule> {
+export async function takeDelta(db: SpaceDb, id: string, { version, by, via }: Actor & { version: number }): Promise<Rule> {
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
@@ -75,13 +75,13 @@ export async function takeDelta(db: SpaceDb, id: string, { version, by }: { vers
           : `${rule.id} has no approved v${version}, so there is no Delta to take.`,
       );
     }
-    await tx.insert(deltaTakes).values({ ruleId: row, fromVersion: range.from, toVersion: version, takenBy: by });
+    await tx.insert(deltaTakes).values({ ruleId: row, fromVersion: range.from, toVersion: version, takenBy: by, takenVia: via });
     return (await load(tx, rule.id)).rule;
   });
 }
 
 // The last pull request recorded for a taken Delta is the one that counts.
-export async function recordPullRequest(db: SpaceDb, id: string, input: { version: number; pullRequest: string }): Promise<Rule> {
+export async function recordPullRequest(db: SpaceDb, id: string, input: Actor & { version: number; pullRequest: string }): Promise<Rule> {
   const address = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*(?=$|[/?#])/i.exec(input.pullRequest.trim())?.[0];
   if (!address) throw new InvalidRule(`${input.pullRequest} is not the address of a GitHub pull request, such as https://github.com/owner/name/pull/12.`);
   return transaction(db, async (tx) => {
@@ -89,7 +89,7 @@ export async function recordPullRequest(db: SpaceDb, id: string, input: { versio
     if (!held(rule).some((t) => t.toVersion === input.version)) {
       throw new InvalidRule(`Nobody holds a Delta of ${rule.id} up to v${input.version}. Take it with take_delta before you record its pull request.`);
     }
-    await tx.update(deltaTakes).set({ pullRequest: address }).where(heldTake(row, input.version));
+    await tx.update(deltaTakes).set({ pullRequest: address, pullRequestBy: input.by, pullRequestVia: input.via }).where(heldTake(row, input.version));
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -100,7 +100,7 @@ function heldTake(row: number, toVersion: number) {
 
 // The person who releases a Delta need not be the one who took it. The latest one goes first: an earlier one alone would leave a gap
 // that the Delta up to the latest approved version cannot cover.
-export async function releaseDelta(db: SpaceDb, id: string, input: { version: number; by: string; reason: string }): Promise<Rule> {
+export async function releaseDelta(db: SpaceDb, id: string, input: Actor & { version: number; reason: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
@@ -113,7 +113,7 @@ export async function releaseDelta(db: SpaceDb, id: string, input: { version: nu
     }
     await tx
       .update(deltaTakes)
-      .set({ releasedAt: sql`now()`, releasedBy: input.by, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
+      .set({ releasedAt: sql`now()`, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
       .where(heldTake(row, input.version));
     return (await load(tx, rule.id)).rule;
   });

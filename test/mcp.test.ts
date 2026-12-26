@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
-import type { Client } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { createApp } from "../src/app";
 import pg from "pg";
 import { createDb, type Db } from "../src/db/client";
 import { describeError, type Log } from "../src/log";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { clientConfig } from "#test-env";
 import { approvePending, withTestDb } from "./db";
-import { connectMcp, failOnLog } from "./mcp-client";
+import { connectMcp, declaring, failOnLog } from "./mcp-client";
 
 let db: SpaceDb;
 let close: () => Promise<void>;
@@ -130,6 +131,8 @@ describe("MCP", () => {
       status: "approved",
       place: "active",
       priority: "normal",
+      priorityBy: null,
+      priorityVia: null,
       approved: expect.objectContaining({ number: 1, reason: "Why." }),
       pending: null,
       moves: [],
@@ -142,6 +145,22 @@ describe("MCP", () => {
     expect(JSON.stringify(again.content)).toContain(`${id} has no pending change to withdraw.`);
   });
 
+  it("refuses a call that changes something about a Rule without saying whether the person asked (RULARK-103 v2)", async () => {
+    // Without the declaration that the other tests get by default.
+    const transport = new StreamableHTTPClientTransport(new URL("http://rulark.test/mcp"), { fetch: async (input, init) => createApp({ db, log: failOnLog }).fetch(new Request(input, init)) });
+    const bare = new Client({ name: "test", version: "0.0.0" });
+    await bare.connect(transport);
+
+    const { tools } = await bare.listTools();
+    const declare = tools.filter((t) => (t.inputSchema.required ?? []).includes("request")).map((t) => t.name);
+    expect(declare.sort()).toEqual([...declaring].sort());
+
+    const refused = await bare.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: "Undeclared." } });
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.content)).toContain("request is missing: say asked, step, unasked. Nothing was changed.");
+    expect((await bare.callTool({ name: "list_rules", arguments: { product: "SHOP" } })).structuredContent).toEqual({ rules: [] });
+  });
+
   it("questions, answers, sets aside and brings back a Rule", async () => {
     const client = await connect();
     const call = async (name: string, args: Record<string, unknown>) => data(await client.callTool({ name, arguments: args }));
@@ -150,7 +169,7 @@ describe("MCP", () => {
     const asked = (await call("question_version", { id, version: 1, reason: "After how long?" })) as { pending: { questions: { id: number }[] } };
     const question = asked.pending.questions[0]!.id;
     expect(await call("list_open_questions", { product: "SHOP" })).toEqual({
-      questions: [{ id: question, reason: "After how long?", askedBy: "local user", askedAt: expect.any(String), ruleId: id, area: "Rules", version: 1, url: `http://rulark.test/rules/${id}` }],
+      questions: [{ id: question, reason: "After how long?", askedBy: "local user", askedVia: "asked", askedAt: expect.any(String), ruleId: id, area: "Rules", version: 1, url: `http://rulark.test/rules/${id}` }],
     });
     const answered = await call("answer_question", { id, question, answer: "One year" });
     expect(answered).toMatchObject({ pending: { questions: [{ reason: "After how long?", askedBy: "local user", answer: "One year", answeredBy: "local user" }] } });

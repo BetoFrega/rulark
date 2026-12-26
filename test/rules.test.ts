@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { sql } from "drizzle-orm";
 import type pg from "pg";
-import { approveRule, changeRule, createRule, delta, getRule, historyOf, InvalidRule, listAreas, listRules, load, NothingToApprove, PendingChanged, RuleNotFound, withdrawPending } from "../src/core/rules";
+import { approveRule, delta, getRule, historyOf, InvalidRule, listAreas, listRules, load, NothingToApprove, PendingChanged, RuleNotFound } from "../src/core/rules";
 import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
+import { changeRule, createRule, withdrawPending } from "./core";
 
 let db: SpaceDb;
 let close: () => Promise<void>;

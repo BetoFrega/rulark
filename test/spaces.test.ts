@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb, SpaceTx } from "../src/core/texts";
 import { clientConfig } from "#test-env";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
-import { askQuestion, createRule, getRule, listRuleRecords, type Tx } from "../src/core/rules";
+import { getRule, listRuleRecords, type Tx } from "../src/core/rules";
 import { roles } from "../src/core/roles";
 import { inSpace, type Person, reachOf } from "../src/core/spaces";
 import { createDb } from "../src/db/client";
@@ -16,7 +16,8 @@ import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { mail, merged, send, shop } from "./ci";
 import { approvePending, inReadableSpace, newSpace, withTestDb } from "./db";
-import { failOnLog } from "./mcp-client";
+import { failOnLog, declare } from "./mcp-client";
+import { askQuestion, createRule } from "./core";
 
 const origin = "http://rulark.test";
 
@@ -48,7 +49,7 @@ describe("spaces", () => {
   });
   afterEach(() => close());
 
-  const webApp = () => createWebApp({ reachOf: (person) => reachOf(db, person), log: failOnLog, canSignOut: true });
+  const webApp = () => createWebApp({ reachOf: (person) => reachOf(db, person, "web"), log: failOnLog, canSignOut: true });
   const web = async (person: Person, method: string, path: string, fields: Record<string, string> = {}) => {
     const app = new Hono<WebEnv>();
     app.use(async (c, next) => {
@@ -63,8 +64,8 @@ describe("spaces", () => {
 
   const agentOf = async (person: Person): Promise<Client> => {
     const fetch = async (input: string | URL | Request, init?: RequestInit) =>
-      createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log: failOnLog, webOrigin: origin })).fetch(new Request(input, init));
-    const client = new Client({ name: "test", version: "0.0.0" });
+      createMcpHandler(() => createMcpServer({ reachAs: (via) => reachOf(db, person, via), log: failOnLog, webOrigin: origin })).fetch(new Request(input, init));
+    const client = declare(new Client({ name: "test", version: "0.0.0" }));
     await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { fetch }));
     return client;
   };
@@ -193,7 +194,7 @@ describe("spaces", () => {
 
   it("requests of one person at the same moment on one connection each stay in their space", async () => {
     await db.insert(spaceMembers).values({ spaceId: globex, userId: "beto" });
-    const reach = reachOf(db, beto);
+    const reach = reachOf(db, beto, "web");
     const names = await Promise.all(["SHOP", "MAIL", "SHOP", "MAIL"].map((prefix) => reach.at(prefix)(async (space) => (await space.listProducts()).map((p) => p.prefix).join())));
     expect(names).toEqual(["SHOP", "MAIL", "SHOP", "MAIL"]);
   });

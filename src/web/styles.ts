@@ -29,6 +29,12 @@ summary::-webkit-details-marker { display: none; }
 .skip:focus { top: 8px; }
 .id { font: 500 13px/1.5 var(--mono); white-space: nowrap; }
 .soft { color: var(--soft); }
+/* Who did it says how: the outline and the icon differ, so it reads without colour. */
+.via { display: inline-flex; align-items: center; gap: 4px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 99px; font-size: 12px; font-weight: 500; line-height: 18px; color: var(--ink); }
+.via.asked, .via.step { border-color: currentColor; }
+.via.unasked { border: 1px dashed currentColor; font-weight: 700; }
+.via.unrecorded { color: var(--soft); border-style: dashed; }
+.via .icon { width: 12px; height: 12px; }
 .icon { width: 15px; height: 15px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 
 .top { display: flex; align-items: center; gap: 16px; padding: 0 20px; height: 56px; border-bottom: 1px solid var(--line); flex: none; }
