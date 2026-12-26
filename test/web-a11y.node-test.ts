@@ -179,6 +179,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const aside = { by: "Beto", reason: "Not now." };
     await moveRule(db, (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Later." })).id, "put_in_icebox", aside);
     await moveRule(db, (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Never." })).id, "archive", aside);
+    await rules.setRefinement(db, change.id, true, { by: "Beto", via: "asked" });
+    await expectAccessible("/?refinement=marked");
+    await expectAccessible(`/rules/${change.id}`);
     await expectAccessible("/");
     await openAll();
     await expectNoViolations();
@@ -587,6 +590,18 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("button", { name: `Archive: ${rule.id}` }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("marks a Rule for refinement and filters the list with the keyboard (RULARK-126 v1, RULARK-139 v1)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.getByRole("button", { name: `Mark for refinement: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} is marked for refinement.`);
+    await page.goto(base);
+    await tabTo(page.getByRole("link", { name: "To refine 1" }));
+    await page.keyboard.press("Enter");
+    await page.getByRole("link", { name: "To refine 1 · Show all" }).waitFor();
   });
 
   it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {

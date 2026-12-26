@@ -57,6 +57,9 @@ export const rules = pgTable(
     // Who set the priority last; null when nobody did.
     priorityBy: text("priority_by"),
     priorityVia: origin("priority_via"),
+    // Who marked the Rule for refinement; null while it is not marked.
+    refinementBy: text("refinement_by"),
+    refinementVia: origin("refinement_via"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number), check("rules_priority_known", sql`${t.priority} in ('high', 'normal', 'low')`)],

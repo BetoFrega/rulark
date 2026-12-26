@@ -139,6 +139,19 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     }
   });
 
+  web.post("/rules/:id/refinement", async (c) => {
+    const form = await c.req.parseBody();
+    const filter = readFilter(form);
+    const id = c.req.param("id");
+    try {
+      const rule = await atRule(c, id)((space) => space.setRefinement(id, form.marked === "yes"));
+      return c.redirect(rulePath(rule.id, filter, { result: "refinement" }), 303);
+    } catch (error) {
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { id, notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
+      throw error;
+    }
+  });
+
   web.post("/archive", async (c) => {
     const form = await c.req.parseBody({ all: true });
     const filter = readFilter(form);

@@ -99,6 +99,8 @@ export interface Rule {
   // Both null when nobody set the priority, or did before Rulark kept this.
   priorityBy: string | null;
   priorityVia: Origin | null;
+  // Who marked the Rule for refinement, or null while it is not marked.
+  refinement: { by: string; via: Origin | null } | null;
   approved: RuleVersion | null;
   pending: RuleVersion | null;
   // Oldest first.
@@ -114,6 +116,7 @@ export interface RuleSummary {
   status: RuleStatus;
   place: Place;
   priority: Priority;
+  markedForRefinement: boolean;
   lastMove: Move | null;
   marks: Marks;
 }
@@ -405,7 +408,7 @@ async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
 // In the order they were created. where can use the columns of rules and products.
 export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const rows = await q
-    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(where)
@@ -457,6 +460,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       status: pending ? "pending" : "approved",
       place: ownMoves.at(-1)?.to ?? "active",
       priority: row.priority,
+      refinement: row.refinementBy === null ? null : { by: row.refinementBy, via: row.refinementVia },
       priorityBy: row.priorityBy,
       priorityVia: row.priorityVia,
       approved: own.filter((v) => v.approvedAt !== null).at(-1) ?? null,
@@ -563,6 +567,8 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
       const latest = Math.max(...versions.map((v) => v.number));
       await tx.insert(ruleVersions).values({ ruleId: row, number: latest + 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row, number: latest + 1 }, next)) });
     }
+    // A new text is what a refinement produces. A retry, or a new reason for the change alone, leaves the text as it was.
+    if (!sameContent(current, next)) await unmarkRefinement(tx, row);
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -592,6 +598,7 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     if (!rule.pending) throw new NothingToApprove(rule.id);
     if (!reviewed || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
     await updateVersion(tx, row, rule.pending, { approvedAt: sql`now()`, approvedBy: approver });
+    await unmarkRefinement(tx, row);
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -650,6 +657,23 @@ export async function answerQuestion(db: SpaceDb, id: string, input: Actor & { q
     if (question.answeredAt) throw new InvalidRule(`${question.answeredBy} already answered this question on ${rule.id}: ${question.answer}`);
     await tx.update(versionQuestions).set({ answer: await tx.texts.seal(answer, answerPlace(question.id)), answeredBy: input.by, answeredVia: input.via, answeredAt: sql`now()` }).where(eq(versionQuestions.id, question.id));
     return (await load(tx, rule.id)).rule;
+  });
+}
+
+async function unmarkRefinement(tx: SpaceTx, row: number): Promise<void> {
+  await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(eq(rules.id, row));
+}
+
+// Changes no version or status. The mark stays until someone removes it, the text changes or a version is approved.
+export async function setRefinement(db: SpaceDb, id: string, marked: boolean, { by, via }: Actor): Promise<Rule> {
+  return transaction(db, async (tx) => {
+    const { row, rule } = await load(tx, id, { lock: true });
+    requireActive(rule);
+    // Marking a marked Rule changes nothing, so who marked it stays.
+    if ((rule.refinement !== null) === marked) return rule;
+    if (marked) await tx.update(rules).set({ refinementBy: by, refinementVia: via }).where(eq(rules.id, row));
+    else await unmarkRefinement(tx, row);
+    return { ...rule, refinement: marked ? { by, via } : null };
   });
 }
 
@@ -764,11 +788,11 @@ export async function listRuleRecords(db: SpaceDb): Promise<RuleRecord[]> {
 }
 
 // The Rules of a product in one place, by id, with the sentence in effect: the approved one, or the pending one of a Rule never approved.
-export async function listRules(db: SpaceDb, { product, area, place = "active", text = "" }: { product: string | undefined; area?: string; place?: Place; text?: string }): Promise<RuleSummary[]> {
+export async function listRules(db: SpaceDb, { product, area, place = "active", text = "", markedForRefinement = false }: { product: string | undefined; area?: string; place?: Place; text?: string; markedForRefinement?: boolean }): Promise<RuleSummary[]> {
   const { id } = await findProduct(db, product);
   const records = await loadAll(db, and(eq(rules.productId, id), area ? eq(rules.area, area) : undefined));
   return records
-    .filter(({ rule }) => rule.place === place && mentions(rule, text))
+    .filter(({ rule }) => rule.place === place && (!markedForRefinement || rule.refinement !== null) && mentions(rule, text))
     .map(({ rule }) => ({
       id: rule.id,
       area: rule.area,
@@ -776,6 +800,7 @@ export async function listRules(db: SpaceDb, { product, area, place = "active", 
       status: rule.status,
       place: rule.place,
       priority: rule.priority,
+      markedForRefinement: rule.refinement !== null,
       lastMove: rule.moves.at(-1) ?? null,
       marks: rule.marks,
     }));

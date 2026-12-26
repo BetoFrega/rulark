@@ -83,6 +83,7 @@ describe("roles", () => {
       listAreas: ["everybody", (s) => s.listAreas("SHOP")],
       listUntakenDeltas: ["everybody", (s) => s.listUntakenDeltas("SHOP")],
       askQuestion: ["everybody", (s) => s.askQuestion(pending, { version: 1, reason: why })],
+      setRefinement: ["everybody", (s) => s.setRefinement(pending, true)],
       createRule: [["writes"], (s) => s.createRule({ product: "SHOP", area: "Checkout", sentence: "New." })],
       changeRule: [["writes"], (s) => s.changeRule(pending, { sentence: "New." })],
       withdrawPending: [["writes"], (s) => s.withdrawPending(free, { reason: why })],

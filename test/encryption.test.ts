@@ -68,7 +68,7 @@ describe("the text of a space", () => {
     "status_evidence.content", "status_evidence.kind", "status_evidence.repository", "version_questions.answered_by", "version_questions.asked_by",
     // Who did each action and how it came (RULARK-102): logins and a fixed list of words.
     "delta_takes.pull_request_by", "delta_takes.pull_request_via", "delta_takes.released_via", "delta_takes.taken_via", "rule_moves.moved_via", "rule_versions.created_by",
-    "rule_versions.created_via", "rule_versions.withdrawn_via", "rules.priority_by", "rules.priority_via", "version_questions.answered_via", "version_questions.asked_via",
+    "rule_versions.created_via", "rule_versions.withdrawn_via", "rules.priority_by", "rules.priority_via", "rules.refinement_by", "rules.refinement_via", "version_questions.answered_via", "version_questions.asked_via",
   ]);
 
   const expectAllEncrypted = async () => {
