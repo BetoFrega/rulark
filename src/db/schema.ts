@@ -64,7 +64,7 @@ export const spacePrefixes = pgTable("space_prefixes", {
   spaceId: integer("space_id").references(() => spaces.id, { onDelete: "set null" }),
 });
 
-// The repositories connected in every space, so that each one is in one space alone (RULARK-053). The database fills it when a
+// The repositories connected in every space, so that a proven one stays in one space alone (RULARK-053). The database fills it when a
 // space saves its connections.
 export const spaceRepositories = pgTable(
   "space_repositories",
