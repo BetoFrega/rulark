@@ -619,7 +619,7 @@ function History({ rule, history, context }: { rule: Rule; history: HistoryEntry
           {t.takenBy} <Via via={t.takenVia} by={t.takenBy} /> took {range(t.fromVersion, t.toVersion)} on <Time at={t.takenAt} />
           {t.pullRequest !== null && (
             <>
-              . <a href={t.pullRequest}>Pull request</a> {t.pullRequestBy === null ? "recorded" : `recorded by ${t.pullRequestBy}`} <Via via={t.pullRequestVia} by={t.pullRequestBy} />
+              . {t.pullRequestBy === null ? "Pull request recorded" : `Pull request recorded by ${t.pullRequestBy}`} <Via via={t.pullRequestVia} by={t.pullRequestBy} />
             </>
           )}
         </>,
