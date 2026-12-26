@@ -114,7 +114,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       // A form that does not say what was reviewed approves nothing; the page then shows the change to review.
       const inSpace = atRule(c, c.req.param("id"));
       const { id } = await inSpace((space) => space.approveRule(c.req.param("id"), readReviewed(form.reviewed)));
-      const next = nextWaiting((await inSpace((space) => space.listRuleRecords())).map((r) => r.rule), id, filter);
+      // Only a Rule that this person can approve: the roles can differ from one product to the other.
+      const waiting = await inSpace(async (space) => (await space.listRuleRecords()).map((r) => r.rule).filter((rule) => rule.id === id || space.rolesIn(rule.product.prefix).has("approves")));
+      const next = nextWaiting(waiting, id, filter);
       return c.redirect(next ? rulePath(next.id, filter, { result: "approved", about: id }) : rulePath(id, filter, { result: "approved" }), 303);
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
@@ -306,8 +308,13 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     // A role needs the product, so ticking one includes the person.
     const included = form.included === "yes" || ticked.length > 0;
     const change = async () => {
+      // The ticks of the roles stay when the person unticks only Included, and saving them as they are would keep the access.
+      if (form.was === "included" && form.included !== "yes" && ticked.length > 0) throw new InvalidMember("Nothing was changed: to remove the person from this product, untick their roles on it too.");
+      // Read before the change, which can be the one that takes this person out of the space.
+      const { space: name } = await c.get("reach").members.list(space);
       const { stays, login } = await c.get("reach").members.setProductRoles(space, member, product, { roles: included ? ticked : null, shown: form.was === "included" ? readRoles(form.shown) : null });
       if (included) return c.redirect(`/members?${new URLSearchParams({ space: String(space), saved: member })}`, 303);
+      if (!stays && member === c.get("person").userId) return leftSpace(c, name);
       const list = await c.get("reach").members.list(space);
       const from = list.administered.find((p) => p.prefix === product.toUpperCase());
       // Who does not administer the whole space may not see the person's other products, so this does not say whether there are any.
@@ -329,9 +336,13 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const space = readSpace((await c.req.parseBody()).space);
     return atMembers(c, space, async () => {
       const name = await c.get("reach").members.leave(space);
-      return c.html(<OutcomePage title={`You left ${name}`} message={`You and your agents no longer see the products and Rules of ${name}.`} />);
+      return leftSpace(c, name);
     });
   });
+
+  function leftSpace(c: Context<WebEnv>, name: string) {
+    return c.html(<OutcomePage title={`You left ${name}`} message={`You and your agents no longer see the products and Rules of ${name}.`} />);
+  }
 
   web.post("/invites", async (c) => {
     const form = await c.req.parseBody({ all: true });

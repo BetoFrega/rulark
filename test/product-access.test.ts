@@ -235,6 +235,16 @@ describe("access to some products", () => {
       expect(await db.select().from(productRoles).where(eq(productRoles.userId, "ana"))).toMatchObject([{ role: "builds", givenBy: "Beto" }]);
     });
 
+    it("refuses to take a person out while a role of theirs is still ticked, and tells who leaves that they left", async () => {
+      await join(ana, [], false);
+      await include(ana, "SHOP", "administers");
+      const save = (fields: [string, string][]) => web(ana, "POST", "/members/ana/products/SHOP", [["was", "included"], ["shown", "administers"], ...fields]);
+      expect(await save([["role", "administers"]])).toMatchObject({ status: 422, html: expect.stringContaining("untick their roles on it too") });
+      expect(await seen(ana)).toEqual(["SHOP"]);
+      expect(await save([])).toMatchObject({ status: 200, html: expect.stringContaining("You left Acme") });
+      await expect(seen(ana)).rejects.toThrow("You are not in any space");
+    });
+
     it("takes a person out of the space with their last product", async () => {
       await join(ana, [], false);
       await include(ana, "SHOP");
@@ -247,6 +257,13 @@ describe("access to some products", () => {
       expect((await leave("TOYS")).html).toContain("Ana had access to no other product, and is no longer in this space.");
       await expect(seen(ana)).rejects.toThrow("You are not in any space");
     });
+  });
+
+  it("after an approval, goes on only to a Rule that the person can approve (RULARK-041 v1)", async () => {
+    await join(ana, []);
+    await include(ana, "SHOP", "approves");
+    const reviewed = /name="reviewed" value="([^"]*)"/.exec((await web(ana, "GET", "/rules/SHOP-001")).html)![1]!.replaceAll("&quot;", "\"");
+    expect((await web(ana, "POST", "/rules/SHOP-001/approve", [["reviewed", reviewed]])).location).toBe("/rules/SHOP-001?result=approved");
   });
 
   describe("an invite to one product", () => {
