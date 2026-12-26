@@ -568,6 +568,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
     // Hold the page at its first moment, when the second click of a double click arrives.
     await approve(ids[1]!).evaluate((b) => b.getAnimations().forEach((a) => { a.currentTime = 0; a.pause(); }));
+    // The slide in of the Rule takes no clicks either; let it end, so that only the button's own guard is tested.
+    await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => (a.effect as KeyframeEffect).pseudoElement).length)).toBe(0);
     const clickAgain = () => page.mouse.click(first.x + 10, first.y + 10);
     await clickAgain();
     expect((await getRule(db, ids[1]!)).status).toBe("pending");
@@ -971,6 +973,47 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       const samePlace = next.x < approve.x + approve.width && approve.x < next.x + next.width && next.y < approve.y + approve.height && approve.y < next.y + next.height;
       expect(samePlace, `at ${width}px`).toBe(false);
     }
+  });
+
+  it("says which Rule opened and where it stands among the ones waiting", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const first = await create("Gift cards expire.");
+    const second = await create("Refunds are free.");
+    await page.goto(`${base}/rules/${first.id}`);
+    const region = page.getByRole("region", { name: second.id });
+    await tabTo(page.getByRole("link", { name: `Next Rule: ${second.id}` }));
+    await page.keyboard.press("Enter");
+    await region.getByText("2 of 2 waiting").waitFor();
+
+    await tabTo(page.getByRole("button", { name: `Approve ${second.id} v1` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`Now showing ${first.id}.`);
+    await page.getByRole("region", { name: first.id }).getByText("1 of 1 waiting").waitFor();
+  });
+
+  it("slides in another Rule, and only for someone who did not ask for less motion", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const first = await create("Gift cards expire.");
+    const second = await create("Refunds are free.");
+    // What moved on the last page that loaded.
+    await page.addInitScript(() => {
+      addEventListener("pagereveal", async (event) => {
+        const transition = (event as Event & { viewTransition?: ViewTransition }).viewTransition;
+        await transition?.ready;
+        const names = document.getAnimations().map((a) => (a as CSSAnimation).animationName);
+        document.documentElement.dataset.moved = names.filter((name) => name === "enter" || name === "leave").sort().join(" ");
+      });
+    });
+    const open = async (from: string, to: string) => {
+      await page.goto(`${base}/rules/${from}`);
+      await page.getByRole("link", { name: `Next Rule: ${to}` }).click();
+      await page.waitForURL(`${base}/rules/${to}`);
+      await page.locator("html[data-moved]").waitFor();
+      return page.locator("html").getAttribute("data-moved");
+    };
+    expect(await open(first.id, second.id)).toBe("enter leave");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    expect(await open(first.id, second.id)).toBe("");
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {
