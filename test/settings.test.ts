@@ -66,13 +66,13 @@ describe("Settings", () => {
   // The pages that the side navigation lists, in order.
   const listed = async (person: Person, path = "/settings/members") => {
     const nav = /<nav class="side"[^]*?<\/nav>/.exec(await page(person, path))![0];
-    return [...nav.matchAll(/<a [^>]*href="([^"?]*)[^"]*"[^>]*>(.*?)<\/a>/g)].map((m) => m[2]!.replace(/<[^>]+>/g, ""));
+    return [...nav.matchAll(/<a [^>]*>([^<]*)<\/a>/g)].map((m) => m[1]!);
   };
   // Who the page of a product lists, with the roles of each.
   const people = async (person: Person, prefix: string) => {
     const list = /<ul class="people">([^]*?)<\/section>/.exec(await page(person, `/settings/products/${prefix}`))![1]!;
     const rows = list.split(/<li><h3>/).slice(1);
-    return Object.fromEntries(rows.map((row) => [row.slice(0, row.indexOf("</h3>")).replace(" (you)", ""), [...(/<ul class="roles">(.*?)<\/ul>/.exec(row)?.[1] ?? "").matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, ""))]));
+    return Object.fromEntries(rows.map((row) => [row.slice(0, row.indexOf("</h3>")).replace(" (you)", ""), [...(/<ul class="roles">(.*?)<\/ul>/.exec(row)?.[1] ?? "").matchAll(/<li>(.*?)<\/li>/g)].map((m) => m[1]!.replace(' <span class="soft">', " ").replace("</span>", ""))]));
   };
   const forms = (html: string) => [...html.matchAll(/<form [^>]*method="post" action="([^"]*)"/g)].map((m) => m[1]!).filter((action) => action !== "/sign-out");
 
