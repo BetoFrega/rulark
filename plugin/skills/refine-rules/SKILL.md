@@ -20,6 +20,8 @@ Fit the format to the question:
 - **Wording:** quote the current sentence and the proposed sentence verbatim, and ask yes or no.
 - **Tradeoff:** give the gap, a concrete scenario that shows where the options differ (name Rules in it by role, such as "Rule A", not by real ids), each viable option with its real consequence, and your recommendation with the reason. Keep this longer format for real tradeoffs; on a small wording question it buries the choice.
 
+A sentence you propose, with the reason and examples that change with it, has passed "Review before writing" in `write-rules` first, so the person says yes only once.
+
 A recommendation rests on product consequences. When an option only spares implementation work, say so plainly; the person will ask why, and "it was easier to build" is not a product reason.
 
 ## Keep terms exact
