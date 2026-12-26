@@ -117,13 +117,24 @@ describe("Settings", () => {
     });
   });
 
-  it("registers a product in the space of the page, and refuses a space the person is not in", async () => {
+  it("registers a product in the space of the page, and refuses a space the person is not in (RULARK-079 v1, RULARK-040 v1)", async () => {
     const { id } = await newSpace(db, "Globex", "gina");
     await db.insert(spaceMembers).values({ spaceId: id, userId: "beto" });
     await db.insert(spaceRoles).values({ spaceId: id, userId: "beto", role: "administers", givenBy: "Gina" });
     expect((await web(beto, "POST", "/products", [["space", String(id)], ["name", "Mail"], ["prefix", "MAIL"]])).status).toBe(303);
     expect(await listed(beto, `/settings/members?space=${id}`)).toEqual(["Members and invites", "Space", "Mail", "Register a product"]);
     expect(await web(beto, "POST", "/products", [["space", "999"], ["name", "Maps"], ["prefix", "MAPS"]])).toMatchObject({ status: 422, html: expect.stringContaining("you are not a member of the space") });
+  });
+
+  it("counts the Rules of a product of another space with a link that lists them", async () => {
+    const { id } = await newSpace(db, "Globex", "gina");
+    await db.insert(spaceMembers).values({ spaceId: id, userId: "beto" });
+    await db.insert(spaceRoles).values({ spaceId: id, userId: "beto", role: "administers", givenBy: "Gina" });
+    await db.insert(spaceRoles).values({ spaceId: id, userId: "beto", role: "writes", givenBy: "Gina" });
+    await web(beto, "POST", "/products", [["space", String(id)], ["name", "Mail"], ["prefix", "MAIL"]]);
+    await reachOf(db, beto, "web").in(id)((space) => space.createRule({ product: "MAIL", area: "Inbox", sentence: "Mail is kept for a year." }));
+    const link = /<a href="([^"]*)">1 Rule<\/a>/.exec(await page(beto, "/settings/products/MAIL"))![1]!;
+    expect(await page(beto, link)).toContain("Mail is kept for a year.");
   });
 
   describe("the people of a product (RULARK-110 v1)", () => {
