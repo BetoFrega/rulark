@@ -75,8 +75,10 @@ span.held { display: inline-block; white-space: nowrap; padding-inline: .3em .38
 .change ins { background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 60% / 100% 1.04em; color: #fff; text-decoration: underline .04em currentColor; text-underline-offset: .09em; border-radius: 0; padding-inline: .1em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .change + .why { margin: clamp(24px, 2.6vw, 44px) 0 0 clamp(28px, 4.6vw, 84px); font-size: clamp(18px, 1.5vw, 23px); max-width: 44em; }
 
-.people { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 24px; padding: clamp(18px, 2vw, 36px) clamp(28px, 4.6vw, 84px) clamp(24px, 2.6vw, 44px); font: 500 clamp(20px, 2vw, 32px)/1.25 var(--title); letter-spacing: -.02em; --thick: clamp(8px, 1.1vw, 18px); --reach: clamp(18px, 3vw, 52px); }
-.people b { display: block; font: 700 min(15.2vw, 236px)/.95 var(--title); letter-spacing: -.06em; margin: 0 0 .1em -.04em; }
+.answer { font: 700 min(17.4vw, 284px)/.92 var(--title); letter-spacing: -.06em; }
+.approval { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px clamp(24px, 4vw, 64px); margin-top: clamp(28px, 3vw, 52px); }
+.approval .statement { margin: 0; font-size: clamp(22px, 2.2vw, 34px); line-height: 1.25; letter-spacing: -.02em; }
+.approval .code { margin-top: 10px; font-size: clamp(14px, 1.25vw, 19px); }
 
 .versions { display: flex; justify-content: space-between; align-items: baseline; font: 700 min(20vw, 324px)/1 var(--title); letter-spacing: -.06em; color: #9db0f8; }
 .versions .held { color: #fff; }
@@ -109,7 +111,7 @@ span.held { display: inline-block; white-space: nowrap; padding-inline: .3em .38
 .cloud .code { margin-top: 14px; padding: 20px; background: #0d0f14; color: #f4f6fa; }
 
 @media (max-width: 900px) {
-  .intro, .screen > div, .proofs dl > div { grid-template-columns: minmax(0, 1fr); }
+  .intro, .screen > div, .approval, .proofs dl > div { grid-template-columns: minmax(0, 1fr); }
   .poster:not(.verdict) > .wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .poster h2 { grid-column: 1 / -1; }
   .screen > div { min-height: 0; }
@@ -126,9 +128,6 @@ span.held { display: inline-block; white-space: nowrap; padding-inline: .3em .38
 }
 @media (max-width: 600px) {
   .verdict .rulark-says b { font-size: 18.8vw; }
-  .people { flex-direction: column; }
-  .people b { font-size: 24vw; }
-  .people span + span { align-self: end; text-align: right; }
   .change { font-size: 9.6vw; padding-inline: 24px; }
   .change + .why { margin-left: 24px; }
   .start-links .button { width: 100%; }
