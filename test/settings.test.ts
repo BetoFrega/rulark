@@ -77,7 +77,7 @@ describe("Settings", () => {
   const forms = (html: string) => [...html.matchAll(/<form [^>]*method="post" action="([^"]*)"/g)].map((m) => m[1]!).filter((action) => action !== "/sign-out");
 
   describe("its pages (RULARK-109 v1)", () => {
-    it("every page of a space links to Settings, which lists the members, the space and each product", async () => {
+    it("every page of a space links to Settings, which lists the members, the space and each product (RULARK-147 v1)", async () => {
       await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." });
       for (const path of ["/", "/rules/SHOP-001", "/settings/members", "/settings/space", "/settings/products/SHOP", "/settings/new-product"]) {
         expect(await page(beto, path), path).toMatch(/<a [^>]*href="\/settings\?space=1"[^>]*>Settings<\/a>/);
@@ -105,13 +105,13 @@ describe("Settings", () => {
       expect(await listed(ana)).not.toContain("Register a product");
     });
 
-    it("answers the old addresses of the products and the members with their pages", async () => {
+    it("answers the old addresses of the products and the members with their pages (RULARK-146 v1)", async () => {
       expect((await web(beto, "GET", "/members?space=1&saved=ana")).location).toBe("/settings/members?space=1&saved=ana");
       expect((await web(beto, "GET", "/products")).location).toBe("/settings/products/BILL");
       expect((await web(beto, "GET", "/products?saved=SHOP")).location).toBe("/settings/products/SHOP?saved=SHOP");
     });
 
-    it("answers a Rulark with no product with the form that registers one", async () => {
+    it("answers a Rulark with no product with the form that registers one (RULARK-146 v1)", async () => {
       await db.delete(products);
       expect((await web(beto, "GET", "/products")).location).toBe("/settings/new-product");
     });
