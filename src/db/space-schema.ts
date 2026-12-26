@@ -37,6 +37,15 @@ export const productRepositories = pgTable("product_repositories", {
 // Most urgent first.
 export const priorities = ["high", "normal", "low"] as const;
 
+// What an agent declares of an action it does over MCP: the person asked for it, the agent chose it as a step of something the
+// person asked for, or nothing the person asked for needed it.
+export const requests = ["asked", "step", "unasked"] as const;
+
+// How an action reached Rulark: a person in the web app, or their agent over MCP with what it declared. Null on what was recorded
+// before Rulark kept this.
+export const origins = ["web", ...requests] as const;
+const origin = (column: string) => text(column, { enum: origins });
+
 export const rules = pgTable(
   "rules",
   {
@@ -47,6 +56,9 @@ export const rules = pgTable(
     area: text("area").notNull(),
     priority: text("priority", { enum: priorities }).notNull().default("normal"),
     idempotencyKey: text("idempotency_key").unique(),
+    // Who set the priority last; null when nobody did.
+    priorityBy: text("priority_by"),
+    priorityVia: origin("priority_via"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number), check("rules_priority_known", sql`${t.priority} in ('high', 'normal', 'low')`)],
@@ -61,12 +73,16 @@ export const ruleVersions = pgTable(
     sentence: text("sentence").notNull(),
     examples: jsonb("examples").$type<string[] | string>().notNull().default([]),
     reason: text("reason"),
+    // Who wrote the text the version has now. An approval has no column here: only the web app approves.
+    createdBy: text("created_by"),
+    createdVia: origin("created_via"),
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     approvedBy: text("approved_by"),
     changeReason: text("change_reason"),
     withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
     withdrawnBy: text("withdrawn_by"),
     withdrawnReason: text("withdrawn_reason"),
+    withdrawnVia: origin("withdrawn_via"),
     replacedAt: timestamp("replaced_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -88,9 +104,11 @@ export const versionQuestions = pgTable(
     versionId: integer("version_id").notNull().references(() => ruleVersions.id),
     reason: text("reason").notNull(),
     askedBy: text("asked_by").notNull(),
+    askedVia: origin("asked_via"),
     askedAt: timestamp("asked_at", { withTimezone: true }).notNull().defaultNow(),
     answer: text("answer"),
     answeredBy: text("answered_by"),
+    answeredVia: origin("answered_via"),
     answeredAt: timestamp("answered_at", { withTimezone: true }),
   },
   (t) => [
@@ -110,6 +128,7 @@ export const ruleMoves = pgTable(
     to: text("to", { enum: places }).notNull(),
     reason: text("reason").notNull(),
     movedBy: text("moved_by").notNull(),
+    movedVia: origin("moved_via"),
     movedAt: timestamp("moved_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("rule_moves_rule").on(t.ruleId)],
@@ -124,12 +143,16 @@ export const deltaTakes = pgTable(
     fromVersion: integer("from_version"),
     toVersion: integer("to_version").notNull(),
     takenBy: text("taken_by").notNull(),
+    takenVia: origin("taken_via"),
     takenAt: timestamp("taken_at", { withTimezone: true }).notNull().defaultNow(),
     releasedBy: text("released_by"),
+    releasedVia: origin("released_via"),
     releasedAt: timestamp("released_at", { withTimezone: true }),
     releaseReason: text("release_reason"),
     // The address of the pull request that builds the Delta.
     pullRequest: text("pull_request"),
+    pullRequestBy: text("pull_request_by"),
+    pullRequestVia: origin("pull_request_via"),
   },
   (t) => [
     index("delta_takes_rule").on(t.ruleId),

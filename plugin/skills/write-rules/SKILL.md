@@ -17,6 +17,16 @@ One Rulark can hold several products. The id of a Rule starts with the prefix of
 
 Register a product with `register_product` only when the person asked, with the name and prefix they chose. The prefix cannot change once the product has a Rule; `change_product` corrects it before that.
 
+## Say why you act
+
+Every tool that changes something about a Rule takes `request`, and refuses a call without it. The Rule's page shows it to people as what you said, so answer for that one call:
+
+- `asked`: a message of the person asked for this very action, as when they say "raise SHOP-005 to High" and you set that priority.
+- `step`: you chose the action to do something the person asked for, as when they say "build the checkout" and you take the Delta of a checkout Rule.
+- `unasked`: nothing the person asked for needed it, as when you record a doubt or write a Rule they did not ask about.
+
+When in doubt between two, take the one that claims less of the person: `step` over `asked`, `unasked` over `step`.
+
 ## When a role is missing
 
 You can do only what the person signed in can do in that space. Writes creates and changes Rules, Approves approves them, sets their priority and sets them aside, Builds takes Deltas, and Administers registers products and connects repositories. Anyone in the space reads and questions. When a tool answers that a role is missing, nothing was changed: tell the person which role it needs, and that someone who administers the space gives it in Settings in the web app. Offer to record the doubt with `question_version` when the person wanted another wording. Do not try the same change another way.

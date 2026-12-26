@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encryptTexts } from "../src/core/encrypt-texts";
 import { type Person, reachOf } from "../src/core/spaces";
 import { type Encryption, isSealed, type SpaceDb, textsOf } from "../src/core/texts";
-import { createRule } from "../src/core/rules";
 import { createDb } from "../src/db/client";
 import { spaces } from "../src/db/schema";
 import { connectInFirstSpace, newSpace, withTestDb } from "./db";
+import { createRule } from "./core";
 
 const secret = "Zanzibar";
 const sealing: Encryption = { masterKey: "test-master-key-not-for-production", sealing: true };
@@ -24,7 +24,7 @@ describe("the text of a space", () => {
   });
   afterEach(() => close());
 
-  const own = (encryption?: Encryption) => reachOf(db, ana, encryption).own;
+  const own = (encryption?: Encryption) => reachOf(db, ana, "web", encryption).own;
 
   // Writes the secret in every field where people write, in a Rule with an approved, a withdrawn, a replaced and a pending version.
   const writeEverywhere = (encryption?: Encryption) =>
@@ -66,6 +66,9 @@ describe("the text of a space", () => {
     "delta_takes.pull_request", "delta_takes.released_by", "delta_takes.taken_by", "former_prefixes.prefix", "product_repositories.connected_by", "product_repositories.name",
     "products.name", "products.prefix", "rule_moves.moved_by", "rule_moves.to", "rule_versions.approved_by", "rule_versions.withdrawn_by", "rules.area", "rules.priority",
     "status_evidence.content", "status_evidence.kind", "status_evidence.repository", "version_questions.answered_by", "version_questions.asked_by",
+    // Who did each action and how it came (RULARK-102): logins and a fixed list of words.
+    "delta_takes.pull_request_by", "delta_takes.pull_request_via", "delta_takes.released_via", "delta_takes.taken_via", "rule_moves.moved_via", "rule_versions.created_by",
+    "rule_versions.created_via", "rule_versions.withdrawn_via", "rules.priority_by", "rules.priority_via", "version_questions.answered_via", "version_questions.asked_via",
   ]);
 
   const expectAllEncrypted = async () => {
@@ -94,8 +97,8 @@ describe("the text of a space", () => {
     ({ id: globex, person: ana } = await newSpace(db, "Globex", "ana"));
     const { person: bob } = await newSpace(db, "Initech", "bob");
     await writeEverywhere(sealing);
-    await reachOf(db, bob, sealing).own((space) => space.registerProduct({ name: "Maps", prefix: "MAPS" }));
-    await reachOf(db, bob, sealing).own((space) => space.createRule({ product: "MAPS", area: "Any", sentence: "Any." }));
+    await reachOf(db, bob, "web", sealing).own((space) => space.registerProduct({ name: "Maps", prefix: "MAPS" }));
+    await reachOf(db, bob, "web", sealing).own((space) => space.createRule({ product: "MAPS", area: "Any", sentence: "Any." }));
     await db.execute(sql`update spaces set text_key = (select text_key from spaces where name = 'Initech') where name = 'Globex'`);
     await expect(read(sealing)).rejects.toThrow("does not open the key of space");
   });
@@ -188,7 +191,7 @@ describe("the text of a space", () => {
     try {
       await own()((space) => space.registerProduct({ name: "Mail", prefix: "MAIL" }));
       const found = await own({ ...sealing, sealing: false })(async (space) => {
-        await reachOf(createDb(client), ana, sealing).own((other) => other.createRule({ product: "MAIL", area: "Sending", sentence: secret, examples: [secret] }));
+        await reachOf(createDb(client), ana, "web", sealing).own((other) => other.createRule({ product: "MAIL", area: "Sending", sentence: secret, examples: [secret] }));
         return space.listRuleRecords();
       });
       expect(found).toMatchObject([{ rule: { pending: { sentence: secret, examples: [secret] } } }]);
@@ -238,7 +241,7 @@ describe("the text of a space", () => {
     };
     for (const sentence of ["First.", "Second."]) expect(await candidates(sentence)).toBe(0);
     const first: Person = { login: "Beto", userId: null };
-    const { id } = await reachOf(db, first, sealing).own((space) => space.createRule({ product: "SHOP", area: "Checkout", sentence: "Encrypted." }));
+    const { id } = await reachOf(db, first, "web", sealing).own((space) => space.createRule({ product: "SHOP", area: "Checkout", sentence: "Encrypted." }));
     expect(id).toBe("SHOP-003");
     db.texts = await textsOf(db, 1, (await db.select({ textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, 1)))[0]!.textKey, { ...sealing, sealing: false });
     expect(await candidates("Fourth.")).toBe(1);
@@ -252,7 +255,7 @@ describe("the text of a space", () => {
     await expect(read(wrong)).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
     // Nor does a wrong one make the key of a space that has none yet.
     const { person: bob } = await newSpace(db, "Initech", "bob");
-    await expect(reachOf(db, bob, wrong).own((space) => space.listProducts())).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
+    await expect(reachOf(db, bob, "web", wrong).own((space) => space.listProducts())).rejects.toThrow("RULARK_MASTER_KEY does not open the key of space");
     expect(await read(sealing)).toEqual(before);
   });
 });

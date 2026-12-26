@@ -7,7 +7,7 @@ import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
 import { clientConfig } from "#test-env";
-import { createRule, getRule } from "../src/core/rules";
+import { getRule } from "../src/core/rules";
 import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { makeInvite } from "../src/core/invites";
@@ -16,7 +16,8 @@ import cloud from "../src/cloud/worker";
 import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { INVITE_COOKIE } from "../src/web/routes";
 import { withTestDb } from "./db";
-import { failOnLog } from "./mcp-client";
+import { failOnLog, declare } from "./mcp-client";
+import { createRule } from "./core";
 
 // The Workers entry's app (ADR 0003), with GitHub replaced by a stub at the network boundary.
 const origin = "https://rulark.test";
@@ -197,7 +198,7 @@ async function startAuthorization(browser: Browser, provider: TestOAuthClient): 
 async function allow(browser: Browser, consent: Response, provider: TestOAuthClient, transport: StreamableHTTPClientTransport): Promise<Client> {
   const back = await browser.submit(consent, { name: "accept", value: "true" });
   await transport.finishAuth(new URL(back.headers.get("location")!).searchParams);
-  const client = new Client({ name: "test", version: "0.0.0" });
+  const client = declare(new Client({ name: "test", version: "0.0.0" }));
   await client.connect(mcpTransport(provider));
   return client;
 }
@@ -300,7 +301,7 @@ describe("sign-in on the Workers entry", () => {
     expect(await tool(agent, "take_delta", { id, version: 1 })).toMatchObject({ takes: [{ takenBy: "Beto" }] });
 
     // Text that a server which encrypts stored.
-    const stored = await reachOf(db, { login: "Beto", userId: null }, { masterKey, sealing: true }).own((space) => space.createRule({ product: "SHOP", area: "Rules", sentence: "Stored encrypted." }));
+    const stored = await reachOf(db, { login: "Beto", userId: null }, "web", { masterKey, sealing: true }).own((space) => space.createRule({ product: "SHOP", area: "Rules", sentence: "Stored encrypted." }));
     expect(await tool(agent, "get_rule", { id: stored.id })).toMatchObject({ pending: { sentence: "Stored encrypted." } });
     expect(await (await browser.open(`/rules/${stored.id}`)).text()).toContain("Stored encrypted.");
   });

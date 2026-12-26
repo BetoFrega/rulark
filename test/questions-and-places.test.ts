@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { sql } from "drizzle-orm";
-import { answerQuestion, approveRule, archiveRules, askQuestion, changeRule, createRule, getRule, historyOf, listOpenQuestions, listRules, load, moveRule, type Rule, setPriority, withdrawPending } from "../src/core/rules";
-import { listUntakenDeltas, releaseDelta, takeDelta } from "../src/core/deltas";
+import { approveRule, getRule, historyOf, listOpenQuestions, listRules, load, type Rule } from "../src/core/rules";
+import { listUntakenDeltas } from "../src/core/deltas";
 import { registerProduct } from "../src/core/products";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
+import { answerQuestion, archiveRules, askQuestion, changeRule, createRule, moveRule, setPriority, withdrawPending, releaseDelta, takeDelta } from "./core";
 
 let db: SpaceDb;
 let close: () => Promise<void>;
@@ -114,7 +115,7 @@ describe("questions on a version", () => {
     }
     await ask(await rule("Mail goes out.", "MAIL"), 1, "Of another product?");
 
-    const open = { ruleId: changed, area: "Checkout", id: expect.any(Number), askedBy: "Ana", askedAt: expect.any(Date) };
+    const open = { ruleId: changed, area: "Checkout", id: expect.any(Number), askedBy: "Ana", askedVia: "web", askedAt: expect.any(Date) };
     expect(await listOpenQuestions(db, "SHOP")).toEqual([
       { ...open, version: 3, reason: "Pending?" },
       { ...open, version: 1, reason: "In effect?" },

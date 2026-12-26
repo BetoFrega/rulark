@@ -3,13 +3,14 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerProduct, restrictProduct } from "../src/core/products";
 import { type Role, roles } from "../src/core/roles";
-import { createRule, getRule } from "../src/core/rules";
+import { getRule } from "../src/core/rules";
 import { type Person, reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import { products } from "../src/db/space-schema";
 import type { Email } from "../src/web/invite-email";
 import { createWebApp, type WebEnv } from "../src/web/routes";
+import { createRule } from "./core";
 import { inReadableSpace, newSpace, withTestDb } from "./db";
 import { connectAs, failOnLog } from "./mcp-client";
 
@@ -56,12 +57,12 @@ describe("access to some products", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true, sendEmail: async (email) => void sent.push(email) }));
+    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true, sendEmail: async (email) => void sent.push(email) }));
     const form = { method, headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams([["space", "1"], ...fields]).toString() };
     const response = await app.fetch(new Request(origin + path, method === "GET" ? { headers: { cookie } } : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&"), location: response.headers.get("location") };
   };
-  const seen = (person: Person) => reachOf(db, person).own(async (space) => (await space.listProducts()).map((p) => p.prefix));
+  const seen = (person: Person) => reachOf(db, person, "web").own(async (space) => (await space.listProducts()).map((p) => p.prefix));
   const tokenIn = (html: string) => /\/join\?token=([0-9a-f]{64})/.exec(html)![1]!;
   const inviteTo = (by: Person, prefixes: string[], own: Role[] = [], email = "") =>
     web(by, "POST", "/invites", [["access", "products"], ...prefixes.map((p): [string, string] => ["product", p]), ...own.map((r): [string, string] => ["role", r]), ["email", email]]);
@@ -76,7 +77,7 @@ describe("access to some products", () => {
     };
     expect(await buttons("SHOP-001")).toEqual({ approve: true, prioritize: true, icebox: true, archive: true });
     expect(await buttons("TOYS-001")).toEqual({ approve: false, prioritize: false, icebox: false, archive: true });
-    const reach = reachOf(db, ana);
+    const reach = reachOf(db, ana, "web");
     await reach.at("TOYS")((space) => space.changeRule("TOYS-001", { sentence: "Toys are very safe." }));
     const { pending } = await getRule(db, "TOYS-001");
     await expect(reach.at("TOYS")((space) => space.approveRule("TOYS-001", pending!))).rejects.toThrow("You need the Approves role");
@@ -92,7 +93,7 @@ describe("access to some products", () => {
     await join(ana, [], false);
     await include(ana, "SHOP", "writes");
     for (const product of ["TOYS", "SHPO", ""]) {
-      await expect(reachOf(db, ana).at(product)((space) => space.createRule({ product, area: "Rules", sentence: "Books are fun." }))).rejects.toThrow(/ The products are: Bookshop \(SHOP\)\.$/);
+      await expect(reachOf(db, ana, "web").at(product)((space) => space.createRule({ product, area: "Rules", sentence: "Books are fun." }))).rejects.toThrow(/ The products are: Bookshop \(SHOP\)\.$/);
     }
   });
 
@@ -105,8 +106,8 @@ describe("access to some products", () => {
       expect((await web(beto, "POST", `/members/${person.userId}/products/SHOP`, [["included", "yes"]])).location).toBe(`/settings/products/SHOP?people=${person.userId}`);
       expect(await seen(person)).toEqual(["SHOP", "TOYS"]);
     }
-    await reachOf(db, ana).at("SHOP")((space) => space.changeRule("SHOP-001", { sentence: "Refunds take 2 days." }));
-    await reachOf(db, bruno).at("SHOP")((space) => space.askQuestion("SHOP-001", { version: 1, reason: "Why?" }));
+    await reachOf(db, ana, "web").at("SHOP")((space) => space.changeRule("SHOP-001", { sentence: "Refunds take 2 days." }));
+    await reachOf(db, bruno, "web").at("SHOP")((space) => space.askQuestion("SHOP-001", { version: 1, reason: "Why?" }));
     expect((await web(bruno, "GET", "/rules/SHOP-001")).html).not.toMatch(/Approve SHOP-001|Archive: SHOP-001/);
   });
 
@@ -155,7 +156,7 @@ describe("access to some products", () => {
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await join(ana, [], false);
     await include(ana, "MAIL", ...roles);
-    const as = reachOf(db, ana).at("MAIL");
+    const as = reachOf(db, ana, "web").at("MAIL");
     await expect(as((s) => s.changeProduct("MAIL", { prefix: "SHOP" }))).rejects.toThrow("The prefix SHOP is taken. Choose another one.");
     await expect(as((s) => s.createRule({ product: "MAIL", area: "Sending", sentence: "Mail goes out.", idempotencyKey: "one" }))).rejects.toThrow("The idempotency key one is already used.");
   });
@@ -276,7 +277,7 @@ describe("access to some products", () => {
       expect(page.html).toContain("In some products of this space you will be able to:");
       expect(page.html).not.toContain("Bookshop");
       expect((await accept(ana, token)).status).toBe(200);
-      const own = await reachOf(db, ana).own(async (s) => ({ products: (await s.listProducts()).map((p) => p.prefix), rules: (await s.listRuleRecords()).map((r) => r.rule.id), counted: [...(await s.countRules()).keys()] }));
+      const own = await reachOf(db, ana, "web").own(async (s) => ({ products: (await s.listProducts()).map((p) => p.prefix), rules: (await s.listRuleRecords()).map((r) => r.rule.id), counted: [...(await s.countRules()).keys()] }));
       expect(own).toEqual({ products: ["SHOP"], rules: ["SHOP-001"], counted: ["SHOP"] });
       const agent = await connectAs(db, ana);
       expect(JSON.stringify(await agent.callTool({ name: "get_rule", arguments: { id: "TOYS-001" } }))).toContain("TOYS-001 does not exist.");

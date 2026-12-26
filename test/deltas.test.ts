@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
-import { listUntakenDeltas, releaseDelta, takeDelta } from "../src/core/deltas";
-import { changeRule, createRule, getRule } from "../src/core/rules";
+import { listUntakenDeltas } from "../src/core/deltas";
+import { getRule } from "../src/core/rules";
 import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
+import { releaseDelta, takeDelta, changeRule, createRule } from "./core";
 
 let db: SpaceDb;
 let close: () => Promise<void>;

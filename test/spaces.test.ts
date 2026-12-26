@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb, SpaceTx } from "../src/core/texts";
 import { clientConfig } from "#test-env";
 import { changeProduct, connectRepository, listProducts, registerProduct, restrictProduct } from "../src/core/products";
-import { askQuestion, createRule, getRule, listRuleRecords, type Tx } from "../src/core/rules";
+import { getRule, listRuleRecords, type Tx } from "../src/core/rules";
 import { listInvites, makeInvite } from "../src/core/invites";
 import { roles } from "../src/core/roles";
 import { inSpace, type Person, reachOf } from "../src/core/spaces";
@@ -17,6 +17,7 @@ import { createWebApp, type WebEnv } from "../src/web/routes";
 import { mail, merged, send, shop } from "./ci";
 import { approvePending, inReadableSpace, newSpace, withTestDb } from "./db";
 import { connectAs, failOnLog } from "./mcp-client";
+import { askQuestion, createRule } from "./core";
 
 const origin = "http://rulark.test";
 
@@ -53,7 +54,7 @@ describe("spaces", () => {
   });
   afterEach(() => close());
 
-  const webApp = () => createWebApp({ reachOf: (person) => reachOf(db, person), log: failOnLog, canSignOut: true });
+  const webApp = () => createWebApp({ reachOf: (person) => reachOf(db, person, "web"), log: failOnLog, canSignOut: true });
   const web = async (person: Person, method: string, path: string, fields: Record<string, string> = {}) => {
     const app = new Hono<WebEnv>();
     app.use(async (c, next) => {
@@ -233,7 +234,7 @@ describe("spaces", () => {
 
   it("requests of one person at the same moment on one connection each stay in their space", async () => {
     await db.insert(spaceMembers).values({ spaceId: globex, userId: "beto" });
-    const reach = reachOf(db, beto);
+    const reach = reachOf(db, beto, "web");
     const names = await Promise.all(["SHOP", "MAIL", "SHOP", "MAIL"].map((prefix) => reach.at(prefix)(async (space) => (await space.listProducts()).map((p) => p.prefix).join())));
     expect(names).toEqual(["SHOP", "MAIL", "SHOP", "MAIL"]);
   });

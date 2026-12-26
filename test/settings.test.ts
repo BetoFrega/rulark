@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { connectRepository, registerProduct, restrictProduct } from "../src/core/products";
 import { type Role, roles } from "../src/core/roles";
-import { createRule } from "../src/core/rules";
+import { createRule } from "./core";
 import { type Person, reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { productMembers, productRoles, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
@@ -57,7 +57,7 @@ describe("Settings", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true }));
+    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true }));
     const form = { method, headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() };
     const response = await app.fetch(new Request(origin + path, method === "GET" ? {} : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"), location: response.headers.get("location") };
