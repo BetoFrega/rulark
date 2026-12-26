@@ -331,7 +331,7 @@ export function RuleView({ rule, history, context }: { rule: Rule; history: Hist
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
-      {rule.place === "active" ? <RefinementForm rule={rule} context={context} /> : <Refinement rule={rule} />}
+      {rule.place === "active" ? <RefinementForm rule={rule} context={context} /> : <p class="refinement"><Refinement rule={rule} /></p>}
       <History rule={rule} history={history} context={context} />
     </>
   );
@@ -380,7 +380,6 @@ function Refinement({ rule: { refinement } }: { rule: Rule }) {
   );
 }
 
-// Marking and removing the mark are one button, which says which of the two it does.
 function RefinementForm({ rule, context }: { rule: Rule; context: Context }) {
   const { id, refinement } = rule;
   return (

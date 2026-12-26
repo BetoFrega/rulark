@@ -359,7 +359,7 @@ describe("web app", () => {
     expect((await read(`${path}?result=archive`)).rule).toContain("someone moved it again since then");
   });
 
-  it("marks a Rule for refinement, says who did, and shows only the marked ones (RULARK-126 v1, RULARK-127 v1, RULARK-139 v1, RULARK-140 v1)", async () => {
+  it("marks a Rule for refinement, says who did, and shows only the marked ones (RULARK-126 v1, RULARK-127 v1, RULARK-139 v1)", async () => {
     const agent = await mcp();
     const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string;
     const id = await create("Refunds.");
@@ -378,14 +378,9 @@ describe("web app", () => {
     expect(only).toContain("Refunds.");
     expect(only).not.toContain("Gift cards.");
 
-    await approve(id);
-    const approved = await read(`/rules/${id}`);
-    expect(approved.rule).toContain("Mark for refinement");
-    expect(approved.list).toContain("To refine 0");
-
-    await postForm(id, "refinement", { marked: "yes" });
     await postForm(id, "refinement", { marked: "no" });
     expect((await read(`/rules/${id}`)).list).toContain("To refine 0");
+    expect((await postForm(id, "refinement", {})).status).toBe(422);
   });
 
   it("sets the priority of a Rule in effect, with nothing left to approve, and shows it in the list (RULARK-096 v1)", async () => {

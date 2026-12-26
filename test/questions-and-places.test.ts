@@ -6,7 +6,7 @@ import { listUntakenDeltas } from "../src/core/deltas";
 import { registerProduct } from "../src/core/products";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
-import { answerQuestion, archiveRules, askQuestion, changeRule, createRule, moveRule, setPriority, withdrawPending, releaseDelta, takeDelta } from "./core";
+import { answerQuestion, archiveRules, askQuestion, changeRule, createRule, moveRule, setPriority, setRefinement, withdrawPending, releaseDelta, takeDelta } from "./core";
 
 let db: SpaceDb;
 let close: () => Promise<void>;
@@ -195,7 +195,7 @@ describe("the icebox and the archive (RULARK-016 v2, RULARK-017 v2, RULARK-018 v
   it.each([
     { away: "archive", message: "is archived. Unarchive it first." },
     { away: "put_in_icebox", message: "is in the icebox. Take it out of the icebox first." },
-  ] as const)("after $away, changes, questions, answers, approvals and priorities are refused (RULARK-096 v1)", async ({ away, message }) => {
+  ] as const)("after $away, changes, questions, answers, approvals, priorities and refinement marks are refused (RULARK-096 v1, RULARK-126 v1)", async ({ away, message }) => {
     const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." });
     const question = (await askQuestion(db, id, { version: 1, by, reason: "When?" })).pending!.questions[0]!.id;
     await moveRule(db, id, away, { by, reason: "Not now" });
@@ -204,7 +204,14 @@ describe("the icebox and the archive (RULARK-016 v2, RULARK-017 v2, RULARK-018 v
     await expect(answerQuestion(db, id, { question, by, answer: "Never" })).rejects.toThrow(message);
     await expect(approvePending(db, id)).rejects.toThrow(message);
     await expect(setPriority(db, id, "high")).rejects.toThrow(message);
-    expect(await getRule(db, id)).toMatchObject({ priority: "normal" });
+    await expect(setRefinement(db, id, true)).rejects.toThrow(message);
+    expect(await getRule(db, id)).toMatchObject({ priority: "normal", refinement: null });
+  });
+
+  it("keeps who marked a Rule when another person marks it again (RULARK-102 v2)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Gift cards expire." });
+    await setRefinement(db, id, true, "Ana");
+    expect(await setRefinement(db, id, true, "Bruno")).toMatchObject({ refinement: { by: "Ana" } });
   });
 
   it("moves a Rule from the icebox to the archive, but not the other way", async () => {

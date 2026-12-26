@@ -144,6 +144,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const filter = readFilter(form);
     const id = c.req.param("id");
     try {
+      if (form.marked !== "yes" && form.marked !== "no") throw new InvalidRule("Say whether to mark the Rule or remove the mark.");
       const rule = await atRule(c, id)((space) => space.setRefinement(id, form.marked === "yes"));
       return c.redirect(rulePath(rule.id, filter, { result: "refinement" }), 303);
     } catch (error) {
