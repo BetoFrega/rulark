@@ -4,6 +4,7 @@ import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
 import { InvalidRule, type MoveKind, places, prefixOf, priorities, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import { NoSpace, type Reach } from "../core/spaces";
+import { withdrawalOutcomes } from "../db/space-schema";
 import { describeError, type Log } from "../log";
 
 const askedShape = z.object({
@@ -26,6 +27,18 @@ const versionShape = z.object({
   withdrawnBy: z.string().nullable(),
   withdrawnReason: z.string().nullable(),
   replacedAt: z.string().nullable(),
+  approvalWithdrawals: z
+    .array(
+      z.object({
+        approvedAt: z.string(),
+        approvedBy: z.string(),
+        withdrawnAt: z.string(),
+        withdrawnBy: z.string(),
+        reason: z.string(),
+        outcome: z.enum(withdrawalOutcomes).nullable(),
+      }),
+    )
+    .describe("Each time a person took back an approval of this version, oldest first. approvedAt and approvedBy above are null while it is not approved."),
   questions: z
     .array(
       askedShape.extend({
@@ -50,6 +63,7 @@ const markShape = z
     version: z.number(),
     url: z.string().describe("The page on GitHub that proves it."),
     outdated: z.boolean().describe("True when a newer version is approved."),
+    approvalWithdrawn: z.boolean().describe("True when a person withdrew the approval of this version."),
   })
   .nullable();
 
@@ -80,6 +94,7 @@ const ruleShape = z.object({
   place: placeField,
   approved: versionShape.nullable(),
   pending: versionShape.nullable(),
+  wasApproved: z.boolean().describe("True once any version was approved, also when every approval is withdrawn now."),
   marks: marksField,
   moves: z.array(moveShape).describe("Every time the Rule was set aside or brought back, oldest first."),
   takes: z
@@ -121,7 +136,7 @@ const deltaShape = z.object({
 // Agents must not mistake a pending version, or a Rule set aside, for the rule in effect.
 function withNote(rule: Rule): Rule & { note?: string } {
   if (rule.place !== "active") {
-    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : " and was never approved"}. Do not build it.` };
+    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : rule.wasApproved ? " and has no approved version" : " and was never approved"}. Do not build it.` };
   }
   if (!rule.approved || !rule.pending) return rule;
   return {

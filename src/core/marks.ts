@@ -12,6 +12,8 @@ export interface Mark {
   url: string;
   // A newer version is approved.
   outdated: boolean;
+  // A person approved the version and then withdrew the approval.
+  approvalWithdrawn: boolean;
 }
 export type Marks = Record<MarkName, Mark | null>;
 
@@ -46,28 +48,40 @@ export async function loadEvidence(q: Db | Tx): Promise<Map<number, Evidence>> {
   return byProduct;
 }
 
+type Built = { row: number; versions: RuleVersion[]; takes: Take[] };
+
+// The merged pull requests that build a version: they say so, or whoever holds its Delta did. A take that ended because the
+// approval of the version was withdrawn still counts, so code merged afterwards shows.
+function builtBy(rule: Built, { url, pullRequests }: Evidence, version: RuleVersion) {
+  const withdrawn = new Set(version.approvalWithdrawals.map((w) => w.withdrawnAt.getTime()));
+  const recorded = new Set(
+    rule.takes.filter((t) => t.toVersion === version.number && (t.releasedAt === null || withdrawn.has(t.releasedAt.getTime()))).map((t) => t.pullRequest?.toLowerCase()),
+  );
+  return pullRequests
+    .map((pr) => ({ ...pr, url: `${url}/pull/${pr.number}` }))
+    .filter((pr) => recorded.has(pr.url.toLowerCase()) || pr.implements.some((i) => i.rule === rule.row && i.version === version.number));
+}
+
+export function isMerged(rule: Built, evidence: Evidence | undefined, version: RuleVersion): boolean {
+  return evidence !== undefined && builtBy(rule, evidence, version).length > 0;
+}
+
 // evidence: what the repository of the Rule's product sent, or undefined without any.
-export function marksOf(rule: { row: number; versions: RuleVersion[]; takes: Take[] }, evidence: Evidence | undefined): Marks {
+export function marksOf(rule: Built, evidence: Evidence | undefined): Marks {
   if (!evidence) return { merged: null, deployed: null, tested: null };
-  const { url, pullRequests, deployed, tests } = evidence;
-  const approved = rule.versions.filter((v) => v.approvedAt !== null).map((v) => v.number).sort((a, b) => b - a);
-  const newest = (proof: (version: number) => string | undefined): Mark | null => {
-    for (const version of approved) {
+  const { url, deployed, tests } = evidence;
+  const marked = rule.versions.filter((v) => v.approvedAt !== null || v.approvalWithdrawals.length > 0).sort((a, b) => b.number - a.number);
+  const inEffect = marked.find((v) => v.approvedAt !== null)?.number ?? 0;
+  const newest = (proof: (version: RuleVersion) => string | undefined): Mark | null => {
+    for (const version of marked) {
       const url = proof(version);
-      if (url) return { version, url, outdated: version < approved[0]! };
+      if (url) return { version: version.number, url, outdated: version.number < inEffect, approvalWithdrawn: version.approvedAt === null };
     }
     return null;
   };
-  // The merged pull requests that build a version: they say so, or whoever holds its Delta did.
-  const builtBy = (version: number) => {
-    const recorded = rule.takes.find((t) => t.releasedAt === null && t.toVersion === version)?.pullRequest?.toLowerCase();
-    return pullRequests
-      .map((pr) => ({ ...pr, url: `${url}/pull/${pr.number}` }))
-      .filter((pr) => pr.url.toLowerCase() === recorded || pr.implements.some((i) => i.rule === rule.row && i.version === version));
-  };
   return {
-    merged: newest((version) => builtBy(version)[0]?.url),
-    deployed: newest((version) => (builtBy(version).some((pr) => deployed.has(pr.number)) ? `${url}/deployments/production` : undefined)),
-    tested: newest((version) => (tests?.versions.some((v) => v.rule === rule.row && v.version === version && v.passed) ? `${url}/actions/runs/${tests.runId}` : undefined)),
+    merged: newest((version) => builtBy(rule, evidence, version)[0]?.url),
+    deployed: newest((version) => (builtBy(rule, evidence, version).some((pr) => deployed.has(pr.number)) ? `${url}/deployments/production` : undefined)),
+    tested: newest((version) => (tests?.versions.some((v) => v.rule === rule.row && v.version === version.number && v.passed) ? `${url}/actions/runs/${tests.runId}` : undefined)),
   };
 }

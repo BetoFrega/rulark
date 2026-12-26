@@ -484,3 +484,43 @@ describe("web app", () => {
     expect(logs[1]).toMatchObject({ event: "web.request_failed", fields: { path: "/archive", ruleId: "SHOP-001, SHOP-002" } });
   });
 });
+
+describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
+  async function twice(): Promise<string> {
+    const agent = await mcp();
+    const { id } = (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." })) as { id: string };
+    await approve(id);
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 2 days.", changeReason: "Faster." });
+    await approve(id);
+    return id;
+  }
+  const withdraw = (id: string, target: string, text: string, headers?: Record<string, string>) => postForm(id, "withdraw_approval", { target, text }, headers);
+
+  it("says what will happen, then shows the version waiting again with who approved and who withdrew", async () => {
+    const id = await twice();
+    expect((await read(`/rules/${id}`)).rule).toContain("Why withdraw the approval of v2? v2 waits for approval again.");
+
+    const response = await withdraw(id, "2", "Approved by mistake.");
+    expect(response.headers.get("location")).toBe(`/rules/${id}?result=withdraw_approval`);
+    const { rule, list } = await read(response.headers.get("location")!);
+    expect(rule).toContain(`The approval of ${id} v2 is withdrawn. Agents get v1. v2 waits for approval.`);
+    expect(rule).toContain("v2 waits for approval since local user withdrew its approval on");
+    expect(rule).toMatch(/local user approved v2 on .*/);
+    expect(rule).toMatch(/local user withdrew the approval of v2 on [^:]+:\d\d[^:]*: Approved by mistake\./);
+    expect(list).toContain("Approval withdrawn");
+    expect(await callTool(await mcp(), "get_rule", { id })).toMatchObject({ approved: { number: 1 }, pending: { number: 2, approvedBy: null, approvalWithdrawals: [{ reason: "Approved by mistake." }] } });
+
+    await approve(id);
+    expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect approved by local user");
+  });
+
+  it("keeps the text of a refused form, and refuses a form sent from another site", async () => {
+    const id = await twice();
+    expect((await withdraw(id, "2", "Wrong.", { origin: "http://evil.test" })).status).toBe(403);
+    const stale = await withdraw(id, "1", "Wrong.");
+    expect(stale.status).toBe(422);
+    const { rule } = parts(await stale.text());
+    expect(rule).toContain(`Nothing was changed: v1 of ${id} is not in effect, so it has no approval to withdraw.`);
+    expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect");
+  });
+});

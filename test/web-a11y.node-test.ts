@@ -574,6 +574,29 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome(`${rule.id} is archived.`);
   });
 
+  it("withdraws an approval with the keyboard alone, with no axe violations before or after (RULARK-119 v2)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." });
+    await approvePending(db, id);
+    await changeRule(db, id, { sentence: "Refunds take 2 days.", changeReason: "Faster." });
+    await approvePending(db, id);
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.locator("summary").and(page.getByLabel(`Withdraw approval: ${id}`)));
+    await page.keyboard.press("Enter");
+    await expectNoViolations();
+    await tabTo(page.getByLabel("Why withdraw the approval of v2?"));
+    await page.keyboard.type("Approved by mistake.");
+    await tabTo(page.getByRole("button", { name: `Withdraw approval: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`The approval of ${id} v2 is withdrawn.`);
+    await expectNoViolations();
+    await expectContrastInDark();
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      await expectAccessible(`/rules/${id}`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+  });
+
   it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {
     const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(`${base}/rules/${id}`);

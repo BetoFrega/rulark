@@ -43,6 +43,13 @@ describe("the text of a space", () => {
       await space.releaseDelta(id, { version: 1, reason: `${secret} 12` });
       const other = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13` });
       await space.moveRule(other.id, "put_in_icebox", `${secret} 14`);
+      // Both reasons of a withdrawn approval: its own, and the one that withdraws the version that waits again.
+      const third = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 16`, reason: `${secret} 21` });
+      await space.approveRule(third.id, third.pending!);
+      const changed = await space.changeRule(third.id, { sentence: `${secret} 17`, changeReason: `${secret} 18` });
+      await space.approveRule(third.id, changed.pending!);
+      await space.withdrawApproval(third.id, { version: 2, reason: `${secret} 19` });
+      await space.withdrawPending(third.id, { reason: `${secret} 20` });
       return input;
     });
 
@@ -63,6 +70,7 @@ describe("the text of a space", () => {
 
   // The names, logins, addresses, kinds and evidence that ADR 0006 leaves readable. Add a column here only with a decision like that one.
   const readable = new Set([
+    "approval_withdrawals.outcome", "approval_withdrawals.outcome_by", "approval_withdrawals.withdrawn_by",
     "delta_takes.pull_request", "delta_takes.released_by", "delta_takes.taken_by", "former_prefixes.prefix", "product_repositories.connected_by", "product_repositories.name",
     "products.name", "products.prefix", "rule_moves.moved_by", "rule_moves.to", "rule_versions.approved_by", "rule_versions.withdrawn_by", "rules.area", "rules.priority",
     "status_evidence.content", "status_evidence.kind", "status_evidence.repository", "version_questions.answered_by", "version_questions.asked_by",

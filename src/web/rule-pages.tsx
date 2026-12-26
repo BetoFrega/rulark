@@ -3,13 +3,13 @@ import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
-import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
+import { type ApprovalWithdrawal, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, wasApproved } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
 import { exampleDiff } from "./example-diff";
 import { type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
-const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
+const formActionNames = ["withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
 export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", ...formActionNames] as const;
@@ -216,7 +216,7 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
   const inEffect = group.id === "in-effect";
   const questions = openQuestions(rule).length;
   const state = {
-    waiting: approved ? `Change to v${approved.number}` : "New",
+    waiting: pending && withdrawalOf(pending) ? "Approval withdrawn" : approved ? `Change to v${approved.number}` : rule.wasApproved ? "Change" : "New",
     "in-effect": pending ? `Change waits, v${pending.number}` : holder(rule) ? `Taken by ${holder(rule)!.takenBy}` : "Not taken to build",
     icebox: "",
     archived: "",
@@ -253,11 +253,12 @@ export function MarksView({ rule }: { rule: Rule }) {
   if (shown.length === 0) return null;
   return (
     <p class="marks">
-      {shown.map(({ name, version, url, outdated }) => (
+      {shown.map(({ name, version, url, outdated, approvalWithdrawn }) => (
         <>
-          <a href={url} class={outdated ? "outdated" : undefined}>
-            <Icon name={outdated ? "outdated" : "done"} />
+          <a href={url} class={outdated || approvalWithdrawn ? "outdated" : undefined}>
+            <Icon name={outdated || approvalWithdrawn ? "outdated" : "done"} />
             {markLabels[name]} v{version}
+            {approvalWithdrawn && ", approval withdrawn"}
             {outdated && ", Outdated"}
             <span class="hidden-text">
               : {markProofs[name]} for {rule.id} on GitHub
@@ -267,6 +268,11 @@ export function MarksView({ rule }: { rule: Rule }) {
       ))}
     </p>
   );
+}
+
+// The withdrawal that sent this pending version back to wait for approval.
+function withdrawalOf(pending: RuleVersion): ApprovalWithdrawal | undefined {
+  return pending.approvalWithdrawals.at(-1);
 }
 
 function stateIcon({ place, pending, approved }: Rule): IconName {
@@ -302,7 +308,7 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
   );
 }
 
-export function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
+export function RuleView({ rule, versions, history, context }: { rule: Rule; versions: RuleVersion[]; history: HistoryEntry[]; context: Context }) {
   const canPrioritize = rule.place === "active" && context.roles.has("approves");
   const { pending, approved } = rule;
   const version = (pending ?? approved)!;
@@ -321,7 +327,7 @@ export function RuleView({ rule, history, context }: { rule: Rule; history: Hist
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
-      <History rule={rule} history={history} context={context} />
+      <History rule={rule} versions={versions} history={history} context={context} />
     </>
   );
 }
@@ -372,13 +378,15 @@ function State({ rule }: { rule: Rule }) {
       </>
     );
   }
+  const withdrawal = withdrawalOf(pending);
   return (
     <>
       {icon} <b>v{pending.number} waits for approval</b>{" "}
       <span>
-        since <Time at={pending.createdAt} />
+        {withdrawal ? `since ${withdrawal.withdrawnBy} withdrew its approval on ` : "since "}
+        <Time at={withdrawal?.withdrawnAt ?? pending.createdAt} />
       </span>{" "}
-      <span>{approved ? `v${approved.number} stays in effect until then` : "New Rule"}</span>
+      <span>{approved ? `v${approved.number} stays in effect until then` : rule.wasApproved ? "No version in effect" : "New Rule"}</span>
     </>
   );
 }
@@ -556,7 +564,7 @@ function Build({ rule }: { rule: Rule }) {
 }
 
 // Everything that happened to the Rule, latest first: one line each, and a version opens to its text and its changes.
-function History({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
+function History({ rule, versions, history, context }: { rule: Rule; versions: RuleVersion[]; history: HistoryEntry[]; context: Context }) {
   const moved = { icebox: "Put in the icebox", archived: "Archived", active: "Brought back" };
   const range = (from: number | null, to: number) => (from === null ? `the Delta up to v${to}` : `the Delta from v${from} to v${to}`);
   const line = (at: Date, text: Child) => ({
@@ -567,8 +575,26 @@ function History({ rule, history, context }: { rule: Rule; history: HistoryEntry
       </p>
     ),
   });
+  // What happened to approvals that were withdrawn, also on a version that waits again and has no entry of its own.
+  const withdrawn = versions.flatMap((v) =>
+    v.approvalWithdrawals.flatMap((w) => [
+      line(
+        w.approvedAt,
+        <>
+          {w.approvedBy} approved v{v.number} on <Time at={w.approvedAt} />
+        </>,
+      ),
+      line(
+        w.withdrawnAt,
+        <>
+          {w.withdrawnBy} withdrew the approval of v{v.number} on <Time at={w.withdrawnAt} />: {w.reason}
+        </>,
+      ),
+    ]),
+  );
   const events = [
     ...history.map((entry) => ({ at: endOf(entry.version), view: <HistoryVersion rule={rule} entry={entry} context={context} /> })),
+    ...withdrawn.toReversed(),
     ...rule.moves.toReversed().map((m) =>
       line(
         m.movedAt,
@@ -611,9 +637,9 @@ function History({ rule, history, context }: { rule: Rule; history: HistoryEntry
   );
 }
 
-// When a version stopped being pending: a version in the history was approved, withdrawn or replaced.
+// When a version stopped being pending: a version in the history was approved, withdrawn or replaced, or lost its approval.
 function endOf(version: RuleVersion): Date {
-  return (version.approvedAt ?? version.withdrawnAt ?? version.replacedAt)!;
+  return (version.approvedAt ?? version.withdrawnAt ?? version.replacedAt ?? version.approvalWithdrawals.at(-1)?.withdrawnAt)!;
 }
 
 function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }, context }: { rule: Rule; entry: HistoryEntry; context: Context }) {
@@ -622,7 +648,9 @@ function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }
     ? `Approved by ${approvedBy ?? "unknown"}`
     : withdrawnAt
       ? `Withdrawn by ${withdrawnBy ?? "unknown"}`
-      : `Replaced by v${number + 1} after a question`;
+      : version.replacedAt
+        ? `Replaced by v${number + 1}${version.approvalWithdrawals.length === 0 ? " after a question" : ""}`
+        : `Approval withdrawn by ${version.approvalWithdrawals.at(-1)!.withdrawnBy}`;
   return (
     <details open={context.refused?.action === "answer" && openQuestionIn([version], context.refused.target)}>
       <summary class="entry">
@@ -634,7 +662,7 @@ function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }
         </span>
       </summary>
       <div class="version">
-        {changes && <p class="soft">{approvedAt ? `What it changed in v${comparedWith}:` : `What it would have changed in v${comparedWith}. It never took effect.`}</p>}
+        {changes && <p class="soft">{wasApproved(version) ? `What it changed in v${comparedWith}:` : `What it would have changed in v${comparedWith}. It never took effect.`}</p>}
         <p>
           <Text text={version.sentence} change={changes?.sentence} />
         </p>
@@ -667,6 +695,9 @@ function allows(rule: Rule, action: FormAction, roles: ReadonlySet<Role>, questi
       return active && questionOpen && roles.has("writes");
     case "withdraw":
       return active && pending !== null && approved !== null && roles.has("writes");
+    case "withdraw_approval":
+      // Core refuses a Merged version. The form is hidden when its mark already says so.
+      return active && approved !== null && roles.has("approves") && rule.marks.merged?.version !== approved.number;
     case "put_in_icebox":
     case "archive":
     case "unarchive":
@@ -681,6 +712,7 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
   const forms: { action: FormAction; name: string; label: string; send: string }[] = [
     { action: "question", name: "Ask", label: "Your question", send: "Ask" },
     { action: "withdraw", name: "Withdraw", label: `Why withdraw v${pending?.number}? v${approved?.number} stays in effect.`, send: "Withdraw change" },
+    { action: "withdraw_approval", name: "Withdraw approval", label: approved ? withdrawApprovalLabel(rule) : "", send: "Withdraw approval" },
     { action: "take_out_of_icebox", name: "Take out of the icebox", label: `Why take ${id} out of the icebox? It waits for approval again.`, send: "Take out of the icebox" },
     { action: "put_in_icebox", name: "Icebox", label: `Why put ${id} in the icebox? It stops waiting for approval, and you can take it out at any time.`, send: "Put in the icebox" },
     { action: "unarchive", name: "Unarchive", label: `Why unarchive ${id}? ${approved ? `v${approved.number} is in effect again.` : "It waits for approval again."}`, send: "Unarchive" },
@@ -715,6 +747,14 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
   );
 }
 
+// What happens, said before the person confirms.
+function withdrawApprovalLabel({ approved, pending, takes }: Rule): string {
+  const { number } = approved!;
+  const then = pending ? `v${pending.number} still waits, and v${number} stays in the history.` : `v${number} waits for approval again.`;
+  const take = takes.find((t) => t.releasedAt === null && t.toVersion === number);
+  return `Why withdraw the approval of v${number}? ${then}${take ? ` ${take.takenBy} stops building it.` : ""}`;
+}
+
 // An action that needs a text. It opens in place, without a script, and only one is open at a time.
 function TextAction(props: {
   rule: Rule;
@@ -742,6 +782,7 @@ function TextAction(props: {
         <HiddenFields fields={filterFields(context.filter)} />
         {action === "withdraw" && <Reviewed version={rule.pending!} />}
         {question !== undefined && <input type="hidden" name="target" value={String(question)} />}
+        {action === "withdraw_approval" && <input type="hidden" name="target" value={String(rule.approved!.number)} />}
         {action === "question" &&
           (versions.length === 1 ? (
             <input type="hidden" name="target" value={String(chosen.number)} />
@@ -808,6 +849,13 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return `${id} has ${priorityNames[rule.priority]} priority.`;
     case "withdraw":
       return approved && versions.some((v) => v.withdrawnAt) ? `The change to ${id} is withdrawn. v${approved.number} stays in effect.${nowWaiting}` : undefined;
+    case "withdraw_approval": {
+      const last = versions.findLast((v) => v.approvalWithdrawals.length > 0 && v.approvedAt === null);
+      if (!last) return undefined;
+      const inEffect = approved ? ` Agents get v${approved.number}.` : " No version is in effect.";
+      const waits = pending ? ` v${pending.number} waits for approval.` : "";
+      return `The approval of ${id} v${last.number} is withdrawn.${inEffect}${waits}`;
+    }
     case "question":
       return versions.some((v) => v.questions.length > 0) ? `Your question is on ${id}. It does not block approval.` : undefined;
     case "answer":

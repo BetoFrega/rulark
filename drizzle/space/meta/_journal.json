@@ -36,6 +36,13 @@
       "when": 1798254939172,
       "tag": "0004_repository_of_several_products",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798288335160,
+      "tag": "0005_approval_withdrawals",
+      "breakpoints": true
     }
   ]
 }

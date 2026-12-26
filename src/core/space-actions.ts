@@ -21,6 +21,7 @@ import {
   type Rule,
   type RuleChange,
   setPriority,
+  withdrawApproval,
   withdrawPending,
 } from "./rules";
 import type { SpaceTx } from "./texts";
@@ -43,7 +44,7 @@ export function spaceActions(tx: SpaceTx, { login: by, roles }: Membership) {
   // Which role a move needs depends on the Rule, so the move asks this once it holds the Rule.
   const refuse = (rule: Rule, kind: MoveKind) => {
     const needed = rolesToMove(rule, kind);
-    return hasAny(roles, needed) ? null : `${rule.id} ${rule.approved ? "has an approved version" : rule.place === "icebox" ? "is in the icebox" : "was never approved"}. ${missingRoleText(needed, "move it")}`;
+    return hasAny(roles, needed) ? null : `${rule.id} ${rule.approved ? "has an approved version" : rule.wasApproved ? "was approved before" : rule.place === "icebox" ? "is in the icebox" : "was never approved"}. ${missingRoleText(needed, "move it")}`;
   };
   return {
     listProducts: () => listProducts(tx),
@@ -62,6 +63,7 @@ export function spaceActions(tx: SpaceTx, { login: by, roles }: Membership) {
     answerQuestion: only("writes", "answer a question", (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, by })),
 
     approveRule: only("approves", "approve a version", (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
+    withdrawApproval: only("approves", "withdraw an approval", (id: string, input: { version: number; reason: string }) => withdrawApproval(tx, id, { ...input, by })),
     setPriority: only("approves", "set the priority of a Rule", (id: string, priority: Priority) => setPriority(tx, id, priority)),
     moveRule: (id: string, kind: MoveKind, reason: string) => moveRule(tx, id, kind, { by, reason, refuse }),
     archiveRules: (ids: string[], reason: string) => archiveRules(tx, ids, { by, reason, refuse }),

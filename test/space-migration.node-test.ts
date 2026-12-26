@@ -58,6 +58,7 @@ describe("moving the products to the first space", () => {
     // The core writes and reads these columns, which later migrations of each space add.
     await client.query("alter table rules add column priority text not null default 'normal'");
     await client.query("alter table status_evidence add column product_id integer");
+    await client.query("create table approval_withdrawals (id serial, version_id integer, withdrawn_by text, withdrawn_at timestamptz, reason text, outcome text, outcome_at timestamptz, outcome_by text, outcome_reason text)");
 
     await db.insert(users).values({ id: "beto", name: "Beto", email: "beto@example.com" });
     await registerProduct(db, { name: "Mail", prefix: "POST" });
@@ -79,6 +80,7 @@ describe("moving the products to the first space", () => {
     before = await kept(db);
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
+    await client.query("drop table approval_withdrawals");
   });
   afterEach(() => client.end());
 
@@ -90,7 +92,8 @@ describe("moving the products to the first space", () => {
     expect(before.rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks).toMatchObject({ merged: every, deployed: every, tested: every });
     await migrateDatabase(url);
     const { rows } = await client.query<{ name: string }>("select relname as name from pg_class where relnamespace = 'space_1'::regnamespace and relkind = 'r'");
-    for (const { name } of rows) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });
+    // approval_withdrawals is newer than the spaces, so the move has nothing to bring to it.
+    for (const { name } of rows.filter((r) => r.name !== "approval_withdrawals")) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });
     expect(await inFirstSpace()).toEqual(before);
     expect(await send(db, { pullRequests: [merged], deployment: { id: 2, pullRequests: [] } }, { runId: 2 })).toEqual([]);
     expect((await inFirstSpace()).rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks.deployed).toBeNull();

@@ -40,6 +40,7 @@ type FormInput = { text: string; target: number; reviewed: ReviewedVersion | und
 // question answered, and reviewed the pending version the page showed.
 const formActions: Record<FormAction, (space: SpaceActions, id: string, input: FormInput) => Promise<Rule>> = {
   withdraw: (space, id, { text, reviewed }) => space.withdrawPending(id, { reason: text, reviewed: reviewed ?? NOTHING_REVIEWED }),
+  withdraw_approval: (space, id, { text, target }) => space.withdrawApproval(id, { version: target, reason: text }),
   question: (space, id, { text, target }) => space.askQuestion(id, { version: target, reason: text }),
   answer: (space, id, { text, target }) => space.answerQuestion(id, { question: target, answer: text }),
   archive: (space, id, { text }) => space.moveRule(id, "archive", text),

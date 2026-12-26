@@ -7,7 +7,7 @@ const product = { name: "Bookshop", prefix: "SHOP" };
 const proofs = "https://github.com/acme/bookshop";
 
 function approved(number: number, day: string, text: { sentence: string; examples: string[]; reason: string; changeReason?: string }): RuleVersion {
-  const version = { ...text, changeReason: text.changeReason ?? null, number, createdAt: new Date(`${day}T13:05Z`), approvedAt: new Date(`${day}T15:32Z`), approvedBy: "marina" };
+  const version = { ...text, changeReason: text.changeReason ?? null, number, createdAt: new Date(`${day}T13:05Z`), approvedAt: new Date(`${day}T15:32Z`), approvedBy: "marina", approvalWithdrawals: [] };
   return { ...version, withdrawnAt: null, withdrawnBy: null, withdrawnReason: null, replacedAt: null, questions: [] };
 }
 
@@ -16,14 +16,14 @@ function taken(toVersion: number, day: string): Take {
 }
 
 const live: Marks = {
-  merged: { version: 1, url: `${proofs}/pull/187`, outdated: false },
-  deployed: { version: 1, url: `${proofs}/deployments/production`, outdated: false },
-  tested: { version: 1, url: `${proofs}/actions/runs/102`, outdated: false },
+  merged: { version: 1, url: `${proofs}/pull/187`, outdated: false, approvalWithdrawn: false },
+  deployed: { version: 1, url: `${proofs}/deployments/production`, outdated: false, approvalWithdrawn: false },
+  tested: { version: 1, url: `${proofs}/actions/runs/102`, outdated: false, approvalWithdrawn: false },
 };
 
 function inEffect(id: string, area: string, sentence: string): Rule {
   const version = approved(1, "2026-11-02", { sentence, examples: [], reason: "" });
-  return { id, product, area, priority: "normal", status: "approved", place: "active", approved: version, pending: null, moves: [], takes: [taken(1, "2026-11-03")], marks: live };
+  return { id, product, area, priority: "normal", status: "approved", place: "active", approved: version, pending: null, wasApproved: true, moves: [], takes: [taken(1, "2026-11-03")], marks: live };
 }
 
 const reason = "Customers buy more when they know they can return a book.";
@@ -50,7 +50,7 @@ export const refundRule: Rule = {
   approved: refundPeriod,
   takes: [taken(1, "2026-11-03"), taken(2, "2026-12-15")],
   marks: {
-    merged: { version: 2, url: `${proofs}/pull/214`, outdated: false },
+    merged: { version: 2, url: `${proofs}/pull/214`, outdated: false, approvalWithdrawn: false },
     deployed: { ...live.deployed!, outdated: true },
     tested: { ...live.tested!, version: 2 },
   },
