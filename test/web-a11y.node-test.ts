@@ -152,6 +152,17 @@ async function openAll() {
 }
 
 describe("web app accessibility", { timeout: 15_000 }, () => {
+  it("RULARK-105 v1: shows alpha beside the symbol on the list and on single pages, down to 320 px", async () => {
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 640 });
+      for (const path of ["/", "/products", "/members"]) {
+        await page.goto(base + path);
+        await page.getByRole("link", { name: "Rulark alpha: all Rules" }).getByText("alpha", { exact: true }).waitFor();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      }
+    }
+  });
+
   it("has no axe violations on the list, empty and with Rules", async () => {
     await expectAccessible("/");
     await createRule(db, { product: "SHOP", area: "Rules", sentence: "Only a person approves a Rule." });

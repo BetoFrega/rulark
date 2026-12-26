@@ -35,6 +35,7 @@ span.held { display: inline-block; white-space: nowrap; padding-inline: .3em .38
 .line { display: block; white-space: nowrap; }
 .opening h1 .held { margin-left: .02em; }
 .intro { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px 48px; align-items: center; margin-top: clamp(32px, 3.4vw, 56px); }
+.stage-note { margin-top: 12px; }
 .start-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .code-link { color: inherit; text-underline-offset: 4px; padding: 12px 8px; }
 .screen { margin-top: clamp(56px, 7vw, 120px); padding: clamp(20px, 2.4vw, 40px) clamp(20px, 3.4vw, 56px); --thick: clamp(8px, 1.1vw, 18px); --reach: clamp(28px, 4vw, 64px); }
