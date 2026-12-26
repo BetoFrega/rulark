@@ -16,6 +16,15 @@ export const pageScript = `(() => {
   const format = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
   for (const time of all("time[datetime]")) time.textContent = format.format(new Date(time.dateTime));
 
+  // A second send of these forms would do the thing twice, such as start the trial that a person gets once.
+  for (const form of all("form[data-once]")) {
+    form.addEventListener("submit", (event) => {
+      if (form.dataset.sent) event.preventDefault();
+      form.dataset.sent = "true";
+    });
+    addEventListener("pageshow", () => delete form.dataset.sent);
+  }
+
   const menu = $(".menu");
   if (menu) {
     const theme = $("[name=theme]", menu);

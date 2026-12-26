@@ -99,7 +99,7 @@ describe("roles", () => {
       connectRepository: [["administers"], (s) => s.connectRepository("SHOP", "acme/shop")],
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };
-    const membership = (own: Role[]): Membership => ({ login: "Ana", roles: new Set(own) });
+    const membership = (own: Role[]): Membership => ({ login: "Ana", roles: new Set(own), ruleLimit: null });
     expect(await transaction(db, async (tx) => Object.keys(spaceActions(tx, membership([]))).sort())).toEqual(Object.keys(actions).sort());
 
     const undo = new Error("undo");
@@ -124,7 +124,7 @@ describe("roles", () => {
   });
 
   describe("moving a Rule", () => {
-    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", roles: new Set(own) })));
+    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", roles: new Set(own), ruleLimit: null })));
 
     it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v2)", async () => {
       const id = await approved();

@@ -1,6 +1,7 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
+import type { Limits } from "./limits";
 import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
 import { administer, InvalidMember, leaveSpace, listMembers, removeMember, setRoles, type SpaceMember } from "./members";
 import { type Role, roles } from "./roles";
@@ -77,8 +78,13 @@ interface Space {
   roles: ReadonlySet<Role>;
 }
 
-// preferred: the space the person chose last, which may not be theirs anymore.
-export function reachOf(db: Db, person: Person, encryption?: Encryption, preferred?: number): Reach {
+export interface ReachOptions {
+  // The space the person chose last, which may not be theirs anymore.
+  preferred?: number;
+  limits?: Limits;
+}
+
+export function reachOf(db: Db, person: Person, encryption?: Encryption, { preferred, limits }: ReachOptions = {}): Reach {
   // On Workers a request has one database connection. Its transactions take turns, or two of them would share a space.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -100,7 +106,9 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption, preferr
   const run = (wanted: Wanted): Run => (work) =>
     enter(wanted, async ({ id, name, roles, textKey }) => {
       const texts = await textsOf(db, id, textKey, encryption);
-      return inSpace(db, id, (tx) => work({ id, name, roles, ...spaceActions(withTexts(tx, texts), { login: person.login, roles }) }));
+      // Read before the space opens, because its role does not reach the shared tables.
+      const ruleLimit = limits ? await limits.activeRules(db, id) : null;
+      return inSpace(db, id, (tx) => work({ id, name, roles, ...spaceActions(withTexts(tx, texts), { login: person.login, roles, ruleLimit }) }));
     });
   const at = (prefix: string | undefined): Run => run({ prefix });
   return {
@@ -109,7 +117,7 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption, preferr
     in: (space) => run({ id: space }),
     spaces: {
       list: () => inTurn(async () => (person.userId === null ? [] : listSpaces(db, person.userId))),
-      create: (typed) => inTurn(async () => createSpace(db, validSpaceName(typed), signedIn())),
+      create: (typed) => inTurn(async () => createSpace(db, validSpaceName(typed), signedIn(), limits)),
       rename: (space, typed) =>
         enter({ id: space }, ({ id }) =>
           administer(db, id, { by: person.userId, action: "rename the space" }, async (tx) => {
@@ -143,9 +151,13 @@ async function listSpaces(db: Db, userId: string): Promise<SpaceRef[]> {
 }
 
 // The database creates the schema, the membership and the roles in one transaction, which the role of the app cannot do itself (ADR 0005).
-async function createSpace(db: Db, name: string, userId: string): Promise<number> {
-  const { rows } = await db.execute<{ id: number }>(sql`select rulark_create_space(${name}, ${userId}) as id`);
-  return rows[0]!.id;
+async function createSpace(db: Db, name: string, userId: string, limits: Limits | undefined): Promise<number> {
+  return db.transaction(async (tx) => {
+    const { rows } = await tx.execute<{ id: number }>(sql`select rulark_create_space(${name}, ${userId}) as id`);
+    const space = rows[0]!.id;
+    await limits?.spaceCreated(tx, { space, userId });
+    return space;
+  });
 }
 
 // The space with this id, or the one that has the product with this prefix, or else the one preferred or the person's first.

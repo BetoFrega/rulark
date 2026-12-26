@@ -192,7 +192,8 @@ function requiredExamples(examples: string[]): string[] {
   return examples.map((e, i) => required(e, `example ${i + 1}`));
 }
 
-export async function createRule(db: SpaceDb, input: NewRule): Promise<Rule> {
+// room: refuses when the space cannot hold this many more active Rules.
+export async function createRule(db: SpaceDb, input: NewRule, room?: Room): Promise<Rule> {
   const area = required(input.area, "area");
   const content = {
     sentence: required(input.sentence, "sentence"),
@@ -219,6 +220,7 @@ export async function createRule(db: SpaceDb, input: NewRule): Promise<Rule> {
       }
     }
     await refuseDuplicate(tx, product.prefix, area, content.sentence);
+    await room?.(tx, 1);
 
     const [last] = await tx.select({ number: max(rules.number) }).from(rules).where(eq(rules.productId, product.id));
     const number = (last?.number ?? 0) + 1;
@@ -230,6 +232,7 @@ export async function createRule(db: SpaceDb, input: NewRule): Promise<Rule> {
 }
 
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type Room = (tx: SpaceTx, adding: number) => Promise<void>;
 
 // Two Rules in one Area of a product must not say the same thing. Compares with each other Rule's sentence in effect and its
 // pending one, not with superseded versions. Callers hold the product's lock.
@@ -658,6 +661,8 @@ interface MoveInput {
   by: string;
   reason: string;
   refuse?: (rule: Rule, kind: MoveKind) => string | null;
+  // As in createRule, for the moves that make Rules active again.
+  room?: Room;
 }
 
 export async function moveRule(db: SpaceDb, id: string, kind: MoveKind, input: MoveInput): Promise<Rule> {
@@ -696,7 +701,7 @@ export async function archiveRules(db: SpaceDb, ids: string[], input: MoveInput)
 }
 
 // Moves all the Rules, or none when any of them cannot move. Callers hold their locks.
-async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, reason, refuse }: MoveInput, refusals: string[] = []): Promise<void> {
+async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, reason, refuse, room }: MoveInput, refusals: string[] = []): Promise<void> {
   const { to } = moveKinds[kind];
   // The same move again, as a double click or a retry sends it, changes nothing.
   const moving = found.filter(({ rule }) => {
@@ -705,6 +710,7 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, r
   });
   const all = [...refusals, ...moving.flatMap(({ rule }) => refuse?.(rule, kind) ?? moveRefusal(rule, kind) ?? [])];
   if (all.length > 0) throw new InvalidRule(all.join(" "));
+  if (to === "active" && moving.length > 0) await room?.(tx, moving.length);
   const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by })));
   if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
 }

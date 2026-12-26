@@ -32,7 +32,7 @@ describe("creating spaces", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, undefined, preferred), log: failOnLog, canSignOut: true, spaceNotice: notice }));
+    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, undefined, { preferred }), log: failOnLog, canSignOut: true, spaceNotice: notice }));
     let cookie = "";
     return async (path: string, fields?: Record<string, string>) => {
       const headers = { origin, cookie, "content-type": "application/x-www-form-urlencoded" };

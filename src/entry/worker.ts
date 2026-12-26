@@ -3,6 +3,7 @@ import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
 import { encryptTexts } from "../core/encrypt-texts";
+import type { Limits } from "../core/limits";
 import type { Encryption } from "../core/texts";
 import { createDb } from "../db/client";
 import { describeError, logToStderr } from "../log";
@@ -135,9 +136,10 @@ export interface Additions {
   handle?: Handler;
   // What the page that creates a space says before the person creates it.
   spaceNotice?: Child;
+  limits?: Limits;
 }
 
-export const createWorker = ({ handle = (_request, _signIn, answer) => answer(), spaceNotice }: Additions = {}): Worker => ({
+export const createWorker = ({ handle = (_request, _signIn, answer) => answer(), spaceNotice, limits }: Additions = {}): Worker => ({
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
@@ -150,7 +152,7 @@ export const createWorker = ({ handle = (_request, _signIn, answer) => answer(),
       const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
       await client.connect();
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), spaceNotice }).fetch(request);
+      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), spaceNotice, limits }).fetch(request);
       ctx.waitUntil(client.end());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(encryptExisting(env.HYPERDRIVE.connectionString, encryption));

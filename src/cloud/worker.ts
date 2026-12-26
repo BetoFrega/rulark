@@ -3,6 +3,7 @@ import { getSessionCookie } from "better-auth/cookies";
 import { mcpResource } from "../auth";
 import { type Additions, createWorker } from "../entry/worker";
 import { asksForHome, homeResponse } from "./home-page";
+import { plans } from "./plans";
 import { SpaceNotice } from "./space-notice";
 
 const handle: NonNullable<Additions["handle"]> = async (request, signIn, answer) => {
@@ -14,4 +15,4 @@ const handle: NonNullable<Additions["handle"]> = async (request, signIn, answer)
   return response.headers.get("location")?.startsWith("/sign-in") ? homeResponse(mcpResource(signIn)) : response;
 };
 
-export default createWorker({ handle, spaceNotice: SpaceNotice() });
+export default createWorker({ handle, spaceNotice: SpaceNotice(), limits: plans });

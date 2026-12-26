@@ -14,6 +14,8 @@ export const spaces = pgTable("spaces", {
   // The key that encrypts the text of the space, itself encrypted by the master key; null until a Rulark with the master key opens the space (ADR 0006).
   textKey: text("text_key"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // Who created it, when a person did; they may have left it since.
+  createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
 });
 
 export const spaceMembers = pgTable(
@@ -77,6 +79,21 @@ export const spaceRepositories = pgTable(
   },
   (t) => [primaryKey({ columns: [t.spaceId, t.productId] }), index("space_repositories_name").on(t.name), index("space_repositories_github_id").on(t.githubId)],
 );
+
+// The two tables below hold what the plans of Rulark Cloud need (src/cloud/plans.ts). A hosted Rulark leaves them unread.
+
+// The trial each person had. It stays when its space is deleted, so nobody gets a second one.
+export const spaceTrials = pgTable("space_trials", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  spaceId: integer("space_id").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// The limits of active Rules that the operator set (README). A row with null is a space without a limit.
+export const spaceRuleLimits = pgTable("space_rule_limits", {
+  spaceId: integer("space_id").primaryKey().references(() => spaces.id, { onDelete: "cascade" }),
+  activeRules: integer("active_rules"),
+});
 
 // The files of drizzle/space, which the database runs when a space is created. Each deploy writes them.
 export const spaceMigrations = pgTable("space_migrations", {

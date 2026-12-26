@@ -10,6 +10,7 @@ import { InvalidMember } from "../core/members";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
 import { MissingRole, type Role, roles } from "../core/roles";
 import type { SpaceActions } from "../core/space-actions";
+import { SpaceRefused } from "../core/limits";
 import { InvalidSpaceName } from "../core/space-name";
 import { NoSpace, type Person, type Reach, type Run } from "../core/spaces";
 import { describeError, type Log } from "../log";
@@ -264,7 +265,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice 
       rememberSpace(c, await c.get("reach").spaces.create(typed));
       return c.redirect("/?created", 303);
     } catch (error) {
-      if (error instanceof InvalidSpaceName) return c.html(<NewSpacePage notice={spaceNotice} refused={{ typed, text: error.message }} />, 422);
+      if (error instanceof SpaceRefused || error instanceof InvalidSpaceName) return c.html(<NewSpacePage notice={spaceNotice} refused={{ typed, text: error.message }} />, 422);
       if (error instanceof InvalidMember) return c.html(<MessagePage title="No space to create" message={error.message} />, 422);
       throw error;
     }
