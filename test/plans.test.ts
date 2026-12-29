@@ -103,6 +103,14 @@ describe("plans of Rulark Cloud", () => {
     expect(await limit(free)).toEqual({ plan: 100, bonus: 0 });
   });
 
+  it("count the bonus in one space only, for someone who created several before the plans (CLOUD-014 v2)", async () => {
+    await signedInAs("Ana");
+    await setBonus(db, "Ana", { rules: 80, reason: "Testing" });
+    const first = await reachOf(db, ana).spaces.create("Acme");
+    const second = await reachOf(db, ana).spaces.create("Globex");
+    expect([await limit(first), await limit(second)]).toEqual([{ plan: 100, bonus: 80 }, { plan: 100, bonus: 0 }]);
+  });
+
   it("show the operator a person's bonus and how full their free space is (CLOUD-014 v2)", async () => {
     await signedInAs("Ana");
     expect(await bonusOf(db, " ANA ")).toEqual({ userId: "ana", login: "Ana", rules: 0, reason: null });

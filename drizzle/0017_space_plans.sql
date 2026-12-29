@@ -29,7 +29,7 @@ BEGIN
 END $$;
 --> statement-breakpoint
 -- Each space that exists was created by its first administrator.
-UPDATE "spaces" s SET "created_by" = (SELECT r."user_id" FROM "space_roles" r WHERE r."space_id" = s."id" AND r."role" = 'administers' ORDER BY r."given_at" LIMIT 1);--> statement-breakpoint
+UPDATE "spaces" s SET "created_by" = (SELECT r."user_id" FROM "space_roles" r WHERE r."space_id" = s."id" AND r."role" = 'administers' ORDER BY r."given_at", r."user_id" LIMIT 1);--> statement-breakpoint
 -- The first space is the maintainer's on Rulark Cloud and holds more Rules than the free plan, so its creator starts with a
 -- bonus that leaves 100 to spare (CLOUD-014).
 INSERT INTO "person_bonuses" ("user_id", "rules", "reason")

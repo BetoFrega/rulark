@@ -21,7 +21,10 @@ export const plans: Limits = {
   async activeRules(db, space) {
     const { rows } = await db.execute<{ trial: boolean; bonus: number }>(sql`
       select exists (select 1 from ${spaceTrials} t where t.space_id = s.id) as trial, coalesce(b.rules, 0) as bonus
-      from (select ${space}::int as id) s left join ${spaces} p on p.id = s.id left join ${personBonuses} b on b.user_id = p.created_by`);
+      from (select ${space}::int as id) s left join ${spaces} p on p.id = s.id
+      left join ${personBonuses} b on b.user_id = p.created_by
+        -- One space takes the bonus, even for someone who created several before there were plans.
+        and p.id = (select min(f.id) from ${spaces} f where f.created_by = p.created_by and not exists (select 1 from ${spaceTrials} t where t.space_id = f.id))`);
     const { trial, bonus } = rows[0]!;
     return trial ? { plan: TRIAL_RULES, bonus: 0 } : { plan: FREE_RULES, bonus };
   },
