@@ -264,7 +264,7 @@ const markLabels: Record<MarkName, string> = { merged: "Merged", deployed: "Depl
 const markProofs: Record<MarkName, string> = { merged: "pull request", deployed: "deployment", tested: "CI run" };
 
 // Whether the code has the Rule, production runs it and tests cover it, each with a link to the proof on GitHub.
-export function MarksView({ rule }: { rule: Rule }) {
+export function MarksView({ rule }: { rule: Pick<Rule, "id" | "marks"> }) {
   const shown = markNames.flatMap((name) => (rule.marks[name] ? [{ name, ...rule.marks[name] }] : []));
   if (shown.length === 0) return null;
   return (
@@ -533,7 +533,7 @@ function Details({ version, changes, heading: H }: { version: RuleVersion; chang
 }
 
 // The new list in its order, after the examples that are gone. Their order is part of the version (ADR 0002).
-function ChangedExamples({ from, to }: { from: string[]; to: string[] }) {
+export function ChangedExamples({ from, to }: { from: string[]; to: string[] }) {
   const { removed, items, reordered } = exampleDiff(from, to);
   return (
     <>

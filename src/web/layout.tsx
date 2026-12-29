@@ -105,11 +105,11 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
 }
 
 // One message or question on a page of its own: sign-in, consent and errors.
-export function SinglePage({ title, heading = title, children }: { title: string; heading?: Child; children: Child }) {
+export function SinglePage({ title, heading = title, brand, children }: { title: string; heading?: Child; brand?: string; children: Child }) {
   return (
     <Document title={title}>
       <header class="top">
-        <Brand />
+        <Brand label={brand} />
       </header>
       <main class="page">
         <h1>{heading}</h1>

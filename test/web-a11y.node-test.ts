@@ -484,6 +484,28 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.getByText("You are signed in as Beto.").waitFor();
       }));
 
+    it("CLOUD-017 v1: a visitor lists and opens Rulark's Rules with the keyboard, with no axe violations on a narrow or wide screen", async () => {
+      await registerProduct(db, { name: "Rulark", prefix: "RULARK" });
+      const { id } = await createRule(db, { product: "RULARK", area: "Access", sentence: "Anyone reads the Rules.", examples: ["Given a visitor, when they open the list, then they see it."] });
+      await approvePending(db, id, "BetoFrega");
+      await changeRule(db, id, { sentence: "Anyone reads the approved Rules.", changeReason: "Narrower." });
+      await approvePending(db, id, "BetoFrega");
+      await onRularkCloud(async (origin) => {
+        for (const width of [1280, 320]) {
+          await page.setViewportSize({ width, height: 740 });
+          await expectAccessible("/public/rules", origin);
+          await tabTo(page.getByRole("link", { name: new RegExp(id) }));
+          await page.keyboard.press("Enter");
+          await page.getByRole("heading", { name: id }).waitFor();
+          await tabTo(page.locator("summary", { hasText: "From v1 to v2" }));
+          await page.keyboard.press("Enter");
+          await expectAccessible(`/public/rules/${id}`, origin);
+          await expectContrastInDark();
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+        }
+      });
+    });
+
     it("CLOUD-001 v1: shows the home page to a person whose session ended, and asks them to sign in for a filtered list", () =>
       onRularkCloud(async (origin) => {
         await page.goto(`${origin}/sign-in`);

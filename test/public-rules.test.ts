@@ -1,0 +1,199 @@
+import pg from "pg";
+import { clientConfig } from "#test-env";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { disconnectRepository, registerProduct } from "../src/core/products";
+import { reachOf } from "../src/core/spaces";
+import type { SpaceDb } from "../src/core/texts";
+import { createDb } from "../src/db/client";
+import { asksForPublicRules, publicResponse } from "../src/cloud/public-pages";
+import type { Snapshot } from "../src/cloud/public-rules";
+import type { SnapshotCache } from "../src/cloud/snapshot-cache";
+import type { Instance } from "../src/entry/worker";
+import { connect, merged, send } from "./ci";
+import { inReadableSpace, newSpace, withTestDb } from "./db";
+import { createRule } from "./core";
+
+const origin = "https://rulark.test";
+// The space's text is encrypted, as on Rulark Cloud.
+const encryption = { masterKey: "test-master-key-not-for-production", sealing: true };
+const rulark = { id: "1", name: "BetoFrega/rulark" };
+
+describe("the public Rules of Rulark Cloud", () => {
+  let db: SpaceDb;
+  let close: () => Promise<void>;
+  let reads: number;
+  let held: Snapshot | undefined;
+  let down: boolean;
+  let limited: string[];
+  let allowed: boolean;
+
+  const cache: SnapshotCache = {
+    get: async () => held,
+    put: async (snapshot) => void (held = snapshot),
+  };
+  const instance: Instance = {
+    limit: async (_request, scope) => {
+      limited.push(scope);
+      return allowed;
+    },
+    withDb: async (work) => {
+      if (down) throw new Error("the database is down");
+      reads++;
+      const client = new pg.Client(clientConfig());
+      await client.connect();
+      try {
+        return await work(createDb(client), encryption);
+      } finally {
+        await client.end();
+      }
+    },
+  };
+  const visit = async (path: string) => {
+    const response = await publicResponse(new Request(origin + path), instance, cache);
+    const text = await response.text();
+    // The content, without the styles and the script, which every page of the app has.
+    return { status: response.status, html: /<main[^>]*>(.*)<\/main>/s.exec(text)![1]!.replace(/<style>.*?<\/style>/s, "") };
+  };
+  // What the maintainer does in the web app, stored encrypted.
+  const as = (login: string) => reachOf(db, { login, userId: null }, "web", encryption);
+  const rule = async (sentence: string, more: { product?: string; area?: string; reason?: string; examples?: string[] } = {}) =>
+    (await as("BetoFrega").own((space) => space.createRule({ product: "RULARK", area: "Access", sentence, ...more }))).id;
+  const approve = (id: string, by = "BetoFrega") =>
+    as(by).own(async (space) => space.approveRule(id, (await space.getRule(id)).pending!));
+  const approved = async (sentence: string, more?: Parameters<typeof rule>[1]) => {
+    const id = await rule(sentence, more);
+    await approve(id);
+    return id;
+  };
+
+  beforeEach(async () => {
+    ({ db, close } = await withTestDb());
+    await registerProduct(db, { name: "Rulark", prefix: "RULARK" });
+    reads = 0;
+    held = undefined;
+    down = false;
+    limited = [];
+    allowed = true;
+  });
+  afterEach(() => close());
+
+  it("CLOUD-017 v1: lists and opens an approved Rule with its versions, examples, dates, login and marks", async () => {
+    const id = await approved("A refund takes 14 days.", { area: "Refunds", examples: ["Given day 15, then refused."] });
+    await as("BetoFrega").own((space) => space.changeRule(id, { sentence: "A refund takes 30 days.", changeReason: "Secret why." }));
+    await approve(id);
+    await connect(db, "RULARK", rulark.name);
+    await send(db, { pullRequests: [merged(7, `Implements ${id} v2`)] }, { repository: rulark, product: "RULARK" });
+
+    const list = await visit("/public/rules");
+    expect(list.status).toBe(200);
+    expect(list.html).toContain("These are the 1 approved");
+    expect(list.html).toContain("A refund takes 30 days.");
+    expect(list.html).toContain(`href="/public/rules/${id}"`);
+    const page = await visit(`/public/rules/${id.toLowerCase()}`);
+    expect(page.status).toBe(200);
+    for (const shown of ["v2 approved by BetoFrega", "v1 to ", "14", "Given day 15, then refused.", "https://github.com/BetoFrega/rulark/pull/7", "Merged v2"]) expect(page.html).toContain(shown);
+    expect(page.html).not.toContain("Secret why");
+  });
+
+  it("CLOUD-017 v1: shows nothing that is pending, withdrawn, questioned, set aside, of another product or of another space", async () => {
+    const open = await approved("Open sentence.", { reason: "Secret reason." });
+    // A change that waits, with a question and its answer, on a Rule with a priority, a take and a refinement mark.
+    await as("BetoFrega").own((space) => space.changeRule(open, { sentence: "Secret pending.", examples: ["Secret example."], changeReason: "Secret change reason." }));
+    await as("BetoFrega").own(async (space) => {
+      const { pending } = await space.askQuestion(open, { version: 2, reason: "Secret question?" });
+      await space.answerQuestion(open, { question: pending!.questions[0]!.id, answer: "Secret answer." });
+      await space.setPriority(open, "high");
+      await space.takeDelta(open, 1);
+      await space.setRefinement(open, true);
+    });
+    // The questioned change is replaced, and its successor withdrawn.
+    await as("BetoFrega").own((space) => space.changeRule(open, { sentence: "Secret second change.", changeReason: "Secret." }));
+    await as("BetoFrega").own((space) => space.withdrawPending(open, { reason: "Secret withdrawal." }));
+
+    const never = await rule("Secret never approved.");
+    const archived = await approved("Secret archived.", { area: "Secret Area" });
+    await as("BetoFrega").own((space) => space.moveRule(archived, "archive", "Secret move."));
+    const iced = await rule("Secret iced.");
+    await as("BetoFrega").own((space) => space.moveRule(iced, "put_in_icebox", "Secret move."));
+    const other = (await createRule(db, { product: "SHOP", area: "Secret Area", sentence: "Secret of another product." })).id;
+    await as("BetoFrega").own(async (space) => space.approveRule(other, (await space.getRule(other)).pending!));
+    const { id: globex } = await newSpace(db, "Globex", "ana");
+    const foreign = await inReadableSpace(db, globex, async (tx) => {
+      await registerProduct(tx, { name: "Secret Mail", prefix: "MAIL" });
+      return (await createRule(tx, { product: "MAIL", area: "Secret Area", sentence: "Secret of Globex." })).id;
+    });
+
+    const list = await visit("/public/rules?q=Secret&refinement=marked");
+    const page = await visit(`/public/rules/${open}?questions=open`);
+    for (const { html } of [list, page]) {
+      expect(html).toContain("Open sentence.");
+      expect(html).not.toMatch(/Secret|SHOP-|MAIL-|High|refine|Take|BetoFrega\/(?!rulark)/);
+    }
+    expect(list.html).toContain("These are the 1 approved");
+
+    // Every address without a public Rule answers the same, whether or not a Rule is there.
+    const unknown = await visit("/public/rules/RULARK-999");
+    expect(unknown.status).toBe(404);
+    for (const path of [never, archived, iced, other, foreign, "nonsense", "RULARK-99999999999", `${open}/history`, ""]) {
+      expect(await visit(`/public/rules/${path}`), path).toEqual(unknown);
+    }
+    expect(unknown.html).toContain('href="/public/rules"');
+  });
+
+  it("CLOUD-017 v1: names no other person who approved", async () => {
+    const id = await rule("Approved by a member.");
+    await approve(id, "ana-secret");
+    const page = await visit(`/public/rules/${id}`);
+    expect(page.html).toContain("v1 approved on");
+    expect(page.html).not.toContain("ana-secret");
+  });
+
+  it("CLOUD-017 v1: shows no mark whose proof is in another repository", async () => {
+    const id = await approved("Built elsewhere.");
+    const other = { id: "2", name: "BetoFrega/secret-repository" };
+    await connect(db, "RULARK", other.name);
+    await send(db, { pullRequests: [merged(1, `Implements ${id} v1`)] }, { repository: other, product: "RULARK" });
+    for (const path of ["/public/rules", `/public/rules/${id}`]) expect((await visit(path)).html).not.toMatch(/secret-repository|Merged v/);
+    await disconnectRepository(db, "RULARK");
+  });
+
+  it("CLOUD-018 v1: reads the database once an hour, whatever is asked, and says when it read", async () => {
+    const id = await approved("Read once.");
+    await visit("/public/rules");
+    for (const path of [`/public/rules/${id}`, "/public/rules/RULARK-999", "/public/rules?x=1"]) await visit(path);
+    expect(reads).toBe(1);
+
+    await as("BetoFrega").own((space) => space.moveRule(id, "archive", "Gone."));
+    held = { ...held!, readAt: new Date(Date.now() - 59 * 60 * 1000).toISOString() };
+    expect((await visit("/public/rules")).html).toContain("Read once.");
+    held = { ...held!, readAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() };
+    const later = await visit("/public/rules");
+    expect(later.html).not.toContain("Read once.");
+    expect(later.html).toContain("Read from Rulark on");
+    expect(reads).toBe(2);
+  });
+
+  it("CLOUD-018 v1: says the Rules are unavailable when the hour passed and the database cannot be read", async () => {
+    await approved("Stale sentence.");
+    await visit("/public/rules");
+    held = { ...held!, readAt: new Date(Date.now() - 61 * 60 * 1000).toISOString() };
+    down = true;
+    const response = await visit("/public/rules");
+    expect(response.status).toBe(503);
+    expect(response.html).not.toContain("Stale sentence.");
+    expect(response.html).not.toContain("the database is down");
+  });
+
+  it("limits visitors apart from sign-in, before reading anything", async () => {
+    allowed = false;
+    expect((await visit("/public/rules")).status).toBe(429);
+    expect(limited).toEqual(["public:"]);
+    expect(reads).toBe(0);
+  });
+
+  it("answers only reads under /public/rules", () => {
+    const asks = (path: string, method = "GET") => asksForPublicRules(new Request(origin + path, { method }));
+    expect([asks("/public/rules"), asks("/public/rules/RULARK-001", "HEAD")]).toEqual([true, true]);
+    expect([asks("/public/rules", "POST"), asks("/public/rules.json"), asks("/public"), asks("/rules/RULARK-001"), asks("/mcp")]).toEqual([false, false, false, false, false]);
+  });
+});
