@@ -137,6 +137,13 @@ describe("roles", () => {
       expect(await as(["approves"], (s) => s.moveRule(id, "unarchive", "Why"))).toMatchObject({ place: "active", moves: [{ movedBy: "Ana" }, { movedBy: "Ana" }] });
     });
 
+    it("out of the active ones belongs to who approves after the approval was withdrawn too (RULARK-062 v3)", async () => {
+      const id = await approved();
+      await as(["approves"], (s) => s.withdrawApproval(id, { version: 1, reason: "Not wanted." }));
+      await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow(`${id} was approved before. You need the Approves role`);
+      expect(await as(["approves"], (s) => s.moveRule(id, "archive", "Why"))).toMatchObject({ place: "archived" });
+    });
+
     it("to the icebox and back belongs to who approves (RULARK-038 v3)", async () => {
       const id = await draft();
       await expect(as(["writes"], (s) => s.moveRule(id, "put_in_icebox", "Why"))).rejects.toThrow("You need the Approves role");
