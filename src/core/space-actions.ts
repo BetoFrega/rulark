@@ -22,6 +22,7 @@ import {
   type Rule,
   type RuleChange,
   setPriority,
+  setRefinement,
   withdrawPending,
 } from "./rules";
 import type { SpaceTx } from "./texts";
@@ -65,6 +66,8 @@ export function spaceActions(tx: SpaceTx, { login: by, via, roles }: Membership)
     answerQuestion: only("writes", "answer a question", (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, ...actor })),
 
     approveRule: only("approves", "approve a version", (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
+    // Everybody, as a question: marking says that a Rule needs another look.
+    setRefinement: (id: string, marked: boolean) => setRefinement(tx, id, marked, actor),
     setPriority: only("approves", "set the priority of a Rule", (id: string, priority: Priority) => setPriority(tx, id, priority, actor)),
     moveRule: (id: string, kind: MoveKind, reason: string) => moveRule(tx, id, kind, { ...actor, reason, refuse }),
     archiveRules: (ids: string[], reason: string) => archiveRules(tx, ids, { ...actor, reason, refuse }),

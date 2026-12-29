@@ -126,6 +126,7 @@ describe("spaces", () => {
         question_version: byRule({ version: 1, reason: "Why" }),
         answer_question: byRule({ question: 1, answer: "So" }),
         set_priority: byRule({ priority: "high" }),
+        set_refinement: byRule({ marked: true }),
         put_in_icebox: byRule({ reason: "Why" }),
         take_out_of_icebox: byRule({ reason: "Why" }),
         archive_rule: byRule({ reason: "Why" }),
