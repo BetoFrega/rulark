@@ -104,8 +104,8 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
 
 const witnesses = [
   { who: "The pull request", says: "“14. I just do what I’m told.”" },
-  { who: "The agent", says: "“It was in the document.”" },
-  { who: "The document", says: "“Someone edited me on Tuesday.”" },
+  { who: "The agent", says: "“It seemed reasonable.”" },
+  { who: "The document", says: "“30. Or 14. Which copy did you open?”" },
   { who: "The ticket", says: "“Don’t look at me, I’m closed.”" },
   { who: "Production", says: "“14? I’m still giving 30.”" },
 ];
@@ -125,9 +125,9 @@ function Witnesses() {
           </div>
         ))}
         <div class="rulark">
-          <dt>Rulark</dt>
+          <dt>With Rulark</dt>
           <dd>
-            <span>Theo’s agent did. Nobody asked it to.</span> <span>Nobody approved it.</span> <span>30 days is still the rule.</span>
+            <span>Theo’s agent wrote 14.</span> <span>It says nobody asked.</span> <span>Nobody approved it.</span> <span>30 days is still the rule.</span>
           </dd>
         </div>
       </dl>
@@ -142,8 +142,8 @@ function Answers() {
     <section id="answers" class="answers">
       <div class="wrap">
         <div class="answers-head">
-          <h2>Next time, the agent asks first.</h2>
-          <p class="lead">An agent that reads Rulark before it writes code gets 30 days as approved. Its idea of 14 waits here, for you.</p>
+          <h2>Ask the rule instead.</h2>
+          <p class="lead">Your agent can read it before it writes code, and gets 30 days as approved. If it sends 14 anyway, Rulark does not stop the merge. It gives your reviewer one page that says nobody approved 14.</p>
         </div>
         <div class="screen">
           <div class="stack">
@@ -271,7 +271,7 @@ function Found() {
                 <span>Waits for you</span> <b>{rule}</b>
               </p>
               <p class={behind ? "behind" : undefined}>
-                <span>A month later</span> {later}
+                <span>A month later</span> <b>{later}</b>
               </p>
             </li>
           ))}
@@ -296,7 +296,7 @@ function OwnRule() {
         </div>
         <dl>
           <OwnMark mark="Approved" proof="its page in our Rulark">
-            <a href="/rules/RULARK-004">by BetoFrega, on December 22, 2026</a>
+            <a href="/public/rules/RULARK-004">by BetoFrega, on December 22, 2026</a>
           </OwnMark>
           <OwnMark mark="Merged" proof={`Implements ${rule}`}>
             <a href={`${REPOSITORY}/pull/15`}>in pull request 15</a>
@@ -332,22 +332,15 @@ function Start({ mcpUrl }: { mcpUrl: string }) {
     <section class="begin">
       <div class="wrap">
         <h2>Now approve one of yours.</h2>
+        <div class="join">
+          <a class="button main" href="/waitlist">
+            Join the waitlist
+          </a>
+          <p class="lead">Rulark Cloud has nothing to install, and everyone on your team signs in with GitHub, so each approval carries a name. You join with GitHub too, and we let people in a group at a time.</p>
+        </div>
         <div class="ways">
-          <div>
-            <h3>On Rulark Cloud</h3>
-            <p>Nothing to install. Everyone on your team signs in with GitHub, so each approval carries a name. For now, only people we let in can use it.</p>
-            <p>
-              <a class="button main" href="/waitlist">
-                Join the waitlist
-              </a>
-            </p>
-            <p>
-              Already in? <a href="/sign-in">Sign in</a>, then connect your agent:
-            </p>
-            <Command id="connect-cloud" name="the command that connects Claude Code to Rulark Cloud">{`claude mcp add --transport http rulark ${mcpUrl}`}</Command>
-          </div>
-          <div>
-            <h3>On your own machine, today</h3>
+          <details>
+            <summary>Run it on your own machine today</summary>
             <p>Open source, for one person, with Node 22 and Docker. Start it:</p>
             <Command id="run-own" name="the commands that start Rulark">
               {`git clone ${REPOSITORY}
@@ -357,16 +350,21 @@ cd rulark && npm install && npm run local`}
             <Command id="connect-own" name="the command that connects Claude Code to your own Rulark">claude mcp add --transport http rulark http://127.0.0.1:8787/mcp</Command>
             <p>Ask it for a rule, then approve it at http://127.0.0.1:8787:</p>
             <Command id="first-rule" name="the request for a first rule">{firstRequest}</Command>
-          </div>
+            <p>Nobody signs in there, so an approval does not prove who approved. For a team, and for the Merged, Tested and Deployed marks, <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>publish it on your own Cloudflare account</a>.</p>
+          </details>
+          <details>
+            <summary>Connect your agent, if you are already in</summary>
+            <p>
+              <a href="/sign-in">Sign in</a>, then connect Claude Code:
+            </p>
+            <Command id="connect-cloud" name="the command that connects Claude Code to Rulark Cloud">{`claude mcp add --transport http rulark ${mcpUrl}`}</Command>
+          </details>
         </div>
         <div class="limits">
           <h3>Before you start</h3>
           <ul>
             <li>Rulark is in alpha: no version has been released yet, and how it works can still change.</li>
-            <li>On your own machine nobody signs in, so an approval there does not prove who approved. For a team, and for the Merged, Tested and Deployed marks, <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>publish it on your own Cloudflare account</a>.</li>
-            <li>Rulark does not block a merge. It tells your agents and your reviewers which version is approved, and shows what production runs.</li>
-            <li>Your agent writes the rules. In the web app you review, question and approve them.</li>
-            <li>Merges and deployments come only from GitHub, and test results only from Vitest or Playwright. It creates no tickets in Jira or any other tracker.</li>
+            <li>It reads merges and deployments from GitHub, and test results from Vitest or Playwright. Nothing else yet, and it creates no tickets.</li>
             <li>For a prototype you build alone and throw away, a Markdown file is enough.</li>
           </ul>
         </div>

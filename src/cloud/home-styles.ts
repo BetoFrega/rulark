@@ -100,6 +100,8 @@ export const homeCss = `
 .screen :is(.history, form, .build) { display: none; }
 .asked { margin: 0 calc(-1 * clamp(20px, 3vw, 48px)) calc(-1 * clamp(20px, 3vw, 48px)); padding: 18px clamp(20px, 3vw, 48px) 22px; border-radius: 0 0 9px 9px; background: #111318; color: #c6cdd9; font-size: 15px; }
 .asked pre { margin: 10px 0 0; padding: 0; border: 0; background: none; color: #fff; font: 14px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A shorter card takes less room; homeScript keeps the buttons where they were. */
+.screen .stack > [hidden] { display: none !important; }
 .decide { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 28px calc(-1 * clamp(20px, 3vw, 48px)) 0; padding: 14px clamp(20px, 3vw, 48px); border-top: 1px solid #e2e8f0; background: #f8fafc; }
 .home .decide .button { min-height: 44px; padding-inline: 18px; font-size: 16px; }
 .decide { min-height: 80px; }
@@ -121,8 +123,8 @@ export const homeCss = `
 .found .in-code span { color: #b4bccb; }
 .found code { font-variant-ligatures: none; font: 15px/1.5 var(--mono); }
 .found .in-rulark b { font: 500 clamp(25px, 2.7vw, 44px)/1.08 var(--title); letter-spacing: -.04em; display: block; text-wrap: balance; }
-.found .behind { font-weight: 600; box-shadow: -4px 0 var(--ink); padding-left: 16px; margin-left: -12px; align-self: start; }
-.found .behind span { font-weight: 400; }
+.found li > p:last-child b { display: block; font: 500 clamp(19px, 1.5vw, 24px)/1.25 var(--title); letter-spacing: -.02em; }
+.found .behind { box-shadow: -4px 0 var(--ink); padding-left: 16px; margin-left: -12px; align-self: start; }
 
 .own { background: var(--night); color: #f4f6fa; padding-block: clamp(72px, 9vw, 150px); --ring: #8fa6ff; }
 .own-head { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 28px clamp(28px, 5vw, 88px); align-items: end; }
@@ -138,16 +140,21 @@ export const homeCss = `
 .own dl + p { margin-top: 28px; max-width: 44em; }
 
 .begin { padding-block: clamp(72px, 9vw, 150px) clamp(56px, 6vw, 100px); }
-.ways { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px clamp(32px, 6vw, 104px); margin-top: clamp(40px, 5vw, 84px); }
-.ways > div { border-top: 2px solid var(--rule); padding-top: 22px; }
-.ways h3 + p { margin-top: 8px; }
+.join { display: grid; grid-template-columns: auto minmax(0, 34em); gap: 20px clamp(28px, 4vw, 64px); align-items: center; margin-top: clamp(32px, 4vw, 64px); }
+.home .join .button { min-height: clamp(68px, 6.4vw, 104px); padding-inline: clamp(32px, 3.6vw, 60px); font: 500 clamp(24px, 2.4vw, 38px)/1 var(--title); letter-spacing: -.03em; border-radius: 10px; }
+.ways { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 clamp(32px, 6vw, 104px); margin-top: clamp(48px, 6vw, 100px); align-items: start; }
+.ways details { border-block: 1px solid var(--rule); padding-block: 4px; }
+.ways summary { display: flex; justify-content: space-between; gap: 16px; padding-block: 16px; font: 500 clamp(19px, 1.6vw, 24px)/1.25 var(--title); letter-spacing: -.02em; }
+.ways summary::after { content: "+"; font-weight: 400; }
+.ways [open] > summary::after { content: "−"; }
+.ways details > :last-child { margin-bottom: 20px; }
 .ways p + p { margin-top: 22px; }
 .command + p { margin-top: 22px; }
 .command { margin-top: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; background: var(--night); color: #f4f6fa; border-radius: 8px; padding: 14px 14px 14px 18px; --ring: #8fa6ff; }
 .command pre { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: 14px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .home .command .button { min-height: 44px; padding-inline: 14px; align-self: start; border-color: #8b94a5; color: inherit; font-size: 15px; }
 .home .command .button:hover { background: #2a303c; border-color: #fff; }
-.limits { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: 16px 32px; margin-top: clamp(48px, 6vw, 100px); border-top: 1px solid var(--rule); padding-top: 22px; }
+.limits { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: 16px 32px; margin-top: clamp(40px, 4vw, 64px); }
 .limits ul { list-style: none; padding: 0; columns: 2; column-gap: clamp(28px, 4vw, 64px); }
 .limits li { break-inside: avoid; padding-bottom: 16px; }
 
@@ -164,7 +171,7 @@ export const homeCss = `
   .home h1 { font-size: min(8vw, 34px); }
   .home .lead { font-size: 16.5px; line-height: 1.4; }
   .steps { padding-top: 14px; }
-  .say, .own-head, .answers-head, .answers > .wrap, .found-head, .found li, .ways, .limits { grid-template-columns: minmax(0, 1fr); }
+  .say, .own-head, .answers-head, .answers > .wrap, .found-head, .found li, .join, .ways, .limits { grid-template-columns: minmax(0, 1fr); }
   .say .lead > * { align-self: start; }
   .home br.wide { display: none; }
   .home .rule-text { font-size: min(21.5vw, 9.6svh); white-space: normal; }
@@ -186,9 +193,9 @@ export const homeCss = `
 @media (prefers-reduced-motion: reduce) { :root { scroll-behavior: auto; } }
 @media (prefers-reduced-motion: no-preference) { .answers b[data-when=approved] { animation: arrive .5s cubic-bezier(.2, 0, 0, 1); } }
 @keyframes arrive { from { opacity: 0; translate: 0 .25em; } }
-/* Approve: the new word slides into the place of the old one, and the old texts leave before the new ones come. */
-[data-change=approve]::view-transition-old(root) { animation-duration: .12s; }
-[data-change=approve]::view-transition-new(root) { animation: .3s .12s backwards -ua-view-transition-fade-in; }
+/* Approve: the new word slides into the place of the old one, and the rest of the page stays still. */
+[data-change=approve]::view-transition-old(root) { display: none; }
+[data-change=approve]::view-transition-new(root) { animation: none; }
 [data-change=approve] .rule-text > :not([hidden]) :is(ins, b) { view-transition-name: word; }
 [data-change=approve] .rule-text > :not([hidden]) i { view-transition-name: dot; }
 [data-change=approve]::view-transition-group(*) { animation-duration: .6s; animation-timing-function: cubic-bezier(.3, 0, .1, 1); }

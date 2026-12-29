@@ -181,8 +181,11 @@ export const homeScript = `
   answers.addEventListener("click", ({ target }) => {
     const state = target.closest("[data-decide]")?.dataset.decide;
     if (!state) return;
+    const bar = answers.querySelector(".decide");
+    const { top } = bar.getBoundingClientRect();
     decide(state);
-    answers.querySelector("[data-decide]:not([hidden])").focus();
+    scrollBy({ top: bar.getBoundingClientRect().top - top, behavior: "instant" });
+    answers.querySelector("[data-decide]:not([hidden])").focus({ preventScroll: true });
     answers.querySelector("[role=status]").textContent = { approved: "Agents build version 2 now. Production still runs version 1, and Marina still waits for an answer.", withdrawn: "Version 1 stays the rule. Agents keep building 30 days." }[state] ?? "";
   });
 
