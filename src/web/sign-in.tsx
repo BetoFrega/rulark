@@ -10,7 +10,7 @@ import { errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
 // Pages anyone may open: they start GitHub sign-in (ADR 0003).
-export function createSignInApp(auth: Auth, log: Log): Hono {
+export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hono {
   const app = new Hono();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -26,7 +26,7 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
   app.get("/sign-in", (c) => {
     const error = c.req.query("error");
     const next = returnPath(c.req.query("next"));
-    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} />, 403);
+    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} waitlist={refusedPath} />, 403);
     const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : undefined;
     return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
   });
@@ -101,8 +101,8 @@ export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandl
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
-    const login = allowedLogin(config, session.user);
-    if (!login) return c.html(<NotAllowedPage next="/" />, 403);
+    const login = await allowedLogin(config, session.user);
+    if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
     c.set("person", { login, userId: session.user.id });
     await next();
   };

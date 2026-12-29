@@ -14,6 +14,7 @@ import { getRule, listRules } from "../src/core/rules";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
+import { confirm } from "../src/cloud/email";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
@@ -444,8 +445,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       GITHUB_CLIENT_SECRET: "test",
       ALLOWED_GITHUB_IDS: "1",
     };
-    const onRularkCloud = (run: (origin: string) => Promise<void>) =>
-      withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
+    // The person who signs in already confirmed an address, so nothing stands before the page asked for.
+    const onRularkCloud = async (run: (origin: string) => Promise<void>) => {
+      await confirm(db, "1", "beto@example.com");
+      await withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
+    };
 
     it("has no axe violations on a wide and on a narrow screen", () =>
       onRularkCloud(async (origin) => {

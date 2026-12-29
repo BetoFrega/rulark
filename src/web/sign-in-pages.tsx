@@ -28,7 +28,7 @@ export function SignInPage({ oauthQuery, next, notice }: { oauthQuery: string | 
   );
 }
 
-export function NotAllowedPage({ next }: { next: string }) {
+export function NotAllowedPage({ next, waitlist }: { next: string; waitlist?: string }) {
   return (
     <SinglePage title="Not allowed" heading="This GitHub account cannot use this Rulark">
       <p>Your GitHub account is not on this Rulark's allowlist, so Rulark did not let you in.</p>
@@ -39,6 +39,11 @@ export function NotAllowedPage({ next }: { next: string }) {
           Choose another GitHub account
         </button>
       </form>
+      {waitlist && (
+        <p>
+          No account on the list? <a href={waitlist}>Join the waitlist</a>.
+        </p>
+      )}
     </SinglePage>
   );
 }

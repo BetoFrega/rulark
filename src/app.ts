@@ -13,6 +13,7 @@ import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
 import { createWebApp, errorPage, LOCAL_PERSON, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
 import { createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
+import type { Extension } from "./extension";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
 // the authorization server, register and get a token. Rulark's own pages call the others in-process.
@@ -36,9 +37,11 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
 // encryption: how the text of each space is encrypted; without it, every text is stored readable (ADR 0006).
 // sendEmail: sends the invites; without it, an administrator can only copy the link.
+// extension: what one instance adds (ADR 0008), for a Rulark that requires sign-in.
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail }): Hono<WebEnv> {
-  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail } = options;
+export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension }): Hono<WebEnv> {
+  const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, extension } = options;
+  const signIn = options.signIn && extension ? { ...options.signIn, admits: (id: string) => extension.admits(db, id), refusedPath: extension.refusedPath } : options.signIn;
   const serveMcp = async (request: Request, person: Person) => {
     const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
@@ -58,10 +61,10 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     });
     // Before Better Auth's routes, so a refused request writes nothing.
     if (limitOpenRoutes) {
-      for (const pattern of OPEN_ROUTE_PATTERNS) {
+      for (const pattern of [...OPEN_ROUTE_PATTERNS, ...(extension?.limitedPaths ?? [])]) {
         app.use(pattern, async (c, next) => {
           if (await limitOpenRoutes(c.req.raw)) return next();
-          return ["/sign-in/github", "/join"].includes(c.req.path) ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
+          return ["/sign-in/github", "/join", ...(extension?.limitedPaths ?? [])].includes(c.req.path) ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
         });
       }
     }
@@ -70,16 +73,20 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       auth,
       async (request, claims) => {
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
-        const login = allowedLogin(signIn, user);
+        const login = await allowedLogin(signIn, user);
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
         return serveMcp(request, { login, userId: user.id });
       },
       { resource: mcpResource(signIn) },
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
-    app.route("/", createSignInApp(auth, log));
+    app.route("/", createSignInApp(auth, log, signIn.refusedPath));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
+    const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
+    if (extension) app.route("/", extension.openRoutes(context));
     app.use(requireSignIn(auth, signIn));
+    if (extension) app.use(extension.signedInGate(context));
+    if (extension) app.route("/", extension.signedInRoutes(context));
     app.route("/", createSignedInApp(auth, log));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
