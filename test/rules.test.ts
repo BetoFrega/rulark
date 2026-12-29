@@ -168,7 +168,7 @@ describe("reading rules", () => {
     expect(all.map((r) => r.sentence)).toEqual(["Totals include tax.", "Ids are never reused."]);
     const checkout = await listRules(db, { product: "SHOP", area: "Checkout" });
     expect(checkout).toEqual([
-      { id: all[0]!.id, area: "Checkout", sentence: "Totals include tax.", status: "pending", place: "active", priority: "normal", lastMove: null, marks: { merged: null, deployed: null, tested: null } },
+      { id: all[0]!.id, area: "Checkout", sentence: "Totals include tax.", status: "pending", place: "active", priority: "normal", markedForRefinement: false, lastMove: null, marks: { merged: null, deployed: null, tested: null } },
     ]);
   });
 });
@@ -273,7 +273,7 @@ describe("changing a rule", () => {
   it("lists the approved sentence for a Rule with a pending change", async () => {
     const rule = await approvedRule();
     await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Not yet in effect." });
-    expect(await listRules(db, { product: "SHOP" })).toEqual([{ id: rule.id, area: "Rules", sentence: "Only a person approves a Rule.", status: "pending", place: "active", priority: "normal", lastMove: null, marks: { merged: null, deployed: null, tested: null } }]);
+    expect(await listRules(db, { product: "SHOP" })).toEqual([{ id: rule.id, area: "Rules", sentence: "Only a person approves a Rule.", status: "pending", place: "active", priority: "normal", markedForRefinement: false, lastMove: null, marks: { merged: null, deployed: null, tested: null } }]);
   });
 
   it("refuses to approve a pending version that changed after it was reviewed", async () => {
@@ -345,7 +345,7 @@ describe("withdrawing a pending change", () => {
     const after = await withdrawPending(db, rule.id, { by: "Beto", reason: "Not wanted." });
 
     expect(after).toMatchObject({ status: "approved", pending: null, approved: { number: 1, sentence: "Approved wording." } });
-    expect(await listRules(db, { product: "SHOP" })).toEqual([{ id: rule.id, area: "Rules", sentence: "Approved wording.", status: "approved", place: "active", priority: "normal", lastMove: null, marks: { merged: null, deployed: null, tested: null } }]);
+    expect(await listRules(db, { product: "SHOP" })).toEqual([{ id: rule.id, area: "Rules", sentence: "Approved wording.", status: "approved", place: "active", priority: "normal", markedForRefinement: false, lastMove: null, marks: { merged: null, deployed: null, tested: null } }]);
   });
 
   it("keeps the withdrawn version in the history, compared with the approved version it would have replaced", async () => {
