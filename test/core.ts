@@ -10,6 +10,7 @@ export const createRule = (db: Db, input: rules.NewRule) => rules.createRule(db,
 export const changeRule = (db: Db, id: string, change: rules.RuleChange) => rules.changeRule(db, id, change, actor);
 export const setPriority = (db: Db, id: string, priority: rules.Priority) => rules.setPriority(db, id, priority, actor);
 export const withdrawPending = (db: Db, id: string, input: Input<typeof rules.withdrawPending>) => rules.withdrawPending(db, id, { ...input, via: "web" });
+export const setRefinement = (db: Db, id: string, marked: boolean, by = actor.by) => rules.setRefinement(db, id, marked, { ...actor, by });
 export const askQuestion = (db: Db, id: string, input: Input<typeof rules.askQuestion>) => rules.askQuestion(db, id, { ...input, via: "web" });
 export const answerQuestion = (db: Db, id: string, input: Input<typeof rules.answerQuestion>) => rules.answerQuestion(db, id, { ...input, via: "web" });
 export const moveRule = (db: Db, id: string, kind: rules.MoveKind, input: Omit<Parameters<typeof rules.moveRule>[3], "via">) => rules.moveRule(db, id, kind, { ...input, via: "web" });

@@ -10,7 +10,7 @@ export const failOnLog: Log = (event, fields) => {
 // Each call goes to a brand-new app instance, so any state kept in memory between
 // requests breaks the tests that use it (ADR 0002, portability fitness function).
 // The tools that change something about a Rule, which each call has to declare a request for (RULARK-103).
-export const declaring = ["create_rule", "change_rule", "withdraw_pending_change", "question_version", "answer_question", "set_priority", "archive_rule", "unarchive_rule", "put_in_icebox", "take_out_of_icebox", "archive_rules", "take_delta", "record_pull_request", "release_delta"];
+export const declaring = ["create_rule", "change_rule", "withdraw_pending_change", "question_version", "answer_question", "set_priority", "set_refinement", "archive_rule", "unarchive_rule", "put_in_icebox", "take_out_of_icebox", "archive_rules", "take_delta", "record_pull_request", "release_delta"];
 
 // Tests that do not care about the declaration get "asked".
 export function declare(client: Client): Client {
