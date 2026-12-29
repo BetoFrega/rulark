@@ -394,12 +394,20 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   );
 
   const moveTools: [name: string, kind: MoveKind, description: string][] = [
-    ["archive_rule", "archive", "Archive a Rule nobody wants, from the active Rules or the icebox. An approved Rule leaves the Deltas to build; it is refused when a version is Merged or someone holds its Delta. It can be unarchived."],
+    [
+      "archive_rule",
+      "archive",
+      "Archive a Rule the person has given up on, because the product will not do it or does not need it, from the active Rules or the icebox. It can be unarchived, so a Rule given up on does not need the icebox to be recoverable. " +
+        "Not for later: a Rule they may still want goes to put_in_icebox, even when they say \"archive\" and also that they may come back to it. When you cannot tell whether they are giving it up or postponing it, ask before moving it. " +
+        "An approved Rule leaves the Deltas to build; it is refused when a version is Merged or someone holds its Delta.",
+    ],
     ["unarchive_rule", "unarchive", "Bring an archived Rule back to the active Rules as it was, pending or approved, with the same versions and questions. An approved one is in effect again."],
     [
       "put_in_icebox",
       "put_in_icebox",
-      "Put a Rule that was never approved in the icebox: nobody knows yet if it is worth it, and it is not a priority now. A Rule nobody wants goes to archive_rule.",
+      "Put a Rule that was never approved in the icebox, to come back to it later: the person may still want it, only not now. " +
+        "It is not a milder archive: a Rule they have given up on goes to archive_rule. When you cannot tell whether they are postponing it or giving it up, ask before moving it. " +
+        "An approved Rule cannot go there: to postpone it, offer set_priority low.",
     ],
     ["take_out_of_icebox", "take_out_of_icebox", "Bring a Rule in the icebox back to the active Rules, pending, with the same version and questions."],
   ];
