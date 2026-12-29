@@ -209,7 +209,7 @@ describe("invites", () => {
     expect(await db.select().from(spaceInvites).where(sql`closed_at is null`)).toEqual([]);
   });
 
-  it("a member adds the roles of an invite to theirs, and one with nothing new for them stays open (RULARK-112 v1)", async () => {
+  it("a member adds the roles of an invite to theirs, and one with nothing new for them stays open (RULARK-112 v2)", async () => {
     await join(bruno, tokenIn((await invite(ana, ["writes"])).html));
     const same = tokenIn((await invite(ana, ["writes"])).html);
     const more = tokenIn((await invite(ana, ["writes", "approves"])).html);

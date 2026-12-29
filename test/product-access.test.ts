@@ -285,6 +285,14 @@ describe("access to some products", () => {
       expect(await db.select().from(productRoles)).toMatchObject([{ userId: "ana", role: "builds", givenBy: "Beto" }]);
     });
 
+    it("includes a member of the whole space who sees the product and was not included, and is used up (RULARK-112 v2)", async () => {
+      await join(ana, []);
+      const token = tokenIn((await inviteTo(beto, ["SHOP"])).html);
+      expect((await accept(ana, token)).status).toBe(200);
+      expect(await db.select().from(productMembers)).toMatchObject([{ userId: "ana" }]);
+      expect((await accept(bruno, token)).status).toBe(404);
+    });
+
     it("adds to what a member has, and one to the whole space opens it to who was only in a product", async () => {
       await accept(ana, tokenIn((await inviteTo(beto, ["SHOP"])).html));
       const second = tokenIn((await inviteTo(beto, ["TOYS"], ["writes"])).html);
