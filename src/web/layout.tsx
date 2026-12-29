@@ -50,13 +50,13 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
 }
 
 // The page with the list of Rules beside the open one. reading: the person opened this Rule, so on a narrow screen it
-// takes the place of the list.
-export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; children: Child }) {
-  const { title, viewer, filter, reading, children } = props;
+// takes the place of the list. hasRule: a Rule shows in the pane beside the list.
+export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; hasRule: boolean; children: Child }) {
+  const { title, viewer, filter, reading, hasRule, children } = props;
   return (
     <Document title={title}>
       <div class="app">
-        {reading && (
+        {hasRule && (
           <a class="skip" href="#rule">
             Skip to the Rule
           </a>

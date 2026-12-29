@@ -62,7 +62,7 @@ export function RulesPage(props: {
   const context = { filter, products, roles: viewer.roles, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   return (
-    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
+    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} hasRule={open !== undefined}>
       <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} roles={viewer.roles} />
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
@@ -70,7 +70,7 @@ export function RulesPage(props: {
           <div class="inner">
             {reading && (
               <a class="button small back" href={withQuery("/", filter)}>
-                All Rules
+                {isFiltering(filter) ? "Back to results" : "All Rules"}
               </a>
             )}
             {notice && <NoticeView notice={notice} context={context} open={open} />}

@@ -209,7 +209,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .app { height: auto; min-height: 100dvh; }
   .split { grid-template-columns: minmax(0, 1fr); }
   /* One thing at a time: the list, or the Rule the person opened. */
-  .split.listing .pane, .split.reading .index { display: none; }
+  .split.listing .pane, .split.reading .index, .app:has(> .listing) > .skip { display: none; }
   .index { overflow: visible; border: 0; }
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }

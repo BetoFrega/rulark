@@ -205,7 +205,12 @@ export const pageScript = `(() => {
           for (const old of all("[name=q]", form)) old.remove();
           if (fields.has("q")) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "q", value: fields.get("q") }));
         }
-        for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
+        for (const back of all(".back")) {
+          const backFound = $(".back", page);
+          if (!backFound) continue;
+          back.href = backFound.href;
+          back.textContent = backFound.textContent;
+        }
         // Updated in place, so it keeps the focus of who already moved on to it.
         const next = $(".next");
         const nextFound = $(".next", page);
