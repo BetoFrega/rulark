@@ -225,13 +225,6 @@ describe("web app", () => {
     expect((await read("/?questions=open")).list).toContain("To refine 1");
   });
 
-  it("points All Rules at the open Rule in the list, keeping the search (RULARK-168 v1)", async () => {
-    const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
-    const { html } = await read(`/rules/${id}?q=refunds`);
-    expect(html).toContain(`href="/?q=refunds#at-${id}"`);
-    expect(html).toContain(`id="at-${id}"`);
-  });
-
   it("shows how to connect an agent while there are no Rules", async () => {
     expect((await read("/")).rule).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
   });
@@ -395,7 +388,7 @@ describe("web app", () => {
     expect(list).toContain(`${id} New To refine Refunds.`);
 
     const only = (await read("/?refinement=marked")).list;
-    expect(only).toContain("To refine 1 · Remove filter");
+    expect(only).toContain("To refine 1 ✕");
     expect(only).toContain("Refunds.");
     expect(only).not.toContain("Gift cards.");
 

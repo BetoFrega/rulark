@@ -69,7 +69,7 @@ export function RulesPage(props: {
         <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
           <div class="inner">
             {reading && (
-              <a class="button small back" href={`${withQuery("/", filter)}${open ? `#at-${open.rule.id}` : ""}`}>
+              <a class="button small back" href={withQuery("/", filter)}>
                 All Rules
               </a>
             )}
@@ -147,8 +147,7 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
                 <h3>{areaName(inArea[0]!, filter.product ? [] : products)}</h3>
                 <ul>
                   {inArea.map((r) => (
-                    // "All Rules" returns to the first place the list shows the Rule.
-                    <li class="item" id={group.id === "in-effect" && r.pending ? undefined : `at-${r.id}`}>
+                    <li class="item">
                       <Row rule={r} group={group} filter={filter} open={r.id === openId} />
                       {/* A Rule with a change waiting is listed twice, and can be picked where it waits. */}
                       {canMove(r, "archive", roles) && !(group.id === "in-effect" && r.pending) && (
