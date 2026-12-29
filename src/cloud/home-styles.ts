@@ -1,9 +1,9 @@
 // The home page, on top of the styles of the app, whose screen it shows.
 //
-// Two things carry meaning. Solid blue is an approved version, and nothing else, so on the stage you see how far an
-// approval got. The brackets of Rulark's symbol (.held) close around what a person approved.
+// Two things carry meaning. Solid blue is what Rulark holds as approved, so in the trial you see how far an approval
+// got. The brackets of Rulark's symbol (.held) close around what a person approved.
 export const homeCss = `
-:root { color-scheme: light; scroll-behavior: smooth; }
+:root { color-scheme: light; scroll-behavior: smooth; scroll-padding: 0; }
 .home { --paper: #f4f6fa; --night: #111318; --blue: #274bdb; background: var(--paper); font-size: 17px; line-height: 1.5; overflow-x: clip; overflow-wrap: break-word; }
 .home .wrap { width: min(1520px, 100%); margin-inline: auto; padding-inline: var(--gutter); }
 .home { --gutter: clamp(20px, 3.4vw, 56px); }
@@ -36,7 +36,7 @@ main { container-type: inline-size; }
 @media (max-width: 480px) { .go p:first-child { gap: 10px; } .home .go .button { padding-inline: 14px; font-size: 16px; } }
 
 /* The trial. Both faces of a tile share its place, and the blue one opens over the other from where the change came. */
-.trial { display: grid; grid-template-columns: calc(var(--side) + .535 * var(--inner)) calc(.24 * var(--inner)) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: min(500px, 70svh); border-block: 2px solid var(--night); scroll-margin: 0; }
+.trial { display: grid; grid-template-columns: calc(var(--side) + .535 * var(--inner)) calc(.24 * var(--inner)) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: min(500px, 70svh); border-block: 2px solid var(--night); }
 .tile { display: grid; overflow: clip; }
 .tile + .tile { border-left: 2px solid var(--night); }
 .tile.rule { grid-row: 1 / 3; --x: 12%; --y: 88%; }
@@ -52,15 +52,14 @@ main { container-type: inline-size; }
 .home .approved .button.main { background: #fff; border-color: #fff; color: #1a2f8f; }
 .home .approved .button.main:hover { background: #dbe2ff; }
 .tile-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; font-size: 15px; font-weight: 600; }
-.home .trial .rule-text { font: 500 clamp(30px, 3.5vw, 58px)/1.12 var(--title); letter-spacing: -.035em; max-width: 15.4em; margin: clamp(18px, 1.8vw, 28px) 0; padding: .22em .75em .3em; text-wrap: pretty; }
+.home .trial .rule-text { font: 500 clamp(30px, 3.5vw, 58px)/1.12 var(--title); letter-spacing: -.035em; max-width: 15.4em; margin: clamp(18px, 1.8vw, 28px) 0; padding: .22em .75em .3em; text-wrap: wrap; }
 .trial del { color: inherit; text-decoration-thickness: .07em; opacity: .62; }
-.trial ins { background: none; text-decoration: none; padding-inline: .14em; outline: .055em solid var(--night); outline-offset: -.055em; border-radius: 0; }
-@media (forced-colors: active) { .trial ins { text-decoration: underline; } }
-.act { margin-top: auto; padding-top: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-height: 72px; }
-.rule .act { margin-top: 0; padding-top: 24px; }
-.act:focus { outline: none; }
+.trial ins { background: none; text-decoration-color: currentColor; text-decoration-thickness: .055em; text-underline-offset: .1em; padding-inline: .14em; outline: .055em solid var(--night); outline-offset: -.055em; border-radius: 0; }
+.act { padding-top: 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-height: 72px; }
 .approved .act > p { flex: 1 1 100%; }
 .now { font: 500 clamp(20px, 1.7vw, 26px)/1.25 var(--title); letter-spacing: -.02em; }
+/* The second click of a double click on Deploy must not press the link that takes its place. */
+.just-shown > * { animation: arm .6s; }
 .again { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .again > span { flex: 1 1 14em; font-size: 15px; }
 .home .approved .button:disabled { background: none; border-color: #aebcf7; color: #fff; cursor: default; }
@@ -70,7 +69,7 @@ main { container-type: inline-size; }
 .reads dt { min-width: 5.2em; opacity: .72; }
 .approved .reads dt { opacity: 1; }
 .reads dd { margin: 0; font-weight: 600; }
-.home .proofs-now { list-style: none; padding: 0; margin-top: 14px; font: 15px/1.7 var(--mono); }
+.home .proofs-now { list-style: none; padding: 0; margin-top: 12px; font: 500 clamp(17px, 1.45vw, 21px)/1.45 var(--title); letter-spacing: -.02em; }
 .conversation { margin-block: auto; padding-block: 18px; }
 .conversation p:first-child { font-size: clamp(17px, 1.35vw, 20px); }
 .home .reply { font: 500 clamp(36px, 4.3vw, 63px)/1 var(--title); letter-spacing: -.045em; margin-top: 12px; text-wrap: balance; }
@@ -142,6 +141,7 @@ main { container-type: inline-size; }
 .ways li::before { content: counter(step); font: 500 17px/1.5 var(--title); grid-row: span 9; }
 .ways li > * { grid-column: 2; }
 .ways form { margin-top: 14px; }
+.ways .aside { margin-top: 12px; }
 .command { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; background: var(--night); color: #f4f6fa; border-radius: 8px; padding: 16px 18px; --ring: #8fa6ff; }
 .command pre { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: 14px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .command .button { min-height: 44px; align-self: start; background: none; border-color: #8b94a5; color: inherit; }
@@ -173,28 +173,33 @@ main { container-type: inline-size; }
 @media (max-width: 800px) {
   .home { font-size: 16px; }
   .nav { height: 60px; }
-  .home .nav .wide { display: none; }
   .opening, .limits > .wrap, .ways, .proofs dl > div { grid-template-columns: minmax(0, 1fr); }
   /* Each question becomes a block, and each answer names its place. */
-  .home :is(table, tbody, tr, tbody th, td) { display: block; }
+  .home :is(table, tbody, tbody th, td) { display: block; }
   .home thead { display: none; }
-  .home tbody tr { border-top: 1px solid var(--night); padding-block: 24px; }
+  .home tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; border-top: 1px solid var(--night); padding-block: 24px; }
   .home tbody :is(th, td) { border: 0; padding: 0 0 14px; }
   .home tbody th:first-child { width: auto; font-size: 25px; }
   .home td::before { content: attr(data-place); display: block; font-weight: 600; font-size: 15px; }
   .home td b { font-size: 24px; margin-block: 2px; }
+  .home tbody :is(th, td:last-child) { grid-column: 1 / -1; }
   .home td:last-child { padding: 16px; margin-inline: -16px; }
   .home td:last-child b { font-size: 34px; }
-  .reads, .home .proofs-now { font-size: 13.5px; }
+  .reads { font-size: 13.5px; }
+  .home .proofs-now { font-size: 15px; }
   .tile-head { font-size: 14px; }
   .home .trial .rule-text { margin-block: 14px; }
   .rule > .face { padding-block: 18px; }
+  .approved .why-line { display: none; }
 }
 @media (max-width: 480px) {
+  .command { grid-template-columns: minmax(0, 1fr); }
+  .command .button { justify-self: start; }
   .screen { margin-inline: calc(var(--gutter) * -.5); }
   .own dl > div { grid-template-columns: minmax(0, 1fr); }
 }
 
+@media (max-width: 640px) { .home .nav .wide { display: none; } }
 @media (max-width: 380px) { .home .nav a[href="#start"] { display: none; } }
 
 @media (prefers-reduced-motion: reduce) { :root { scroll-behavior: auto; } }

@@ -469,22 +469,46 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     it("shows with the keyboard how far an approval gets, and has no axe violations on the way", () =>
       onRularkCloud(async (origin) => {
         await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.clock.install();
         await page.goto(origin);
         const customers = page.locator(".tile.customers");
         await tabTo(page.getByRole("button", { name: "Approve v2" }));
         await page.keyboard.press("Enter");
-        // The deployment waits for the tests, whatever the visitor presses meanwhile.
+        await expectOutcome("Approved. Your agent now reads v2.");
         expect(await page.getByRole("button", { name: "Deploy the bookshop" }).isDisabled()).toBe(true);
-        await page.getByText("Merged and tested. Your customers still get v1.").waitFor();
+        await page.clock.runFor(6000);
+        await expectOutcome("Merged and tested. Your customers still get v1.");
         expect(await customers.getByText("Yes. You get 30 days.").isVisible()).toBe(true);
         await expectNoViolations();
         await tabTo(page.getByRole("button", { name: "Deploy the bookshop" }));
         await page.keyboard.press("Enter");
-        await customers.getByText("No. You get 14 days.").waitFor();
+        await expectOutcome("Production runs v2, and Rulark shows it.");
+        expect(await customers.getByText("No. You get 14 days.").isVisible()).toBe(true);
         await expectNoViolations();
         await tabTo(page.getByRole("button", { name: "Start over" }));
         await page.keyboard.press("Enter");
         expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Approve v2");
+      }));
+
+    it("moves one step for a double click", () =>
+      onRularkCloud(async (origin) => {
+        await page.goto(origin);
+        await page.getByRole("button", { name: "Approve v2" }).dblclick();
+        await page.getByText("Merged and tested. Your customers still get v1.").waitFor();
+        await page.getByRole("button", { name: "Deploy the bookshop" }).dblclick();
+        await page.getByText("Production runs v2, and Rulark shows it.").waitFor();
+        expect(new URL(page.url()).hash).toBe("");
+      }));
+
+    it("shows one state of the sample bookshop, and no dead buttons, without the script", () =>
+      onRularkCloud(async (origin) => {
+        const context = await page.context().browser()!.newContext({ javaScriptEnabled: false });
+        const plain = await context.newPage();
+        await plain.goto(origin);
+        const trial = plain.getByRole("region", { name: "Try it" });
+        expect(await trial.innerText()).not.toMatch(/Outdated|Merged v2/);
+        expect(await plain.getByRole("button", { name: /Approve|Deploy|Copy/ }).count()).toBe(0);
+        await context.close();
       }));
 
     it("tells added from removed words in forced colors, which drop backgrounds", () =>

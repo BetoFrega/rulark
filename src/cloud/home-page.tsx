@@ -2,10 +2,10 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { Brand } from "../web/layout";
 import { filterInQuery, isFiltering, noFilter } from "../web/rule-index";
-import { RuleView } from "../web/rule-pages";
+import { RuleView, Text } from "../web/rule-pages";
 import { css } from "../web/styles";
 import { refundPeriod, refundRule } from "./home-sample";
-import { homeScript, Stage } from "./home-stage";
+import { homeScript, Trial } from "./home-trial";
 import { homeCss } from "./home-styles";
 
 const REPOSITORY = "https://github.com/BetoFrega/rulark";
@@ -23,7 +23,7 @@ export function homeResponse(mcpUrl: string): Response {
 }
 
 const title = "Rulark: you approve the rules your agents write";
-const description = "Your coding agents write the business rules of your product. You approve each version. Rulark tells agents which one to build, and shows which one production runs.";
+const description = "Rulark keeps the business rules of your product. Your coding agents write them, and you approve each version. It tells agents which one to build, and shows which one production runs.";
 
 function HomePage({ mcpUrl }: { mcpUrl: string }) {
   return (
@@ -39,7 +39,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
           <meta property="og:description" content={description} />
           <style>{raw(css + homeCss)}</style>
           <noscript>
-            <style>{raw(".trial button { display: none; }")}</style>
+            <style>{raw(".trial .act { display: none; }")}</style>
           </noscript>
         </head>
         <body class="home">
@@ -64,7 +64,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
               <h1>
                 <span>Your agent rewrote the refund rule.</span> <span>You decide if it counts.</span>
               </h1>
-              <p class="lead">Coding agents write the business rules of your product. You approve each version. Rulark tells agents which one to build, and shows which one production runs.</p>
+              <p class="lead">Rulark keeps the business rules of your product. Your coding agents write them, and you approve each version. Rulark tells agents which one to build, and shows which one production runs.</p>
               <div class="go">
                 <p>
                   <a class="button main" href="#start">
@@ -74,10 +74,10 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
                     Run your own
                   </a>
                 </p>
-                <p class="soft">In alpha. Rulark Cloud lets in only the accounts on its list for now. Your own copy is open to anyone.</p>
+                <p class="soft">In alpha. Rulark Cloud lets in only the accounts on its list for now. Anyone can run their own.</p>
               </div>
             </div>
-            <Stage />
+            <Trial />
             <Questions />
             <App />
             <Proofs />
@@ -106,7 +106,7 @@ function Questions() {
   return (
     <section id="questions" class="questions">
       <div class="wrap">
-        <h2>The code is merged. Now ask three places what is true.</h2>
+        <h2>Back up one step: merged, not deployed. Ask three places what is true.</h2>
         <table>
           <thead>
             <tr>
@@ -122,7 +122,7 @@ function Questions() {
               answers={[
                 <Answer short="Hard to say">It shows an account, and your agent may use yours.</Answer>,
                 <Answer short="Hard to say">Whoever, or whatever, moved the card.</Answer>,
-                <Answer short="You did">Your agent has no tool to approve rules. You approve in the web app, signed in.</Answer>,
+                <Answer short="You did">Rulark gives your agent no tool to approve rules. That happens in the web app, signed in with your account.</Answer>,
               ]}
             />
             <Question
@@ -141,7 +141,7 @@ function Questions() {
                 <Answer
                   short={
                     <span class="change">
-                      <del>30</del> <ins>14</ins> days
+                      <Text text="14 days" change={{ from: "30 days", to: "14 days" }} />
                     </span>
                   }
                 >
@@ -224,7 +224,7 @@ function Proofs() {
             </div>
           ))}
         </dl>
-        <p>Rulark checks that it merged and that it passed, not that the test is a good one. That is still your review.</p>
+        <p>Rulark checks that it merged and that the tests passed. Whether the code and the tests are right is still for your review to say.</p>
       </div>
     </section>
   );
@@ -247,7 +247,7 @@ function OwnRule() {
             <a href={`${REPOSITORY}/pull/67`}>in pull request 67</a>
           </OwnMark>
           <OwnMark mark="Tested">
-            <a href={`${REPOSITORY}/blob/main/test/sign-in.test.ts`}>in the tests of this page</a>
+            <a href={`${REPOSITORY}/actions/workflows/ci.yml?query=branch%3Amain`}>in the CI runs of main</a>
           </OwnMark>
           <OwnMark mark="Deployed">
             <a href={`${REPOSITORY}/deployments/production`}>You are looking at it</a>
@@ -297,7 +297,7 @@ function Start({ mcpUrl }: { mcpUrl: string }) {
         <div class="ways">
           <div>
             <h3>On Rulark Cloud</h3>
-            <p>Nothing to install. Today it lets in only the accounts on its list. It will open to any GitHub account.</p>
+            <p>Nothing to install. Today it lets in only the accounts on its list that belong to a space. It will open to any GitHub account.</p>
             <ol>
               <li>
                 <p>Sign in. Your GitHub login is the name Rulark records on each approval.</p>
@@ -306,24 +306,27 @@ function Start({ mcpUrl }: { mcpUrl: string }) {
                     Sign in with GitHub
                   </button>
                 </form>
+                <p class="aside">
+                  Not on the list? <a href="#run">Run your own today</a>
+                </p>
               </li>
               <li>
                 <p>Connect your agent. Run this in a terminal, then type /mcp in Claude Code to sign in to Rulark.</p>
-                <Command id="connect-cloud">{`claude mcp add --transport http rulark ${mcpUrl}`}</Command>
+                <Command id="connect-cloud" name="the command that connects Claude Code to Rulark Cloud">{`claude mcp add --transport http rulark ${mcpUrl}`}</Command>
               </li>
               <li>
                 <p>Ask it for a rule, then open Rulark and approve it.</p>
-                <Command id="first-rule">Register my product Bookshop in Rulark with the prefix SHOP, and write a Rule that a refund never exceeds what the customer paid.</Command>
+                <Command id="first-rule" name="the request for a first rule">Register my product Bookshop in Rulark with the prefix SHOP, and write a Rule that a refund never exceeds what the customer paid.</Command>
               </li>
             </ol>
           </div>
           <div id="run">
             <h3>On your own machine</h3>
-            <p>Open to anyone today. You need Node 22 and Docker.</p>
+            <p>Open to anyone today, to write and approve rules. The Merged, Tested and Deployed marks need your own Cloudflare account. You need Node 22 and Docker.</p>
             <ol>
               <li>
                 <p>Start Rulark, then open http://127.0.0.1:8787.</p>
-                <Command id="run-own">
+                <Command id="run-own" name="the commands that start Rulark">
                   {`git clone ${REPOSITORY}
 cd rulark
 docker compose up -d
@@ -335,11 +338,11 @@ npm start`}
               </li>
               <li>
                 <p>Connect your agent from another terminal, and ask it for a rule.</p>
-                <Command id="connect-own">claude mcp add --transport http rulark http://127.0.0.1:8787/mcp</Command>
+                <Command id="connect-own" name="the command that connects Claude Code to your own Rulark">claude mcp add --transport http rulark http://127.0.0.1:8787/mcp</Command>
               </li>
             </ol>
             <p>
-              It serves one person, without sign-in: each approval is recorded as “local user”, which does not prove who approved. For a team, and for the Merged, Tested and Deployed marks, publish it on your own Cloudflare account. <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>The settings it needs</a>
+              It serves one person, without sign-in: each approval is recorded as “local user”, which does not prove who approved. For a team, and for the marks, publish it on your own Cloudflare account. <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>The settings it needs</a>
             </p>
           </div>
         </div>
@@ -348,11 +351,11 @@ npm start`}
   );
 }
 
-function Command({ id, children }: { id: string; children: Child }) {
+function Command({ id, name, children }: { id: string; name: string; children: Child }) {
   return (
     <div class="command">
-      <pre id={id} tabindex={0}>{children}</pre>
-      <button type="button" class="button small" data-copy={id} aria-describedby={id} hidden>
+      <pre id={id}>{children}</pre>
+      <button type="button" class="button small" data-copy={id} aria-label={`Copy ${name}`} hidden>
         Copy
       </button>
       <span class="hidden-text" role="status"></span>

@@ -6,17 +6,18 @@ import { refundPeriod, refundPeriodBefore, refundRule } from "./home-sample";
 // The first screen lets the visitor approve a Rule and watch how far the approval gets. Blue is the approved version:
 // it reaches the Rule, the agent, the repository and, only after a deployment, the customers.
 //
-// The steps, which stageScript moves through: 0 waits for approval, 1 approved, 2 merged, 3 tested, 4 deployed.
-// data-from and data-until say in which steps an element shows; data-on says from which step a tile is blue.
-export function Stage() {
+// The steps, which homeScript moves through: 0 waits for approval, 1 approved, 2 merged, 3 tested, 4 deployed.
+// data-from and data-until say in which steps an element shows; data-on says from which step a tile is blue. The
+// server renders step 0.
+export function Trial() {
   return (
-    <section class="trial" id="try" data-step="0" aria-label="Try it: approve a rule of a sample bookshop">
+    <section class="trial" data-step="0" aria-label="Try it: approve a rule of a sample bookshop">
       <Tile
         name="rule"
         on={1}
         before={
           <>
-            <Head left={`${refundRule.id} v2, written by your agent`} right="Waits for you" />
+            <Head left={`${refundRule.id} v2, by your agent`} right="Waits for you" />
             <p class="held open rule-text">
               <Text text={refundPeriod.sentence} change={delta(refundPeriodBefore, refundPeriod).sentence} />
             </p>
@@ -33,22 +34,22 @@ export function Stage() {
           <>
             <Head left={`${refundRule.id} v2, approved by you`} right="Just now" />
             <p class="held rule-text">{refundPeriod.sentence}</p>
-            <p>Why it changed: {lowerFirst(refundPeriod.changeReason!)}</p>
-            <div class="act" tabindex={-1} data-landing="1">
-              <p class="now" role="status">
-                <span data-from="1" data-until="2">Approved. Your agent reads v2 and builds it.</span>
-                <span data-from="2" data-until="3">Merged. The tests that name v2 are running.</span>
-                <span data-from="3" data-until="4">Merged and tested. Your customers still get v1.</span>
-                <span data-from="4">Production runs v2, and Rulark shows it.</span>
+            <p class="why-line">Why it changed: {lowerFirst(refundPeriod.changeReason!)}</p>
+            <div class="act">
+              <p class="now" role="status" tabindex={-1}>
+                <span data-from="1" data-until="2" hidden>Approved. Your agent now reads v2.</span>
+                <span data-from="2" data-until="3" hidden>Merged. The tests that name v2 are running.</span>
+                <span data-from="3" data-until="4" hidden>Merged and tested. Your customers still get v1.</span>
+                <span data-from="4" hidden>Production runs v2, and Rulark shows it.</span>
               </p>
-              <p data-from="1" data-until="4" class="again">
+              <p data-from="1" data-until="4" hidden class="again">
                 <button type="button" class="button main" data-deploy disabled>
                   Deploy the bookshop
                 </button>
                 <span data-until="3">Waits for the tests.</span>
-                <span data-from="3">Rulark does not deploy. It reads GitHub.</span>
+                <span data-from="3" hidden>Rulark does not deploy. It reads GitHub.</span>
               </p>
-              <p data-from="4" class="again">
+              <p data-from="4" hidden class="again just-shown">
                 <a class="button main" href="#start">
                   Start with your own rules
                 </a>
@@ -86,14 +87,14 @@ export function Stage() {
             <Head left="GitHub shows" right="v1" />
             <ul class="proofs-now">
               <li data-until="1">Merged v1</li>
-              <li data-from="1" data-until="2">
+              <li data-from="1" data-until="2" hidden>
                 Merged v1, <b>Outdated</b>
               </li>
-              <li data-from="2">
+              <li data-from="2" hidden>
                 <b>Merged v2</b>
               </li>
               <li data-until="1">Tested v1</li>
-              <li data-from="1">
+              <li data-from="1" hidden>
                 Tested v1, <b>Outdated</b>
               </li>
             </ul>
@@ -119,7 +120,7 @@ export function Stage() {
               right={
                 <>
                   <span data-until="1">Deployed v1</span>
-                  <span data-from="1">Deployed v1, Outdated</span>
+                  <span data-from="1" hidden>Deployed v1, Outdated</span>
                 </>
               }
             />
@@ -178,33 +179,33 @@ function Conversation({ answer }: { answer: string }) {
   );
 }
 
-// Without the script the page still makes its case: the stage stays at the first step, without its buttons.
+// Without the script the trial stays at the first step and shows no buttons.
 export const homeScript = `
 (() => {
-  const stage = document.querySelector(".trial");
+  const trial = document.querySelector(".trial");
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   let timers = [];
   const show = (step) => {
-    stage.dataset.step = step;
-    for (const el of stage.querySelectorAll("[data-from], [data-until]"))
+    trial.dataset.step = step;
+    for (const el of trial.querySelectorAll("[data-from], [data-until]"))
       el.hidden = step < Number(el.dataset.from ?? 0) || step >= Number(el.dataset.until ?? 9);
-    stage.querySelector("[data-deploy]").disabled = step !== 3;
-    for (const tile of stage.querySelectorAll("[data-on]")) tile.classList.toggle("on", step >= Number(tile.dataset.on));
+    trial.querySelector("[data-deploy]").disabled = step !== 3;
+    for (const tile of trial.querySelectorAll("[data-on]")) tile.classList.toggle("on", step >= Number(tile.dataset.on));
   };
-  const land = () => stage.querySelector("[data-landing]").focus({ preventScroll: true });
+  const land = () => trial.querySelector(".now").focus({ preventScroll: true });
   // Brings the trial into view when part of it is outside: its top after the approval, its end after the deployment,
   // where the customers get their new answer.
   const reveal = (block) => {
-    const { top, bottom } = stage.getBoundingClientRect();
-    if (top < 0 || bottom > innerHeight) stage.scrollIntoView({ block, behavior: calm.matches ? "auto" : "smooth" });
+    const { top, bottom } = trial.getBoundingClientRect();
+    if (top < 0 || bottom > innerHeight) trial.scrollIntoView({ block, behavior: calm.matches ? "auto" : "smooth" });
   };
   // Each button acts only in its own step, so a second click on Approve does not deploy.
   const steps = {
     approve: () => {
       show(1);
-      timers = [setTimeout(show, 2600, 2), setTimeout(show, 4600, 3)];
+      timers = [setTimeout(show, 2800, 2), setTimeout(show, 5600, 3)];
       land();
-      reveal(stage.offsetHeight > innerHeight ? "start" : "end");
+      reveal(trial.offsetHeight > innerHeight ? "start" : "end");
     },
     deploy: () => {
       show(4);
@@ -213,32 +214,36 @@ export const homeScript = `
     },
     restart: () => {
       show(0);
-      stage.querySelector("[data-approve]").focus({ preventScroll: true });
+      trial.querySelector("[data-approve]").focus({ preventScroll: true });
     },
   };
-  stage.addEventListener("click", ({ target }) => {
-    const step = Number(stage.dataset.step);
+  trial.addEventListener("click", ({ target }) => {
+    const step = Number(trial.dataset.step);
     const action = target.closest("[data-approve]") && step === 0 ? "approve" : target.closest("[data-deploy]") && step === 3 ? "deploy" : target.closest("[data-restart]") && step === 4 ? "restart" : null;
     if (!action) return;
     timers.forEach(clearTimeout);
     steps[action]();
   });
   for (const button of document.querySelectorAll("[data-copy]")) {
+    const text = document.getElementById(button.dataset.copy);
+    const status = button.nextElementSibling;
+    let timer;
     button.hidden = false;
     button.addEventListener("click", async () => {
-      let said = "Copied";
+      clearTimeout(timer);
       try {
-        await navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
+        await navigator.clipboard.writeText(text.textContent);
+        button.textContent = status.textContent = "Copied";
       } catch {
-        said = "Select it to copy";
+        getSelection().selectAllChildren(text);
+        button.textContent = "Selected";
+        status.textContent = "The browser refused to copy. The text is selected.";
       }
-      button.textContent = button.nextElementSibling.textContent = said;
-      setTimeout(() => {
+      timer = setTimeout(() => {
         button.textContent = "Copy";
-        button.nextElementSibling.textContent = "";
+        status.textContent = "";
       }, 3000);
     });
   }
-  show(0);
 })();
 `;

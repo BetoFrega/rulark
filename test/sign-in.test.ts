@@ -452,7 +452,7 @@ describe("sign-in on the Workers entry", () => {
   it("CLOUD-015 v1: makes the four arguments for Rulark on the home page", async () => {
     const html = await (await visit("/")).text();
     const texts = {
-      "a person approves the Rules agents write": "Your agent has no tool to approve rules.",
+      "a person approves the Rules agents write": "Rulark gives your agent no tool to approve rules.",
       "what changed between versions": "Both versions, word by word, and the reason",
       "which version is in production": "v2 is merged. Production still runs v1.",
       "which version an agent should build": "The approved version, read over MCP.",
