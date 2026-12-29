@@ -359,6 +359,30 @@ describe("web app", () => {
     expect((await read(`${path}?result=archive`)).rule).toContain("someone moved it again since then");
   });
 
+  it("marks a Rule for refinement, says who did, and shows only the marked ones (RULARK-126 v1, RULARK-127 v1, RULARK-139 v1)", async () => {
+    const agent = await mcp();
+    const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string;
+    const id = await create("Refunds.");
+    await create("Gift cards.");
+
+    const set = await postForm(id, "refinement", { marked: "yes" });
+    expect(set.headers.get("location")).toBe(`/rules/${id}?result=refinement`);
+    const { rule, list } = await read(set.headers.get("location")!);
+    expect(rule).toContain(`${id} is marked for refinement.`);
+    expect(rule).toContain("Remove refinement mark Marked for refinement by local user");
+    expect(list).toContain("To refine 1");
+    expect(list).toContain(`${id} New To refine Refunds.`);
+
+    const only = (await read("/?refinement=marked")).list;
+    expect(only).toContain("To refine 1 · Remove filter");
+    expect(only).toContain("Refunds.");
+    expect(only).not.toContain("Gift cards.");
+
+    await postForm(id, "refinement", { marked: "no" });
+    expect((await read(`/rules/${id}`)).list).toContain("To refine 0");
+    expect((await postForm(id, "refinement", {})).status).toBe(422);
+  });
+
   it("sets the priority of a Rule in effect, with nothing left to approve, and shows it in the list (RULARK-096 v1)", async () => {
     const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
     await approve(id);
@@ -440,6 +464,32 @@ describe("web app", () => {
     const page = visibleText(await (await request(`/rules/${id}`)).text(), { origins: true });
     expect(page).toContain("local user Origin not recorded asked about v1");
     expect(page).toContain("approved by local user In the web app");
+  });
+
+  it("marks in the list each Rule an agent wrote without being asked for that change, and can show only those (RULARK-125 v1)", async () => {
+    const agent = await mcp();
+    const create = async (sentence: string, request: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence, request })).id as string;
+    const own = await create("Refunds take 5 days.", "unasked");
+    const changed = await create("Gift cards expire.", "asked");
+    const asked = await create("Taxes are shown.", "asked");
+    const old = await create("Carts are kept.", "unasked");
+    await approve(own);
+    await approve(changed);
+    await callTool(agent, "change_rule", { id: changed, sentence: "Gift cards never expire.", changeReason: "Law.", request: "step" });
+    // As a Rule written before Rulark recorded where actions come from.
+    const client = new pg.Client(clientConfig());
+    await client.connect();
+    await client.query("update space_1.rule_versions set created_via = null, created_by = null where rule_id = (select id from space_1.rules order by id desc limit 1)");
+    await client.end();
+
+    const rows = async (path: string) => {
+      const html = await (await request(path)).text();
+      return [...html.slice(0, html.indexOf('<section id="rule"')).matchAll(/<a class="row"[^]*?<\/a>/g)].map(([row]) => [/SHOP-\d+/.exec(row)![0], row.includes('class="wrote"')]);
+    };
+    // The changed Rule is listed where its change waits, marked, and where it is in effect, showing the text without the mark.
+    expect(await rows("/")).toEqual([[changed, true], [asked, false], [old, false], [own, true], [changed, false]]);
+    expect(await rows("/?written=agent")).toEqual([[changed, true], [own, true], [changed, false]]);
+    expect(await (await request("/")).text()).toContain("Agent wrote unasked 2");
   });
 
   it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {

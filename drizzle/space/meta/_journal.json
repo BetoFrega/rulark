@@ -47,8 +47,15 @@
     {
       "idx": 6,
       "version": "7",
-      "when": 1798292699259,
-      "tag": "0006_restricted_products",
+      "when": 1798288362779,
+      "tag": "0006_refinement_mark",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798578535067,
+      "tag": "0007_restricted_products",
       "breakpoints": true
     }
   ]

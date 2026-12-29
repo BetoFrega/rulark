@@ -53,6 +53,7 @@ describe("MCP", () => {
       "register_product",
       "release_delta",
       "set_priority",
+      "set_refinement",
       "take_delta",
       "take_out_of_icebox",
       "unarchive_rule",
@@ -93,7 +94,7 @@ describe("MCP", () => {
 
     expect(data(await client.callTool({ name: "list_areas", arguments: { product: "SHOP" } }))).toEqual({ areas: ["Rules"] });
     expect(data(await client.callTool({ name: "list_rules", arguments: { product: "SHOP", area: "Rules" } }))).toEqual({
-      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", priority: "normal", lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
+      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", priority: "normal", markedForRefinement: false, lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
     });
   });
 
@@ -133,6 +134,7 @@ describe("MCP", () => {
       priority: "normal",
       priorityBy: null,
       priorityVia: null,
+      refinement: null,
       approved: expect.objectContaining({ number: 1, reason: "Why." }),
       pending: null,
       moves: [],
@@ -225,6 +227,31 @@ describe("MCP", () => {
     expect(await call("list_deltas", { product: "SHOP" })).toEqual({ deltas: [] });
     await call("release_delta", { id, version: 1, reason: "Later" });
     expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
+  });
+
+  it("marks Rules for refinement, lists only those, and removes the mark when the text changes or is approved (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1, RULARK-140 v1)", async () => {
+    const client = await connect();
+    const call = async (name: string, args: object) => data(await client.callTool({ name, arguments: { ...args } }));
+    const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })) as { id: string };
+    await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Gift cards." });
+    const marked = async () => ((await call("list_rules", { product: "SHOP", markedForRefinement: true })) as { rules: { id: string }[] }).rules.map((r) => r.id);
+    const mark = () => call("set_refinement", { id, marked: true });
+    expect(await marked()).toEqual([]);
+
+    expect(await mark()).toMatchObject({ status: "pending", refinement: { by: "local user", via: "asked" }, pending: { number: 1 } });
+    expect(await marked()).toEqual([id]);
+    expect(await call("set_refinement", { id, marked: false })).toMatchObject({ refinement: null });
+
+    await mark();
+    await approvePending(db, id);
+    expect(await marked()).toEqual([]);
+
+    await mark();
+    expect(await call("change_rule", { id, sentence: "Refunds are partial.", changeReason: "Partial ones exist." })).toMatchObject({ refinement: null, status: "pending" });
+
+    // A call that leaves the text as it was does not remove the mark.
+    await mark();
+    expect(await call("change_rule", { id, changeReason: "Customers asked." })).toMatchObject({ refinement: { by: "local user" } });
   });
 
   it("sets the priority of a Rule, which its Delta then has, also after a change (RULARK-096 v1)", async () => {
