@@ -688,6 +688,11 @@ export function delta(from: VersionContent, to: VersionContent): Delta {
   };
 }
 
+// The approval in effect can be withdrawn while a change waits, so a page says which one it compared with.
+function approvalMoved({ approved }: Rule, reviewed: ReviewedVersion): boolean {
+  return reviewed.approved !== undefined && reviewed.approved !== (approved?.number ?? null);
+}
+
 // Approval happens only in the web app; no MCP tool calls this. The approver passes the content
 // they reviewed, so a pending version replaced after they opened it is not approved in their name.
 export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { by: string; reviewed: ReviewedVersion | undefined }): Promise<Rule> {
@@ -696,9 +701,7 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
     if (!rule.pending) throw new NothingToApprove(rule.id);
-    // The approval in effect can be withdrawn while the change waits, so a page says which one it compared with.
-    const moved = reviewed?.approved !== undefined && reviewed.approved !== (rule.approved?.number ?? null);
-    if (!reviewed || moved || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
+    if (!reviewed || approvalMoved(rule, reviewed) || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
     else await updateVersion(tx, row, rule.pending, { approvedAt: sql`now()`, approvedBy: approver });
     await unmarkRefinement(tx, row);
@@ -725,7 +728,7 @@ export async function withdrawPending(db: SpaceDb, id: string, input: Actor & { 
       throw new InvalidRule(`${rule.id} ${why}`);
     }
     if (!rule.pending) throw new InvalidRule(`${rule.id} has no pending change to withdraw.`);
-    if (input.reviewed && !sameReviewed(rule.pending, input.reviewed)) throw new PendingChanged(rule.id);
+    if (input.reviewed && (approvalMoved(rule, input.reviewed) || !sameReviewed(rule.pending, input.reviewed))) throw new PendingChanged(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "withdrawn", by: input.by, via: input.via, reason });
     else await updateVersion(tx, row, rule.pending, { withdrawnAt: sql`now()`, withdrawnBy: input.by, withdrawnVia: input.via, withdrawnReason: reason });
     return (await load(tx, rule.id)).rule;

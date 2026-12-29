@@ -924,12 +924,12 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
   switch (result) {
     case "pending-changed":
       return pending
-        ? `Nothing was approved or withdrawn: ${id} v${pending.number} changed after you opened it. Read it again below, then decide.`
+        ? `Nothing was approved or withdrawn: ${id} changed after you opened it. Read it again below, then decide.`
         : `Nothing was approved or withdrawn: ${id} no longer has a version waiting for approval.`;
     case "approved":
       return approved ? `${id} v${approved.number} is approved. Agents reading ${id} now get this version.${nowWaiting}` : undefined;
     case "nothing-to-approve":
-      return approved && !pending ? `${id} v${approved.number} was already approved, so there was nothing left to approve.` : undefined;
+      return approved && !pending ? `Nothing was approved now: ${id} has no version waiting for approval, and v${approved.number} is in effect.` : undefined;
     case "priority":
       return `${id} has ${priorityNames[rule.priority]} priority.`;
     case "refinement":
