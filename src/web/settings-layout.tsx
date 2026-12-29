@@ -30,7 +30,7 @@ export function SettingsLayout({ title, viewer, space, current, children }: { ti
     </a>
   );
   return (
-    <Document title={title}>
+    <Document title={`${title} · Settings`}>
       <div class="app">
         <a class="skip" href="#content">
           Skip to the page
@@ -38,6 +38,9 @@ export function SettingsLayout({ title, viewer, space, current, children }: { ti
         <TopBar viewer={viewer} filter={noFilter} space={space.id} here />
         <div class="admin">
           <nav class="side" aria-label="Settings">
+            <ul>
+              <li>{link("/", "Rules")}</li>
+            </ul>
             <h2>{space.space}</h2>
             <ul>
               <li>{link(settingsPath.members(space.id), "Members and invites")}</li>

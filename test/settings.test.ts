@@ -82,14 +82,15 @@ describe("Settings", () => {
       for (const path of ["/", "/rules/SHOP-001", "/settings/members", "/settings/space", "/settings/products/SHOP", "/settings/new-product"]) {
         expect(await page(beto, path), path).toMatch(/<a [^>]*href="\/settings\?space=1"[^>]*>Settings<\/a>/);
       }
-      expect(await listed(beto)).toEqual(["Members and invites", "Space", "Billing", "Bookshop", "Register a product"]);
+      expect(await listed(beto)).toEqual(["Rules", "Members and invites", "Space", "Billing", "Bookshop", "Register a product"]);
       expect((await web(beto, "GET", "/settings?space=1")).location).toBe("/settings/members?space=1");
       expect(await page(beto, "/settings/space")).toContain("<h1>Acme</h1>");
+      expect(await page(beto, "/settings/products/SHOP")).toContain("<title>Bookshop · Settings · Rulark</title>");
     });
 
     it("leaves a restricted product out for who was not included in it", async () => {
       await restrictProduct(db, "BILL", true);
-      expect(await listed(ana)).toEqual(["Members and invites", "Space", "Bookshop"]);
+      expect(await listed(ana)).toEqual(["Rules", "Members and invites", "Space", "Bookshop"]);
       for (const path of ["/settings/members", "/settings/space", "/settings/products/SHOP"]) expect(await page(ana, path), path).not.toContain("Billing");
       expect(await web(ana, "GET", "/settings/products/BILL")).toMatchObject({ status: 404, html: expect.not.stringContaining("Billing") });
     });
@@ -122,7 +123,7 @@ describe("Settings", () => {
     await db.insert(spaceMembers).values({ spaceId: id, userId: "beto" });
     await db.insert(spaceRoles).values({ spaceId: id, userId: "beto", role: "administers", givenBy: "Gina" });
     expect((await web(beto, "POST", "/products", [["space", String(id)], ["name", "Mail"], ["prefix", "MAIL"]])).status).toBe(303);
-    expect(await listed(beto, `/settings/members?space=${id}`)).toEqual(["Members and invites", "Space", "Mail", "Register a product"]);
+    expect(await listed(beto, `/settings/members?space=${id}`)).toEqual(["Rules", "Members and invites", "Space", "Mail", "Register a product"]);
     expect(await web(beto, "POST", "/products", [["space", "999"], ["name", "Maps"], ["prefix", "MAPS"]])).toMatchObject({ status: 422, html: expect.stringContaining("you are not a member of the space") });
   });
 
@@ -202,7 +203,7 @@ describe("Settings", () => {
       await db.delete(productMembers);
       await include(carla, "SHOP", "administers");
       expect(forms(await page(carla, "/settings/products/SHOP"))).toEqual(expect.arrayContaining(["/products/SHOP", "/products/SHOP/repository", "/products/SHOP/restriction", "/members/bruno/products/SHOP"]));
-      expect(await listed(carla)).toEqual(["Members and invites", "Space", "Bookshop"]);
+      expect(await listed(carla)).toEqual(["Rules", "Members and invites", "Space", "Bookshop"]);
     });
   });
 
