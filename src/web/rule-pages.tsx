@@ -4,7 +4,7 @@ import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
-import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RemovableFilter, RulesLayout, Time, type Viewer, Via } from "./layout";
+import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RemoveMark, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
 import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, inScope, priorityNames, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
@@ -123,7 +123,8 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
         {filter.area && (
           <>
             <a href={withQuery("/", { ...filter, area: "" })} aria-current="true">
-              <RemovableFilter label={`Area ${filter.area}`} />
+              Area {filter.area}
+              <RemoveMark />
             </a>{" "}
           </>
         )}

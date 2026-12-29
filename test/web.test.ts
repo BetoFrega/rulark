@@ -224,7 +224,7 @@ describe("web app", () => {
     const { list, html } = await read(address);
     for (const id of [card, old]) expect(list).toContain(id);
     expect(list).not.toContain(login);
-    expect(html).toContain('<span class="hidden-text">Remove filter: </span>Area Gift cards &amp; refunds');
+    expect(html).toContain('Area Gift cards &amp; refunds<span aria-hidden="true">✕</span><span class="hidden-text">, remove filter</span>');
     expect((await read("/?product=SHOP&area=Nowhere")).list).toContain("No Rule in Area Nowhere in Bookshop.");
 
     // Acting on a Rule keeps the list narrowed.

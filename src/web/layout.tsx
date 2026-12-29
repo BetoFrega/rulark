@@ -194,7 +194,6 @@ const iconPaths = {
   chevron: <path d="m6 4 4 4-4 4" />,
   done: <path d="m3 8.5 3.2 3.2L13 5" />,
   outdated: <path d="M8 4.5V8l2.5 1.5M8 2.5a5.5 5.5 0 1 1-5.2 3.7M2.5 2.8v3.4h3.4" />,
-  remove: <path d="m4 4 8 8M12 4l-8 8" />,
   refused: <path d="M8 2 14.5 13.5h-13zM8 6.5v3M8 11.6v.1" />,
   build: <path d="M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4" />,
 };
@@ -240,13 +239,12 @@ export function ProductFilter({ filter, products }: { filter: Filter; products: 
   );
 }
 
-// What a filter that is on shows: an X stands for removing it, and a screen reader says so in words. The whole link removes it.
-export function RemovableFilter({ label }: { label: string }) {
+// After the name of a filter that is on: an X stands for removing it, and a screen reader says so in words.
+export function RemoveMark() {
   return (
     <>
-      <span class="hidden-text">Remove filter: </span>
-      {label}
-      <Icon name="remove" />
+      <span aria-hidden="true">✕</span>
+      <span class="hidden-text">, remove filter</span>
     </>
   );
 }
