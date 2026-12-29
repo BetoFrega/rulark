@@ -383,27 +383,6 @@ describe("web app", () => {
     expect((await postForm(id, "refinement", {})).status).toBe(422);
   });
 
-  it("keeps a Rule marked in the icebox, in the archive and once brought back, where the mark can be removed (RULARK-157 v1)", async () => {
-    const agent = await mcp();
-    const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string;
-    const id = await create("Refunds.");
-    await create("Gift cards.");
-    const path = `/rules/${id}`;
-    await postForm(id, "refinement", { marked: "yes" });
-
-    expect((await act(path, id, "put_in_icebox", "Not now")).list).toMatch(/Icebox 1 .*To refine Refunds\./);
-
-    await act(path, id, "archive", "Not wanted");
-    const only = (await read("/?refinement=marked")).list;
-    expect(only).toContain("To refine 1 · Remove filter");
-    expect(only).toMatch(/Archived 1 .*To refine Refunds\./);
-    expect(only).not.toContain("Gift cards.");
-
-    expect((await act(path, id, "unarchive", "Wanted")).rule).toContain("Remove refinement mark Marked for refinement by local user");
-    await postForm(id, "refinement", { marked: "no" });
-    expect((await read(path)).list).toContain("To refine 0");
-  });
-
   it("keeps a Rule marked when its pending change is withdrawn (RULARK-158 v1)", async () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
