@@ -35,14 +35,13 @@ export const refundPeriodBefore = approved(1, "2026-11-02", {
 });
 
 export const refundPeriod = approved(2, "2026-12-14", {
-  sentence: "A customer can ask for a refund within 14 days of delivery, or 30 days when the book arrived damaged.",
+  sentence: "A customer can ask for a refund within 14 days of delivery.",
   examples: [
     "Given a book delivered 14 days ago, when the customer asks for a refund, then the request is accepted.",
     "Given a book delivered 15 days ago, when the customer asks for a refund, then the request is refused.",
-    "Given a book that arrived damaged 20 days ago, when the customer asks for a refund, then the request is accepted.",
   ],
   reason,
-  changeReason: "Most late returns are books already read. Damaged books keep the longer period.",
+  changeReason: "Most late returns are books already read.",
 });
 
 export const refundRule: Rule = {
@@ -55,14 +54,3 @@ export const refundRule: Rule = {
     tested: { ...live.tested!, version: 2 },
   },
 };
-
-const giftCards = inEffect("SHOP-006", "Gift cards", "A gift card expires 24 months after it was bought.");
-
-export const sampleRules: Rule[] = [
-  { ...giftCards, status: "pending", approved: null, pending: { ...giftCards.approved!, approvedAt: null, approvedBy: null }, takes: [], marks: { merged: null, deployed: null, tested: null } },
-  inEffect("SHOP-001", "Checkout", "An order is charged only when the bookshop confirms that every book in it is in stock."),
-  inEffect("SHOP-002", "Checkout", "Shipping is free for orders of 40 euros or more."),
-  inEffect("SHOP-003", "Refunds", "A refund never exceeds what the customer paid for the order."),
-  refundRule,
-  inEffect("SHOP-005", "Refunds", "A refund goes back to the payment method the customer used."),
-];

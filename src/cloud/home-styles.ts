@@ -1,161 +1,212 @@
-// The home page, on top of the styles of the app, whose screens it shows.
+// The home page, on top of the styles of the app, whose screen it shows.
 //
-// Its one device is the pair of brackets of Rulark's symbol. They stand around what holds (.held), and close on it as
-// it scrolls into view. Without scroll-driven animations, or for who prefers less motion, they are simply there.
+// Two things carry meaning. Solid blue is an approved version, and nothing else, so on the stage you see how far an
+// approval got. The brackets of Rulark's symbol (.held) close around what a person approved.
 export const homeCss = `
-:root { color-scheme: dark; }
-.home { font-size: 17px; line-height: 1.55; overflow-x: clip; overflow-wrap: break-word; }
-.wrap { width: min(1560px, 100%); margin-inline: auto; padding-inline: clamp(20px, 4vw, 64px); }
-.home h2 { font: 500 clamp(28px, 3.4vw, 52px)/1.06 var(--title); letter-spacing: -.035em; text-wrap: balance; }
-.lead { font-size: clamp(19px, 1.7vw, 25px); line-height: 1.4; max-width: 30em; text-wrap: pretty; }
+:root { color-scheme: light; scroll-behavior: smooth; }
+.home { --paper: #f4f6fa; --night: #111318; --blue: #274bdb; background: var(--paper); font-size: 17px; line-height: 1.5; overflow-x: clip; overflow-wrap: break-word; }
+.home .wrap { width: min(1520px, 100%); margin-inline: auto; padding-inline: var(--gutter); }
+.home { --gutter: clamp(20px, 3.4vw, 56px); }
+/* --side lines the content of the trial, which is as wide as the window, up with .wrap. */
+main { container-type: inline-size; }
+.trial { --side: max(var(--gutter), calc((100cqw - 1520px) / 2 + var(--gutter))); --inner: calc(100cqw - 2 * var(--side)); }
+.home h2 { font: 500 clamp(32px, 4.4vw, 68px)/1.02 var(--title); letter-spacing: -.04em; text-wrap: balance; }
+.home h3 { font: 500 clamp(24px, 2vw, 30px)/1.2 var(--title); letter-spacing: -.025em; }
+.home p { text-wrap: pretty; }
+.lead { font-size: clamp(18px, 1.45vw, 21px); line-height: 1.45; }
+.home .button.main { background: var(--night); border-color: var(--night); color: #fff; }
+.home .button.main:hover { background: #343a47; }
 .home .button:not(.small) { min-height: 52px; padding-inline: 24px; font-size: 17px; }
+.home a:not(.button, .brand, .skip) { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.home a:not(.button):hover { text-decoration-thickness: 2px; }
+.home :focus-visible { outline: 3px solid var(--ring, var(--blue)); outline-offset: 3px; }
 
-.black { background: var(--canvas); }
-.paper { color-scheme: light; background: #f4f6fa; color: var(--ink); }
-.blue { background: #274bdb; color: #fff; --soft: #dbe2ff; --ink: #fff; --edge: #aebcf7; --accent: #fff; --on-accent: #1a2f8f; --link: #fff; }
-.blue ::selection { background: #fff; color: #1a2f8f; }
-
-.held { position: relative; --bracket: var(--accent); --thick: .075em; --reach: .2em; }
-.held::before, .held::after { content: ""; position: absolute; top: var(--top, 0); bottom: var(--bottom, 0); width: var(--reach); border: var(--thick) solid var(--bracket); }
-.held::before { left: 0; border-right: 0; }
-.held::after { right: 0; border-left: 0; }
-span.held { display: inline-block; white-space: nowrap; padding-inline: .3em .38em; --top: .02em; --bottom: -.02em; }
-
-.nav { display: flex; align-items: center; justify-content: space-between; height: 80px; }
+.nav { display: flex; align-items: center; justify-content: space-between; height: 72px; }
 .nav .brand { font-size: 23px; }
 .nav .brand svg { width: 29px; height: 29px; }
-@media (max-width: 360px) { .nav .brand { font-size: 19px; } .nav .brand svg { width: 24px; height: 24px; } }
-:is(.nav, .foot) nav { display: flex; flex-wrap: wrap; gap: 0 clamp(16px, 2.4vw, 36px); }
-:is(.nav, .foot) nav a { color: inherit; text-decoration: none; font-size: 16px; padding-block: 10px; }
-:is(.nav, .foot) nav a:hover { text-decoration: underline; text-underline-offset: 4px; }
-.foot { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 32px; padding-block: 32px; font-size: 16px; }
-.foot nav { margin-left: auto; }
+.home :is(.nav, .foot) nav { display: flex; flex-wrap: wrap; gap: 0 clamp(16px, 2.4vw, 36px); }
+.home :is(.nav, .foot) nav a { text-decoration: none; font-size: 16px; padding-block: 10px; }
+.home :is(.nav, .foot) nav a:hover { text-decoration: underline; }
 
-.opening { padding-top: clamp(28px, 3vw, 56px); }
-.opening h1:not(.rule) { margin-left: -.045em; font: 500 min(13.6vw, 212px)/.93 var(--title); letter-spacing: -.055em; }
-.line { display: block; white-space: nowrap; }
-.opening h1 .held { margin-left: .02em; }
-.intro { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 28px 48px; align-items: center; margin-top: clamp(32px, 3.4vw, 56px); }
-.stage-note { margin-top: 12px; }
-.start-links { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.code-link { color: inherit; text-underline-offset: 4px; padding: 12px 8px; }
-.screen { margin-top: clamp(56px, 7vw, 120px); padding: clamp(20px, 2.4vw, 40px) clamp(20px, 3.4vw, 56px); --thick: clamp(8px, 1.1vw, 18px); --reach: clamp(28px, 4vw, 64px); }
-.screen > div { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); min-height: min(660px, 74vh); font-size: 16px; line-height: 1.5; background: var(--canvas); position: relative; z-index: 1; }
-/* The open Rule sets the height, so that it shows whole; the list is cut at that height. */
-.screen .index { overflow: hidden; contain: size; }
-.open-rule { padding: 32px clamp(24px, 3.4vw, 56px); overflow: hidden; }
-.open-rule h1.rule { font-size: clamp(22px, 2.1vw, 32px); line-height: 1.3; }
-.screen .group > h2 { font: 600 14px/1.4 var(--sans); letter-spacing: 0; }
+.opening { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 6fr); gap: 20px clamp(24px, 4vw, 64px); align-items: end; padding-block: clamp(8px, 1.2vw, 20px) clamp(24px, 2.2vw, 36px); }
+.opening h1 { grid-column: 1 / -1; font: 500 clamp(38px, 5.45vw, 86px)/1 var(--title); letter-spacing: -.045em; margin-left: -.04em; }
+.opening h1 span { display: block; text-wrap: balance; }
+.go p:first-child { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.go .soft { margin-top: 8px; font-size: 15px; }
+@media (max-width: 480px) { .go p:first-child { gap: 10px; } .home .go .button { padding-inline: 14px; font-size: 16px; } }
+
+/* The trial. Both faces of a tile share its place, and the blue one opens over the other from where the change came. */
+.trial { display: grid; grid-template-columns: calc(var(--side) + .535 * var(--inner)) calc(.24 * var(--inner)) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: min(500px, 70svh); border-block: 2px solid var(--night); scroll-margin: 0; }
+.tile { display: grid; overflow: clip; }
+.tile + .tile { border-left: 2px solid var(--night); }
+.tile.rule { grid-row: 1 / 3; --x: 12%; --y: 88%; }
+.tile.agent { --x: 0%; --y: 60%; }
+.tile.repository { --x: 0%; --y: 50%; }
+.tile.customers { grid-column: 2 / 4; border-top: 2px solid var(--night); --x: 10%; --y: 90%; }
+.face { grid-area: 1 / 1; display: flex; flex-direction: column; padding: 22px clamp(18px, 1.8vw, 30px) 24px; background: var(--paper); }
+.rule > .face { padding: 26px clamp(20px, 2.4vw, 40px) 30px var(--side); }
+:is(.repository, .customers) > .face { padding-right: var(--side); }
+.face.approved { background: var(--blue); color: #fff; visibility: hidden; clip-path: circle(0 at var(--x) var(--y)); --ring: #fff; }
+.on > .face.approved { visibility: visible; clip-path: circle(150% at var(--x) var(--y)); }
+.on > .face:not(.approved) { visibility: hidden; }
+.home .approved .button.main { background: #fff; border-color: #fff; color: #1a2f8f; }
+.home .approved .button.main:hover { background: #dbe2ff; }
+.tile-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 16px; font-size: 15px; font-weight: 600; }
+.home .trial .rule-text { font: 500 clamp(30px, 3.5vw, 58px)/1.12 var(--title); letter-spacing: -.035em; max-width: 15.4em; margin: clamp(18px, 1.8vw, 28px) 0; padding: .22em .75em .3em; text-wrap: pretty; }
+.trial del { color: inherit; text-decoration-thickness: .07em; opacity: .62; }
+.trial ins { background: none; text-decoration: none; padding-inline: .14em; outline: .055em solid var(--night); outline-offset: -.055em; border-radius: 0; }
+@media (forced-colors: active) { .trial ins { text-decoration: underline; } }
+.act { margin-top: auto; padding-top: 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; min-height: 72px; }
+.rule .act { margin-top: 0; padding-top: 24px; }
+.act:focus { outline: none; }
+.approved .act > p { flex: 1 1 100%; }
+.now { font: 500 clamp(20px, 1.7vw, 26px)/1.25 var(--title); letter-spacing: -.02em; }
+.again { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.again > span { flex: 1 1 14em; font-size: 15px; }
+.home .approved .button:disabled { background: none; border-color: #aebcf7; color: #fff; cursor: default; }
+.plain { border: 0; background: none; padding: 12px 0; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.reads { margin: 14px 0; font: 15px/1.5 var(--mono); }
+.reads > div { display: flex; flex-wrap: wrap; gap: 0 12px; }
+.reads dt { min-width: 5.2em; opacity: .72; }
+.approved .reads dt { opacity: 1; }
+.reads dd { margin: 0; font-weight: 600; }
+.home .proofs-now { list-style: none; padding: 0; margin-top: 14px; font: 15px/1.7 var(--mono); }
+.conversation { margin-block: auto; padding-block: 18px; }
+.conversation p:first-child { font-size: clamp(17px, 1.35vw, 20px); }
+.home .reply { font: 500 clamp(36px, 4.3vw, 63px)/1 var(--title); letter-spacing: -.045em; margin-top: 12px; text-wrap: balance; }
+
+.held { position: relative; --bracket: #fff; --thick: clamp(5px, .5vw, 8px); --reach: clamp(14px, 1.3vw, 22px); }
+.held::before, .held::after { content: ""; position: absolute; inset-block: 0; width: var(--reach); border: var(--thick) solid var(--bracket); }
+.held::before { left: 0; border-right: 0; }
+.held::after { right: 0; border-left: 0; }
+.held.open { --bracket: #c3cad8; }
+.held.open::before { transform: translateX(-9px); }
+.held.open::after { transform: translateX(9px); }
+
+.questions { padding-block: clamp(72px, 8vw, 136px) clamp(56px, 6vw, 104px); }
+.questions h2 { max-width: 14em; }
+.home table { width: 100%; border-collapse: collapse; margin-top: clamp(36px, 4vw, 64px); table-layout: fixed; }
+.home :is(th, td) { text-align: left; vertical-align: top; padding: clamp(18px, 1.7vw, 28px) clamp(16px, 1.8vw, 32px); border-top: 1px solid var(--night); font-weight: 400; }
+.home :is(th, td):first-child { padding-left: 0; width: 25%; }
+.home thead :is(th, td) { border: 0; font-weight: 600; padding-block: 14px; }
+.home tbody th { font: 500 clamp(20px, 1.6vw, 24px)/1.25 var(--title); letter-spacing: -.02em; }
+.home td b { display: block; font: 400 clamp(24px, 2.3vw, 36px)/1.1 var(--title); letter-spacing: -.035em; margin-bottom: 8px; color: #575b5f; }
+.home :is(th, td):last-child { background: var(--blue); color: #fff; border-color: #aebcf7; }
+.home td:last-child b { color: #fff; font-weight: 600; }
+.change del { color: #dbe2ff; font-weight: 400; text-decoration-thickness: .08em; }
+.change ins { background: none; color: inherit; text-decoration: underline; text-decoration-color: currentColor; text-decoration-thickness: .07em; }
+
+.app-shot { padding-block: clamp(56px, 6vw, 104px); }
+.app-shot > .wrap { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 36px clamp(32px, 5vw, 80px); align-items: center; }
+.app-shot h2 + p { margin-top: 24px; }
+.app-shot p + p { margin-top: 14px; }
+.screen { background: #fff; border: 1px solid var(--edge); border-radius: 10px; padding: clamp(20px, 3vw, 48px); font-size: 16px; }
+.screen h1.rule { font-size: clamp(22px, 2vw, 30px); line-height: 1.3; }
 .screen h2.label { font: 500 14px/1.4 var(--sans); letter-spacing: 0; }
-.screen .history { display: none; }
+.screen :is(.history, form, .build) { display: none; }
 
-/* A question fills the screen like a poster: what the others say stays small, and Rulark's answer is the image. */
-#how { padding-top: clamp(64px, 8vw, 140px); }
-.poster { padding-block: clamp(56px, 6.4vw, 112px) clamp(64px, 7.4vw, 128px); overflow-x: clip; }
-.poster > .wrap { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 6fr); gap: clamp(40px, 5vw, 88px) clamp(24px, 4vw, 64px); }
-.poster h2 { max-width: 13em; }
-.poster dl { display: contents; }
-.poster dt { font-size: 16px; color: var(--soft); margin-bottom: 6px; }
-.poster dd { margin: 0; }
-.poster b { font-weight: inherit; }
-.poster:not(.verdict) > .wrap { grid-template-columns: minmax(0, 6fr) minmax(0, 3fr) minmax(0, 3fr); }
-.rulark-says { grid-column: 1 / -1; }
-.rulark-says dt { color: inherit; font-weight: 600; margin-bottom: clamp(16px, 1.8vw, 28px); }
-
-.verdict { padding-block: clamp(48px, 4.6vw, 80px) clamp(56px, 5vw, 88px); }
-.verdict > .wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); row-gap: clamp(32px, 3.2vw, 56px); }
-.verdict h2 { grid-column: 1 / -1; }
-.verdict dd b { display: block; white-space: nowrap; font: 300 clamp(40px, 6.6vw, 106px)/1 var(--title); letter-spacing: -.05em; margin: 0 0 14px -.04em; }
-.verdict .rulark-says b { font: 700 min(17.4vw, 284px)/.92 var(--title); letter-spacing: -.06em; margin: 0 0 clamp(24px, 2.6vw, 44px); }
-.verdict .rulark-says p { font: 500 clamp(22px, 2.2vw, 34px)/1.25 var(--title); letter-spacing: -.02em; text-wrap: pretty; }
-.verdict .marks { font-size: clamp(16px, 1.3vw, 20px); gap: 4px 28px; margin-top: 18px; }
-.verdict .marks .icon { width: 20px; height: 20px; }
-
-.change { padding: clamp(14px, 1.4vw, 26px) clamp(28px, 4.6vw, 84px); font: 500 clamp(33px, 6.1vw, 104px)/1.16 var(--title); letter-spacing: -.045em; --thick: clamp(8px, 1.1vw, 18px); --reach: clamp(18px, 3vw, 52px); }
-/* The thin line and the underline stay without the backgrounds: in forced colors, and before the thick line is drawn. */
-.change del { color: var(--soft); text-decoration: line-through .03em currentColor; background: linear-gradient(var(--ink), var(--ink)) no-repeat 0 56% / 100% .07em; }
-.change ins { background: linear-gradient(var(--accent), var(--accent)) no-repeat 0 60% / 100% 1.04em; color: #fff; text-decoration: underline .04em currentColor; text-underline-offset: .09em; border-radius: 0; padding-inline: .1em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
-.change + .why { margin: clamp(24px, 2.6vw, 44px) 0 0 clamp(28px, 4.6vw, 84px); font-size: clamp(18px, 1.5vw, 23px); max-width: 44em; }
-
-.answer { font: 700 min(17.4vw, 284px)/.92 var(--title); letter-spacing: -.06em; }
-.approval { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 32px clamp(24px, 4vw, 64px); margin-top: clamp(28px, 3vw, 52px); }
-.approval .statement { margin: 0; font-size: clamp(22px, 2.2vw, 34px); line-height: 1.25; letter-spacing: -.02em; }
-.approval .code { margin-top: 10px; font-size: clamp(14px, 1.25vw, 19px); }
-
-.versions { display: flex; justify-content: space-between; align-items: baseline; font: 700 min(20vw, 324px)/1 var(--title); letter-spacing: -.06em; color: #9db0f8; }
-.versions .held { color: #fff; }
-.statement { margin-top: clamp(28px, 3vw, 52px); font: 500 clamp(24px, 3vw, 48px)/1.16 var(--title); letter-spacing: -.03em; max-width: 24em; text-wrap: pretty; }
-
-.proofs { padding-block: clamp(72px, 8vw, 144px) clamp(48px, 5vw, 80px); }
+.proofs { background: var(--night); color: #f4f6fa; padding-block: clamp(72px, 8vw, 136px); --ring: #8fa6ff; }
 .proofs h2 { max-width: 15em; }
-.proofs dl { margin: clamp(40px, 5vw, 80px) 0 0; }
-.proofs dl > div { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 4fr) minmax(0, 3fr); gap: 8px 40px; align-items: center; padding-block: clamp(16px, 1.6vw, 28px); border-top: 2px solid var(--ink); }
-.proofs dt { font: 500 clamp(48px, 8.4vw, 140px)/1 var(--title); letter-spacing: -.055em; margin-left: -.04em; }
-.proofs div:last-child > dt { font-weight: 300; color: var(--soft); }
-.proofs dd { margin: 0; text-wrap: pretty; }
-.proofs code { font: 14px/1.5 var(--mono); }
-.sample { font-size: 15px; border-top: 2px solid var(--ink); padding-top: 16px; }
+.proofs dl { margin: clamp(36px, 4.3vw, 63px) 0 0; }
+.proofs dl > div { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 8px 40px; align-items: baseline; padding-block: clamp(18px, 1.8vw, 30px); border-top: 1px solid #6b7485; }
+.proofs code { display: block; font: 500 clamp(17px, 1.7vw, 26px)/1.4 var(--mono); letter-spacing: -.02em; }
+.proofs :is(dt span, dl + p) { color: #b4bccb; }
+.proofs dl + p { border-top: 1px solid #6b7485; padding-top: 24px; }
+.proofs dd { margin: 0; font: 500 clamp(26px, 2.9vw, 46px)/1.1 var(--title); letter-spacing: -.035em; }
 
-.two-parts { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px clamp(28px, 5vw, 88px); padding-block: clamp(56px, 7vw, 120px); }
-.two-parts h2 { font-size: clamp(26px, 2.5vw, 40px); }
-.two-parts :is(p, ul) { margin-top: 18px; max-width: 36em; }
-.two-parts ul { padding-left: 20px; display: grid; gap: 10px; }
-.code { margin: 0; align-self: start; padding: 28px; border-radius: 8px; background: var(--surface); font: 14px/1.75 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.own { background: var(--blue); color: #fff; padding-block: clamp(72px, 8vw, 136px); --ring: #fff; }
+.own h2 { max-width: 13em; }
+.own-text { margin-top: clamp(32px, 3.4vw, 56px); padding: 22px clamp(28px, 3vw, 48px) 24px; max-width: 58em; }
+.own-text p:first-child { font-size: clamp(18px, 1.5vw, 22px); line-height: 1.45; }
+.own-text p + p { margin-top: 12px; font-weight: 600; font-size: 15px; }
+.own dl { margin: clamp(32px, 3.4vw, 56px) 0 0; }
+.own dl > div { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 9fr); gap: 0 32px; align-items: baseline; padding-block: clamp(12px, 1.1vw, 18px); border-top: 1px solid #aebcf7; }
+.own dt { font-weight: 600; }
+.own dd { margin: 0; font: 500 clamp(24px, 2.6vw, 40px)/1.15 var(--title); letter-spacing: -.035em; }
+.own dl > :last-child dd { font-size: clamp(40px, 7vw, 112px); line-height: 1; letter-spacing: -.05em; }
 
-.cloud { padding-block: clamp(72px, 9vw, 160px); }
-.cloud h2 { font-size: min(11vw, 172px); line-height: .94; letter-spacing: -.055em; margin-left: -.04em; }
-.cloud .lead { margin-top: clamp(24px, 2.6vw, 44px); }
-.cloud .who { margin-top: 10px; max-width: 40em; }
-.cloud ol { list-style: none; padding: 0; margin-top: clamp(48px, 5vw, 88px); display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 6fr) minmax(0, 5fr); gap: 40px clamp(24px, 4vw, 72px); }
-.cloud h3 { font: 500 clamp(24px, 2vw, 32px)/1.2 var(--title); letter-spacing: -.025em; }
-.cloud li p { margin-top: 10px; }
-.cloud form { margin-top: 20px; }
-.cloud .code { margin-top: 14px; padding: 20px; background: #0d0f14; color: #f4f6fa; }
+.limits { padding-block: clamp(64px, 7vw, 120px) 0; }
+.limits > .wrap, .ways { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px clamp(32px, 6vw, 104px); }
+.limits h2 { font-size: clamp(26px, 2.4vw, 38px); line-height: 1.1; }
+.limits :is(p, ul) { margin-top: 16px; max-width: 36em; }
+.limits ul { padding-left: 20px; display: grid; gap: 10px; }
 
-@media (max-width: 900px) {
-  .intro, .screen > div, .approval, .proofs dl > div { grid-template-columns: minmax(0, 1fr); }
-  .poster:not(.verdict) > .wrap { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .poster h2 { grid-column: 1 / -1; }
-  .screen > div { min-height: 0; }
-  .screen { padding: 16px 20px; --reach: 24px; }
-  .open-rule { padding: 12px 4px; }
-  .screen :is(.index, .columns) { display: none; }
+.begin { padding-block: clamp(72px, 8vw, 136px); }
+.begin h2 { font-size: clamp(42px, 7.6vw, 124px); line-height: .96; margin-left: -.04em; }
+.begin .lead { margin-top: 24px; max-width: 34em; }
+.ways { margin-top: clamp(44px, 5vw, 84px); }
+.ways > div { border-top: 2px solid var(--night); padding-top: 22px; scroll-margin-top: 24px; }
+.ways h3 + p { margin-top: 8px; }
+.ways ol { padding: 0; margin: 28px 0; list-style: none; counter-reset: step; display: grid; gap: 28px; }
+.ways li { counter-increment: step; display: grid; grid-template-columns: 28px minmax(0, 1fr); }
+.ways li::before { content: counter(step); font: 500 17px/1.5 var(--title); grid-row: span 9; }
+.ways li > * { grid-column: 2; }
+.ways form { margin-top: 14px; }
+.command { margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; background: var(--night); color: #f4f6fa; border-radius: 8px; padding: 16px 18px; --ring: #8fa6ff; }
+.command pre { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: 14px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.command .button { min-height: 44px; align-self: start; background: none; border-color: #8b94a5; color: inherit; }
+.command .button:hover { border-color: #fff; }
+
+.foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 32px; padding-block: 28px; font-size: 16px; }
+
+/* A laptop screen shows the whole trial. */
+@media (min-width: 1001px) and (max-height: 780px) {
+  .nav { height: 60px; }
+  .opening { padding-block: 0 18px; gap: 14px 48px; }
+  .opening h1 { font-size: min(5vw, 60px); }
+  .trial { min-height: 400px; }
+  .rule > .face { padding-block: 18px; }
+  .home .trial .rule-text { font-size: min(3.2vw, 40px); margin-block: 14px; }
+}
+@media (max-width: 1000px) {
+  .trial { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: none; min-height: 0; }
+  .tile.rule { grid-column: 1 / -1; grid-row: auto; }
+  .tile + .tile { border-top: 2px solid var(--night); }
+  .tile.agent { border-left: 0; }
+  .tile.agent > .face { padding-left: var(--side); }
+  .tile.customers { grid-column: 1 / -1; border-left: 0; }
+  .tile.customers > .face { padding-inline: var(--side); }
+  .home .trial .rule-text { font-size: clamp(28px, 5vw, 50px); }
+  .home .reply { font-size: clamp(36px, 6vw, 58px); }
+  .app-shot > .wrap { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 800px) {
-  .cloud ol, .two-parts { grid-template-columns: minmax(0, 1fr); }
-  .nav { height: 64px; }
-  .nav .wide { display: none; }
-  .foot nav { margin-left: 0; }
-  .code { font-size: 12.5px; padding: 18px; }
+  .home { font-size: 16px; }
+  .nav { height: 60px; }
+  .home .nav .wide { display: none; }
+  .opening, .limits > .wrap, .ways, .proofs dl > div { grid-template-columns: minmax(0, 1fr); }
+  /* Each question becomes a block, and each answer names its place. */
+  .home :is(table, tbody, tr, tbody th, td) { display: block; }
+  .home thead { display: none; }
+  .home tbody tr { border-top: 1px solid var(--night); padding-block: 24px; }
+  .home tbody :is(th, td) { border: 0; padding: 0 0 14px; }
+  .home tbody th:first-child { width: auto; font-size: 25px; }
+  .home td::before { content: attr(data-place); display: block; font-weight: 600; font-size: 15px; }
+  .home td b { font-size: 24px; margin-block: 2px; }
+  .home td:last-child { padding: 16px; margin-inline: -16px; }
+  .home td:last-child b { font-size: 34px; }
+  .reads, .home .proofs-now { font-size: 13.5px; }
+  .tile-head { font-size: 14px; }
+  .home .trial .rule-text { margin-block: 14px; }
+  .rule > .face { padding-block: 18px; }
 }
-@media (max-width: 600px) {
-  .verdict .rulark-says b { font-size: 18.8vw; }
-  .change { font-size: 9.6vw; padding-inline: 24px; }
-  .change + .why { margin-left: 24px; }
-  .start-links .button { width: 100%; }
-  .code-link { padding-inline: 0; }
+@media (max-width: 480px) {
+  .screen { margin-inline: calc(var(--gutter) * -.5); }
+  .own dl > div { grid-template-columns: minmax(0, 1fr); }
 }
 
+@media (max-width: 380px) { .home .nav a[href="#start"] { display: none; } }
+
+@media (prefers-reduced-motion: reduce) { :root { scroll-behavior: auto; } }
 @media (prefers-reduced-motion: no-preference) {
-  html { scroll-behavior: smooth; }
-  .held { --from: 45vw; }
-  .opening h1 .held { --from: .9em; }
-  .opening h1 .held::before { animation: close-left 1.1s cubic-bezier(.16, 1, .3, 1) backwards; }
-  .opening h1 .held::after { animation: close-right 1.1s cubic-bezier(.16, 1, .3, 1) backwards; }
-  @supports (animation-timeline: view()) {
-    .poster .held { view-timeline: --held; }
-    .poster .held::before, .poster .held::after { animation: close-left cubic-bezier(.3, 0, .2, 1) both; animation-timeline: --held; animation-range: entry 0% cover 36%; }
-    .poster .held::after { animation-name: close-right; }
-    .change del { animation: strike linear both; animation-timeline: --held; animation-range: cover 22% cover 38%; }
-    /* The screen opens from the middle, with the brackets at its edges. */
-    .screen { view-timeline: --screen; }
-    .screen::before, .screen::after { --from: -24vw; animation: close-left cubic-bezier(.3, 0, .2, 1) both; animation-timeline: --screen; animation-range: entry 0% entry 90%; }
-    .screen::after { animation-name: close-right; }
-    .screen > div { animation: open cubic-bezier(.3, 0, .2, 1) both; animation-timeline: --screen; animation-range: entry 0% entry 90%; }
-  }
+  .face.approved { transition: clip-path .5s cubic-bezier(.7, 0, .8, .4), visibility 0s .5s; }
+  .on > .face.approved { transition: clip-path .95s cubic-bezier(.3, 0, .15, 1), visibility 0s; }
+  .on > .face:not(.approved) { transition: visibility 0s .95s; }
+  /* The agent answers after the Rule. */
+  .agent.on > .face.approved { transition-delay: .55s; }
+  .agent.on > .face:not(.approved) { transition-delay: 1.5s; }
+  .rule .approved .held::before, .rule .approved .held::after { transition: transform .5s cubic-bezier(.2, 1.4, .4, 1) .35s; }
+  .rule:not(.on) .approved .held::before { transform: translateX(-60px); }
+  .rule:not(.on) .approved .held::after { transform: translateX(60px); }
 }
-@keyframes close-left { from { transform: translateX(calc(-1 * var(--from))); } }
-@keyframes close-right { from { transform: translateX(var(--from)); } }
-@keyframes strike { from { background-size: 0 .07em; } }
-@keyframes open { from { clip-path: inset(0 24vw); } to { clip-path: inset(0); } }
 `;

@@ -437,7 +437,7 @@ describe("sign-in on the Workers entry", () => {
       const response = await visit(path);
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain("<title>Rulark: what does your product do today?");
+      expect(html).toContain("<title>Rulark: you approve the rules your agents write");
       expect(html).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
     }
   });
@@ -453,9 +453,9 @@ describe("sign-in on the Workers entry", () => {
     const html = await (await visit("/")).text();
     const texts = {
       "a person approves the Rules agents write": "Your agent has no tool to approve rules.",
-      "what changed between versions": "What exactly changed?",
-      "which version is in production": "Which refund period is in production?",
-      "which version an agent should build": "What should the coding agent build?",
+      "what changed between versions": "Both versions, word by word, and the reason",
+      "which version is in production": "v2 is merged. Production still runs v1.",
+      "which version an agent should build": "The approved version, read over MCP.",
     };
     for (const [argument, text] of Object.entries(texts)) expect(html, argument).toContain(text);
   });

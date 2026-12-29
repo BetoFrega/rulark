@@ -466,15 +466,36 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect(links.x - (brand.x + brand.width)).toBeGreaterThanOrEqual(16);
       }));
 
+    it("shows with the keyboard how far an approval gets, and has no axe violations on the way", () =>
+      onRularkCloud(async (origin) => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await page.goto(origin);
+        const customers = page.locator(".tile.customers");
+        await tabTo(page.getByRole("button", { name: "Approve v2" }));
+        await page.keyboard.press("Enter");
+        // The deployment waits for the tests, whatever the visitor presses meanwhile.
+        expect(await page.getByRole("button", { name: "Deploy the bookshop" }).isDisabled()).toBe(true);
+        await page.getByText("Merged and tested. Your customers still get v1.").waitFor();
+        expect(await customers.getByText("Yes. You get 30 days.").isVisible()).toBe(true);
+        await expectNoViolations();
+        await tabTo(page.getByRole("button", { name: "Deploy the bookshop" }));
+        await page.keyboard.press("Enter");
+        await customers.getByText("No. You get 14 days.").waitFor();
+        await expectNoViolations();
+        await tabTo(page.getByRole("button", { name: "Start over" }));
+        await page.keyboard.press("Enter");
+        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Approve v2");
+      }));
+
     it("tells added from removed words in forced colors, which drop backgrounds", () =>
       onRularkCloud(async (origin) => {
         await page.emulateMedia({ forcedColors: "active" });
         await page.goto(origin);
-        const lines = (tag: string) => page.locator(`.change ${tag}`).evaluateAll((all) => [...new Set(all.map((el) => getComputedStyle(el).textDecorationLine))]);
+        const lines = (tag: string) => page.locator(`.trial ${tag}, .change ${tag}`).evaluateAll((all) => [...new Set(all.map((el) => getComputedStyle(el).textDecorationLine))]);
         expect({ added: await lines("ins"), removed: await lines("del") }).toEqual({ added: ["underline"], removed: ["line-through"] });
       }));
 
-    it("signs in with GitHub with the keyboard, past the sample screen", () =>
+    it("signs in with GitHub with the keyboard, past the sample bookshop", () =>
       onRularkCloud(async (origin) => {
         await page.goto(origin);
         await tabTo(page.getByRole("link", { name: "Start on Rulark Cloud" }));
@@ -491,7 +512,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.getByText("You are signed in as Beto.").waitFor();
         await db.execute(sql`delete from sessions`);
         await page.goto(origin);
-        await page.getByRole("heading", { name: "What does your product do today?" }).waitFor();
+        await page.getByRole("heading", { name: "Your agent rewrote the refund rule. You decide if it counts." }).waitFor();
         await page.goto(`${origin}/?q=refund`);
         await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
       }));
