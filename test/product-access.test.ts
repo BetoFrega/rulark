@@ -268,7 +268,7 @@ describe("access to some products", () => {
   });
 
   describe("an invite to one product", () => {
-    it("gives access to it and to nothing else, and its email names the space and not the product (RULARK-042 v1, RULARK-045 v1, RULARK-048 v3)", async () => {
+    it("gives access to it and to nothing else, and its email names the space and not the product (RULARK-042 v1, RULARK-045 v2, RULARK-048 v3)", async () => {
       const made = await inviteTo(beto, ["SHOP"], ["builds"], "ana@example.com");
       expect(made.html).toMatch(/Builds\s*, only on Bookshop\. Made by/);
       expect(sent[0]!.text).toMatch(/to the space Acme on Rulark[^]*In some products of this space you will be able to:[^]*take changes to build/);
