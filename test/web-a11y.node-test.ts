@@ -516,7 +516,6 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await expectNoViolations();
         const sent = await page.locator("form[data-once]").evaluate((form) => [1, 2].map(() => form.dispatchEvent(new Event("submit", { cancelable: true }))));
         expect(sent, "a second send is stopped").toEqual([true, false]);
-        await page.goto(origin);
         // Without the message, which takes the focus past the header.
         await page.goto(origin);
         await press(page.locator(".menu summary"));

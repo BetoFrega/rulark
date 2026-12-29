@@ -21,12 +21,14 @@ export interface Bonus {
 
 // What the operator sees before saving: who the person is, their bonus, and how full their free space is.
 export async function bonusOf(db: Db, login: string): Promise<Bonus> {
-  const [person] = await db
+  const [person, another] = await db
     .select({ userId: users.id, login: users.githubLogin, rules: personBonuses.rules, reason: personBonuses.reason })
     .from(users)
     .leftJoin(personBonuses, eq(personBonuses.userId, users.id))
     .where(eq(sql`lower(${users.githubLogin})`, login.trim().toLowerCase()));
   if (!person) throw new InvalidBonus(`Nobody with the GitHub login ${login.trim()} has signed in.`);
+  // A login is read at sign-in, so one that changed hands on GitHub can be on two accounts.
+  if (another) throw new InvalidBonus(`Two accounts have the GitHub login ${person.login}.`);
   const bonus: Bonus = { userId: person.userId, login: person.login!, rules: person.rules ?? 0, reason: person.reason };
   const onTrial = db.select({ id: spaceTrials.spaceId }).from(spaceTrials);
   const [space] = await db.select({ id: spaces.id, name: spaces.name }).from(spaces).where(and(eq(spaces.createdBy, person.userId), notInArray(spaces.id, onTrial))).orderBy(asc(spaces.id)).limit(1);

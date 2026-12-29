@@ -34,7 +34,7 @@ The Rules do not cover these cases. Each is easy to change.
 
 - The Rules that say "a signed-in person" (RULARK-002, RULARK-013, RULARK-015 to RULARK-019, RULARK-078 and RULARK-079) keep their text. The role each action needs comes from RULARK-036 to RULARK-040 and RULARK-062.
 - A pending Rule counts as active, as in the Rule list today.
-- A space's limit of Rules is a setting that the operator can raise.
+- The operator of Rulark Cloud raises the limit of a person's free space with a bonus of extra Rules.
 - A person with the Administers role on the whole space renames it, in the web app.
 - The confirmation links that delete a space expire after one hour.
 - A Rulark without an email service does not offer to delete a space; its operator does it with a command.
