@@ -821,7 +821,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     });
   });
 
-  it("asks and approves without the browser script", async () => {
+  it("asks and approves without the browser script (RULARK-162 v1)", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     page = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
     await page.goto(`${base}/rules/${rule.id}`);
