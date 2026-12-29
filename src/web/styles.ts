@@ -2,24 +2,6 @@ import { fonts } from "./fonts";
 
 // The colors and fonts come from the brand strategy. Its green, amber and red are reserved for test results, so
 // approvals, changes and warnings do not use them.
-// Only the pages with the list and a Rule have this. Opening another Rule slides it in over the one it replaces, while
-// the list stays still. Each Rule has a transition name of its own, so the same Rule, shown again after an action, only
-// fades and does not move. The header and the bar are named and raised so that the sliding Rule passes under them.
-export const ruleTransitionCss = `
-@media (prefers-reduced-motion: no-preference) {
-  @view-transition { navigation: auto; }
-  .top { view-transition-name: top; }
-  .bar { view-transition-name: bar; }
-  .read { view-transition-class: rule; }
-  ::view-transition-group(top), ::view-transition-group(bar) { z-index: 1; }
-  ::view-transition-group(*.rule) { animation: none; }
-  ::view-transition-old(*.rule):only-child { animation: leave .18s ease-in both; }
-  ::view-transition-new(*.rule):only-child { animation: enter .28s .1s ease-out both; }
-  @keyframes leave { to { opacity: 0; translate: 0 -48px; } }
-  @keyframes enter { from { opacity: 0; translate: 0 96px; } }
-}
-`;
-
 export const css = `
 ${fonts.map((f) => `@font-face { font-family: "${f.family}"; src: url(/fonts/${f.file}) format("woff2"); font-weight: ${f.weight}; font-display: swap; }`).join("\n")}
 :root {
@@ -249,6 +231,10 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 /* Zoomed in, a fixed bar would cover most of the text. */
 @media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read { overflow: visible; } .bar { position: static; } }
 @media (prefers-reduced-motion: no-preference) {
+  /* The script marks a Rule that is not the one the person was reading. Only the new page moves, so it takes clicks
+     all the while. */
+  .read.entered > .inner { animation: enter .3s ease-out; }
+  @keyframes enter { from { opacity: 0; translate: 0 64px; } }
   .history .entry > .icon { transition: rotate .15s; }
 }
 `;

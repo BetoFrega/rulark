@@ -75,6 +75,15 @@ export const pageScript = `(() => {
     if (key === sent) for (let el = details; el; el = el.parentElement.closest("details")) el.open = true;
   }
 
+  // Every Rule's page has the same shape, so another one than the last read in this tab slides in. The narrow list
+  // hides the Rule, which then was not read.
+  const rule = $("#rule");
+  if (rule?.dataset.rule && rule.offsetParent) {
+    const last = store.get("rule");
+    if (last && last !== rule.dataset.rule) rule.classList.add("entered");
+    store.set("rule", rule.dataset.rule);
+  }
+
   const index = $("#index");
   if (!index) return;
   index.scrollTop = Number(store.get("index-scroll"));
