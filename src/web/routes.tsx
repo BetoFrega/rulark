@@ -67,7 +67,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     filter: Filter,
     { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice; selection?: Selection } = {},
   ) {
-    const { records, products, roles } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), roles: space.roles }));
+    // The link of a list narrowed to a product opens the space that has it, as the link of a Rule does.
+    const inSpace = id === undefined ? c.get("reach").at(filter.product || undefined) : atRule(c, id);
+    const { records, products, roles } = await inSpace(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), roles: space.roles }));
     const rules = records.map((r) => r.rule);
     const ruleId = id === undefined ? firstListed(rules.filter((r) => matches(r, filter)))?.id : normalizeRuleId(id);
     const open = records.find((r) => r.rule.id === ruleId);

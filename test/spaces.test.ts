@@ -170,6 +170,8 @@ describe("spaces", () => {
     expect(await web(beto, "GET", "/rules/MAIL-001")).toContain("Mail goes out.");
     expect(await web(beto, "GET", "/rules/SHOP-001")).toContain("A secret of Acme.");
     expect(await web(beto, "GET", "/rules/SHOP-001")).not.toContain("Mail goes out.");
+    // The link of a product's list, as of an Area, opens the space that has the product.
+    for (const prefix of ["MAIL", "SHOP"]) expect(await web(beto, "GET", `/?product=${prefix}`)).toContain(`${prefix}-001`);
   });
 
   it("the CI of a repository marks the Rules of its product, in whichever space that is", async () => {

@@ -5,7 +5,7 @@ description: Use when a person wants to refine, review, or grill Rules in Rulark
 
 # Refine Rules in Rulark
 
-Goal: each Rule in the session reaches a wording the person will approve as written. Write each decision through the [write-rules](../write-rules/SKILL.md) skill, which also says how to link every Rule you mention.
+Goal: each Rule in the session reaches a wording the person will approve as written. Write each decision through the [write-rules](../write-rules/SKILL.md) skill, which also says how to link every Rule and Area you mention.
 
 ## Prepare
 

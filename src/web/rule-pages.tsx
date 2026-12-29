@@ -6,7 +6,7 @@ import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, withQuery } from "./rule-index";
+import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, inScope, priorityNames, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -120,14 +120,22 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       <p class="message" data-unpicked hidden></p>
       {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
-        <FilterLink filter={filter} by="openQuestions" icon="question" name="Open questions" count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r).length, 0)} />{" "}
-        <FilterLink filter={filter} by="agentWrote" icon="agent" name="Agent wrote unasked" count={rules.filter((r) => ofProduct(r, filter) && agentWrote(r)).length} />{" "}
-        <FilterLink filter={filter} by="markedForRefinement" icon="refine" name="To refine" count={rules.filter((r) => ofProduct(r, filter) && r.refinement).length} />
+        {filter.area && (
+          <>
+            <a href={withQuery("/", { ...filter, area: "" })} aria-current="true">
+              Area {filter.area} · Remove filter
+            </a>{" "}
+          </>
+        )}
+        <FilterLink filter={filter} by="openQuestions" icon="question" name="Open questions" count={rules.filter((r) => inScope(r, filter)).reduce((n, r) => n + openQuestions(r).length, 0)} />{" "}
+        <FilterLink filter={filter} by="agentWrote" icon="agent" name="Agent wrote unasked" count={rules.filter((r) => inScope(r, filter) && agentWrote(r)).length} />{" "}
+        <FilterLink filter={filter} by="markedForRefinement" icon="refine" name="To refine" count={rules.filter((r) => inScope(r, filter) && r.refinement).length} />
       </p>
       {found.length === 0 && isFiltering(filter) && (
         <p class="soft">
-          No Rule{isFiltering({ ...filter, product: "" }) && " matches"}
+          No Rule{isFiltering({ ...filter, product: "", area: "" }) && " matches"}
           {filter.text && ` “${filter.text}”`}
+          {filter.area && ` in Area ${filter.area}`}
           {productName && ` in ${productName}`}. <a href="/">Show all Rules</a>
         </p>
       )}

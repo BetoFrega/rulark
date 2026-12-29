@@ -92,7 +92,9 @@ describe("MCP", () => {
       pending: { number: 1, sentence: "An approved rule version never changes." },
     });
 
-    expect(data(await client.callTool({ name: "list_areas", arguments: { product: "SHOP" } }))).toEqual({ areas: ["Rules"] });
+    expect(data(await client.callTool({ name: "list_areas", arguments: { product: "shop" } }))).toEqual({
+      areas: [{ name: "Rules", url: "http://rulark.test/?product=SHOP&area=Rules" }],
+    });
     expect(data(await client.callTool({ name: "list_rules", arguments: { product: "SHOP", area: "Rules" } }))).toEqual({
       rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", priority: "normal", markedForRefinement: false, lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
     });
