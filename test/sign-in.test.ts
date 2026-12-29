@@ -453,7 +453,7 @@ describe("sign-in on the Workers entry", () => {
     const html = await (await visit("/")).text();
     const texts = {
       "a person approves the Rules agents write": "Rulark gives your agent no tool to approve.",
-      "what changed between versions": "Rulark shows both versions word by word",
+      "what changed between versions": "Rulark shows each change word by word",
       "which version is in production": "Rulark reads it from your deployments on GitHub.",
       "which version an agent should build": "Agents read the approved version over MCP.",
     };

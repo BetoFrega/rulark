@@ -52,28 +52,3 @@ export const refundRuleApproved: Rule = {
 };
 
 export const refundRuleWithdrawn: Rule = { ...refundRule, pending: null };
-
-function other(number: number, area: string, sentence: string, more: { pending?: Partial<RuleVersion>; number?: number; marks?: Marks }): Rule {
-  const version: RuleVersion = { ...approved, number: more.number ?? 1, sentence, examples: [], createdAt: new Date("2026-11-02T13:05Z") };
-  const waits = more.pending !== undefined;
-  return {
-    ...refundRule,
-    id: `SHOP-${String(number).padStart(3, "0")}`,
-    area,
-    status: waits ? "pending" : "approved",
-    approved: waits ? null : version,
-    pending: waits ? { ...version, approvedAt: null, approvedBy: null, ...more.pending } : null,
-    marks: more.marks ?? noMarks,
-  };
-}
-
-const noMarks: Marks = { merged: null, deployed: null, tested: null };
-// The list of the bookshop: Rules at each point between waiting and deployed.
-export const shopRules: Rule[] = [
-  refundRule,
-  other(9, "Gift cards", "A gift card never expires.", { pending: { createdVia: "unasked" } }),
-  other(10, "Gift cards", "A customer can pay part of an order with a gift card.", { pending: { createdVia: "asked" } }),
-  other(1, "Prices", "The price at checkout is the price the customer saw on the book’s page.", { marks }),
-  other(2, "Prices", "Only a manager can give a discount above 20%.", { marks: { ...marks, deployed: null } }),
-  other(6, "Shipping", "Orders of $50 or more ship for free.", { number: 2, marks: { merged: { ...marks.merged!, version: 2 }, tested: { ...marks.tested!, version: 2 }, deployed: { ...marks.deployed!, outdated: true } } }),
-];

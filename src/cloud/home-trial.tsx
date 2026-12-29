@@ -153,7 +153,7 @@ export const homeScript = `
     approve: () => {
       status.textContent = "Approved v2.";
       change("approve", 1, title);
-      timers = [setTimeout(later(2, "Merged v2."), 1900), setTimeout(later(3, "Tested v2. You said blue. It is still white. Production still has version 1."), 3600)];
+      timers = [setTimeout(later(2, "Merged v2."), 1400), setTimeout(later(3, "Tested v2. You said blue. It is still white. Production still has version 1."), 2600)];
     },
     deploy: () => {
       const { left, top, width, height } = button("deploy").getBoundingClientRect();
@@ -183,7 +183,7 @@ export const homeScript = `
     if (!state) return;
     decide(state);
     answers.querySelector("[data-decide]:not([hidden])").focus();
-    answers.querySelector("[role=status]").textContent = { approved: "Agents build version 2 now. Production still runs version 1.", withdrawn: "Version 1 stays the rule. Agents keep building 30 days." }[state] ?? "";
+    answers.querySelector("[role=status]").textContent = { approved: "Agents build version 2 now. Production still runs version 1, and Marina still waits for an answer.", withdrawn: "Version 1 stays the rule. Agents keep building 30 days." }[state] ?? "";
   });
 
   for (const button of document.querySelectorAll("[data-copy]")) {

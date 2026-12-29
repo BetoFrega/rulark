@@ -102,22 +102,27 @@ export const homeCss = `
 .asked pre { margin: 10px 0 0; padding: 0; border: 0; background: none; color: #fff; font: 14px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .decide { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin: 28px calc(-1 * clamp(20px, 3vw, 48px)) 0; padding: 14px clamp(20px, 3vw, 48px); border-top: 1px solid #e2e8f0; background: #f8fafc; }
 .home .decide .button { min-height: 44px; padding-inline: 18px; font-size: 16px; }
-.decide { min-height: 73px; }
+.decide { min-height: 80px; }
 .decide p { font-weight: 600; min-width: min(100%, 15em); flex: 1; }
 .decide p:empty { position: absolute; }
 .home .decide .button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
 .home .decide .button.main:hover { background: #1c37a8; }
 
-.everything { padding-bottom: clamp(72px, 9vw, 150px); }
-.everything > .wrap { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(36px, 5vw, 80px); align-items: center; }
-.home .everything h2 { font-size: clamp(42px, 5.4vw, 88px); }
-.everything .lead { margin-top: 24px; }
-.listed { padding: 10px 0 18px; }
-.listed .index { border: 0; background: none; padding: 0; overflow: visible; }
-.home .listed .group > h2 { position: static; background: none; margin: 0; font: 600 16px/1.4 var(--sans); letter-spacing: 0; }
-.home .listed .group > h3 { font: 400 14px/1.4 var(--sans); letter-spacing: 0; }
-.listed .row .sentence { font-size: 16px; }
-.listed :is(.icebox, .archived) { display: none; }
+.markdown { grid-column: 1 / -1; font: 500 clamp(22px, 2.5vw, 40px)/1.2 var(--title); letter-spacing: -.03em; color: var(--quiet); max-width: 32em; }
+.markdown b { font-weight: inherit; color: var(--ink); }
+.found { padding-bottom: clamp(72px, 9vw, 150px); }
+.found-head { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 24px clamp(36px, 5vw, 80px); align-items: end; }
+.home .found h2 { font-size: clamp(42px, 6.2vw, 104px); }
+.found ul { list-style: none; padding: 0; margin-top: clamp(36px, 4.5vw, 76px); }
+.found li { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr) minmax(0, 3fr); gap: 0 clamp(24px, 3vw, 48px); border-top: 1px solid var(--rule); padding-top: 24px; }
+.found li + li { margin-top: 32px; }
+.found li span { display: block; font-size: 15px; color: var(--quiet); margin-bottom: 8px; }
+.found .in-code { background: #111318; color: #fff; border-radius: 8px; padding: 14px 18px 18px; align-self: start; }
+.found .in-code span { color: #b4bccb; }
+.found code { font-variant-ligatures: none; font: 15px/1.5 var(--mono); }
+.found .in-rulark b { font: 500 clamp(25px, 2.7vw, 44px)/1.08 var(--title); letter-spacing: -.04em; display: block; text-wrap: balance; }
+.found .behind { font-weight: 600; box-shadow: -4px 0 var(--ink); padding-left: 16px; margin-left: -12px; align-self: start; }
+.found .behind span { font-weight: 400; }
 
 .own { background: var(--night); color: #f4f6fa; padding-block: clamp(72px, 9vw, 150px); --ring: #8fa6ff; }
 .own-head { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 28px clamp(28px, 5vw, 88px); align-items: end; }
@@ -159,7 +164,7 @@ export const homeCss = `
   .home h1 { font-size: min(8vw, 34px); }
   .home .lead { font-size: 16.5px; line-height: 1.4; }
   .steps { padding-top: 14px; }
-  .say, .own-head, .answers-head, .answers > .wrap, .everything > .wrap, .ways, .limits { grid-template-columns: minmax(0, 1fr); }
+  .say, .own-head, .answers-head, .answers > .wrap, .found-head, .found li, .ways, .limits { grid-template-columns: minmax(0, 1fr); }
   .say .lead > * { align-self: start; }
   .home br.wide { display: none; }
   .home .rule-text { font-size: min(21.5vw, 9.6svh); white-space: normal; }
@@ -170,7 +175,9 @@ export const homeCss = `
   .witnesses dl > div, .own dl > div { grid-template-columns: minmax(0, 1fr); }
   .own dd { margin-top: 8px; }
   .limits ul { columns: 1; }
-  .decide { min-height: 126px; align-content: center; }
+  .found li { gap: 18px; }
+  .found .behind { margin-left: 4px; }
+  .decide { min-height: 152px; align-content: center; }
 }
 @media (max-width: 640px) { .home .nav .wide { display: none; } }
 @media (max-width: 480px) { .home .nav a[href="/sign-in"] { display: none; } }

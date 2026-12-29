@@ -3,9 +3,9 @@ import type { Child } from "hono/jsx";
 import type { Rule } from "../core/rules";
 import { Brand } from "../web/layout";
 import { filterInQuery, isFiltering, noFilter } from "../web/rule-index";
-import { RuleIndex, RuleView, Text } from "../web/rule-pages";
+import { RuleView, Text } from "../web/rule-pages";
 import { css } from "../web/styles";
-import { refundRule, refundRuleApproved, refundRuleWithdrawn, shopRules } from "./home-sample";
+import { refundRule, refundRuleApproved, refundRuleWithdrawn } from "./home-sample";
 import { homeScript, Trial } from "./home-trial";
 import { homeCss } from "./home-styles";
 import { homeImage } from "./home-image";
@@ -78,7 +78,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
             <Trial />
             <Witnesses />
             <Answers />
-            <Everything />
+            <Found />
             <OwnRule />
             <Start mcpUrl={mcpUrl} />
           </main>
@@ -127,7 +127,7 @@ function Witnesses() {
         <div class="rulark">
           <dt>Rulark</dt>
           <dd>
-            <span>Nobody approved 14 days.</span> <span>Marina asked about Christmas gifts.</span> <span>30 days is still the rule.</span>
+            <span>Theo’s agent did. Nobody asked it to.</span> <span>Nobody approved it.</span> <span>30 days is still the rule.</span>
           </dd>
         </div>
       </dl>
@@ -142,8 +142,8 @@ function Answers() {
     <section id="answers" class="answers">
       <div class="wrap">
         <div class="answers-head">
-          <h2>Next time, open the rule.</h2>
-          <p class="lead">Rules in Markdown, reviewed in pull requests? A pull request shows who approved a diff. It does not show, rule by rule, which version is in effect, tested and running.</p>
+          <h2>Next time, the agent asks first.</h2>
+          <p class="lead">An agent that reads Rulark before it writes code gets 30 days as approved. Its idea of 14 waits here, for you.</p>
         </div>
         <div class="screen">
           <div class="stack">
@@ -185,7 +185,7 @@ function Answers() {
             }
             withdrawn="Nothing."
           >
-            Rulark shows both versions word by word, with the reason for the change.
+            Rulark shows each change word by word, with the reason for it.
           </Fact>
           <Fact question="What should the agent build?" pending="Version 1." approved="Version 2.">
             Agents read the approved version over MCP. One that waits for you reaches them marked as pending.
@@ -194,6 +194,9 @@ function Answers() {
             Nobody types that in. Rulark reads it from your deployments on GitHub.
           </Fact>
         </dl>
+        <p class="markdown">
+          <b>Rules in Markdown, reviewed in pull requests?</b> A pull request shows who approved a diff. It does not show, rule by rule, which version is in effect, tested and running.
+        </p>
       </div>
     </section>
   );
@@ -243,21 +246,36 @@ function Fact({ question, children, ...answers }: { question: string; pending: C
   );
 }
 
-// How the rules of a product that exists already get in, and the list they are in.
-function Everything() {
+const found = [
+  { file: "shipping.ts", code: "if (total >= 50) shipping = 0;", rule: "Orders of $50 or more ship for free.", later: "Approved, merged, tested and deployed." },
+  { file: "discounts.ts", code: 'if (percent > 20) require("manager");', rule: "Only a manager can give a discount above 20%.", later: "Version 2 says 15%. Production still runs version 1.", behind: true },
+  { file: "refunds.ts", code: "const FEE = 5; // temporary, March 2021", rule: "A returned book costs the customer $5.", later: "Archived. Nobody could say who wanted it." },
+];
+
+// How the rules of a product that already exists get in.
+function Found() {
   return (
-    <section class="everything">
+    <section class="found">
       <div class="wrap">
-        <div>
-          <h2>You don’t start from zero.</h2>
-          <p class="lead">Your rules are already in your code and your documents. Ask your agent to find them and write them down in Rulark.</p>
-          <p class="lead">They wait at the top of the list. You approve the true ones, question the doubtful ones, and archive the rest. From then on, each rule shows whether it is merged, tested and deployed, and which one fell behind.</p>
+        <div class="found-head">
+          <h2>You already have rules. They’re in the code.</h2>
+          <p class="lead">Ask your agent to find them and write them down in Rulark. Then approve the true ones, and ask about the ones nobody remembers.</p>
         </div>
-        <div class="screen listed" role="img" aria-label="The list of rules of the bookshop in Rulark. Three wait for approval, two of them written by an agent that nobody asked. Four are in effect: two merged, tested and deployed, one merged and tested but not deployed, and one whose version 2 is merged and tested while production runs version 1.">
-          <div inert>
-            <RuleIndex rules={shopRules} products={[refundRule.product]} filter={noFilter} openId={undefined} reading selection={undefined} roles={new Set()} />
-          </div>
-        </div>
+        <ul>
+          {found.map(({ file, code, rule, later, behind }) => (
+            <li>
+              <p class="in-code">
+                <span>{file}</span> <code>{code}</code>
+              </p>
+              <p class="in-rulark">
+                <span>Waits for you</span> <b>{rule}</b>
+              </p>
+              <p class={behind ? "behind" : undefined}>
+                <span>A month later</span> {later}
+              </p>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
@@ -346,6 +364,7 @@ cd rulark && npm install && npm run local`}
           <ul>
             <li>Rulark is in alpha: no version has been released yet, and how it works can still change.</li>
             <li>On your own machine nobody signs in, so an approval there does not prove who approved. For a team, and for the Merged, Tested and Deployed marks, <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>publish it on your own Cloudflare account</a>.</li>
+            <li>Rulark does not block a merge. It tells your agents and your reviewers which version is approved, and shows what production runs.</li>
             <li>Your agent writes the rules. In the web app you review, question and approve them.</li>
             <li>Merges and deployments come only from GitHub, and test results only from Vitest or Playwright. It creates no tickets in Jira or any other tracker.</li>
             <li>For a prototype you build alone and throw away, a Markdown file is enough.</li>
