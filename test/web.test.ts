@@ -399,7 +399,7 @@ describe("web app", () => {
     expect(only).toMatch(/Archived 1 .*To refine Refunds\./);
     expect(only).not.toContain("Gift cards.");
 
-    expect((await act(path, id, "unarchive", "Wanted")).rule).toContain("Marked for refinement by local user");
+    expect((await act(path, id, "unarchive", "Wanted")).rule).toContain("Remove refinement mark Marked for refinement by local user");
     await postForm(id, "refinement", { marked: "no" });
     expect((await read(path)).list).toContain("To refine 0");
   });
