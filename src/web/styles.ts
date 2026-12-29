@@ -121,7 +121,6 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .opened { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin-bottom: 8px; }
 .opened .id { font-size: 22px; line-height: 1.3; }
 .opened .position { color: var(--soft); font-size: 14px; }
-.message .showing { font-weight: 600; margin-top: 4px; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; color: var(--soft); font-size: 14px; }
 .meta b { color: var(--ink); font-weight: 500; }
 h1.rule { font: 500 23px/1.42 var(--sans); letter-spacing: -.011em; margin-top: 14px; max-width: 46ch; text-wrap: pretty; }

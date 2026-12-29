@@ -1000,7 +1000,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
-  it("says which Rule opened and where it stands among the ones waiting (RULARK-159 v1, RULARK-160 v1)", async () => {
+  it("says where the opened Rule stands among the ones waiting (RULARK-159 v1)", async () => {
     const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
     const first = await create("Gift cards expire.");
     const second = await create("Refunds are free.");
@@ -1013,7 +1013,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
     await tabTo(page.getByRole("button", { name: `Approve ${second.id} v1` }));
     await page.keyboard.press("Enter");
-    await expectOutcome(`Now showing ${first.id}.`);
+    await expectOutcome(`${second.id} v1 is approved.`);
     await page.getByRole("region", { name: first.id }).getByText("1 of 1 waiting").waitFor();
   });
 

@@ -307,7 +307,6 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
         <p>
           {text} {about && <a href={rulePath(about, context.filter)}>Open {about}</a>}
         </p>
-        {about && open && <p class="showing">Now showing {open.rule.id}.</p>}
         {lost && (
           <>
             <p>What you wrote:</p>
