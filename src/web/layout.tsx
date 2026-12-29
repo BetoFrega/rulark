@@ -64,7 +64,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
         <header class="top">
           <Brand />
           <form class="find" role="search" method="get" action="/">
-            <input type="search" name="q" value={filter.text} aria-label="Find a Rule by id, text or Area" placeholder="Find a Rule by id, text or Area" autocomplete="off" />
+            <input type="search" name="q" value={filter.text} aria-label="Find a Rule by id, text or Area" placeholder="Find by id, text or Area" autocomplete="off" />
             <HiddenFields fields={filterFields({ ...filter, text: "" })} />
             <p id="found" class="hidden-text" aria-live="polite"></p>
           </form>

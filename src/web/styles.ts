@@ -71,7 +71,7 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .group > p, .index > p.soft { font-size: 14px; color: var(--soft); padding: 2px 20px 4px; }
 .group ul { list-style: none; padding: 0; }
 .item { margin: 0 8px; border-radius: 6px; position: relative; }
-.item:has(> .row:hover), .item:has(> [aria-current]) { background: var(--selected); }
+.item:has(> .row:hover), .item:has(> [aria-current]), .item:target { background: var(--selected); }
 .row { display: block; padding: 8px 12px; border-radius: 6px; color: var(--ink); text-decoration: none; }
 .item .marks { padding: 0 12px 6px; margin-top: -4px; }
 .row .state { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: center; color: var(--soft); font-size: 13px; }
@@ -213,6 +213,9 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .index { overflow: visible; border: 0; }
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }
+  /* The Rule "All Rules" returns to, clear of the headings that stay in view. */
+  .listing .item:target { background: var(--selected); }
+  .item { scroll-margin-top: 72px; }
   .back { display: inline-flex; margin-bottom: 14px; }
   .read { overflow: visible; padding: 16px 16px 28px; }
   .bar { position: sticky; bottom: 0; padding: 10px 16px; }

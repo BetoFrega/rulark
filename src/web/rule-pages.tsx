@@ -6,7 +6,7 @@ import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, withQuery } from "./rule-index";
+import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, priorityNames, rulePath, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -69,7 +69,7 @@ export function RulesPage(props: {
         <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
           <div class="inner">
             {reading && (
-              <a class="button small back" href={withQuery("/", filter)}>
+              <a class="button small back" href={`${withQuery("/", filter)}${open ? `#at-${open.rule.id}` : ""}`}>
                 All Rules
               </a>
             )}
@@ -113,6 +113,8 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
+  // Each Rule once, though the list can show it twice.
+  const countWith = (by: "openQuestions" | "agentWrote" | "markedForRefinement") => rules.filter((r) => matches(r, { ...filter, [by]: true })).length;
   return (
     <nav id="index" class="index" aria-label="Rules">
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
@@ -120,9 +122,9 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       <p class="message" data-unpicked hidden></p>
       {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
-        <FilterLink filter={filter} by="openQuestions" icon="question" name="Open questions" count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r).length, 0)} />{" "}
-        <FilterLink filter={filter} by="agentWrote" icon="agent" name="Agent wrote unasked" count={rules.filter((r) => ofProduct(r, filter) && agentWrote(r)).length} />{" "}
-        <FilterLink filter={filter} by="markedForRefinement" icon="refine" name="To refine" count={rules.filter((r) => ofProduct(r, filter) && r.refinement).length} />
+        <FilterLink filter={filter} by="openQuestions" icon="question" name="Open questions" count={countWith("openQuestions")} />{" "}
+        <FilterLink filter={filter} by="agentWrote" icon="agent" name="Agent wrote unasked" count={countWith("agentWrote")} />{" "}
+        <FilterLink filter={filter} by="markedForRefinement" icon="refine" name="To refine" count={countWith("markedForRefinement")} />
       </p>
       {found.length === 0 && isFiltering(filter) && (
         <p class="soft">
@@ -145,7 +147,8 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
                 <h3>{areaName(inArea[0]!, filter.product ? [] : products)}</h3>
                 <ul>
                   {inArea.map((r) => (
-                    <li class="item">
+                    // "All Rules" returns to the first place the list shows the Rule.
+                    <li class="item" id={group.id === "in-effect" && r.pending ? undefined : `at-${r.id}`}>
                       <Row rule={r} group={group} filter={filter} open={r.id === openId} />
                       {/* A Rule with a change waiting is listed twice, and can be picked where it waits. */}
                       {canMove(r, "archive", roles) && !(group.id === "in-effect" && r.pending) && (

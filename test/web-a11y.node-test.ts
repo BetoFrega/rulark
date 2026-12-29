@@ -965,6 +965,17 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.locator(".row").waitFor();
   });
 
+  it("returns with All Rules to the Rule far down the list, on a narrow screen (RULARK-168 v1)", async () => {
+    let last = "";
+    for (let i = 1; i <= 12; i++) last = (await createRule(db, { product: "SHOP", area: "Rules", sentence: `Refunds take ${i} days.` })).id;
+    await page.setViewportSize({ width: 375, height: 500 });
+    await page.goto(base);
+    await page.locator(".row").filter({ hasText: last }).click();
+    await page.getByRole("link", { name: "All Rules", exact: true }).click();
+    await expect.poll(() => page.locator(`#at-${last}`).evaluate((el) => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
+    await expectNoViolations();
+  });
+
   it("goes to the next Rule with the keyboard, without deciding any", async () => {
     const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
     const aside = await create("Gift cards expire.");
