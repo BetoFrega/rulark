@@ -6,15 +6,14 @@ Status: **alpha**. No version has been released yet, and how Rulark works can st
 
 ## Run it locally
 
-Requirements: Node 22 and PostgreSQL 16 (or Docker).
+Requirements: Node 22 and Docker.
 
 ```sh
-docker compose up -d            # PostgreSQL on 127.0.0.1:5432
 npm install
-export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/rulark
-npm run db:migrate
-npm start                        # http://127.0.0.1:8787, MCP at /mcp
+npm run local                    # http://127.0.0.1:8787, MCP at /mcp
 ```
+
+It starts PostgreSQL in Docker, on 127.0.0.1:5432, and applies pending migrations. To use your own PostgreSQL 16 instead, set `DATABASE_URL` first.
 
 Connect Claude Code:
 

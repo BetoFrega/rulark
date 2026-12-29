@@ -1,52 +1,44 @@
 import type { Marks } from "../core/marks";
-import type { Rule, RuleVersion, Take } from "../core/rules";
+import type { Rule, RuleVersion } from "../core/rules";
 
-// The bookshop whose Rule the home page shows, on the day after its 14-day refund period was merged and before
-// production runs it.
+// The bookshop whose Rule the home page shows: an agent changed the refund period, and marina questioned it instead of
+// approving it.
 const product = { name: "Bookshop", prefix: "SHOP" };
 const proofs = "https://github.com/acme/bookshop";
+const reason = "Customers buy more when they know they can return a book.";
+const neverMoved = { withdrawnAt: null, withdrawnBy: null, withdrawnVia: null, withdrawnReason: null, replacedAt: null };
 
-function approved(number: number, day: string, text: { sentence: string; examples: string[]; reason: string; changeReason?: string }): RuleVersion {
-  const version = { ...text, changeReason: text.changeReason ?? null, number, createdAt: new Date(`${day}T13:05Z`), createdBy: "theo", createdVia: "asked" as const, approvedAt: new Date(`${day}T15:32Z`), approvedBy: "marina" };
-  return { ...version, withdrawnAt: null, withdrawnBy: null, withdrawnVia: null, withdrawnReason: null, replacedAt: null, questions: [] };
-}
+const approved: RuleVersion = {
+  number: 1,
+  sentence: "A customer can ask for a refund within 30 days of delivery.",
+  examples: ["Given a book delivered 30 days ago, when the customer asks for a refund, then the request is accepted."],
+  reason,
+  changeReason: null,
+  createdAt: new Date("2026-11-02T13:05Z"), createdBy: "theo", createdVia: "asked",
+  approvedAt: new Date("2026-11-02T15:32Z"), approvedBy: "marina",
+  ...neverMoved,
+  questions: [],
+};
 
-function taken(toVersion: number, day: string): Take {
-  return { fromVersion: toVersion === 1 ? null : toVersion - 1, toVersion, takenBy: "theo", takenVia: "step", takenAt: new Date(`${day}T08:45Z`), releasedBy: null, releasedVia: null, releasedAt: null, releaseReason: null, pullRequest: null, pullRequestBy: null, pullRequestVia: null };
-}
+const pending: RuleVersion = {
+  number: 2,
+  sentence: "A customer can ask for a refund within 14 days of delivery.",
+  examples: ["Given a book delivered 14 days ago, when the customer asks for a refund, then the request is accepted."],
+  reason,
+  changeReason: "Most late returns are books already read.",
+  createdAt: new Date("2026-12-15T09:12Z"), createdBy: "theo", createdVia: "unasked",
+  approvedAt: null, approvedBy: null,
+  ...neverMoved,
+  questions: [{ id: 1, reason: "Christmas gifts are opened after 14 days. Do we refuse them?", askedBy: "marina", askedVia: "web", askedAt: new Date("2026-12-15T10:40Z"), answer: null, answeredBy: null, answeredVia: null, answeredAt: null }],
+};
 
-const live: Marks = {
+const marks: Marks = {
   merged: { version: 1, url: `${proofs}/pull/187`, outdated: false },
   deployed: { version: 1, url: `${proofs}/deployments/production`, outdated: false },
   tested: { version: 1, url: `${proofs}/actions/runs/102`, outdated: false },
 };
 
-const reason = "Customers buy more when they know they can return a book.";
-
-export const refundPeriodBefore = approved(1, "2026-11-02", {
-  sentence: "A customer can ask for a refund within 30 days of delivery.",
-  examples: [],
-  reason,
-});
-
-export const refundPeriod = approved(2, "2026-12-14", {
-  sentence: "A customer can ask for a refund within 14 days of delivery.",
-  examples: [
-    "Given a book delivered 14 days ago, when the customer asks for a refund, then the request is accepted.",
-    "Given a book delivered 15 days ago, when the customer asks for a refund, then the request is refused.",
-  ],
-  reason,
-  changeReason: "Most late returns are books already read.",
-});
-
 export const refundRule: Rule = {
   id: "SHOP-004", product, area: "Refunds", priority: "normal", priorityBy: null, priorityVia: null, refinement: null,
-  status: "approved", place: "active", pending: null, moves: [],
-  approved: refundPeriod,
-  takes: [taken(1, "2026-11-03"), taken(2, "2026-12-15")],
-  marks: {
-    merged: { version: 2, url: `${proofs}/pull/214`, outdated: false },
-    deployed: { ...live.deployed!, outdated: true },
-    tested: { ...live.tested!, version: 2 },
-  },
+  status: "approved", place: "active", moves: [], approved, pending, takes: [], marks,
 };

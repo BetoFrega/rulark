@@ -747,7 +747,7 @@ function allows(rule: Rule, action: FormAction, roles: ReadonlySet<Role>, questi
 }
 
 // Every action on the Rule itself, and the way to the next one waiting; answering is next to each question.
-function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; context: Context }) {
+export function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; context: Context }) {
   const { id, place, pending, approved } = rule;
   const forms: { action: FormAction; name: string; label: string; send: string }[] = [
     { action: "question", name: "Ask", label: "Your question", send: "Ask" },

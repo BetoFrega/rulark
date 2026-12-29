@@ -2,10 +2,10 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { mcpResource } from "../auth";
 import { createWorker } from "../entry/worker";
-import { asksForHome, homeResponse } from "./home-page";
+import { asksForHome, homeImageResponse, homeResponse } from "./home-page";
 
 export default createWorker(async (request, signIn, answer) => {
-  if (!asksForHome(request)) return answer();
+  if (!asksForHome(request)) return homeImageResponse(request) ?? answer();
   // Without a cookie nobody is signed in, so a visitor costs no database connection.
   if (!getSessionCookie(request)) return homeResponse(mcpResource(signIn));
   const response = await answer();

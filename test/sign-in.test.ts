@@ -452,10 +452,10 @@ describe("sign-in on the Workers entry", () => {
   it("CLOUD-015 v1: makes the four arguments for Rulark on the home page", async () => {
     const html = await (await visit("/")).text();
     const texts = {
-      "a person approves the Rules agents write": "Rulark gives your agent no tool to approve rules.",
-      "what changed between versions": "Both versions, word by word, and the reason",
-      "which version is in production": "v2 is merged. Production still runs v1.",
-      "which version an agent should build": "The approved version, read over MCP.",
+      "a person approves the Rules agents write": "Rulark gives your agent no tool to approve.",
+      "what changed between versions": "Rulark shows both versions word by word",
+      "which version is in production": "Rulark reads it from your deployments on GitHub.",
+      "which version an agent should build": "Agents read the approved version over MCP.",
     };
     for (const [argument, text] of Object.entries(texts)) expect(html, argument).toContain(text);
   });
@@ -489,11 +489,12 @@ describe("sign-in on the Workers entry", () => {
     expect((await hosted(new Request(`${origin}/`))).headers.get("location")).toBe("/sign-in");
   });
 
-  it("starts GitHub sign-in from the home page, and leads to the list of Rules", async () => {
-    const browser = new Browser();
-    const page = await browser.submit(await visit("/"));
-    expect(browser.url).toBe(`${origin}/`);
-    expect(await page.text()).toContain('action="/sign-out"');
+  it("has a picture for the sites that show a link to the home page", async () => {
+    const address = /property="og:image" content="([^"]+)"/.exec(await (await visit("/")).text())![1]!;
+    expect(new URL(address).origin).toBe(origin);
+    const picture = await visit(new URL(address).pathname);
+    expect(picture.headers.get("content-type")).toBe("image/png");
+    expect([...new Uint8Array(await picture.arrayBuffer()).slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
   });
 
   it("logs a database fault in the sign-in check once and shows the error page (OBSERVABILITY.md §3)", async () => {

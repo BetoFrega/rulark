@@ -466,48 +466,70 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect(links.x - (brand.x + brand.width)).toBeGreaterThanOrEqual(16);
       }));
 
-    it("shows with the keyboard how far an approval gets, and has no axe violations on the way", () =>
+    const pageColor = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+    const white = "rgb(255, 255, 255)";
+    const blue = "rgb(34, 67, 214)";
+
+    it("stays white after the approval and turns blue after the deployment, with the keyboard and no axe violations", () =>
       onRularkCloud(async (origin) => {
         await page.emulateMedia({ reducedMotion: "reduce" });
         await page.clock.install();
         await page.goto(origin);
-        const customers = page.locator(".tile.customers");
-        await tabTo(page.getByRole("button", { name: "Approve v2" }));
+        const focused = () => page.evaluate(() => (document.activeElement as HTMLElement).innerText.trim());
+        await tabTo(page.getByRole("button", { name: "Approve blue" }));
         await page.keyboard.press("Enter");
-        await expectOutcome("Approved. Your agent reads v2 and builds it.");
-        expect(await page.getByRole("button", { name: "Deploy the bookshop" }).isDisabled()).toBe(true);
-        await page.clock.runFor(6000);
-        await expectOutcome("Merged and tested. Your customers still get v1.");
-        expect(await customers.getByText("Yes. You get 30 days.").isVisible()).toBe(true);
+        await page.getByRole("heading", { name: "Approved. Your agent is building version 2." }).waitFor();
+        expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
+        expect(await page.getByRole("button", { name: "Deploy it" }).isDisabled()).toBe(true);
+        await page.clock.runFor(4000);
+        await page.getByRole("heading", { name: "You said blue. It is still white." }).waitFor();
+        expect(await page.locator(".trial [role=status]").textContent()).toContain("Production still has version 1.");
+        expect(await pageColor()).toBe(white);
         await expectNoViolations();
-        await tabTo(page.getByRole("button", { name: "Deploy the bookshop" }));
+        await tabTo(page.getByRole("button", { name: "Deploy it" }));
         await page.keyboard.press("Enter");
-        await expectOutcome("Production runs v2, and Rulark shows it.");
-        expect(await customers.getByText("No. You get 14 days.").isVisible()).toBe(true);
+        await page.getByRole("heading", { name: "Now it is blue, and Rulark knows it." }).waitFor();
+        expect(await pageColor()).toBe(blue);
         await expectNoViolations();
         await tabTo(page.getByRole("button", { name: "Start over" }));
         await page.keyboard.press("Enter");
-        expect(await page.evaluate(() => document.activeElement?.textContent)).toBe("Approve v2");
+        expect(await focused()).toBe("Approve blue");
+        expect(await pageColor()).toBe(white);
       }));
 
-    it("moves one step for a double click", () =>
+    it("moves one step for a double click, with its transitions", () =>
       onRularkCloud(async (origin) => {
         await page.goto(origin);
-        await page.getByRole("button", { name: "Approve v2" }).dblclick();
-        await page.getByText("Merged and tested. Your customers still get v1.").waitFor();
-        await page.getByRole("button", { name: "Deploy the bookshop" }).dblclick();
-        await page.getByText("Production runs v2, and Rulark shows it.").waitFor();
-        expect(new URL(page.url()).hash).toBe("");
+        await page.getByRole("button", { name: "Approve blue" }).dblclick();
+        await page.getByRole("heading", { name: "You said blue. It is still white." }).waitFor();
+        await page.getByRole("button", { name: "Deploy it" }).dblclick();
+        await page.getByRole("heading", { name: "Now it is blue, and Rulark knows it." }).waitFor();
+        expect(new URL(page.url()).pathname).toBe("/");
       }));
 
-    it("shows one state of the sample bookshop, and no dead buttons, without the script", () =>
+    it("keeps everything in its place between the steps, on a wide and on a narrow screen", () =>
+      onRularkCloud(async (origin) => {
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        for (const size of [{ width: 1440, height: 860 }, { width: 390, height: 844 }]) {
+          await page.setViewportSize(size);
+          await page.goto(origin);
+          const places = () => page.evaluate(() => [".rule-text", ".steps", ".witnesses"].map((name) => document.querySelector(name)!.getBoundingClientRect().top + scrollY));
+          const before = await places();
+          await page.getByRole("button", { name: "Approve blue" }).click();
+          await page.getByRole("heading", { name: "You said blue. It is still white." }).waitFor();
+          expect(await places()).toEqual(before);
+          await page.getByRole("button", { name: "Deploy it" }).click();
+          expect(await places()).toEqual(before);
+        }
+      }));
+
+    it("shows the change that waits, and no dead buttons, without the script", () =>
       onRularkCloud(async (origin) => {
         const context = await page.context().browser()!.newContext({ javaScriptEnabled: false });
         const plain = await context.newPage();
         await plain.goto(origin);
-        const trial = plain.getByRole("region", { name: "Try it" });
-        expect(await trial.innerText()).not.toMatch(/Outdated|Merged v2/);
-        expect(await plain.getByRole("button", { name: /Approve|Deploy|Copy/ }).count()).toBe(0);
+        await plain.getByRole("heading", { name: "Your agent rewrote a business rule. You decide if it counts." }).waitFor();
+        expect(await plain.getByRole("button", { name: /Approve blue|Deploy it|Copy/ }).count()).toBe(0);
         await context.close();
       }));
 
@@ -519,10 +541,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect({ added: await lines("ins"), removed: await lines("del") }).toEqual({ added: ["underline"], removed: ["line-through"] });
       }));
 
-    it("signs in with GitHub with the keyboard, past the sample bookshop", () =>
+    it("signs in with GitHub with the keyboard, from the home page", () =>
       onRularkCloud(async (origin) => {
         await page.goto(origin);
-        await tabTo(page.getByRole("link", { name: "Start on Rulark Cloud" }));
+        await tabTo(page.getByRole("link", { name: "Sign in" }).first());
         await page.keyboard.press("Enter");
         await tabTo(page.getByRole("button", { name: "Sign in with GitHub" }));
         await page.keyboard.press("Enter");
@@ -536,7 +558,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.getByText("You are signed in as Beto.").waitFor();
         await db.execute(sql`delete from sessions`);
         await page.goto(origin);
-        await page.getByRole("heading", { name: "Your agent rewrote the refund rule. You decide if it counts." }).waitFor();
+        await page.getByRole("heading", { name: "Your agent rewrote a business rule. You decide if it counts." }).waitFor();
         await page.goto(`${origin}/?q=refund`);
         await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
       }));

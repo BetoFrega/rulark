@@ -2,11 +2,12 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { Brand } from "../web/layout";
 import { filterInQuery, isFiltering, noFilter } from "../web/rule-index";
-import { RuleView, Text } from "../web/rule-pages";
+import { Actions, RuleView, Text } from "../web/rule-pages";
 import { css } from "../web/styles";
-import { refundPeriod, refundRule } from "./home-sample";
+import { refundRule } from "./home-sample";
 import { homeScript, Trial } from "./home-trial";
 import { homeCss } from "./home-styles";
+import { homeImage } from "./home-image";
 
 const REPOSITORY = "https://github.com/BetoFrega/rulark";
 
@@ -17,13 +18,21 @@ export function asksForHome(request: Request): boolean {
   return ["GET", "HEAD"].includes(request.method) && pathname === "/" && !isFiltering(filterInQuery(searchParams));
 }
 
+const imagePath = "/home.png";
+
+// The picture that other sites show beside a link to the home page.
+export function homeImageResponse(request: Request): Response | undefined {
+  if (new URL(request.url).pathname !== imagePath) return undefined;
+  return new Response(Uint8Array.from(atob(homeImage), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
+}
+
 export function homeResponse(mcpUrl: string): Response {
   // Not stored, because the same address shows the list of Rules after sign-in.
   return new Response(String(<HomePage mcpUrl={mcpUrl} />), { headers: { "content-type": "text/html; charset=UTF-8", "cache-control": "no-store" } });
 }
 
 const title = "Rulark: you approve the rules your agents write";
-const description = "Rulark keeps the business rules of your product. Your coding agents write them, and you approve each version. It tells agents which one to build, and shows which one production runs.";
+const description = "Rulark keeps the rules your product follows. Coding agents write them, you approve each version, and Rulark shows which one production runs.";
 
 function HomePage({ mcpUrl }: { mcpUrl: string }) {
   return (
@@ -33,14 +42,17 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
+          <meta name="theme-color" content="#ffffff" />
           <title>{title}</title>
           <meta name="description" content={description} />
           <meta property="og:title" content={title} />
           <meta property="og:description" content={description} />
+          <meta property="og:image" content={new URL(imagePath, mcpUrl).href} />
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+          <meta property="og:image:alt" content="This page is white, crossed out, blue." />
+          <meta name="twitter:card" content="summary_large_image" />
           <style>{raw(css + homeCss)}</style>
-          <noscript>
-            <style>{raw(".trial .act { display: none; }")}</style>
-          </noscript>
         </head>
         <body class="home">
           <a class="skip" href="#main">
@@ -49,46 +61,34 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
           <header class="wrap nav">
             <Brand label="Rulark alpha" />
             <nav aria-label="Page">
-              <a href="#questions" class="wide">
+              <a href="#answers" class="wide">
                 How it works
               </a>
               <a href={REPOSITORY} class="wide">
                 GitHub
               </a>
-              <a href="#start">Get started</a>
               <a href="/sign-in">Sign in</a>
+              <a href="/waitlist" class="button">
+                Join the waitlist
+              </a>
             </nav>
           </header>
           <main id="main">
-            <div class="wrap opening">
-              <h1>
-                <span class="line">Your agent rewrote the refund rule.</span> <span class="line">You decide if it counts.</span>
-              </h1>
-              <p class="lead">Rulark keeps the business rules of your product. Your coding agents write them, and you approve each version. Rulark tells agents which one to build, and shows which one production runs.</p>
-              <div class="go">
-                <p>
-                  <a class="button main" href="#start">
-                    Start on Rulark Cloud
-                  </a>
-                  <a class="button" href="#run">
-                    Run your own
-                  </a>
-                </p>
-                <p class="soft">In alpha, and <a href={REPOSITORY}>open source on GitHub</a>. Rulark Cloud lets in only accounts added by hand for now. Anyone can run their own.</p>
-              </div>
-            </div>
             <Trial />
-            <Questions />
-            <App />
-            <Proofs />
+            <Witnesses />
+            <Answers />
             <OwnRule />
-            <Limits />
             <Start mcpUrl={mcpUrl} />
           </main>
           <footer class="wrap foot">
-            <p>Rulark is open source, AGPL-3.0</p>
+            <p>
+              PAGE-001: <span data-until="4">this page is white.</span>
+              <span data-from="4" hidden>
+                this page is blue.
+              </span>
+            </p>
             <nav aria-label="Footer">
-              <a href={REPOSITORY}>GitHub</a>
+              <a href={REPOSITORY}>Open source, AGPL-3.0</a>
               <a href={`${REPOSITORY}/tree/main/docs/adr`}>Architecture decisions</a>
               <a href="/sign-in">Sign in</a>
             </nav>
@@ -100,138 +100,92 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
   );
 }
 
-const places = ["The requirement document", "The ticket", "Rulark"];
-
-function Questions() {
-  return (
-    <section id="questions" class="questions">
-      <div class="wrap">
-        <h2>
-          <span class="line">Version 2 is merged, not deployed.</span> <span class="line">Ask three places what is true.</span>
-        </h2>
-        <table>
-          <thead>
-            <tr>
-              <td></td>
-              {places.map((place) => (
-                <th scope="col">{place}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            <Question
-              question="Who approved it, you or your agent?"
-              answers={[
-                <Answer short="Hard to say">It shows an account, and your agent may use yours.</Answer>,
-                <Answer short="Hard to say">Whoever, or whatever, moved the card.</Answer>,
-                <Answer short="You did">Rulark gives your agent no tool to approve rules. That happens in the web app, signed in with your account.</Answer>,
-              ]}
-            />
-            <Question
-              question="Which refund period is in production?"
-              answers={[
-                <Answer short="14 days">Someone edited the page last week.</Answer>,
-                <Answer short="Closed">It was closed when the code was merged.</Answer>,
-                <Answer short="30 days">v2 is merged. Production still runs v1.</Answer>,
-              ]}
-            />
-            <Question
-              question="What exactly changed?"
-              answers={[
-                <Answer short="Look it up">It is somewhere in the page history.</Answer>,
-                <Answer short="It depends">On what someone typed when they opened it.</Answer>,
-                <Answer
-                  short={
-                    <span class="change">
-                      <Text text="14 days" change={{ from: "30 days", to: "14 days" }} />
-                    </span>
-                  }
-                >
-                  Both versions, word by word, and the reason: {refundPeriod.changeReason}
-                </Answer>,
-              ]}
-            />
-            <Question
-              question="Which version should the agent build?"
-              answers={[
-                <Answer short="The newest text">Approved or still under discussion.</Answer>,
-                <Answer short="The copied text">As it was on the day the ticket was opened.</Answer>,
-                <Answer short="v2">The approved version, read over MCP. A newer one that waits for you is marked as pending.</Answer>,
-              ]}
-            />
-          </tbody>
-        </table>
-        <p class="soft">Typical answers, for the sample bookshop.</p>
-      </div>
-    </section>
-  );
-}
-
-function Question({ question, answers }: { question: string; answers: Child[] }) {
-  return (
-    <tr>
-      <th scope="row">{question}</th>
-      {answers.map((answer, i) => (
-        <td data-place={places[i]}>{answer}</td>
-      ))}
-    </tr>
-  );
-}
-
-function Answer({ short, children }: { short: Child; children: Child }) {
-  return (
-    <>
-      <b>{short}</b> <span>{children}</span>
-    </>
-  );
-}
-
-function App() {
-  return (
-    <section class="app-shot">
-      <div class="wrap">
-        <div>
-          <h2>Every rule has one page</h2>
-          <p>Here marina approved version 2 in the web app, so it is in effect. The text, the reason, the examples and the proof are in one place.</p>
-          <p class="soft">Part of the app itself, with the sample bookshop.</p>
-        </div>
-        <div class="screen" role="img" aria-label="The page of SHOP-004 in Rulark: version 2, approved by marina in the web app, merged and tested. Production still has version 1, marked as Outdated. Below are the rule, why it changed, its examples and why it exists.">
-          <div inert>
-            <RuleView rule={refundRule} history={[]} context={{ filter: noFilter, products: [refundRule.product], roles: new Set() }} />
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-}
-
-const proofs = [
-  { proof: "Implements SHOP-004 v2", where: "in a pull request merged into main", mark: "Merged v2" },
-  { proof: 'test("SHOP-004 v2: refuses day 15")', where: "and every other test that names v2 passed in the last CI run on main", mark: "Tested v2" },
-  { proof: "environment: production", where: "in the latest successful deployment, with that code", mark: "Deployed v2" },
-  { proof: "you approve v3", where: "and the proof is still about v2", mark: "Deployed v2, Outdated" },
+const witnesses = [
+  { who: "The code", says: "“14. I just do what I’m told.”" },
+  { who: "The agent", says: "“It was in the document.”" },
+  { who: "The document", says: "“Someone edited me on Tuesday.”" },
+  { who: "The ticket", says: "“Don’t look at me, I’m closed.”" },
+  { who: "Production", says: "“14? I’m still giving 30.”" },
 ];
 
-function Proofs() {
+function Witnesses() {
   return (
-    <section class="proofs">
+    <section class="witnesses">
       <div class="wrap">
-        <h2>
-          <span class="line">Nobody sets a status by hand.</span> <span class="line">Each mark needs proof from your repository.</span>
-        </h2>
-        <dl>
-          {proofs.map(({ proof, where, mark }) => (
-            <div>
-              <dt>
-                <code>{proof}</code> <span>{where}</span>
-              </dt>
-              <dd>{mark}</dd>
+        <h2>Who said 14&nbsp;days?</h2>
+        <p class="lead">Your shop gives refunds for 30 days. This morning, the code on main says 14. You ask around.</p>
+      </div>
+      <dl>
+        {witnesses.map(({ who, says }) => (
+          <div class="wrap">
+            <dt>{who}</dt>
+            <dd>{says}</dd>
+          </div>
+        ))}
+        <div class="rulark">
+          <dt>Rulark</dt>
+          <dd>
+            <span>Nobody approved 14 days.</span> <span>Marina asked about Christmas gifts.</span> <span>30 days is still the rule.</span>
+          </dd>
+        </div>
+      </dl>
+    </section>
+  );
+}
+
+// What marina, who approves, sees.
+const context = { filter: noFilter, products: [refundRule.product], roles: new Set(["approves"] as const) };
+
+function Answers() {
+  return (
+    <section id="answers" class="answers">
+      <div class="wrap">
+        <div class="answers-head">
+          <h2>Next time, open the rule.</h2>
+          <p class="lead">Rules in Markdown, reviewed in pull requests? A pull request shows who approved a diff. It does not show, rule by rule, which version is in effect, tested and running.</p>
+        </div>
+        <div class="screen" role="img" aria-label="The page of SHOP-004 in Rulark. Version 1 is in effect, merged, tested and deployed. Version 2 waits for approval, and shows 30 days crossed out and 14 days added. Marina asked: Christmas gifts are opened after 14 days, do we refuse them? At the end are the buttons to approve version 2 or ask about it.">
+          <div inert>
+            <RuleView rule={refundRule} history={[]} context={context} />
+            <div class="bar">
+              <Actions rule={refundRule} next={undefined} context={context} />
             </div>
-          ))}
+          </div>
+        </div>
+        <dl>
+          <Fact question="Who approved it?" answer="Nobody yet.">
+            Rulark gives your agent no tool to approve. A person does it in the web app, signed in with their own account.
+          </Fact>
+          <Fact
+            question="What changed?"
+            answer={
+              <span class="change">
+                <Text text="14 days" change={{ from: "30 days", to: "14 days" }} />
+              </span>
+            }
+          >
+            Rulark shows both versions word by word, with the reason for the change.
+          </Fact>
+          <Fact question="What should the agent build?" answer="Version 1.">
+            Agents read the approved version over MCP. Version 2 reaches them marked as pending.
+          </Fact>
+          <Fact question="What is in production?" answer="Version 1.">
+            Nobody types that in. Rulark reads it from your deployments on GitHub.
+          </Fact>
         </dl>
-        <p>Rulark checks that it merged and that the tests passed. Whether the code and the tests are right is still for your review to say.</p>
       </div>
     </section>
+  );
+}
+
+function Fact({ question, answer, children }: { question: string; answer: Child; children: Child }) {
+  return (
+    <div>
+      <dt>{question}</dt>
+      <dd>
+        <b>{answer}</b> <span>{children}</span>
+      </dd>
+    </div>
   );
 }
 
@@ -241,57 +195,41 @@ function OwnRule() {
   return (
     <section class="own">
       <div class="wrap">
-        <h2>
-          <span class="line">This page has a rule too.</span> <span class="line">Check the proof.</span>
-        </h2>
-        <div class="held own-text">
-          <p>The home page of Rulark Cloud says that a person approves the Rules agents write, and that Rulark shows what changed between versions, which version is in production and which version an agent should build.</p>
-          <p>CLOUD-015 v1, written by an agent</p>
+        <div class="own-head">
+          <h2>The blue one was a game. This&nbsp;rule is real.</h2>
+          <div>
+            <p class="own-text">“The home page of Rulark Cloud says that a person approves the Rules agents write, and that Rulark shows what changed between versions, which version is in production and which version an agent should build.”</p>
+            <p>CLOUD-015 v1, written by an agent. We build Rulark with Rulark, and each mark needs proof. Check it.</p>
+          </div>
         </div>
         <dl>
-          <OwnMark mark="Approved">by BetoFrega, on December 29, 2026</OwnMark>
-          <OwnMark mark="Merged">
+          <OwnMark mark="Approved" proof="recorded in our own Rulark, behind sign-in">
+            by BetoFrega, on December 29, 2026
+          </OwnMark>
+          <OwnMark mark="Merged" proof="Implements CLOUD-015 v1">
             <a href={`${REPOSITORY}/pull/67`}>in pull request 67</a>
           </OwnMark>
-          <OwnMark mark="Tested">
+          <OwnMark mark="Tested" proof='it("CLOUD-015 v1: makes the four arguments…")'>
             <a href={`${REPOSITORY}/actions/workflows/ci.yml?query=branch%3Amain`}>in the CI runs of main</a>
           </OwnMark>
-          <OwnMark mark="Deployed">
-            <a href={`${REPOSITORY}/deployments/production`}>You are looking at it</a>
+          <OwnMark mark="Deployed" proof="environment: production">
+            <a href={`${REPOSITORY}/deployments/production`}>you are looking at it</a>
           </OwnMark>
         </dl>
+        <p>When someone approves version 2, these marks turn Outdated until version 2 has its own proof. Whether the code and the tests are right is still for your review to say.</p>
       </div>
     </section>
   );
 }
 
-function OwnMark({ mark, children }: { mark: string; children: Child }) {
+function OwnMark({ mark, proof, children }: { mark: string; proof: string; children: Child }) {
   return (
     <div>
       <dt>{mark}</dt>
-      <dd>{children}</dd>
+      <dd>
+        {children} <code>{proof}</code>
+      </dd>
     </div>
-  );
-}
-
-function Limits() {
-  return (
-    <section class="limits">
-      <div class="wrap">
-        <div>
-          <h2>When a Markdown file is enough</h2>
-          <p>For a prototype you build alone and throw away, keep the rules in a Markdown file. Rulark helps when several people and agents change the same product.</p>
-        </div>
-        <div>
-          <h2>What Rulark does not do yet</h2>
-          <ul>
-            <li>You cannot write a rule in the web app. Your agent writes it; you review, question and approve it there.</li>
-            <li>Merges and deployments come only from GitHub, and test results only from Vitest or Playwright.</li>
-            <li>It does not create tickets in Jira or any other tracker.</li>
-          </ul>
-        </div>
-      </div>
-    </section>
   );
 }
 
@@ -301,63 +239,43 @@ function Start({ mcpUrl }: { mcpUrl: string }) {
   return (
     <section id="start" class="begin">
       <div class="wrap">
-        <h2>Approve your first rule</h2>
-        <p class="lead">Rulark is in alpha: no version has been released yet, and how it works can still change.</p>
+        <h2>Now approve one of yours.</h2>
         <div class="ways">
           <div>
             <h3>On Rulark Cloud</h3>
-            <p>Nothing to install. Today it lets in only accounts added by hand. It will open to any GitHub account.</p>
-            <ol>
-              <li>
-                <p>Sign in. Your GitHub login is the name Rulark records on each approval.</p>
-                <form method="post" action="/sign-in/github">
-                  <button type="submit" class="button main">
-                    Sign in with GitHub
-                  </button>
-                </form>
-                <p class="aside">
-                  Not on the list? <a href="#run">Run your own today</a>
-                </p>
-              </li>
-              <li>
-                <p>Connect your agent. Run this in a terminal, then type /mcp in Claude Code to sign in to Rulark.</p>
-                <Command id="connect-cloud" name="the command that connects Claude Code to Rulark Cloud">{`claude mcp add --transport http rulark ${mcpUrl}`}</Command>
-              </li>
-              <li>
-                <p>Ask it for a rule, then open Rulark and approve it.</p>
-                <Command id="first-rule" name="the request for a first rule">{firstRequest}</Command>
-              </li>
-            </ol>
+            <p>Nothing to install. Everyone on your team signs in with GitHub, so each approval carries a name. For now, only people we let in can use it.</p>
+            <p>
+              <a class="button main" href="/waitlist">
+                Join the waitlist
+              </a>
+            </p>
+            <p>
+              Already in? <a href="/sign-in">Sign in</a>, then connect your agent:
+            </p>
+            <Command id="connect-cloud" name="the command that connects Claude Code to Rulark Cloud">{`claude mcp add --transport http rulark ${mcpUrl}`}</Command>
           </div>
           <div id="run">
-            <h3>On your own machine</h3>
-            <p>Open to anyone today, to write and approve rules. The Merged, Tested and Deployed marks need your own Cloudflare account. You need Node 22 and Docker.</p>
-            <ol>
-              <li>
-                <p>Start Rulark, then open http://127.0.0.1:8787.</p>
-                <Command id="run-own" name="the commands that start Rulark">
-                  {`git clone ${REPOSITORY}
-cd rulark
-docker compose up -d
-npm install
-export DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/rulark
-npm run db:migrate
-npm start`}
-                </Command>
-              </li>
-              <li>
-                <p>Connect your agent from another terminal.</p>
-                <Command id="connect-own" name="the command that connects Claude Code to your own Rulark">claude mcp add --transport http rulark http://127.0.0.1:8787/mcp</Command>
-              </li>
-              <li>
-                <p>Ask it for a rule, then approve it in Rulark.</p>
-                <Command id="first-rule-own" name="the request for a first rule">{firstRequest}</Command>
-              </li>
-            </ol>
-            <p>
-              It serves one person, without sign-in: each approval is recorded as “local user”, which does not prove who approved. For a team, and for the marks, publish it on your own Cloudflare account. <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>The settings it needs</a>
-            </p>
+            <h3>On your own machine, today</h3>
+            <p>Open source, for one person, with Node 22 and Docker. Start it:</p>
+            <Command id="run-own" name="the commands that start Rulark">
+              {`git clone ${REPOSITORY}
+cd rulark && npm install && npm run local`}
+            </Command>
+            <p>Connect your agent from another terminal:</p>
+            <Command id="connect-own" name="the command that connects Claude Code to your own Rulark">claude mcp add --transport http rulark http://127.0.0.1:8787/mcp</Command>
+            <p>Ask it for a rule, then approve it at http://127.0.0.1:8787:</p>
+            <Command id="first-rule" name="the request for a first rule">{firstRequest}</Command>
           </div>
+        </div>
+        <div class="limits">
+          <h3>Before you start</h3>
+          <ul>
+            <li>Rulark is in alpha: no version has been released yet, and how it works can still change.</li>
+            <li>On your own machine nobody signs in, so an approval there does not prove who approved. For a team, and for the Merged, Tested and Deployed marks, <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>publish it on your own Cloudflare account</a>.</li>
+            <li>Your agent writes the rules. In the web app you review, question and approve them.</li>
+            <li>Merges and deployments come only from GitHub, and test results only from Vitest or Playwright. It creates no tickets in Jira or any other tracker.</li>
+            <li>For a prototype you build alone and throw away, a Markdown file is enough.</li>
+          </ul>
         </div>
       </div>
     </section>
