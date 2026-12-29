@@ -1,5 +1,5 @@
 {
-  "id": "bf525861-5148-4db6-94b5-b5af3473d962",
+  "id": "50ddd842-69b9-4888-b25c-a0c69f626ff2",
   "prevId": "f4bf5d88-19eb-499a-83b7-d8422103b91f",
   "version": "7",
   "dialect": "postgresql",
@@ -277,13 +277,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "restricted": {
-          "name": "restricted",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         },
         "created_at": {
           "name": "created_at",
@@ -639,6 +632,18 @@
         },
         "priority_via": {
           "name": "priority_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refinement_by": {
+          "name": "refinement_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refinement_via": {
+          "name": "refinement_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false

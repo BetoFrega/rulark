@@ -81,7 +81,7 @@ async function expectOutcome(text: string) {
 
 async function tabTo(control: Locator) {
   const focused = () => control.evaluate((el) => el === document.activeElement);
-  for (let i = 0; i < 20 && !(await focused()); i++) {
+  for (let i = 0; i < 30 && !(await focused()); i++) {
     await page.keyboard.press("Tab");
     expect(await page.evaluate(() => {
       const { outlineStyle, outlineWidth } = getComputedStyle(document.activeElement!);
@@ -180,6 +180,13 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const aside = { by: "Beto", reason: "Not now." };
     await moveRule(db, (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Later." })).id, "put_in_icebox", aside);
     await moveRule(db, (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Never." })).id, "archive", aside);
+    await rules.setRefinement(db, change.id, true, { by: "Beto", via: "asked" });
+    await expectAccessible("/?refinement=marked");
+    await expectAccessible(`/rules/${change.id}`);
+    const setAside = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Marked, then set aside." })).id;
+    await rules.setRefinement(db, setAside, true, { by: "Beto", via: "web" });
+    await moveRule(db, setAside, "archive", { by: "Beto", reason: "Not now." });
+    await expectAccessible(`/rules/${setAside}`);
     await expectAccessible("/");
     await openAll();
     await expectNoViolations();
@@ -670,6 +677,38 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("button", { name: `Archive: ${rule.id}` }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("marks a Rule for refinement and filters the list with the keyboard (RULARK-126 v1, RULARK-139 v1)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.getByRole("button", { name: `Mark for refinement: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} is marked for refinement.`);
+    await page.goto(base);
+    await tabTo(page.getByRole("link", { name: "To refine 1" }));
+    await page.keyboard.press("Enter");
+    await page.getByRole("link", { name: "To refine 1 · Remove filter" }).waitFor();
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.getByRole("button", { name: `Remove refinement mark: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} is not marked for refinement.`);
+  });
+
+  it("shows with the keyboard only the Rules an agent wrote without being asked, and then all again (RULARK-125 v1)", async () => {
+    const own = await rules.createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." }, { by: "local user", via: "unasked" });
+    const other = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take 5 days." });
+    const listed = (id: string) => page.locator(".row").filter({ hasText: id });
+    await page.goto(base);
+    await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1" }));
+    await page.keyboard.press("Enter");
+    await listed(other.id).waitFor({ state: "detached" });
+    await listed(own.id).waitFor();
+    await expectNoViolations();
+    await page.goto(`${base}/?written=agent`);
+    await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1 · Remove filter" }));
+    await page.keyboard.press("Enter");
+    await listed(other.id).waitFor();
   });
 
   it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {

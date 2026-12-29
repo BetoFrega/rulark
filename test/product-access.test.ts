@@ -245,10 +245,12 @@ describe("access to some products", () => {
       await expect(seen(ana)).rejects.toThrow("You are not in any space");
     });
 
-    it("takes a person out of the space with their last product", async () => {
+    it("takes a person out of the space with their last product, after the page warned of it (RULARK-114 v2)", async () => {
       await join(ana, [], false);
       await include(ana, "SHOP");
       await include(ana, "TOYS");
+      // The same words with two products as with one, so they tell nothing about the others.
+      expect((await web(beto, "GET", "/settings/products/SHOP")).html).toContain("With Included and every role unticked, Ana also leaves the space if Bookshop is the only product they are in.");
       const leave = (prefix: string) => web(beto, "POST", `/members/ana/products/${prefix}`, [["was", "included"]]);
       const first = await leave("SHOP");
       expect(first.html).toContain("Ana is no longer included in Bookshop.");
@@ -302,17 +304,19 @@ describe("access to some products", () => {
       expect((await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "ana"))).map((r) => r.role)).toEqual(["approves"]);
     });
 
-    it("comes from who administers that product, who sees and cancels only those (RULARK-041 v1)", async () => {
+    it("comes from who administers that product, who sees and cancels only those (RULARK-041 v1, RULARK-116 v1)", async () => {
       await join(ana, []);
       await include(ana, "SHOP", "administers");
       await inviteTo(beto, ["TOYS"], [], "toys@example.com");
       await inviteTo(beto, ["SHOP", "TOYS"], [], "both@example.com");
+      await web(beto, "POST", "/invites", [["access", "whole"], ["email", "whole@example.com"]]);
       const { html } = await inviteTo(ana, ["SHOP"], [], "shop@example.com");
       expect(html).toContain("shop@example.com");
-      expect(html).not.toMatch(/toys@example|both@example|name="access"/);
+      expect(html).not.toMatch(/toys@example|both@example|whole@example|name="access"/);
       const invites = await db.select({ id: spaceInvites.id, email: spaceInvites.email }).from(spaceInvites);
       const cancel = (email: string) => web(ana, "POST", `/invites/${invites.find((i) => i.email === email)!.id}/cancel`);
       expect((await cancel("both@example.com")).status).toBe(403);
+      expect((await cancel("whole@example.com")).status).toBe(403);
       expect((await cancel("shop@example.com")).status).toBe(200);
     });
 
