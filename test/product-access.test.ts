@@ -244,10 +244,12 @@ describe("access to some products", () => {
       await expect(seen(ana)).rejects.toThrow("You are not in any space");
     });
 
-    it("takes a person out of the space with their last product", async () => {
+    it("takes a person out of the space with their last product, after the page warned of it (RULARK-114 v2)", async () => {
       await join(ana, [], false);
       await include(ana, "SHOP");
       await include(ana, "TOYS");
+      // The same words with two products as with one, so they tell nothing about the others.
+      expect((await web(beto, "GET", "/members")).html).toContain("With Included and every role unticked, Ana also leaves the space if Bookshop is the only product they are in.");
       const leave = (prefix: string) => web(beto, "POST", `/members/ana/products/${prefix}`, [["was", "included"]]);
       const first = await leave("SHOP");
       expect(first.html).toContain("Ana is no longer included in Bookshop.");

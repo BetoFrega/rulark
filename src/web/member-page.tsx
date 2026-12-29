@@ -281,6 +281,8 @@ function ProductRolesForms({ spaceId, member, administered, refused }: { spaceId
               </span>
             </label>
             <RoleTicks legend={`Roles of ${member.login} on ${label}`} ticked={typed?.ticked ?? own ?? []} />
+            {/* Said to every administrator in the same words, so it tells nothing about products they do not see (RULARK-114). */}
+            {own && !member.whole && <p class="soft">With Included and every role unticked, {member.login} also leaves the space if {label} is the only product they are in.</p>}
             <div class="send">
               <button type="submit" class="button main" aria-label={`Save roles of ${member.login} on ${label}`}>
                 Save
