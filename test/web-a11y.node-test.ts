@@ -490,6 +490,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.keyboard.press("Enter");
         await page.getByRole("heading", { name: "Now it is blue, and Rulark knows it." }).waitFor();
         expect(await pageColor()).toBe(blue);
+        expect(await page.locator(".trial [role=status]").textContent()).toBe("Deployed v2.");
+        expect(await page.evaluate(() => document.activeElement?.tagName)).toBe("H1");
         await expectNoViolations();
         await tabTo(page.getByRole("button", { name: "Start over" }));
         await page.keyboard.press("Enter");
@@ -497,14 +499,42 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect(await pageColor()).toBe(white);
       }));
 
-    it("moves one step for a double click, with its transitions", () =>
+    it.each(["reduce", "no-preference"] as const)("moves one step for a double click (motion: %s)", (reducedMotion) =>
       onRularkCloud(async (origin) => {
+        await page.emulateMedia({ reducedMotion });
         await page.goto(origin);
         await page.getByRole("button", { name: "Approve blue" }).dblclick();
         await page.getByRole("heading", { name: "You said blue. It is still white." }).waitFor();
         await page.getByRole("button", { name: "Deploy it" }).dblclick();
         await page.getByRole("heading", { name: "Now it is blue, and Rulark knows it." }).waitFor();
         expect(new URL(page.url()).pathname).toBe("/");
+      }));
+
+    it("shows the outcome of a deployment on a screen that is shorter than the trial", () =>
+      onRularkCloud(async (origin) => {
+        await page.setViewportSize({ width: 320, height: 568 });
+        await page.goto(origin);
+        await page.getByRole("button", { name: "Approve blue" }).click();
+        await page.getByRole("button", { name: "Deploy it", disabled: false }).click();
+        const outcome = page.getByRole("heading", { name: "Now it is blue, and Rulark knows it." });
+        await outcome.waitFor();
+        expect((await outcome.boundingBox())!.y).toBeGreaterThanOrEqual(0);
+      }));
+
+    it("changes the answers about the sample Rule when the visitor approves it, with the keyboard", () =>
+      onRularkCloud(async (origin) => {
+        await page.goto(origin);
+        const answers = () => page.locator(".answers dd > b:visible").allInnerTexts();
+        const before = await answers();
+        expect(before[0]).toBe("Nobody yet.");
+        await tabTo(page.getByRole("button", { name: "Approve SHOP-004 v2" }));
+        await page.keyboard.press("Enter");
+        expect(await page.locator(".answers [role=status]").textContent()).toBe("Approved by you. Agents build version 2 now.");
+        expect(await answers()).toEqual(["You did.", before[1], "Version 2.", "Still version 1."]);
+        expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Start over");
+        await expectNoViolations();
+        await page.keyboard.press("Enter");
+        expect(await answers()).toEqual(before);
       }));
 
     it("keeps everything in its place between the steps, on a wide and on a narrow screen", () =>

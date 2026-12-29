@@ -1,10 +1,11 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
+import type { Rule } from "../core/rules";
 import { Brand } from "../web/layout";
 import { filterInQuery, isFiltering, noFilter } from "../web/rule-index";
-import { Actions, RuleView, Text } from "../web/rule-pages";
+import { RuleView, Text } from "../web/rule-pages";
 import { css } from "../web/styles";
-import { refundRule } from "./home-sample";
+import { refundRule, refundRuleApproved } from "./home-sample";
 import { homeScript, Trial } from "./home-trial";
 import { homeCss } from "./home-styles";
 import { homeImage } from "./home-image";
@@ -101,7 +102,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
 }
 
 const witnesses = [
-  { who: "The code", says: "“14. I just do what I’m told.”" },
+  { who: "The pull request", says: "“14. I just do what I’m told.”" },
   { who: "The agent", says: "“It was in the document.”" },
   { who: "The document", says: "“Someone edited me on Tuesday.”" },
   { who: "The ticket", says: "“Don’t look at me, I’m closed.”" },
@@ -113,7 +114,7 @@ function Witnesses() {
     <section class="witnesses">
       <div class="wrap">
         <h2>Who said 14&nbsp;days?</h2>
-        <p class="lead">Your shop gives refunds for 30 days. This morning, the code on main says 14. You ask around.</p>
+        <p class="lead">Your shop gives refunds for 30 days. This morning, a pull request says 14 and wants to be merged. You ask around.</p>
       </div>
       <dl>
         {witnesses.map(({ who, says }) => (
@@ -133,9 +134,8 @@ function Witnesses() {
   );
 }
 
-// What marina, who approves, sees.
-const context = { filter: noFilter, products: [refundRule.product], roles: new Set(["approves"] as const) };
-
+// The visitor can approve this change too, and see which answers it changes. data-when says in which state an element
+// shows; homeScript switches it.
 function Answers() {
   return (
     <section id="answers" class="answers">
@@ -144,21 +144,28 @@ function Answers() {
           <h2>Next time, open the rule.</h2>
           <p class="lead">Rules in Markdown, reviewed in pull requests? A pull request shows who approved a diff. It does not show, rule by rule, which version is in effect, tested and running.</p>
         </div>
-        <div class="screen" role="img" aria-label="The page of SHOP-004 in Rulark. Version 1 is in effect, merged, tested and deployed. Version 2 waits for approval, and shows 30 days crossed out and 14 days added. Marina asked: Christmas gifts are opened after 14 days, do we refuse them? At the end are the buttons to approve version 2 or ask about it.">
-          <div inert>
-            <RuleView rule={refundRule} history={[]} context={context} />
-            <div class="bar">
-              <Actions rule={refundRule} next={undefined} context={context} />
-            </div>
+        <div class="screen">
+          <div class="stack">
+            <Screen when="pending" rule={refundRule} label="The page of SHOP-004 in Rulark. Version 1 is in effect, merged, tested and deployed. Version 2 waits for approval, and shows 30 days crossed out and 14 days added. An agent wrote it, and says nobody asked for it. Marina asked: Christmas gifts are opened after 14 days, do we refuse them?" />
+            <Screen when="approved" rule={refundRuleApproved} label="The page of SHOP-004 in Rulark. Version 2, 14 days, is in effect, approved by you. Version 1 is still the one merged, tested and deployed, marked as Outdated. Marina's question is still open." />
+          </div>
+          <div class="decide">
+            <button type="button" class="button main" data-decide="approved" data-when="pending" hidden>
+              Approve SHOP-004 v2
+            </button>
+            <button type="button" class="button" data-decide="pending" data-when="approved" hidden>
+              Start over
+            </button>
+            <p role="status"></p>
           </div>
         </div>
         <dl>
-          <Fact question="Who approved it?" answer="Nobody yet.">
+          <Fact question="Who approved it?" pending="Nobody yet." approved="You did.">
             Rulark gives your agent no tool to approve. A person does it in the web app, signed in with their own account.
           </Fact>
           <Fact
             question="What changed?"
-            answer={
+            pending={
               <span class="change">
                 <Text text="14 days" change={{ from: "30 days", to: "14 days" }} />
               </span>
@@ -166,10 +173,10 @@ function Answers() {
           >
             Rulark shows both versions word by word, with the reason for the change.
           </Fact>
-          <Fact question="What should the agent build?" answer="Version 1.">
-            Agents read the approved version over MCP. Version 2 reaches them marked as pending.
+          <Fact question="What should the agent build?" pending="Version 1." approved="Version 2.">
+            Agents read the approved version over MCP. One that waits for you reaches them marked as pending.
           </Fact>
-          <Fact question="What is in production?" answer="Version 1.">
+          <Fact question="What is in production?" pending="Version 1." approved="Still version 1.">
             Nobody types that in. Rulark reads it from your deployments on GitHub.
           </Fact>
         </dl>
@@ -178,42 +185,59 @@ function Answers() {
   );
 }
 
-function Fact({ question, answer, children }: { question: string; answer: Child; children: Child }) {
+function Screen({ when, rule, label }: { when: "pending" | "approved"; rule: Rule; label: string }) {
+  return (
+    <div role="img" aria-label={label} data-when={when} hidden={when === "approved"}>
+      <div inert>
+        <RuleView rule={rule} history={[]} context={{ filter: noFilter, products: [rule.product], roles: new Set() }} />
+      </div>
+    </div>
+  );
+}
+
+// Without an answer for after the approval, the answer stays the same.
+function Fact({ question, pending, approved, children }: { question: string; pending: Child; approved?: string; children: Child }) {
   return (
     <div>
       <dt>{question}</dt>
       <dd>
-        <b>{answer}</b> <span>{children}</span>
+        <b data-when={approved && "pending"}>{pending}</b>
+        {approved && (
+          <b data-when="approved" hidden>
+            {approved}
+          </b>
+        )}{" "}
+        <span>{children}</span>
       </dd>
     </div>
   );
 }
 
-// The Rule this page implements, as it was when the page was built. It names version 1 for good, so a later version
-// does not make the text false.
+// One of the Rules that Rulark itself is built from, with the proof of each mark.
 function OwnRule() {
+  const rule = "RULARK-004 v1";
   return (
     <section class="own">
       <div class="wrap">
         <div class="own-head">
-          <h2>The blue one was a game. This&nbsp;rule is real.</h2>
+          <h2>We build Rulark with Rulark. Check&nbsp;us.</h2>
           <div>
-            <p class="own-text">“The home page of Rulark Cloud says that a person approves the Rules agents write, and that Rulark shows what changed between versions, which version is in production and which version an agent should build.”</p>
-            <p>CLOUD-015 v1, written by an agent. We build Rulark with Rulark, and each mark needs proof. Check it.</p>
+            <p class="own-text">“Approving a version records the GitHub login of the person who approved it, and the Rule’s history shows that login.”</p>
+            <p>{rule}, one of our own rules. Nobody sets a mark by hand: each one needs proof.</p>
           </div>
         </div>
         <dl>
-          <OwnMark mark="Approved" proof="recorded in our own Rulark, behind sign-in">
-            by BetoFrega, on December 29, 2026
+          <OwnMark mark="Approved" proof="its page in our Rulark">
+            <a href="/rules/RULARK-004">by BetoFrega, on December 22, 2026</a>
           </OwnMark>
-          <OwnMark mark="Merged" proof="Implements CLOUD-015 v1">
-            <a href={`${REPOSITORY}/pull/67`}>in pull request 67</a>
+          <OwnMark mark="Merged" proof={`Implements ${rule}`}>
+            <a href={`${REPOSITORY}/pull/15`}>in pull request 15</a>
           </OwnMark>
-          <OwnMark mark="Tested" proof='it("CLOUD-015 v1: makes the four arguments…")'>
+          <OwnMark mark="Tested" proof={`it("… records who and when (${rule})")`}>
             <a href={`${REPOSITORY}/actions/workflows/ci.yml?query=branch%3Amain`}>in the CI runs of main</a>
           </OwnMark>
           <OwnMark mark="Deployed" proof="environment: production">
-            <a href={`${REPOSITORY}/deployments/production`}>you are looking at it</a>
+            <a href={`${REPOSITORY}/deployments/production`}>on the site you are looking at</a>
           </OwnMark>
         </dl>
         <p>When someone approves version 2, these marks turn Outdated until version 2 has its own proof. Whether the code and the tests are right is still for your review to say.</p>
@@ -237,7 +261,7 @@ const firstRequest = "Register my product Bookshop in Rulark with the prefix SHO
 
 function Start({ mcpUrl }: { mcpUrl: string }) {
   return (
-    <section id="start" class="begin">
+    <section class="begin">
       <div class="wrap">
         <h2>Now approve one of yours.</h2>
         <div class="ways">
@@ -254,7 +278,7 @@ function Start({ mcpUrl }: { mcpUrl: string }) {
             </p>
             <Command id="connect-cloud" name="the command that connects Claude Code to Rulark Cloud">{`claude mcp add --transport http rulark ${mcpUrl}`}</Command>
           </div>
-          <div id="run">
+          <div>
             <h3>On your own machine, today</h3>
             <p>Open source, for one person, with Node 22 and Docker. Start it:</p>
             <Command id="run-own" name="the commands that start Rulark">

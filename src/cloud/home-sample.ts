@@ -2,7 +2,7 @@ import type { Marks } from "../core/marks";
 import type { Rule, RuleVersion } from "../core/rules";
 
 // The bookshop whose Rule the home page shows: an agent changed the refund period, and marina questioned it instead of
-// approving it.
+// approving it. refundRuleApproved is the same Rule after the visitor approves the change.
 const product = { name: "Bookshop", prefix: "SHOP" };
 const proofs = "https://github.com/acme/bookshop";
 const reason = "Customers buy more when they know they can return a book.";
@@ -41,4 +41,11 @@ const marks: Marks = {
 export const refundRule: Rule = {
   id: "SHOP-004", product, area: "Refunds", priority: "normal", priorityBy: null, priorityVia: null, refinement: null,
   status: "approved", place: "active", moves: [], approved, pending, takes: [], marks,
+};
+
+export const refundRuleApproved: Rule = {
+  ...refundRule,
+  approved: { ...pending, approvedAt: new Date("2026-12-15T11:02Z"), approvedBy: "you" },
+  pending: null,
+  marks: { merged: { ...marks.merged!, outdated: true }, deployed: { ...marks.deployed!, outdated: true }, tested: { ...marks.tested!, outdated: true } },
 };

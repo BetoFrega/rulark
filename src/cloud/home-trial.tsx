@@ -121,6 +121,7 @@ export const homeScript = `
   const status = trial.querySelector("[role=status]");
   const button = (name) => trial.querySelector("[data-" + name + "]");
   let timers = [];
+  let transition;
   const show = (step) => {
     trial.dataset.step = step;
     root.classList.toggle("deployed", step === 4);
@@ -133,11 +134,15 @@ export const homeScript = `
   const change = (kind, step, focus) => {
     const update = () => {
       show(step);
+      // The outcome is at the top of the trial.
+      if (trial.getBoundingClientRect().top < 0) trial.scrollIntoView({ behavior: "instant" });
       focus.focus({ preventScroll: true });
     };
     if (!document.startViewTransition || calm.matches) return update();
     root.dataset.change = kind;
-    document.startViewTransition(update).finished.finally(() => delete root.dataset.change);
+    const started = (transition = document.startViewTransition(update));
+    // A transition that another one interrupted leaves the mark of the new one.
+    started.finished.finally(() => transition === started && delete root.dataset.change);
   };
   const later = (step, words) => () => {
     show(step);
@@ -146,16 +151,15 @@ export const homeScript = `
   // Each button acts only in its own step, so a second click on Approve does not deploy.
   const steps = {
     approve: () => {
-      status.textContent = "";
+      status.textContent = "Approved v2.";
       change("approve", 1, title);
       timers = [setTimeout(later(2, "Merged v2."), 1900), setTimeout(later(3, "Tested v2. You said blue. It is still white. Production still has version 1."), 3600)];
-      if (trial.getBoundingClientRect().top < 0) trial.scrollIntoView({ behavior: calm.matches ? "auto" : "smooth" });
     },
     deploy: () => {
       const { left, top, width, height } = button("deploy").getBoundingClientRect();
       root.style.setProperty("--x", left + width / 2 + "px");
       root.style.setProperty("--y", top + height / 2 + "px");
-      status.textContent = "";
+      status.textContent = "Deployed v2.";
       change("deploy", 4, title);
     },
     restart: () => change("restart", 0, button("approve")),
@@ -168,6 +172,20 @@ export const homeScript = `
     steps[action]();
   });
   button("approve").hidden = false;
+
+  const answers = document.querySelector(".answers");
+  const decide = (state) => {
+    for (const el of answers.querySelectorAll("[data-when]")) el.hidden = el.dataset.when !== state;
+  };
+  decide("pending");
+  answers.addEventListener("click", ({ target }) => {
+    const state = target.closest("[data-decide]")?.dataset.decide;
+    if (!state) return;
+    decide(state);
+    answers.querySelector("[data-decide][data-when=" + state + "]").focus();
+    answers.querySelector("[role=status]").textContent = state === "approved" ? "Approved by you. Agents build version 2 now." : "";
+  });
+
   for (const button of document.querySelectorAll("[data-copy]")) {
     const text = document.getElementById(button.dataset.copy);
     const status = button.nextElementSibling;
