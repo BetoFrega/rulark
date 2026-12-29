@@ -57,13 +57,14 @@ export function RulesPage(props: {
   notice?: Notice;
   selection?: Selection;
   mcpUrl: string;
+  usage?: Usage;
 }) {
-  const { rules, products, open, reading, filter, viewer, notice, selection, mcpUrl } = props;
+  const { rules, products, open, reading, filter, viewer, notice, selection, mcpUrl, usage } = props;
   const context = { filter, products, roles: viewer.roles, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
-      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} roles={viewer.roles} />
+      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} roles={viewer.roles} usage={usage} />
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
@@ -108,8 +109,23 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
   );
 }
 
-export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; roles: ReadonlySet<Role> }) {
-  const { rules, products, filter, openId, reading, selection, roles } = props;
+// The active Rules of a space against its limit.
+export interface Usage {
+  active: number;
+  plan: number;
+  bonus: number;
+}
+
+function UsageLine({ usage: { active, plan, bonus } }: { usage: Usage }) {
+  return (
+    <p class="usage">
+      {active} of {plan + bonus} active Rules used{bonus > 0 && `, ${plan} of the plan and ${bonus} of bonus`}
+    </p>
+  );
+}
+
+export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; roles: ReadonlySet<Role>; usage?: Usage }) {
+  const { rules, products, filter, openId, reading, selection, roles, usage } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
@@ -118,6 +134,7 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
       {!reading && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
       <p class="message" data-unpicked hidden></p>
+      {usage && <UsageLine usage={usage} />}
       {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
         <FilterLink filter={filter} count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r).length, 0)} />

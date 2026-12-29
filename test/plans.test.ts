@@ -2,11 +2,12 @@ import { eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
+import { bonusOf, setBonus } from "../src/cloud/bonus";
 import { plans } from "../src/cloud/plans";
 import { type Limits } from "../src/core/limits";
 import { type Person, reachOf } from "../src/core/spaces";
 import { createDb } from "../src/db/client";
-import { spaceMembers, spaceRuleLimits, spaces, spaceTrials, users } from "../src/db/schema";
+import { spaceMembers, spaces, spaceTrials, users } from "../src/db/schema";
 import { clientConfig } from "#test-env";
 import { withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
@@ -89,13 +90,40 @@ describe("plans of Rulark Cloud", () => {
     });
   });
 
-  it("give a free space 100 active Rules and a trial 1,000, unless the operator set another limit (RULARK-052 v2, RULARK-098 v1, CLOUD-014 v1)", async () => {
+  const limit = (space: number) => db.transaction((tx) => plans.activeRules(tx, space));
+  const signedInAs = (login: string) => db.update(users).set({ githubLogin: login }).where(eq(users.id, "ana"));
+
+  it("give a free space 100 active Rules and a trial 1,000, with the bonus of its creator in the free one (CLOUD-014 v2)", async () => {
+    await signedInAs("Ana");
+    await setBonus(db, "ana", { rules: 80, reason: "Trying the limit" });
     const free = await create("Acme");
     const trial = await create("Globex");
-    const limit = (space: number) => db.transaction((tx) => plans.activeRules(tx, space));
-    expect([await limit(free), await limit(trial)]).toEqual([100, 1000]);
-    await db.insert(spaceRuleLimits).values([{ spaceId: free, activeRules: 300 }, { spaceId: trial, activeRules: null }]);
-    expect([await limit(free), await limit(trial)]).toEqual([300, null]);
+    expect([await limit(free), await limit(trial)]).toEqual([{ plan: 100, bonus: 80 }, { plan: 1000, bonus: 0 }]);
+    await setBonus(db, "Ana", { rules: 0, reason: "Done" });
+    expect(await limit(free)).toEqual({ plan: 100, bonus: 0 });
+  });
+
+  it("show the operator a person's bonus and how full their free space is (CLOUD-014 v2)", async () => {
+    await signedInAs("Ana");
+    expect(await bonusOf(db, " ANA ")).toEqual({ userId: "ana", login: "Ana", rules: 0, reason: null });
+    await withRules(3);
+    await setBonus(db, "Ana", { rules: 5, reason: " Testing " });
+    expect(await bonusOf(db, "Ana")).toMatchObject({ rules: 5, reason: "Testing", space: { name: "Acme", active: 3, limit: 105 } });
+  });
+
+  it("refuse a bonus without a reason, below zero, or for someone who never signed in (CLOUD-014 v2)", async () => {
+    await signedInAs("Ana");
+    await expect(setBonus(db, "Ana", { rules: 5, reason: " " })).rejects.toThrow("Say why");
+    await expect(setBonus(db, "Ana", { rules: -1, reason: "No" })).rejects.toThrow("whole number");
+    await expect(setBonus(db, "carol", { rules: 5, reason: "Hi" })).rejects.toThrow("Nobody with the GitHub login carol");
+  });
+
+  it("tell how full a space is, and nothing on a hosted Rulark (CLOUD-016 v1)", async () => {
+    await signedInAs("Ana");
+    const space = await withRules(3);
+    await setBonus(db, "Ana", { rules: 80, reason: "Testing" });
+    expect(await reach().in(space)((s) => s.ruleUsage())).toEqual({ active: 3, plan: 100, bonus: 80 });
+    expect(await reachOf(db, ana).in(space)((s) => s.ruleUsage())).toBeUndefined();
   });
 
   it("give one person one free space when two creations arrive at once (RULARK-088 v1)", async () => {
@@ -109,15 +137,23 @@ describe("plans of Rulark Cloud", () => {
     }
   });
 
-  it("limit what agents create through the app (RULARK-052 v2)", async () => {
-    await db.insert(spaceRuleLimits).values({ spaceId: 1, activeRules: 0 });
-    const client = await connectMcp({ db, log: failOnLog, limits: plans });
+  it("keep the Rules of a space whose bonus was lowered under its use, and refuse new ones (CLOUD-014 v2)", async () => {
+    await signedInAs("Ana");
+    await setBonus(db, "Ana", { rules: 10, reason: "Testing" });
+    const space = await withRules(105);
+    await setBonus(db, "Ana", { rules: 0, reason: "Testing the block" });
+    await expect(newRule(space)).rejects.toThrow("This space holds at most 100 active Rules, and it has 105.");
+    expect(await reach().in(space)((s) => s.listRuleRecords())).toHaveLength(105);
+  });
+
+  it("limit what agents create through the app (CLOUD-003 v1)", async () => {
+    const client = await connectMcp({ db, log: failOnLog, limits: { ...plans, activeRules: async () => ({ plan: 0, bonus: 0 }) } });
     const result = await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Checkout", sentence: "Carts stay." } });
     expect(JSON.stringify(result.content)).toContain("at most 0 active Rules");
     await client.close();
   });
 
-  it("refuse a new Rule over the limit, and still change the existing ones (RULARK-052 v2)", async () => {
+  it("refuse a new Rule over the limit, and still change the existing ones (CLOUD-003 v1)", async () => {
     const space = await withRules(99);
     const last = await newRule(space);
     await expect(newRule(space, "One too many.")).rejects.toThrow("This space holds at most 100 active Rules, and it has 100.");
@@ -130,7 +166,7 @@ describe("plans of Rulark Cloud", () => {
     await expect(reach().in(space)((s) => s.moveRule(another.id, "unarchive", "Back"))).rejects.toThrow("at most 100");
   });
 
-  it("do not let two agents take a space past its limit at once (RULARK-052 v2)", async () => {
+  it("do not let two agents take a space past its limit at once (CLOUD-003 v1)", async () => {
     const space = await withRules(99);
     await reach().in(space)((s) => s.registerProduct({ name: "Maps", prefix: "MAPS" }));
     const other = new pg.Client(clientConfig());

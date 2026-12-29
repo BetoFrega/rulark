@@ -94,7 +94,8 @@ describe("moving the products to the first space", () => {
     expect(await inFirstSpace()).toEqual(before);
     // The connections from before count against the other spaces.
     expect((await client.query("select space_id, name from public.space_repositories")).rows).toEqual([{ space_id: 1, name: shop.name }]);
-    expect((await client.query("select space_id, active_rules from public.space_rule_limits")).rows).toEqual([{ space_id: 1, active_rules: null }]);
+    // The first space starts with room to spare over its one active Rule (CLOUD-014).
+    expect((await client.query("select user_id, rules from public.person_bonuses")).rows).toEqual([{ user_id: "beto", rules: 100 }]);
     expect(await send(db, { pullRequests: [merged], deployment: { id: 2, pullRequests: [] } }, { runId: 2 })).toEqual([]);
     expect((await inFirstSpace()).rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks.deployed).toBeNull();
     // Every member could do everything, and nobody gave them these roles.

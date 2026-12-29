@@ -49,12 +49,7 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `EMAIL_FROM` | variable, optional | The address that sends the invites ([below](#sending-invites-by-email)) |
 | `RULARK_MASTER_KEY` | secret | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
 
-Rulark Cloud limits each space to 100 active Rules, or 1,000 on a trial; a hosted Rulark has no limit. The operator of Rulark Cloud gives one space its own limit in the database, with `NULL` for no limit:
-
-```sql
-INSERT INTO space_rule_limits (space_id, active_rules) VALUES (<id of the space>, 300)
-  ON CONFLICT (space_id) DO UPDATE SET active_rules = excluded.active_rules;
-```
+Rulark Cloud limits each space to 100 active Rules, plus the bonus of the person who created it, or 1,000 on a trial; a hosted Rulark has no limit. Only the operator of Rulark Cloud sets a bonus.
 
 An account that signs in for the first time is in no space. It creates its own, or someone who administers a space invites it on the **Members** page, with a link that works once, for 7 days. The account also has to be on the allowlist. The first space of a new Rulark has no member, so to use it the maintainer adds the first person in the database, with every role. The Members page shows `<your login>` as who gave them:
 

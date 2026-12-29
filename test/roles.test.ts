@@ -76,6 +76,7 @@ describe("roles", () => {
     const actions: { [A in keyof SpaceActions]: [Role[] | "everybody", (space: SpaceActions) => Promise<unknown>] } = {
       listProducts: ["everybody", (s) => s.listProducts()],
       countRules: ["everybody", (s) => s.countRules()],
+      ruleUsage: ["everybody", (s) => s.ruleUsage()],
       getRule: ["everybody", (s) => s.getRule(pending)],
       listRuleRecords: ["everybody", (s) => s.listRuleRecords()],
       listRules: ["everybody", (s) => s.listRules({ product: "SHOP" })],
