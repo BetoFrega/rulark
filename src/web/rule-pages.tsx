@@ -12,7 +12,7 @@ import { wordDiff } from "./word-diff";
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
-export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", ...formActionNames] as const;
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", "refinement", ...formActionNames] as const;
 export type ActionResult = (typeof actionResults)[number];
 
 // A form Rulark refused, with what the person typed, so they can send it again.
@@ -121,7 +121,8 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
         <FilterLink filter={filter} by="openQuestions" icon="question" name="Open questions" count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r).length, 0)} />{" "}
-        <FilterLink filter={filter} by="agentWrote" icon="agent" name="Agent wrote unasked" count={rules.filter((r) => ofProduct(r, filter) && agentWrote(r)).length} />
+        <FilterLink filter={filter} by="agentWrote" icon="agent" name="Agent wrote unasked" count={rules.filter((r) => ofProduct(r, filter) && agentWrote(r)).length} />{" "}
+        <FilterLink filter={filter} by="markedForRefinement" icon="refine" name="To refine" count={rules.filter((r) => ofProduct(r, filter) && r.refinement).length} />
       </p>
       {found.length === 0 && isFiltering(filter) && (
         <p class="soft">
@@ -229,6 +230,12 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
         <Icon name={inEffect ? "in-effect" : stateIcon(rule)} class="state-icon" />
         <span class="id">{rule.id}</span> <PriorityText rule={rule} /> {state && <span>{state}</span>}{" "}
         {taken && <Via via={taken.takenVia} by={taken.takenBy} />}{" "}
+        {rule.refinement && (
+          <>
+            <Icon name="refine" />
+            <span>To refine</span> <Via via={rule.refinement.via} by={rule.refinement.by} />{" "}
+          </>
+        )}
         {questions > 0 && (
           <span class="questions">
             <Icon name="question" />
@@ -331,6 +338,7 @@ export function RuleView({ rule, history, context }: { rule: Rule; history: Hist
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
+      {rule.place === "active" ? <RefinementForm rule={rule} context={context} /> : rule.refinement && <p class="refinement"><Refinement rule={rule} /></p>}
       <History rule={rule} history={history} context={context} />
     </>
   );
@@ -366,6 +374,29 @@ function PriorityForm({ rule, context }: { rule: Rule; context: Context }) {
         </button>
       ))}
       <PrioritySetter rule={rule} />
+    </form>
+  );
+}
+
+function Refinement({ rule: { refinement } }: { rule: Rule }) {
+  if (!refinement) return null;
+  return (
+    <span class="soft">
+      Marked for refinement by {refinement.by} <Via via={refinement.via} by={refinement.by} />
+    </span>
+  );
+}
+
+function RefinementForm({ rule, context }: { rule: Rule; context: Context }) {
+  const { id, refinement } = rule;
+  return (
+    <form class="refinement" method="post" action={`/rules/${id}/refinement`}>
+      <HiddenFields fields={filterFields(context.filter)} />
+      <button type="submit" class="button small" name="marked" value={refinement ? "no" : "yes"} aria-label={`${refinement ? "Remove refinement mark" : "Mark for refinement"}: ${id}`}>
+        <Icon name="refine" />
+        {refinement ? "Remove refinement mark" : "Mark for refinement"}
+      </button>
+      <Refinement rule={rule} />
     </form>
   );
 }
@@ -846,6 +877,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return approved && !pending ? `${id} v${approved.number} was already approved, so there was nothing left to approve.` : undefined;
     case "priority":
       return `${id} has ${priorityNames[rule.priority]} priority.`;
+    case "refinement":
+      return rule.refinement ? `${id} is marked for refinement.` : `${id} is not marked for refinement.`;
     case "withdraw":
       return approved && versions.some((v) => v.withdrawnAt) ? `The change to ${id} is withdrawn. v${approved.number} stays in effect.${nowWaiting}` : undefined;
     case "question":

@@ -23,7 +23,7 @@ const live: Marks = {
 
 function inEffect(id: string, area: string, sentence: string): Rule {
   const version = approved(1, "2026-11-02", { sentence, examples: [], reason: "" });
-  return { id, product, area, priority: "normal", priorityBy: null, priorityVia: null, status: "approved", place: "active", approved: version, pending: null, moves: [], takes: [taken(1, "2026-11-03")], marks: live };
+  return { id, product, area, priority: "normal", priorityBy: null, priorityVia: null, refinement: null, status: "approved", place: "active", approved: version, pending: null, moves: [], takes: [taken(1, "2026-11-03")], marks: live };
 }
 
 const reason = "Customers buy more when they know they can return a book.";

@@ -190,6 +190,7 @@ const iconPaths = {
   icebox: <path d="M8 2v12M2.8 5l10.4 6M13.2 5 2.8 11" />,
   archived: <path d="M2.5 3.5h11v3h-11zM3.5 6.5v6.5h9V6.5M6.5 9h3" />,
   question: <path d="M2.5 3.5h11v7.5H8l-3 2.5V11H2.5z" />,
+  refine: <path d="M4 14.5v-13M4 2.5h8.5L10.5 5.5l2 3H4" />,
   chevron: <path d="m6 4 4 4-4 4" />,
   done: <path d="m3 8.5 3.2 3.2L13 5" />,
   outdated: <path d="M8 4.5V8l2.5 1.5M8 2.5a5.5 5.5 0 1 1-5.2 3.7M2.5 2.8v3.4h3.4" />,
@@ -239,7 +240,7 @@ export function ProductFilter({ filter, products }: { filter: Filter; products: 
 }
 
 // A switch of the list: following it narrows the list to what it names, and following it again takes that narrowing off.
-export function FilterLink({ filter, by, icon, name, count }: { filter: Filter; by: "openQuestions" | "agentWrote"; icon: IconName; name: string; count: number }) {
+export function FilterLink({ filter, by, icon, name, count }: { filter: Filter; by: "openQuestions" | "agentWrote" | "markedForRefinement"; icon: IconName; name: string; count: number }) {
   return (
     <a href={withQuery("/", { ...filter, [by]: !filter[by] })} aria-current={filter[by] ? "true" : undefined}>
       <Icon name={icon} />
