@@ -48,6 +48,10 @@ You can do only what the person signed in can do in that space. Writes creates a
 
 `set_priority` says how soon a Rule should be built: `high`, `normal` (where every Rule starts) or `low`. It is the person's decision, so set it only when they ask. It needs no approval, and it stays on the Rule after it is built, so the next change to that Rule starts with the same priority.
 
+## Marking for refinement
+
+`set_refinement` marks a Rule that needs another look when nobody has a question to write yet, or removes the mark. Anyone who sees the product can. Rulark removes the mark when the Rule's sentence, examples or reason change, or a person approves its pending version.
+
 ## Questioning
 
 `question_version` records a doubt about the pending or approved version without changing its status. Answer an open question with `answer_question` when the wording stays, and with `change_rule` when the answer is a new wording. An answer is the person's decision: ask them before you write it.

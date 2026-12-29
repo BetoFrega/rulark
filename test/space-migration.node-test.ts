@@ -62,7 +62,7 @@ describe("moving the products to the first space", () => {
     await client.query("create table approval_withdrawals (id serial, version_id integer, withdrawn_by text, withdrawn_at timestamptz, reason text, outcome text, outcome_at timestamptz, outcome_by text, outcome_reason text, outcome_via text)");
     // And these, which record how each action came.
     const added = {
-      rules: ["priority_by", "priority_via"],
+      rules: ["priority_by", "priority_via", "refinement_by", "refinement_via"],
       rule_versions: ["created_by", "created_via", "withdrawn_via"],
       version_questions: ["asked_via", "answered_via"],
       rule_moves: ["moved_via"],

@@ -1,138 +1,9 @@
 {
-  "id": "10a2f1f8-86ec-47e9-bfd2-2889ee578557",
+  "id": "50ddd842-69b9-4888-b25c-a0c69f626ff2",
   "prevId": "f4bf5d88-19eb-499a-83b7-d8422103b91f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.approval_withdrawals": {
-      "name": "approval_withdrawals",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "serial",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "withdrawn_by": {
-          "name": "withdrawn_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "withdrawn_at": {
-          "name": "withdrawn_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outcome": {
-          "name": "outcome",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_at": {
-          "name": "outcome_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_by": {
-          "name": "outcome_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_via": {
-          "name": "outcome_via",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "outcome_reason": {
-          "name": "outcome_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "approval_withdrawals_version": {
-          "name": "approval_withdrawals_version",
-          "columns": [
-            {
-              "expression": "version_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "approval_withdrawals_one_waiting": {
-          "name": "approval_withdrawals_one_waiting",
-          "columns": [
-            {
-              "expression": "version_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"approval_withdrawals\".\"outcome\" is null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "approval_withdrawals_version_id_rule_versions_id_fk": {
-          "name": "approval_withdrawals_version_id_rule_versions_id_fk",
-          "tableFrom": "approval_withdrawals",
-          "tableTo": "rule_versions",
-          "columnsFrom": [
-            "version_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "approval_withdrawals_outcome_known": {
-          "name": "approval_withdrawals_outcome_known",
-          "value": "\"approval_withdrawals\".\"outcome\" in ('approved', 'withdrawn', 'replaced', 'newer_waiting')"
-        },
-        "approval_withdrawals_outcome_dated": {
-          "name": "approval_withdrawals_outcome_dated",
-          "value": "(\"approval_withdrawals\".\"outcome\" is null) = (\"approval_withdrawals\".\"outcome_at\" is null)"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.delta_takes": {
       "name": "delta_takes",
       "schema": "",
@@ -761,6 +632,18 @@
         },
         "priority_via": {
           "name": "priority_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refinement_by": {
+          "name": "refinement_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "refinement_via": {
+          "name": "refinement_via",
           "type": "text",
           "primaryKey": false,
           "notNull": false
