@@ -256,7 +256,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice 
     setCookie(c, SPACE_COOKIE, String(space), { path: "/", httpOnly: true, sameSite: "Lax", secure: new URL(c.req.url).protocol === "https:", maxAge: 60 * 60 * 24 * 365 });
   }
 
-  web.get("/spaces/new", (c) => c.html(<NewSpacePage notice={spaceNotice} />));
+  web.get("/spaces/new", async (c) => c.html(<NewSpacePage notice={spaceNotice} plan={await c.get("reach").spaces.beforeCreating()} />));
 
   web.post("/spaces", async (c) => {
     const { name } = await c.req.parseBody();
@@ -265,7 +265,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice 
       rememberSpace(c, await c.get("reach").spaces.create(typed));
       return c.redirect("/?created", 303);
     } catch (error) {
-      if (error instanceof SpaceRefused || error instanceof InvalidSpaceName) return c.html(<NewSpacePage notice={spaceNotice} refused={{ typed, text: error.message }} />, 422);
+      if (error instanceof SpaceRefused || error instanceof InvalidSpaceName) return c.html(<NewSpacePage notice={spaceNotice} plan={await c.get("reach").spaces.beforeCreating()} refused={{ typed, text: error.message }} />, 422);
       if (error instanceof InvalidMember) return c.html(<MessagePage title="No space to create" message={error.message} />, 422);
       throw error;
     }

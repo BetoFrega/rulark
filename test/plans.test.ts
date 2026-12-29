@@ -50,6 +50,15 @@ describe("plans of Rulark Cloud", () => {
       expect((await db.execute(sql`select 1 from pg_namespace where nspname like 'space\_%'`)).rows).toHaveLength(3);
     });
 
+    it("are announced before the one that starts the trial, and only before that one (CLOUD-004 v1)", async () => {
+      const said = () => reach().spaces.beforeCreating();
+      expect(await said()).toBeUndefined();
+      await create("Acme");
+      expect(await said()).toBe("You already have a free space, so this one starts your only 30-day trial.");
+      await create("Globex");
+      expect(await said()).toBeUndefined();
+    });
+
     it("do not give a second trial after the first one is deleted", async () => {
       await create("Acme");
       await remove(await create("Globex"));

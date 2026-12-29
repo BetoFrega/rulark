@@ -448,6 +448,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await expectNoViolations();
         await create("Acme");
         await expectOutcome("Acme is created.");
+        await page.goto(`${origin}/spaces/new`);
+        await page.getByText("this one starts your only 30-day trial").waitFor();
+        await expectNoViolations();
         await create("Globex");
         await expectOutcome("Globex is created.");
         await expectNoViolations();
