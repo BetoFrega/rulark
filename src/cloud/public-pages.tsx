@@ -57,7 +57,9 @@ const style = `.page { max-width: 760px; padding-top: 32px; gap: 20px; }
 .page .rules .row { padding: 8px 0; }
 .page .rules .marks { margin-top: -6px; }
 .page .version { padding-left: 0; }
-.page h2 { margin-top: 12px; }`;
+.page h2 { margin-top: 12px; }
+.page :is(.filters, .examples, .history > ul) { padding: 0; }
+.page .statement { font-size: 20px; line-height: 1.45; }`;
 
 function Public({ title, heading, children }: { title: string; heading?: Child; children: Child }) {
   return (
@@ -141,7 +143,7 @@ function RulePage({ rule, next, readAt }: { rule: PublicRule; next: PublicRule |
         <span>{rule.area}</span> <Approval version={current} />
       </p>
       <MarksView rule={rule} />
-      <p>{current.sentence}</p>
+      <p class="statement">{current.sentence}</p>
       <Examples examples={current.examples} />
       {earlier.length > 0 && (
         <section class="history" aria-labelledby="history">
