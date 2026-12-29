@@ -85,7 +85,7 @@ describe("the public Rules of Rulark Cloud", () => {
     await connect(db, "RULARK", rulark.name);
     await send(db, { pullRequests: [merged(7, `Implements ${id} v2`)] }, { repository: rulark, product: "RULARK" });
 
-    const list = await visit("/public/rules");
+    const list = await visit("/public/products/RULARK");
     expect(list.status).toBe(200);
     expect(list.html).toContain("This is the only approved one");
     expect(list.html).toContain("A refund takes 30 days.");
@@ -124,7 +124,7 @@ describe("the public Rules of Rulark Cloud", () => {
       return (await createRule(tx, { product: "MAIL", area: "Secret Area", sentence: "Secret of Globex." })).id;
     });
 
-    const list = await visit("/public/rules?q=Secret&refinement=marked");
+    const list = await visit("/public/products/RULARK?q=Secret&refinement=marked");
     const page = await visit(`/public/rules/${open}?questions=open`);
     for (const { html } of [list, page]) {
       expect(html).toContain("Open sentence.");
@@ -135,10 +135,10 @@ describe("the public Rules of Rulark Cloud", () => {
     // Every address without a public Rule answers the same, whether or not a Rule is there.
     const unknown = await visit("/public/rules/RULARK-999");
     expect(unknown.status).toBe(404);
-    for (const path of [never, archived, iced, other, foreign, "nonsense", "RULARK-99999999999", `${open}/history`, ""]) {
+    for (const path of [never, archived, iced, other, foreign, "nonsense", "RULARK", "RULARK-99999999999", `${open}/history`, ""]) {
       expect(await visit(`/public/rules/${path}`), path).toEqual(unknown);
     }
-    expect(unknown.html).toContain('href="/public/rules"');
+    expect(unknown.html).toContain('href="/public/products/RULARK"');
   });
 
   it("CLOUD-017 v1: names no other person who approved", async () => {
@@ -154,20 +154,20 @@ describe("the public Rules of Rulark Cloud", () => {
     const other = { id: "2", name: "BetoFrega/secret-repository" };
     await connect(db, "RULARK", other.name);
     await send(db, { pullRequests: [merged(1, `Implements ${id} v1`)] }, { repository: other, product: "RULARK" });
-    for (const path of ["/public/rules", `/public/rules/${id}`]) expect((await visit(path)).html).not.toMatch(/secret-repository|Merged v/);
+    for (const path of ["/public/products/RULARK", `/public/rules/${id}`]) expect((await visit(path)).html).not.toMatch(/secret-repository|Merged v/);
   });
 
   it("CLOUD-018 v1: reads the database once an hour, whatever is asked, and says when it read", async () => {
     const id = await approved("Read once.");
-    await visit("/public/rules");
-    for (const path of [`/public/rules/${id}`, "/public/rules/RULARK-999", "/public/rules?x=1"]) await visit(path);
+    await visit("/public/products/RULARK");
+    for (const path of [`/public/rules/${id}`, "/public/rules/RULARK-999", "/public/products/RULARK?x=1"]) await visit(path);
     expect(reads).toBe(1);
 
     await as("BetoFrega").own((space) => space.moveRule(id, "archive", "Gone."));
     held = { ...held!, readAt: new Date(Date.now() - 59 * 60 * 1000).toISOString() };
-    expect((await visit("/public/rules")).html).toContain("Read once.");
+    expect((await visit("/public/products/RULARK")).html).toContain("Read once.");
     held = { ...held!, readAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() };
-    const later = await visit("/public/rules");
+    const later = await visit("/public/products/RULARK");
     expect(later.html).not.toContain("Read once.");
     expect(later.html).toContain("Read from Rulark on");
     expect(reads).toBe(2);
@@ -175,10 +175,10 @@ describe("the public Rules of Rulark Cloud", () => {
 
   it("CLOUD-018 v1: says the Rules are unavailable when the hour passed and the database cannot be read", async () => {
     await approved("Stale sentence.");
-    await visit("/public/rules");
+    await visit("/public/products/RULARK");
     held = { ...held!, readAt: new Date(Date.now() - 61 * 60 * 1000).toISOString() };
     down = true;
-    const response = await visit("/public/rules");
+    const response = await visit("/public/products/RULARK");
     expect(response.status).toBe(503);
     expect(response.html).not.toContain("Stale sentence.");
     expect(response.html).not.toContain("the database is down");
@@ -186,7 +186,7 @@ describe("the public Rules of Rulark Cloud", () => {
 
   it("limits visitors apart from sign-in, before reading anything", async () => {
     allowed = false;
-    expect((await visit("/public/rules")).status).toBe(429);
+    expect((await visit("/public/products/RULARK")).status).toBe(429);
     expect(limited).toEqual(["public:"]);
     expect(reads).toBe(0);
   });
@@ -208,7 +208,7 @@ describe("the public Rules of Rulark Cloud", () => {
       RATE_LIMIT_OPEN_ROUTES: { limit: async ({ key }: { key: string }) => (keys.push(key), { success: false }) },
     };
     const ask = async (path: string) => (await cloud.fetch(new Request(origin + path, { headers: { "cf-connecting-ip": "203.0.113.7" } }), env, { waitUntil: () => {} })).status;
-    expect([await ask("/public/rules"), await ask("/favicon.ico"), await ask("/robots.txt")]).toEqual([429, 404, 404]);
+    expect([await ask("/public/products/RULARK"), await ask("/favicon.ico"), await ask("/robots.txt")]).toEqual([429, 404, 404]);
     expect(keys).toEqual(["public:203.0.113.7"]);
   });
 
@@ -220,9 +220,9 @@ describe("the public Rules of Rulark Cloud", () => {
     expect(await edgeCache(key).get()).toEqual(snapshot);
   });
 
-  it("answers only reads under /public/rules", () => {
+  it("answers only reads under /public/", () => {
     const asks = (path: string, method = "GET") => asksForPublicRules(new Request(origin + path, { method }));
-    expect([asks("/public/rules"), asks("/public/rules/RULARK-001", "HEAD")]).toEqual([true, true]);
-    expect([asks("/public/rules", "POST"), asks("/public/rules.json"), asks("/public"), asks("/rules/RULARK-001"), asks("/mcp")]).toEqual([false, false, false, false, false]);
+    expect([asks("/public/products/RULARK"), asks("/public/rules/RULARK-001", "HEAD")]).toEqual([true, true]);
+    expect([asks("/public/products/RULARK", "POST"), asks("/public.json"), asks("/public"), asks("/rules/RULARK-001"), asks("/mcp")]).toEqual([false, false, false, false, false]);
   });
 });

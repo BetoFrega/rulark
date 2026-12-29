@@ -7,11 +7,14 @@ import { ChangedExamples, MarksView, Text } from "../web/rule-pages";
 import { type PublicRule, type PublicVersion, readPublicRules, type Snapshot } from "./public-rules";
 import { isFresh, type SnapshotCache } from "./snapshot-cache";
 
-export const PUBLIC_PATH = "/public/rules";
+// A Rule's address names its product by the prefix of the id, and a prefix belongs to one product in the whole Rulark, so
+// these addresses stay the same if more products become public.
+const RULES_PATH = "/public/rules";
+export const LIST_PATH = "/public/products/RULARK";
 
 export function asksForPublicRules(request: Request): boolean {
   const { pathname } = new URL(request.url);
-  return ["GET", "HEAD"].includes(request.method) && (pathname === PUBLIC_PATH || pathname.startsWith(`${PUBLIC_PATH}/`));
+  return ["GET", "HEAD"].includes(request.method) && pathname.startsWith("/public/");
 }
 
 // Nobody signs in here, so these pages take nothing from the request but the address of a Rule.
@@ -33,8 +36,8 @@ export async function publicResponse(request: Request, instance: Instance, cache
     await cache.put(snapshot).catch(cacheFailed);
   }
   const { pathname } = new URL(request.url);
-  if (pathname === PUBLIC_PATH) return page(200, <List snapshot={snapshot} />);
-  const id = ruleId(pathname.slice(PUBLIC_PATH.length + 1));
+  if (pathname === LIST_PATH) return page(200, <List snapshot={snapshot} />);
+  const id = pathname.startsWith(`${RULES_PATH}/`) ? ruleId(pathname.slice(RULES_PATH.length + 1)) : undefined;
   const at = snapshot.rules.findIndex((r) => r.id === id);
   // The same page for every address without a public Rule, whether or not a Rule is there.
   if (at === -1) return page(404, <Message title="Rule not found" message="There is no public Rule at this address." />);
@@ -77,7 +80,7 @@ function Message({ title, message }: { title: string; message: string }) {
     <Public title={title}>
       <p>{message}</p>
       <p>
-        <a href={PUBLIC_PATH}>All public Rules</a> · <a href="/sign-in">Sign in</a>
+        <a href={LIST_PATH}>All public Rules</a> · <a href="/sign-in">Sign in</a>
       </p>
     </Public>
   );
@@ -120,7 +123,7 @@ function List({ snapshot: { rules, readAt } }: { snapshot: Snapshot }) {
           <ul class="rules">
             {inArea.map((r) => (
               <li>
-                <a class="row" href={`${PUBLIC_PATH}/${r.id}`}>
+                <a class="row" href={`${RULES_PATH}/${r.id}`}>
                   <span class="id">{r.id}</span> <span class="sentence">{r.versions[0].sentence}</span>
                 </a>
                 <MarksView rule={r} />
@@ -139,7 +142,7 @@ function RulePage({ rule, next, readAt }: { rule: PublicRule; next: PublicRule |
   return (
     <Public title={`${rule.id}: ${current.sentence}`} heading={rule.id}>
       <p>
-        <a href={PUBLIC_PATH}>All public Rules</a>
+        <a href={LIST_PATH}>All public Rules</a>
       </p>
       <p class="meta">
         <span>{rule.area}</span> <Approval version={current} />
@@ -163,7 +166,7 @@ function RulePage({ rule, next, readAt }: { rule: PublicRule; next: PublicRule |
       )}
       {next && (
         <p>
-          <a class="button" href={`${PUBLIC_PATH}/${next.id}`} aria-label={`Next Rule: ${next.id}`}>
+          <a class="button" href={`${RULES_PATH}/${next.id}`} aria-label={`Next Rule: ${next.id}`}>
             Next Rule
           </a>
         </p>

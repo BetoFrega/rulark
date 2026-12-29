@@ -493,7 +493,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await onRularkCloud(async (origin) => {
         for (const width of [1280, 320]) {
           await page.setViewportSize({ width, height: 740 });
-          await expectAccessible("/public/rules", origin);
+          await expectAccessible("/public/products/RULARK", origin);
           await tabTo(page.getByRole("link", { name: new RegExp(id) }));
           await page.keyboard.press("Enter");
           await page.getByRole("heading", { name: id }).waitFor();
