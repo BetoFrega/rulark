@@ -82,6 +82,8 @@ export const pageScript = `(() => {
     const last = store.get("rule");
     if (last && last !== rule.dataset.rule) rule.classList.add("entered");
     store.set("rule", rule.dataset.rule);
+    // Going back can show a page without running this again.
+    addEventListener("pageshow", (event) => { if (event.persisted) store.set("rule", rule.dataset.rule); });
   }
 
   const index = $("#index");

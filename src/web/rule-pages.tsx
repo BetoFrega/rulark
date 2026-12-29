@@ -66,7 +66,7 @@ export function RulesPage(props: {
       <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} roles={viewer.roles} />
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
-        <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id} style={open && `view-transition-name: rule-${open.rule.id}`}>
+        <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
           <div class="inner">
             {reading && (
               <a class="button small back" href={withQuery("/", filter)}>
