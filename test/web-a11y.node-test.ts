@@ -502,6 +502,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
           await expectAccessible(`/public/rules/${id}`, origin);
           await expectContrastInDark();
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+          await expectAccessible("/public/rules/RULARK-999", origin);
         }
       });
     });

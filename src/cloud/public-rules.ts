@@ -44,8 +44,7 @@ export interface Snapshot {
 
 export async function readPublicRules(db: Db, encryption: Encryption | undefined, now: Date): Promise<Snapshot> {
   const [space] = await db.select({ textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, PUBLIC.space));
-  if (!space) return { readAt: now.toISOString(), rules: [] };
-  const texts = await textsOf(db, PUBLIC.space, space.textKey, encryption);
+  const texts = await textsOf(db, PUBLIC.space, space!.textKey, encryption);
   const records = await inSpace(db, PUBLIC.space, (tx) => loadAll(withTexts(tx, texts), eq(products.prefix, PUBLIC.product)));
   const rules = records.flatMap(({ rule, versions }): PublicRule[] => {
     if (rule.place !== "active") return [];

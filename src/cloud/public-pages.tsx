@@ -17,18 +17,20 @@ export function asksForPublicRules(request: Request): boolean {
 // Nobody signs in here, so these pages take nothing from the request but the address of a Rule.
 export async function publicResponse(request: Request, instance: Instance, cache: SnapshotCache): Promise<Response> {
   if (!(await instance.limit(request, "public:"))) return page(429, <Message title="Too many requests" message="Too many requests. Try again in a minute." />, { "retry-after": "60" });
+  const now = new Date();
+  // A cache that fails is a miss: the Rules can still be read from the database.
+  const cacheFailed = (error: unknown) => void logToStderr("public_rules.cache_failed", { error: describeError(error) });
+  const cached = await cache.get().catch(cacheFailed);
   let snapshot: Snapshot;
-  try {
-    const now = new Date();
-    const cached = await cache.get();
-    if (cached && isFresh(cached, now)) snapshot = cached;
-    else {
+  if (cached && isFresh(cached, now)) snapshot = cached;
+  else {
+    try {
       snapshot = await instance.withDb((db, encryption) => readPublicRules(db, encryption, now));
-      await cache.put(snapshot);
+    } catch (error) {
+      logToStderr("public_rules.failed", { error: describeError(error) });
+      return page(503, <Message title="The Rules are unavailable" message="Rulark could not read them just now. Try again in a few minutes." />, { "retry-after": "300" });
     }
-  } catch (error) {
-    logToStderr("public_rules.failed", { error: describeError(error) });
-    return page(503, <Message title="The Rules are unavailable" message="Rulark could not read them just now. Try again in a few minutes." />, { "retry-after": "300" });
+    await cache.put(snapshot).catch(cacheFailed);
   }
   const { pathname } = new URL(request.url);
   if (pathname === PUBLIC_PATH) return page(200, <List snapshot={snapshot} />);
@@ -94,7 +96,7 @@ function List({ snapshot: { rules, readAt } }: { snapshot: Snapshot }) {
   return (
     <Public title="The Rules of Rulark">
       <p>
-        Rulark is built from its own Rules. These are the {rules.length} approved ones, read only. Changes that wait for approval are not shown.
+        Rulark is built from its own Rules. {rules.length === 1 ? "This is the only approved one" : `These are the ${rules.length} approved ones`}, read only. Changes that wait for approval are not shown.
       </p>
       {rules.some((r) => Object.values(r.marks).some(Boolean)) && (
         <p class="soft">

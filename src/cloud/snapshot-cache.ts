@@ -20,7 +20,8 @@ export function edgeCache(key: string): SnapshotCache {
     async get() {
       if (held && isFresh(held, new Date())) return held;
       const found = await shared()?.match(key);
-      return found && ((await found.json()) as Snapshot);
+      if (found) held = (await found.json()) as Snapshot;
+      return held;
     },
     async put(snapshot) {
       held = snapshot;
