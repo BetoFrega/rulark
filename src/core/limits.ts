@@ -8,6 +8,8 @@ import type { SpaceTx } from "./texts";
 export interface Limits {
   // The most active Rules the space holds, or null when it has no limit.
   activeRules(db: Db | Tx, space: number): Promise<number | null>;
+  // What the page that creates a space has to say to this person before they create it, if anything.
+  beforeSpace(db: Db, userId: string): Promise<string | undefined>;
   // Called in the transaction that creates a space. Throws SpaceRefused to undo it.
   spaceCreated(tx: Tx, created: { space: number; userId: string }): Promise<void>;
 }

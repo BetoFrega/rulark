@@ -36,6 +36,8 @@ export interface Reach {
   spaces: {
     // Every space of the person, oldest first. None on a Rulark where nobody signs in.
     list(): Promise<SpaceRef[]>;
+    // What the instance has to say to the person before they create a space.
+    beforeCreating(): Promise<string | undefined>;
     // Creates a space with the person as its only member, with every role, and returns its id.
     create(name: string): Promise<number>;
     rename(space: number, name: string): Promise<void>;
@@ -118,6 +120,7 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
     in: (space) => runAs(via)({ id: space }),
     spaces: {
       list: () => inTurn(async () => (person.userId === null ? [] : listSpaces(db, person.userId))),
+      beforeCreating: () => inTurn(async () => (person.userId === null ? undefined : limits?.beforeSpace(db, person.userId))),
       create: (typed) => inTurn(async () => createSpace(db, validSpaceName(typed), signedIn(), limits)),
       rename: (space, typed) =>
         enter({ id: space }, ({ id }) =>
