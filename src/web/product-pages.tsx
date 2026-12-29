@@ -119,27 +119,31 @@ export function SpacePage({ viewer, list, canEmail, renamed, refused, notice }: 
           </form>
         </details>
       )}
-      {list.deletes && signedIn && (deletesAt ? <FrozenActions spaceId={id} space={space} canEmail={canEmail} /> : canEmail && <DeleteForm spaceId={id} space={space} />)}
+      {list.deletes && signedIn && (deletesAt ? <FrozenActions spaceId={id} space={space} canEmail={canEmail} /> : <DeleteForm spaceId={id} space={space} canEmail={canEmail} />)}
     </SettingsLayout>
   );
 }
 
-function DeleteForm({ spaceId, space }: { spaceId: number; space: string }) {
+function DeleteForm({ spaceId, space, canEmail }: { spaceId: number; space: string; canEmail: boolean }) {
   return (
     <section class="part" aria-labelledby="delete">
       <h2 id="delete">Delete the space</h2>
-      <details>
-        <summary class="button small">Delete {space}</summary>
-        <form method="post" action={`/spaces/${spaceId}/delete`} data-once>
-          <p>
-            Rulark emails you a link to confirm. Then the space takes no changes for {FROZEN_DAYS} days, everyone who administers it is told, and then its products, Rules, members and invites are erased. The prefixes of its products stay
-            reserved.
-          </p>
-          <button type="submit" class="button main">
-            Email me the link to delete {space}
-          </button>
-        </form>
-      </details>
+      {canEmail ? (
+        <details>
+          <summary class="button small">Delete {space}</summary>
+          <form method="post" action={`/spaces/${spaceId}/delete`} data-once>
+            <p>
+              Rulark emails you a link to confirm. Then the space takes no changes for {FROZEN_DAYS} days, everyone who administers it is told, and then its products, Rules, members and invites are erased. The prefixes of its products stay
+              reserved.
+            </p>
+            <button type="submit" class="button main">
+              Email me the link to delete {space}
+            </button>
+          </form>
+        </details>
+      ) : (
+        <p>This Rulark sends no email, so {space} cannot be deleted from this page. Ask whoever operates this Rulark to delete it.</p>
+      )}
     </section>
   );
 }

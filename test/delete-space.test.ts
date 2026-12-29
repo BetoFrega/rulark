@@ -133,12 +133,13 @@ describe("deleting a space", () => {
     expect(await deletionDate()).toBeNull();
   });
 
-  it("asks only who administers the whole space, and offers nothing without email (RULARK-054 v1)", async () => {
+  it("asks only who administers the whole space, and without email says who deletes a space (RULARK-054 v1)", async () => {
     await web(carla, "POST", `/spaces/${acme}/delete`);
     expect(sent).toEqual([]);
     expect(await members()).toContain("Delete the space");
     sendEmail = undefined;
-    expect(await members()).not.toContain("Delete the space");
+    expect(await members()).toContain("Ask whoever operates this Rulark to delete it.");
+    expect(await members()).not.toContain(`/spaces/${acme}/delete`);
     expect((await web(ana, "POST", `/spaces/${acme}/delete`)).status).toBe(422);
   });
 
