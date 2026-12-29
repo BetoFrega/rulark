@@ -108,6 +108,10 @@ describe("spaces", () => {
       }
     });
 
+    it("the list narrowed to a product of a space answers as for a product nobody has (RULARK-028 v1)", async () => {
+      expect(await web(ana, "GET", "/?product=SHOP&area=Checkout")).toBe(sameName(await web(ana, "GET", "/?product=NOBODY&area=Checkout")));
+    });
+
     it("every MCP tool answers as if nothing in it existed, and changes nothing in it (RULARK-028 v1) (fitness function)", async () => {
       const agent = await agentOf(ana);
       const member = await agentOf(beto);

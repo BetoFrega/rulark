@@ -5,7 +5,7 @@ import { MissingRole } from "../core/roles";
 import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import { NoSpace, type Reach } from "../core/spaces";
 import { describeError, type Log } from "../log";
-import { noFilter, withQuery } from "../web/rule-index";
+import { readFilter, withQuery } from "../web/rule-index";
 
 const viaField = z
   .enum(origins)
@@ -521,9 +521,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     ({ product }) =>
       respond("list_areas", undefined, async () => {
         const names = await reach.at(product)((space) => space.listAreas(product));
-        // listAreas refused a call without a product.
-        const prefix = product!.trim().toUpperCase();
-        return { areas: names.map((name) => ({ name, url: webOrigin + withQuery("/", { ...noFilter, product: prefix, area: name }) })) };
+        return { areas: names.map((name) => ({ name, url: webOrigin + withQuery("/", readFilter({ product, area: name })) })) };
       }),
   );
 

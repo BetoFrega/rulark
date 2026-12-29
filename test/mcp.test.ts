@@ -65,7 +65,7 @@ describe("MCP", () => {
     }
   });
 
-  it("creates a rule and reads it back", async () => {
+  it("creates a rule and reads it back (RULARK-165 v1)", async () => {
     const client = await connect();
     const created = data(
       await client.callTool({

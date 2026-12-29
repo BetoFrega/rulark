@@ -628,6 +628,30 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await listed(other.id).waitFor();
   });
 
+  it("narrows the list to an Area by its address, and shows the others again with the keyboard (RULARK-164 v1)", async () => {
+    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+    const card = await createRule(db, { product: "SHOP", area: "Gift cards", sentence: "Gift cards expire." });
+    const refund = await createRule(db, { product: "SHOP", area: "Refunds", sentence: "Refunds take 5 days." });
+    const mail = await createRule(db, { product: "MAIL", area: "Gift cards", sentence: "A gift card is sent by mail." });
+    const listed = (id: string) => page.locator(".row").filter({ hasText: id });
+    const address = `${base}/?product=SHOP&area=Gift+cards`;
+    await page.goto(address);
+    await listed(card.id).waitFor();
+    expect(await listed(refund.id).count()).toBe(0);
+    expect(await listed(mail.id).count()).toBe(0);
+    await expectNoViolations();
+    await tabTo(page.getByRole("link", { name: "Area Gift cards · Remove filter" }));
+    await page.keyboard.press("Enter");
+    await listed(refund.id).waitFor();
+    expect(await listed(mail.id).count()).toBe(0);
+    // Another product leaves the Area behind.
+    await page.goto(address);
+    await tabTo(page.getByRole("link", { name: "Mail", exact: true }));
+    await page.keyboard.press("Enter");
+    await listed(mail.id).waitFor();
+    expect(page.url()).toBe(`${base}/?product=MAIL`);
+  });
+
   it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {
     const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(`${base}/rules/${id}`);

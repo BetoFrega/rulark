@@ -211,7 +211,7 @@ describe("web app", () => {
     expect(asked.list).not.toContain(login);
   });
 
-  it("opens the address of an Area with only its Rules, set aside ones too, and a way to show the others", async () => {
+  it("opens the address of an Area with only its Rules, set aside ones too, and a way to show the others (RULARK-164 v1)", async () => {
     const agent = await mcp();
     const create = async (area: string, sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area, sentence })).id as string;
     const card = await create("Gift cards & refunds", "Gift cards expire.");
