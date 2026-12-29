@@ -3,9 +3,9 @@ import type { Child } from "hono/jsx";
 import type { Rule } from "../core/rules";
 import { Brand } from "../web/layout";
 import { filterInQuery, isFiltering, noFilter } from "../web/rule-index";
-import { RuleView, Text } from "../web/rule-pages";
+import { RuleIndex, RuleView, Text } from "../web/rule-pages";
 import { css } from "../web/styles";
-import { refundRule, refundRuleApproved } from "./home-sample";
+import { refundRule, refundRuleApproved, refundRuleWithdrawn, shopRules } from "./home-sample";
 import { homeScript, Trial } from "./home-trial";
 import { homeCss } from "./home-styles";
 import { homeImage } from "./home-image";
@@ -78,6 +78,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
             <Trial />
             <Witnesses />
             <Answers />
+            <Everything />
             <OwnRule />
             <Start mcpUrl={mcpUrl} />
           </main>
@@ -114,7 +115,7 @@ function Witnesses() {
     <section class="witnesses">
       <div class="wrap">
         <h2>Who said 14&nbsp;days?</h2>
-        <p class="lead">Your shop gives refunds for 30 days. This morning, a pull request says 14 and wants to be merged. You ask around.</p>
+        <p class="lead">Your shop gives refunds for 30 days. This morning, a pull request says 14, and the tests pass, because your agent changed them too. Merge it, and tomorrow a customer on day 20 is told no. You ask around.</p>
       </div>
       <dl>
         {witnesses.map(({ who, says }) => (
@@ -134,8 +135,8 @@ function Witnesses() {
   );
 }
 
-// The visitor can approve this change too, and see which answers it changes. data-when says in which state an element
-// shows; homeScript switches it.
+// The visitor can approve or withdraw this change, and see which answers that changes. data-when says in which states an
+// element shows; homeScript switches them.
 function Answers() {
   return (
     <section id="answers" class="answers">
@@ -147,21 +148,33 @@ function Answers() {
         <div class="screen">
           <div class="stack">
             <Screen when="pending" rule={refundRule} label="The page of SHOP-004 in Rulark. Version 1 is in effect, merged, tested and deployed. Version 2 waits for approval, and shows 30 days crossed out and 14 days added. An agent wrote it, and says nobody asked for it. Marina asked: Christmas gifts are opened after 14 days, do we refuse them?" />
+            <Screen when="withdrawn" rule={refundRuleWithdrawn} label="The page of SHOP-004 in Rulark. Version 1, 30 days, is in effect, approved by marina, and it is merged, tested and deployed. Nothing waits for approval." />
             <Screen when="approved" rule={refundRuleApproved} label="The page of SHOP-004 in Rulark. Version 2, 14 days, is in effect, approved by you. Version 1 is still the one merged, tested and deployed, marked as Outdated. Marina's question is still open." />
           </div>
           <div class="decide">
             <button type="button" class="button main" data-decide="approved" data-when="pending" hidden>
               Approve SHOP-004 v2
             </button>
-            <button type="button" class="button" data-decide="pending" data-when="approved" hidden>
+            <button type="button" class="button" data-decide="withdrawn" data-when="pending" hidden>
+              Withdraw change
+            </button>
+            <button type="button" class="button" data-decide="pending" data-when="approved withdrawn" hidden>
               Start over
             </button>
             <p role="status"></p>
           </div>
+          <div class="asked">
+            <p>Your agent asks Rulark for SHOP-004, and gets (shortened):</p>
+            <div class="stack">
+              <Reply when="pending" rule={refundRule} />
+              <Reply when="approved" rule={refundRuleApproved} />
+              <Reply when="withdrawn" rule={refundRuleWithdrawn} />
+            </div>
+          </div>
         </div>
         <dl>
-          <Fact question="Who approved it?" pending="Nobody yet." approved="You did.">
-            Rulark gives your agent no tool to approve. A person does it in the web app, signed in with their own account.
+          <Fact question="Who approved it?" pending="Nobody yet." approved="You did." withdrawn="Marina, version 1.">
+            Theo’s agent wrote version 2, and says nobody asked for it. Rulark gives your agent no tool to approve. A person does that in the web app.
           </Fact>
           <Fact
             question="What changed?"
@@ -170,6 +183,7 @@ function Answers() {
                 <Text text="14 days" change={{ from: "30 days", to: "14 days" }} />
               </span>
             }
+            withdrawn="Nothing."
           >
             Rulark shows both versions word by word, with the reason for the change.
           </Fact>
@@ -185,9 +199,23 @@ function Answers() {
   );
 }
 
-function Screen({ when, rule, label }: { when: "pending" | "approved"; rule: Rule; label: string }) {
+type State = "pending" | "approved" | "withdrawn";
+
+// Fields of get_rule's answer that say what to build and what production runs.
+function Reply({ when, rule: { approved, pending, marks } }: { when: State; rule: Rule }) {
+  const text = (version: Rule["approved"]) => version && `v${version.number} "…${version.sentence.slice(version.sentence.indexOf("within"))}"`;
   return (
-    <div role="img" aria-label={label} data-when={when} hidden={when === "approved"}>
+    <pre data-when={when} hidden={when !== "pending"}>
+      {`approved  ${text(approved)}
+pending   ${text(pending) ?? "none"}
+deployed  v${marks.deployed!.version}${marks.deployed!.outdated ? ", outdated" : ""}`}
+    </pre>
+  );
+}
+
+function Screen({ when, rule, label }: { when: State; rule: Rule; label: string }) {
+  return (
+    <div role="img" aria-label={label} data-when={when} hidden={when !== "pending"}>
       <div inert>
         <RuleView rule={rule} history={[]} context={{ filter: noFilter, products: [rule.product], roles: new Set() }} />
       </div>
@@ -195,21 +223,43 @@ function Screen({ when, rule, label }: { when: "pending" | "approved"; rule: Rul
   );
 }
 
-// Without an answer for after the approval, the answer stays the same.
-function Fact({ question, pending, approved, children }: { question: string; pending: Child; approved?: string; children: Child }) {
+// Without an answer of its own, a state has the answer from before the decision.
+function Fact({ question, children, ...answers }: { question: string; pending: Child; approved?: string; withdrawn?: string; children: Child }) {
+  const own = (["approved", "withdrawn"] as const).filter((state) => answers[state]);
+  const others = ["pending", "approved", "withdrawn"].filter((state) => !own.some((o) => o === state));
   return (
     <div>
       <dt>{question}</dt>
       <dd>
-        <b data-when={approved && "pending"}>{pending}</b>
-        {approved && (
-          <b data-when="approved" hidden>
-            {approved}
+        <b data-when={others.join(" ")}>{answers.pending}</b>
+        {own.map((state) => (
+          <b data-when={state} hidden>
+            {answers[state]}
           </b>
-        )}{" "}
+        ))}{" "}
         <span>{children}</span>
       </dd>
     </div>
+  );
+}
+
+// How the rules of a product that exists already get in, and the list they are in.
+function Everything() {
+  return (
+    <section class="everything">
+      <div class="wrap">
+        <div>
+          <h2>You don’t start from zero.</h2>
+          <p class="lead">Your rules are already in your code and your documents. Ask your agent to find them and write them down in Rulark.</p>
+          <p class="lead">They wait at the top of the list. You approve the true ones, question the doubtful ones, and archive the rest. From then on, each rule shows whether it is merged, tested and deployed, and which one fell behind.</p>
+        </div>
+        <div class="screen listed" role="img" aria-label="The list of rules of the bookshop in Rulark. Three wait for approval, two of them written by an agent that nobody asked. Four are in effect: two merged, tested and deployed, one merged and tested but not deployed, and one whose version 2 is merged and tested while production runs version 1.">
+          <div inert>
+            <RuleIndex rules={shopRules} products={[refundRule.product]} filter={noFilter} openId={undefined} reading selection={undefined} roles={new Set()} />
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -234,7 +284,7 @@ function OwnRule() {
             <a href={`${REPOSITORY}/pull/15`}>in pull request 15</a>
           </OwnMark>
           <OwnMark mark="Tested" proof={`it("… records who and when (${rule})")`}>
-            <a href={`${REPOSITORY}/actions/workflows/ci.yml?query=branch%3Amain`}>in the CI runs of main</a>
+            <a href={`${REPOSITORY}/actions/runs/52593091657`}>in the CI run of December 29, 2026</a>
           </OwnMark>
           <OwnMark mark="Deployed" proof="environment: production">
             <a href={`${REPOSITORY}/deployments/production`}>on the site you are looking at</a>

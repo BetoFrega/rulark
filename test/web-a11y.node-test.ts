@@ -529,12 +529,15 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect(before[0]).toBe("Nobody yet.");
         await tabTo(page.getByRole("button", { name: "Approve SHOP-004 v2" }));
         await page.keyboard.press("Enter");
-        expect(await page.locator(".answers [role=status]").textContent()).toBe("Approved by you. Agents build version 2 now.");
+        expect(await page.locator(".answers [role=status]").textContent()).toBe("Agents build version 2 now. Production still runs version 1.");
         expect(await answers()).toEqual(["You did.", before[1], "Version 2.", "Still version 1."]);
         expect(await page.evaluate(() => document.activeElement?.textContent?.trim())).toBe("Start over");
         await expectNoViolations();
         await page.keyboard.press("Enter");
         expect(await answers()).toEqual(before);
+        await page.getByRole("button", { name: "Withdraw change" }).click();
+        expect(await answers()).toEqual(["Marina, version 1.", "Nothing.", "Version 1.", "Version 1."]);
+        await expectNoViolations();
       }));
 
     it("keeps everything in its place between the steps, on a wide and on a narrow screen", () =>

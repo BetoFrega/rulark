@@ -39,11 +39,11 @@ export function Trial() {
       <p class="rule-text stack">
         <span data-until="1">
           This page <br />
-          is <Text text="blue" change={{ from: "white", to: "blue" }} />.
+          is <Text text="blue" change={{ from: "white", to: "blue" }} /><i>.</i>
         </span>
         <span data-from="1" hidden>
           This page <br />
-          is <b>blue</b>.
+          is <b>blue</b><i>.</i>
         </span>
       </p>
       <div class="steps stack">
@@ -175,15 +175,15 @@ export const homeScript = `
 
   const answers = document.querySelector(".answers");
   const decide = (state) => {
-    for (const el of answers.querySelectorAll("[data-when]")) el.hidden = el.dataset.when !== state;
+    for (const el of answers.querySelectorAll("[data-when]")) el.hidden = !el.dataset.when.split(" ").includes(state);
   };
   decide("pending");
   answers.addEventListener("click", ({ target }) => {
     const state = target.closest("[data-decide]")?.dataset.decide;
     if (!state) return;
     decide(state);
-    answers.querySelector("[data-decide][data-when=" + state + "]").focus();
-    answers.querySelector("[role=status]").textContent = state === "approved" ? "Approved by you. Agents build version 2 now." : "";
+    answers.querySelector("[data-decide]:not([hidden])").focus();
+    answers.querySelector("[role=status]").textContent = { approved: "Agents build version 2 now. Production still runs version 1.", withdrawn: "Version 1 stays the rule. Agents keep building 30 days." }[state] ?? "";
   });
 
   for (const button of document.querySelectorAll("[data-copy]")) {

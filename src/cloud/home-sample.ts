@@ -2,7 +2,8 @@ import type { Marks } from "../core/marks";
 import type { Rule, RuleVersion } from "../core/rules";
 
 // The bookshop whose Rule the home page shows: an agent changed the refund period, and marina questioned it instead of
-// approving it. refundRuleApproved is the same Rule after the visitor approves the change.
+// approving it. The other two are the same Rule after the visitor approves or withdraws
+// the change.
 const product = { name: "Bookshop", prefix: "SHOP" };
 const proofs = "https://github.com/acme/bookshop";
 const reason = "Customers buy more when they know they can return a book.";
@@ -49,3 +50,30 @@ export const refundRuleApproved: Rule = {
   pending: null,
   marks: { merged: { ...marks.merged!, outdated: true }, deployed: { ...marks.deployed!, outdated: true }, tested: { ...marks.tested!, outdated: true } },
 };
+
+export const refundRuleWithdrawn: Rule = { ...refundRule, pending: null };
+
+function other(number: number, area: string, sentence: string, more: { pending?: Partial<RuleVersion>; number?: number; marks?: Marks }): Rule {
+  const version: RuleVersion = { ...approved, number: more.number ?? 1, sentence, examples: [], createdAt: new Date("2026-11-02T13:05Z") };
+  const waits = more.pending !== undefined;
+  return {
+    ...refundRule,
+    id: `SHOP-${String(number).padStart(3, "0")}`,
+    area,
+    status: waits ? "pending" : "approved",
+    approved: waits ? null : version,
+    pending: waits ? { ...version, approvedAt: null, approvedBy: null, ...more.pending } : null,
+    marks: more.marks ?? noMarks,
+  };
+}
+
+const noMarks: Marks = { merged: null, deployed: null, tested: null };
+// The list of the bookshop: Rules at each point between waiting and deployed.
+export const shopRules: Rule[] = [
+  refundRule,
+  other(9, "Gift cards", "A gift card never expires.", { pending: { createdVia: "unasked" } }),
+  other(10, "Gift cards", "A customer can pay part of an order with a gift card.", { pending: { createdVia: "asked" } }),
+  other(1, "Prices", "The price at checkout is the price the customer saw on the book’s page.", { marks }),
+  other(2, "Prices", "Only a manager can give a discount above 20%.", { marks: { ...marks, deployed: null } }),
+  other(6, "Shipping", "Orders of $50 or more ship for free.", { number: 2, marks: { merged: { ...marks.merged!, version: 2 }, tested: { ...marks.tested!, version: 2 }, deployed: { ...marks.deployed!, outdated: true } } }),
+];
