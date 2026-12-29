@@ -230,7 +230,7 @@ export function ProductFilter({ filter, products }: { filter: Filter; products: 
     <ul class="filters" aria-label="Product">
       {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
         <li>
-          <a href={withQuery("/", { ...filter, product: prefix })} aria-current={filter.product === prefix ? "true" : undefined}>
+          <a href={withQuery("/", { ...filter, product: prefix, area: "" })} aria-current={filter.product === prefix ? "true" : undefined}>
             {label}
           </a>
         </li>

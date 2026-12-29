@@ -225,6 +225,27 @@ describe("web app", () => {
     expect((await read("/?questions=open")).list).toContain("To refine 1");
   });
 
+  it("opens the address of an Area with only its Rules, set aside ones too, and a way to show the others (RULARK-164 v1)", async () => {
+    const agent = await mcp();
+    const create = async (area: string, sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area, sentence })).id as string;
+    const card = await create("Gift cards & refunds", "Gift cards expire.");
+    const old = await create("Gift cards & refunds", "Refunds are free.");
+    const login = await create("Gift cards", "Login is required.");
+    await callTool(agent, "archive_rule", { id: old, reason: "Unwanted." });
+    const areas = (await callTool(agent, "list_areas", { product: "SHOP" })).areas as { name: string; url: string }[];
+    const address = areas.find((a) => a.name === "Gift cards & refunds")!.url.slice(origin.length);
+
+    const { list, html } = await read(address);
+    for (const id of [card, old]) expect(list).toContain(id);
+    expect(list).not.toContain(login);
+    expect(html).toContain('Area Gift cards &amp; refunds<span aria-hidden="true">✕</span><span class="hidden-text">, remove filter</span>');
+    expect((await read("/?product=SHOP&area=Nowhere")).list).toContain("No Rule in Area Nowhere in Bookshop.");
+
+    // Acting on a Rule keeps the list narrowed.
+    const asked = await act(`/rules/${card}${address.slice(1)}`, card, "question", "Always?");
+    expect(asked.list).not.toContain(login);
+  });
+
   it("shows how to connect an agent while there are no Rules", async () => {
     expect((await read("/")).rule).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
   });
