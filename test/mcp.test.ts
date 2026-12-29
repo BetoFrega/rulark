@@ -71,7 +71,8 @@ describe("MCP", () => {
     const description = (name: string) => tools.find((t) => t.name === name)?.description;
 
     expect(description("archive_rule")).toContain("Archive a Rule the person has given up on");
-    expect(description("archive_rule")).toContain("Not for later");
+    expect(description("archive_rule")).toContain("never archive a Rule they are only postponing");
+    expect(description("archive_rule")).toContain("Being told just to archive it is enough");
     expect(description("put_in_icebox")).toContain("a Rule they have given up on goes to archive_rule");
     for (const name of ["archive_rule", "put_in_icebox"]) expect(description(name)).toContain("ask before moving it");
   });
