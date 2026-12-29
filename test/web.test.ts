@@ -221,10 +221,10 @@ describe("web app", () => {
     const areas = (await callTool(agent, "list_areas", { product: "SHOP" })).areas as { name: string; url: string }[];
     const address = areas.find((a) => a.name === "Gift cards & refunds")!.url.slice(origin.length);
 
-    const { list } = await read(address);
+    const { list, html } = await read(address);
     for (const id of [card, old]) expect(list).toContain(id);
     expect(list).not.toContain(login);
-    expect(list).toContain("Area Gift cards & refunds · Remove filter");
+    expect(html).toContain('<span class="hidden-text">Remove filter: </span>Area Gift cards &amp; refunds');
     expect((await read("/?product=SHOP&area=Nowhere")).list).toContain("No Rule in Area Nowhere in Bookshop.");
 
     // Acting on a Rule keeps the list narrowed.

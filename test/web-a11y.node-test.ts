@@ -640,7 +640,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await listed(refund.id).count()).toBe(0);
     expect(await listed(mail.id).count()).toBe(0);
     await expectNoViolations();
-    await tabTo(page.getByRole("link", { name: "Area Gift cards · Remove filter" }));
+    await tabTo(page.getByRole("link", { name: "Remove filter: Area Gift cards" }));
     await page.keyboard.press("Enter");
     await listed(refund.id).waitFor();
     expect(await listed(mail.id).count()).toBe(0);
