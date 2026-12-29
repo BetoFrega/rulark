@@ -3,9 +3,9 @@ import { and, count, eq, ne, notInArray, sql } from "drizzle-orm";
 import { type Limits, SpaceRefused } from "../core/limits";
 import type { Tx } from "../core/rules";
 import type { Db } from "../db/client";
-import { spaceRuleLimits, spaces, spaceTrials } from "../db/schema";
+import { personBonuses, spaces, spaceTrials } from "../db/schema";
 
-const FREE_RULES = 100; // RULARK-052
+const FREE_RULES = 100; // CLOUD-003
 const TRIAL_RULES = 1000; // RULARK-098
 
 // RULARK-088: whether this person has their free space, leaving out the one being created.
@@ -16,15 +16,14 @@ async function hasFreeSpace(db: Db | Tx, userId: string, creating = 0): Promise<
 }
 
 export const plans: Limits = {
-  // The limit that the operator set for the space counts over the one of its plan (CLOUD-014).
+  // A trial has its own limit; the bonus of who created a space counts while it is their free one (CLOUD-014).
   // One statement, because every request on a space asks.
   async activeRules(db, space) {
-    const { rows } = await db.execute<{ own: boolean; rules: number | null; trial: boolean }>(sql`
-      select o.space_id is not null as own, o.active_rules as rules, exists (select 1 from ${spaceTrials} t where t.space_id = s.id) as trial
-      from (select ${space}::int as id) s left join ${spaceRuleLimits} o on o.space_id = s.id`);
-    const { own, rules, trial } = rows[0]!;
-    if (own) return rules;
-    return trial ? TRIAL_RULES : FREE_RULES;
+    const { rows } = await db.execute<{ trial: boolean; bonus: number }>(sql`
+      select exists (select 1 from ${spaceTrials} t where t.space_id = s.id) as trial, coalesce(b.rules, 0) as bonus
+      from (select ${space}::int as id) s left join ${spaces} p on p.id = s.id left join ${personBonuses} b on b.user_id = p.created_by`);
+    const { trial, bonus } = rows[0]!;
+    return trial ? { plan: TRIAL_RULES, bonus: 0 } : { plan: FREE_RULES, bonus };
   },
   // CLOUD-004: the trial is a person's only one, so they hear about it before they start it.
   async beforeSpace(db, userId) {

@@ -73,7 +73,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     filter: Filter,
     { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | { created: number } | { switched: number } | Notice; selection?: Selection } = {},
   ) {
-    const { records, products, roles, space } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), roles: space.roles, space: { id: space.id, name: space.name } }));
+    const { records, products, roles, usage, space } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), usage: await space.ruleUsage(), roles: space.roles, space: { id: space.id, name: space.name } }));
     const spaces = await c.get("reach").spaces.list();
     rememberSpace(c, space.id);
     const rules = records.map((r) => r.rule);
@@ -89,6 +89,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
         filter={filter}
         viewer={{ login: c.get("person").login, canSignOut, roles, space, spaces }}
         selection={selection}
+        usage={usage}
         notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? ofShown(notice.created, `${space.name} is created. You are its only member, with every role.`) : "switched" in notice ? ofShown(notice.switched, `You are in ${space.name} now.`) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
       />

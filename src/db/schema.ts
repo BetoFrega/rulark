@@ -89,10 +89,12 @@ export const spaceTrials = pgTable("space_trials", {
   startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-// The limits of active Rules that the operator set (README). A row with null is a space without a limit.
-export const spaceRuleLimits = pgTable("space_rule_limits", {
-  spaceId: integer("space_id").primaryKey().references(() => spaces.id, { onDelete: "cascade" }),
-  activeRules: integer("active_rules"),
+// The extra active Rules that the operator of Rulark Cloud gave a person (CLOUD-014).
+export const personBonuses = pgTable("person_bonuses", {
+  userId: text("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  rules: integer("rules").notNull(),
+  reason: text("reason").notNull(),
+  setAt: timestamp("set_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 // The files of drizzle/space, which the database runs when a space is created. Each deploy writes them.

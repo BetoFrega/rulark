@@ -1,9 +1,61 @@
 {
-  "id": "e1162aab-0da0-487a-bbf2-868f9bc1d668",
+  "id": "4e35f40d-a6f1-47a0-85be-2c5b8a388e30",
   "prevId": "c4edd258-f886-4bac-938b-8878c48bdc5d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.person_bonuses": {
+      "name": "person_bonuses",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "rules": {
+          "name": "rules",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "set_at": {
+          "name": "set_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "person_bonuses_user_id_users_id_fk": {
+          "name": "person_bonuses_user_id_users_id_fk",
+          "tableFrom": "person_bonuses",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.space_invites": {
       "name": "space_invites",
       "schema": "",
@@ -394,45 +446,6 @@
           "value": "\"space_roles\".\"role\" in ('writes', 'approves', 'builds', 'administers')"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.space_rule_limits": {
-      "name": "space_rule_limits",
-      "schema": "",
-      "columns": {
-        "space_id": {
-          "name": "space_id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "active_rules": {
-          "name": "active_rules",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "space_rule_limits_space_id_spaces_id_fk": {
-          "name": "space_rule_limits_space_id_spaces_id_fk",
-          "tableFrom": "space_rule_limits",
-          "tableTo": "spaces",
-          "columnsFrom": [
-            "space_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.space_trials": {

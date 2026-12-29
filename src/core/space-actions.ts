@@ -1,5 +1,5 @@
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "./deltas";
-import { ensureRoom } from "./limits";
+import { countActive, ensureRoom, type RuleLimit } from "./limits";
 import { changeProduct, connectRepository, countRules, disconnectRepository, listProducts, type Product, registerProduct } from "./products";
 import { hasAny, missingRoleText, MissingRole, type Role, rolesToMove } from "./roles";
 import {
@@ -34,8 +34,8 @@ export interface Membership {
   login: string;
   via: Actor["via"];
   roles: ReadonlySet<Role>;
-  // The most active Rules the space holds; null when it has no limit.
-  ruleLimit: number | null;
+  // Null when the space has no limit.
+  ruleLimit: RuleLimit | null;
 }
 
 export type SpaceActions = ReturnType<typeof spaceActions>;
@@ -64,6 +64,9 @@ export function spaceActions(tx: SpaceTx, { login: by, via, roles, ruleLimit }: 
     listOpenQuestions: (product: string | undefined) => listOpenQuestions(tx, product),
     listUntakenDeltas: (product: string | undefined) => listUntakenDeltas(tx, product),
     askQuestion: (id: string, input: { version: number; reason: string }) => askQuestion(tx, id, { ...input, ...actor }),
+
+    // How many active Rules the space has against its limit; undefined when it has none.
+    ruleUsage: async () => (ruleLimit ? { active: await countActive(tx), ...ruleLimit } : undefined),
 
     createRule: only("writes", "create a Rule", (input: NewRule) => createRule(tx, input, actor, room)),
     changeRule: only("writes", "change a Rule", (id: string, change: RuleChange) => changeRule(tx, id, change, actor)),

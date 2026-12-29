@@ -89,6 +89,7 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .item:has(> .pick) > .row { margin-right: 44px; padding-right: 4px; }
 .picked { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; background: var(--surface); border-top: 1px solid var(--edge); }
+.index > .usage { padding: 10px 20px 0; font-size: 14px; color: var(--soft); }
 .index > .picked { padding: 10px 20px; color: var(--ink); }
 #archive { padding: 4px 20px 0; }
 #archive .message { margin: 0; }

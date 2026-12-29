@@ -17,7 +17,7 @@ export async function withTestDb(): Promise<{ db: SpaceDb; close: () => Promise<
   for (const { id } of others) await db.execute(sql.raw(`drop schema space_${id} cascade`));
   await db.delete(spaces).where(ne(spaces.id, 1));
   await db.update(spaces).set({ name: "Rulark", textKey: null });
-  await db.execute(sql`truncate status_evidence, rule_versions, products, verifications, oauth_clients, space_prefixes, space_repositories, space_trials, space_rule_limits cascade`);
+  await db.execute(sql`truncate status_evidence, rule_versions, products, verifications, oauth_clients, space_prefixes, space_repositories, space_trials, person_bonuses cascade`);
   // Not truncated: spaces reference their creator, and truncate would empty them too.
   await db.delete(users);
   await registerProduct(db, { name: "Bookshop", prefix: "SHOP" });

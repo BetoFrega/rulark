@@ -1,6 +1,8 @@
-CREATE TABLE "space_rule_limits" (
-	"space_id" integer PRIMARY KEY NOT NULL,
-	"active_rules" integer
+CREATE TABLE "person_bonuses" (
+	"user_id" text PRIMARY KEY NOT NULL,
+	"rules" integer NOT NULL,
+	"reason" text NOT NULL,
+	"set_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE "space_trials" (
@@ -10,11 +12,9 @@ CREATE TABLE "space_trials" (
 );
 --> statement-breakpoint
 ALTER TABLE "spaces" ADD COLUMN "created_by" text;--> statement-breakpoint
-ALTER TABLE "space_rule_limits" ADD CONSTRAINT "space_rule_limits_space_id_spaces_id_fk" FOREIGN KEY ("space_id") REFERENCES "public"."spaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "person_bonuses" ADD CONSTRAINT "person_bonuses_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "space_trials" ADD CONSTRAINT "space_trials_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "spaces" ADD CONSTRAINT "spaces_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
--- The first space is the maintainer's on Rulark Cloud, which holds more Rules than any plan (CLOUD-014).
-INSERT INTO "space_rule_limits" ("space_id", "active_rules") VALUES (1, NULL);--> statement-breakpoint
 CREATE OR REPLACE FUNCTION "public"."rulark_create_space"("space_name" text, "member" text) RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
 	space integer;
@@ -28,5 +28,10 @@ BEGIN
 	RETURN space;
 END $$;
 --> statement-breakpoint
--- The spaces created on the web before this migration, each by its first administrator.
-UPDATE "spaces" s SET "created_by" = (SELECT r."user_id" FROM "space_roles" r WHERE r."space_id" = s."id" AND r."role" = 'administers' ORDER BY r."given_at" LIMIT 1) WHERE s."id" > 1;
+-- Each space that exists was created by its first administrator.
+UPDATE "spaces" s SET "created_by" = (SELECT r."user_id" FROM "space_roles" r WHERE r."space_id" = s."id" AND r."role" = 'administers' ORDER BY r."given_at" LIMIT 1);--> statement-breakpoint
+-- The first space is the maintainer's on Rulark Cloud and holds more Rules than the free plan, so its creator starts with a
+-- bonus that leaves 100 to spare (CLOUD-014).
+INSERT INTO "person_bonuses" ("user_id", "rules", "reason")
+	SELECT s."created_by", greatest(0, (SELECT count(*) FROM "space_1"."rules" r WHERE coalesce((SELECT m."to" FROM "space_1"."rule_moves" m WHERE m."rule_id" = r."id" ORDER BY m."id" DESC LIMIT 1), 'active') = 'active') - 100) + 100, 'Room for the first space, which held more Rules than the free plan'
+	FROM "spaces" s WHERE s."id" = 1 AND s."created_by" IS NOT NULL;
