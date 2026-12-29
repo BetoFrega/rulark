@@ -383,6 +383,25 @@ describe("web app", () => {
     expect((await postForm(id, "refinement", {})).status).toBe(422);
   });
 
+  it.each([
+    { away: "put_in_icebox", back: "take_out_of_icebox", place: "Icebox" },
+    { away: "archive", back: "unarchive", place: "Archived" },
+  ])("$away removes the mark for refinement, and $back does not bring it back (RULARK-157 v3)", async ({ away, back, place }) => {
+    const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
+    const path = `/rules/${id}`;
+    await postForm(id, "refinement", { marked: "yes" });
+
+    const aside = await act(path, id, away, "Not now");
+    expect(aside.rule).not.toContain("Marked for refinement");
+    expect(aside.list).toMatch(new RegExp(`${place} 1 .*Refunds\\.`));
+    expect(aside.list).not.toContain("To refine Refunds.");
+    expect(aside.list).toContain("To refine 0");
+
+    const returned = await act(path, id, back, "Wanted");
+    expect(returned.rule).toContain("Mark for refinement");
+    expect(returned.list).toContain("To refine 0");
+  });
+
   it("keeps a Rule marked when its pending change is withdrawn (RULARK-158 v1)", async () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
