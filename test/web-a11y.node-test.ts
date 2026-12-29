@@ -474,7 +474,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         const customers = page.locator(".tile.customers");
         await tabTo(page.getByRole("button", { name: "Approve v2" }));
         await page.keyboard.press("Enter");
-        await expectOutcome("Approved. Your agent now reads v2.");
+        await expectOutcome("Approved. Your agent reads v2 and builds it.");
         expect(await page.getByRole("button", { name: "Deploy the bookshop" }).isDisabled()).toBe(true);
         await page.clock.runFor(6000);
         await expectOutcome("Merged and tested. Your customers still get v1.");

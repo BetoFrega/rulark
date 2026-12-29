@@ -37,7 +37,7 @@ export function Trial() {
             <p class="why-line">Why it changed: {lowerFirst(refundPeriod.changeReason!)}</p>
             <div class="act">
               <p class="now" role="status" tabindex={-1}>
-                <span data-from="1" data-until="2" hidden>Approved. Your agent now reads v2.</span>
+                <span data-from="1" data-until="2" hidden>Approved. Your agent reads v2 and builds it.</span>
                 <span data-from="2" data-until="3" hidden>Merged. The tests that name v2 are running.</span>
                 <span data-from="3" data-until="4" hidden>Merged and tested. Your customers still get v1.</span>
                 <span data-from="4" hidden>Production runs v2, and Rulark shows it.</span>
@@ -68,7 +68,7 @@ export function Trial() {
           <>
             <Head left="Your agent reads" right="v1" />
             <Reads rows={[["approved", "v1, 30 days"], ["pending", "v2, 14 days"]]} />
-            <p>So it builds nothing new.</p>
+            <p>So it has nothing new to build.</p>
           </>
         }
         after={

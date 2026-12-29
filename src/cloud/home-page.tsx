@@ -62,7 +62,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
           <main id="main">
             <div class="wrap opening">
               <h1>
-                <span>Your agent rewrote the refund rule.</span> <span>You decide if it counts.</span>
+                <span class="line">Your agent rewrote the refund rule.</span> <span class="line">You decide if it counts.</span>
               </h1>
               <p class="lead">Rulark keeps the business rules of your product. Your coding agents write them, and you approve each version. Rulark tells agents which one to build, and shows which one production runs.</p>
               <div class="go">
@@ -74,7 +74,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
                     Run your own
                   </a>
                 </p>
-                <p class="soft">In alpha. Rulark Cloud lets in only the accounts on its list for now. Anyone can run their own.</p>
+                <p class="soft">In alpha, and <a href={REPOSITORY}>open source on GitHub</a>. Rulark Cloud lets in only accounts added by hand for now. Anyone can run their own.</p>
               </div>
             </div>
             <Trial />
@@ -106,7 +106,9 @@ function Questions() {
   return (
     <section id="questions" class="questions">
       <div class="wrap">
-        <h2>Back up one step: merged, not deployed. Ask three places what is true.</h2>
+        <h2>
+          <span class="line">Version 2 is merged, not deployed.</span> <span class="line">Ask three places what is true.</span>
+        </h2>
         <table>
           <thead>
             <tr>
@@ -159,6 +161,7 @@ function Questions() {
             />
           </tbody>
         </table>
+        <p class="soft">Typical answers, for the sample bookshop.</p>
       </div>
     </section>
   );
@@ -189,7 +192,7 @@ function App() {
       <div class="wrap">
         <div>
           <h2>Every rule has one page</h2>
-          <p>Here marina approved version 2 in the web app, so it is in effect. It is merged and tested, and production still runs version 1.</p>
+          <p>Here marina approved version 2 in the web app, so it is in effect. The text, the reason, the examples and the proof are in one place.</p>
           <p class="soft">Part of the app itself, with the sample bookshop.</p>
         </div>
         <div class="screen" role="img" aria-label="The page of SHOP-004 in Rulark: version 2, approved by marina in the web app, merged and tested. Production still has version 1, marked as Outdated. Below are the rule, why it changed, its examples and why it exists.">
@@ -213,7 +216,9 @@ function Proofs() {
   return (
     <section class="proofs">
       <div class="wrap">
-        <h2>Nobody types a status. Each mark needs proof from your repository.</h2>
+        <h2>
+          <span class="line">Nobody sets a status by hand.</span> <span class="line">Each mark needs proof from your repository.</span>
+        </h2>
         <dl>
           {proofs.map(({ proof, where, mark }) => (
             <div>
@@ -236,7 +241,9 @@ function OwnRule() {
   return (
     <section class="own">
       <div class="wrap">
-        <h2>This page has a rule too. Check the proof.</h2>
+        <h2>
+          <span class="line">This page has a rule too.</span> <span class="line">Check the proof.</span>
+        </h2>
         <div class="held own-text">
           <p>The home page of Rulark Cloud says that a person approves the Rules agents write, and that Rulark shows what changed between versions, which version is in production and which version an agent should build.</p>
           <p>CLOUD-015 v1, written by an agent</p>
@@ -288,6 +295,8 @@ function Limits() {
   );
 }
 
+const firstRequest = "Register my product Bookshop in Rulark with the prefix SHOP, and write a Rule that a refund never exceeds what the customer paid.";
+
 function Start({ mcpUrl }: { mcpUrl: string }) {
   return (
     <section id="start" class="begin">
@@ -297,7 +306,7 @@ function Start({ mcpUrl }: { mcpUrl: string }) {
         <div class="ways">
           <div>
             <h3>On Rulark Cloud</h3>
-            <p>Nothing to install. Today it lets in only the accounts on its list that belong to a space. It will open to any GitHub account.</p>
+            <p>Nothing to install. Today it lets in only accounts added by hand. It will open to any GitHub account.</p>
             <ol>
               <li>
                 <p>Sign in. Your GitHub login is the name Rulark records on each approval.</p>
@@ -316,7 +325,7 @@ function Start({ mcpUrl }: { mcpUrl: string }) {
               </li>
               <li>
                 <p>Ask it for a rule, then open Rulark and approve it.</p>
-                <Command id="first-rule" name="the request for a first rule">Register my product Bookshop in Rulark with the prefix SHOP, and write a Rule that a refund never exceeds what the customer paid.</Command>
+                <Command id="first-rule" name="the request for a first rule">{firstRequest}</Command>
               </li>
             </ol>
           </div>
@@ -337,8 +346,12 @@ npm start`}
                 </Command>
               </li>
               <li>
-                <p>Connect your agent from another terminal, and ask it for a rule.</p>
+                <p>Connect your agent from another terminal.</p>
                 <Command id="connect-own" name="the command that connects Claude Code to your own Rulark">claude mcp add --transport http rulark http://127.0.0.1:8787/mcp</Command>
+              </li>
+              <li>
+                <p>Ask it for a rule, then approve it in Rulark.</p>
+                <Command id="first-rule-own" name="the request for a first rule">{firstRequest}</Command>
               </li>
             </ol>
             <p>
