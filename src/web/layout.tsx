@@ -93,6 +93,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
               <a href="/spaces/new">New space</a>
             </>
           )}
+          {viewer.canSignOut && <a href="/agents">Agents</a>}
           <label hidden>
             Theme
             <select name="theme" autocomplete="off">

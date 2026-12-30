@@ -30,7 +30,7 @@ One Rulark holds the Rules of several products. Register each one in **Settings*
 
 ## Sign-in on the Workers entry
 
-Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except the [home page](src/cloud/home-page.tsx) that only Rulark Cloud ([terms](CONTEXT.md)) shows at `/` to a person who is not signed in. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
+Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except the [home page](src/cloud/home-page.tsx) that only Rulark Cloud ([terms](CONTEXT.md)) shows at `/` to a person who is not signed in. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page, ticking the spaces the client may reach. `/agents` lists the authorized clients and cancels one. A client authorized before spaces were ticked is refused and asks to be authorized again.
 
 ### Run your own Rulark
 

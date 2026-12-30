@@ -17,7 +17,7 @@ import cloud from "../src/cloud/worker";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
-import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
+import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
@@ -518,7 +518,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       SignInPage({ oauthQuery: undefined, next: "/", notice: undefined }),
       SignInPage({ oauthQuery: "sig=x", next: "/", notice: "failed" }),
       NotAllowedPage({ next: "/" }),
-      ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x" }),
+      ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x", spaces: [{ id: 1, name: "Acme" }, { id: 2, name: "Globex" }], unticked: true }),
+      AgentsPage({ agents: [{ clientId: "a", name: "Claude Code", since: new Date(0), spaces: [{ id: 1, name: "Acme" }] }], canceled: "Claude Code" }),
+      AgentsPage({ agents: [] }),
+      ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x", spaces: [] }),
     ]) {
       await page.setContent(String(html));
       await expectNoViolations();
@@ -675,6 +678,49 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
       }));
   });
+
+  it("lets a person allow an agent in the spaces they tick and cancel it, with the keyboard", () =>
+    withGitHub(
+      (request, origin) => {
+        const signIn = { baseUrl: origin, secret: "test-secret-not-for-production-0123456789abcdef", github: { clientId: "test", clientSecret: "test" }, allowedGithubIds: new Set(["1"]) };
+        return createApp({ db, log: failOnLog, signIn }).fetch(request);
+      },
+      async (origin) => {
+        await page.goto(`${origin}/sign-in`);
+        await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+        await page.getByRole("heading", { name: "You are not in any space" }).waitFor();
+        await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
+
+        const redirectUri = "http://127.0.0.1:33418/callback";
+        // Not fetch, which here answers in GitHub's place.
+        const registration = await page.request.post(`${origin}/api/auth/oauth2/register`, { data: { client_name: "Test Agent", redirect_uris: [redirectUri], token_endpoint_auth_method: "none" } });
+        const { client_id } = (await registration.json()) as { client_id: string };
+        const query = { client_id, redirect_uri: redirectUri, response_type: "code", scope: "offline_access", state: "s", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", resource: `${origin}/mcp` };
+        await page.goto(`${origin}/api/auth/oauth2/authorize?${new URLSearchParams(query)}`);
+        const allow = page.getByRole("button", { name: "Allow Test Agent" });
+        await tabTo(allow);
+        await page.keyboard.press("Enter");
+        const refused = page.getByRole("alert").filter({ hasText: "Tick at least one space" });
+        await refused.waitFor();
+        expect(await refused.evaluate((el) => el === document.activeElement)).toBe(true);
+        await expectNoViolations();
+        await tabTo(page.getByRole("checkbox", { name: "Rulark" }));
+        await page.keyboard.press("Space");
+        await tabTo(allow);
+        // Nothing listens there, as when the app has already closed: the request to it shows that the access went back.
+        const back = page.waitForEvent("requestfailed", (request) => request.url().startsWith(`${redirectUri}?code=`));
+        await page.keyboard.press("Enter");
+        await back;
+        await page.waitForURL("chrome-error://chromewebdata/");
+        await page.goto(`${origin}/agents`);
+        await expectNoViolations();
+        await tabTo(page.getByRole("button", { name: /^Cancel the access of Test Agent/ }));
+        await page.keyboard.press("Enter");
+        await expectOutcome("The access of Test Agent is canceled.");
+        await page.getByText("No app has access to your spaces.").waitFor();
+        await expectNoViolations();
+      },
+    ));
 
   it("lets a person in no space choose another GitHub account or sign out, with the keyboard", () =>
     withGitHub(
