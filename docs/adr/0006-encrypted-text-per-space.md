@@ -22,6 +22,7 @@ Facts considered:
 5. **Names, logins, emails, dates, numbers, statuses and pull request addresses stay readable**, because the database filters, orders or constrains them. Names include those of spaces, products and Areas.
 6. **A Rulark on the person's own machine keeps its text readable.** That is the Node entry (`src/entry/node-main.ts`), which has no sign-in and answers only on localhost. Every hosted Rulark runs the Worker, which encrypts. Nothing encrypts the database of such a Rulark if it later moves to a hosted one.
 7. **The database refuses every change to an approved, withdrawn or replaced version**, encrypted or not. While the text from before encryption was being encrypted, it accepted encrypted text in the place of readable text. That exception ended with the migration `0011_settled_versions`, which refuses to run in a Rulark with accounts while any text is readable.
+8. **The master key can be replaced without closing a space** (README, "Replacing the master key"). For a while the Worker opens the key of a space with the new or the former master key, and it moves every one to the new key itself, so that the operator never handles the database.
 
 ## Alternatives considered
 

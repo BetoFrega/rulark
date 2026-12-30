@@ -67,6 +67,17 @@ The master key encrypts the text of each space in the database ([ADR 0006](docs/
 - **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY` (with `--config wrangler.hosted.jsonc` for your own Rulark).
 - **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
 
+#### Replacing the master key
+
+Every space stays open meanwhile, and the text is not encrypted again. Create the new key as above, as a second item such as `Rulark master key 2`, so that you keep both. Then change one secret at a time, in this order, each with `op read "op://<vault>/<item>/password" | npx wrangler secret put <name>` (with `--config wrangler.hosted.jsonc` for your own Rulark), and wait until the new version is live:
+
+1. `RULARK_MASTER_KEY_NEXT`: the new key.
+2. `RULARK_MASTER_KEY_FORMER`: the current key.
+3. `RULARK_MASTER_KEY`: the new key. From now on, after a request, Rulark stores the key of every space under the new master key and logs `master_key.moved` with `left`, the number of spaces still to move. It moves nothing unless this value equals `RULARK_MASTER_KEY_NEXT`, so a log without `master_key.moved` means that one of the two is wrong: set both again from the new item.
+4. Only when `left` is 0 and there is no `master_key.move_failed`, delete `RULARK_MASTER_KEY_NEXT` and then `RULARK_MASTER_KEY_FORMER` (`npx wrangler secret delete`).
+
+Keep the former key: a database backup from before step 3 opens with it, as `RULARK_MASTER_KEY`. A backup taken later, while the keys moved, needs the new key as `RULARK_MASTER_KEY` and the former one as `RULARK_MASTER_KEY_FORMER`.
+
 ### Sending invites by email
 
 Without this, an administrator copies the link of each invite and sends it. To have Rulark email it, with [Cloudflare Email Service](https://developers.cloudflare.com/email-service/):
