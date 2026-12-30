@@ -1,6 +1,6 @@
 import { and, asc, eq, inArray, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
-import type { Db } from "../db/client";
+import type { Tx } from "../db/client";
 import { deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
 import { loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
@@ -258,7 +258,7 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
   return getRule(db, id);
 }
 
-export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+export type { Tx };
 
 // Two Rules in one Area of a product must not say the same thing. Compares with each other Rule's sentence in effect and its
 // pending one, not with superseded versions. Callers hold the product's lock.

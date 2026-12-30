@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, isNull, type SQL } from "drizzle-orm";
-import type { Db } from "../db/client";
+import { atomically, type Db } from "../db/client";
 import { spaces } from "../db/schema";
 import type { Tx } from "./rules";
 
@@ -28,7 +28,7 @@ export function viewOf<T extends Db | Tx>(q: T, { texts, visible }: SpaceView): 
 }
 
 export function transaction<T>(db: SpaceDb, work: (tx: SpaceTx) => Promise<T>): Promise<T> {
-  return db.transaction((tx) => work(viewOf(tx, db)));
+  return atomically(db, (tx) => work(viewOf(tx, db)));
 }
 
 export interface Encryption {
