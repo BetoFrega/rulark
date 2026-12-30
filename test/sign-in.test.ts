@@ -17,6 +17,7 @@ import { users } from "../src/db/schema";
 import { makeInvite } from "../src/core/invites";
 import { reachOf } from "../src/core/spaces";
 import cloud from "../src/cloud/worker";
+import { confirm } from "../src/cloud/email";
 import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { INVITE_COOKIE } from "../src/web/routes";
 import { inReadableSpace, newSpace, withTestDb } from "./db";
@@ -472,6 +473,37 @@ describe("sign-in on the Workers entry", () => {
       await browser.submit(await browser.open(form, { method: "POST", headers, body: "name=Acme" }));
       expect(browser.url).toBe(`${origin}${back}`);
     }
+  });
+
+  // Only on Node: the Workers project cannot give the pg client of the Worker its socket (test/env.workers.ts).
+  it.skipIf(navigator.userAgent === "Cloudflare-Workers")("takes no fourth person in a space of Rulark Cloud, through its own Worker (CLOUD-035)", async () => {
+    await signedIn("Ana");
+    const [ana] = await db.select({ id: users.id }).from(users);
+    await db.execute(sql`insert into users (id, name, email) values ('b', 'B', 'b@example.com'), ('c', 'C', 'c@example.com')`);
+    await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'b'), (1, 'c')`);
+    const { token } = await makeInvite(db, 1, { roles: [], products: null, email: null, by: ana!.id });
+    config.allowedGithubIds = new Set(["1", "2"]);
+    githubLogin = "Bruno";
+    githubId = 2;
+    const browser = new Browser();
+    await browser.submit(await browser.open(`/join?token=${token}`));
+    // Rulark Cloud asks for a confirmed email address before anything else (CLOUD-028).
+    await confirm(db, "2", "bruno@example.com");
+    const env = {
+      BETTER_AUTH_URL: origin,
+      BETTER_AUTH_SECRET: config.secret,
+      GITHUB_CLIENT_ID: config.github.clientId,
+      GITHUB_CLIENT_SECRET: config.github.clientSecret,
+      ALLOWED_GITHUB_IDS: "1,2",
+      RULARK_MASTER_KEY: masterKey,
+      HYPERDRIVE: clientConfig(),
+      RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+    };
+    const headers = { cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; "), origin, "content-type": "application/x-www-form-urlencoded" };
+    const closing: Promise<unknown>[] = [];
+    const response = await cloud.fetch(new Request(`${origin}/join`, { method: "POST", headers, body: `token=${token}` }), env as unknown as Env, { waitUntil: (p) => void closing.push(p) });
+    await Promise.all(closing);
+    expect(await response.text()).toContain("This space is full: it takes at most 3 people.");
   });
 
   it("keeps an invite through GitHub's sign-in, without its token in an address or in the database (RULARK-046 v2)", async () => {

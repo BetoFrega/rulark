@@ -8,6 +8,7 @@ import { askDeletion, cancelDeletion, type Confirmed, confirmDeletion, type Dele
 import { eraseSpace } from "./erase-space";
 import { SpaceFrozen } from "./frozen";
 import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
+import type { MemberLimit, SpaceLimit } from "./limits";
 import { administer, type GivenRole, InvalidMember, leaveSpace, listMembers, notAMember, removeMember, setProductRoles, setRoles, type SpaceMember } from "./members";
 import type { Product } from "./products";
 import { type Role, roles } from "./roles";
@@ -91,6 +92,9 @@ export interface MemberList {
   // The products whose people they can change, and whether they can change those of the whole space.
   administered: Product[];
   administers: boolean;
+  // How many people the space has and may have, which only who administers the whole space is told. null for anyone else,
+  // and on a Rulark that limits nothing.
+  people: ({ count: number } & SpaceLimit) | null;
 }
 
 export type SpaceProduct = Product & { restricted: boolean };
@@ -123,14 +127,14 @@ interface Space {
 
 // via: where the request comes from, which every action records.
 // preferred: the space the person chose last, which may not be theirs anymore.
-export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption, preferred?: number): Reach {
-  return reachesOf(db, person, encryption, preferred)(via);
+export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption, preferred?: number, memberLimit?: MemberLimit): Reach {
+  return reachesOf(db, person, encryption, preferred, undefined, memberLimit)(via);
 }
 
 // The same, for a request whose actions come in different ways: over MCP, each tool call declares its own. All of them share the
 // request's one database connection.
 // only: for an agent, the only spaces it reaches, among those of the person.
-export function reachesOf(db: Db, person: Person, encryption?: Encryption, preferred?: number, only?: readonly number[]): (via: Origin) => Reach {
+export function reachesOf(db: Db, person: Person, encryption?: Encryption, preferred?: number, only?: readonly number[], memberLimit?: MemberLimit): (via: Origin) => Reach {
   // On Workers a request has one database connection. Its transactions take turns, or two of them would share a space.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -176,7 +180,7 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
         ),
     },
     members: {
-      list: (id) => enter({ id }, (space) => memberList(db, space, person)),
+      list: (id) => enter({ id }, (space) => memberList(db, space, person, memberLimit)),
       setRoles: (space, member, change) => enter({ id: space }, ({ id }) => setRoles(db, id, { member, ...change, by: person })),
       setProductRoles: (id, member, prefix, change) =>
         enter({ id }, async (space) => {
@@ -207,8 +211,8 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
       cancel: (space) => enter({ id: space }, ({ id }) => cancelDeletion(db, id, signedIn())),
     },
     invitation: (token) => ({
-      read: () => inTurn(async () => readInvitation(db, token, signedIn())),
-      accept: () => inTurn(async () => acceptInvite(db, token, signedIn())),
+      read: () => inTurn(async () => readInvitation(db, token, signedIn(), memberLimit)),
+      accept: () => inTurn(async () => acceptInvite(db, token, signedIn(), memberLimit)),
     }),
   });
 }
@@ -230,7 +234,7 @@ function productIds(seen: SeenProduct[], prefixes: string[]): number[] {
 // Who is only in products that the person does not see stays hidden with them.
 const seesMember = (seen: SeenProduct[], person: Person) => (m: SpaceMember) => m.whole || m.userId === person.userId || m.products.some((p) => seen.some((s) => s.id === p.id));
 
-async function memberList(db: Db, space: Space, person: Person): Promise<MemberList> {
+async function memberList(db: Db, space: Space, person: Person, memberLimit?: MemberLimit): Promise<MemberList> {
   const { roles, products: included } = space.access;
   const deletes = roles.has("administers");
   const frozen = space.deletesAt !== null;
@@ -239,7 +243,8 @@ async function memberList(db: Db, space: Space, person: Person): Promise<MemberL
   const administered = frozen ? [] : seen.filter(({ id }) => administers || included.get(id)?.has("administers"));
   const named = <T extends { id: number }>(own: T[]) => seen.flatMap(({ id, ...product }) => own.filter((o) => o.id === id).map((o) => ({ ...o, product })));
   const withoutId = (list: SeenProduct[]): SpaceProduct[] => list.map(({ name, prefix, restricted }) => ({ name, prefix, restricted }));
-  const members = (await listMembers(db, space.id)).filter(seesMember(seen, person)).map((m) => ({ ...m, products: named(m.products) }));
+  const all = await listMembers(db, space.id);
+  const members = all.filter(seesMember(seen, person)).map((m) => ({ ...m, products: named(m.products) }));
   const invites = administered.length === 0 && !administers ? [] : (await listInvites(db, space.id)).filter(({ productIds }) => administers || productIds?.every((id) => administered.some((p) => p.id === id)));
   return {
     id: space.id,
@@ -252,6 +257,7 @@ async function memberList(db: Db, space: Space, person: Person): Promise<MemberL
     deletesAt: space.deletesAt,
     canceled: await lastCancel(db, space.id),
     deletes,
+    people: administers && memberLimit ? { count: all.length, ...memberLimit(space.id) } : null,
   };
 }
 

@@ -24,7 +24,7 @@ describe("creating spaces", () => {
   });
   afterEach(() => close());
 
-  // A browser of one person: it keeps the space they chose.
+  // A browser of one person: it keeps its cookies.
   const browser = (person: Person) => {
     const app = new Hono<WebEnv>();
     app.use(async (c, next) => {
@@ -32,11 +32,14 @@ describe("creating spaces", () => {
       await next();
     });
     app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, "web", undefined, preferred), log: failOnLog, canSignOut: true }));
-    let cookie = "";
+    const cookies = new Map<string, string>();
     return async (path: string, fields?: Record<string, string>) => {
-      const headers = { origin, cookie, "content-type": "application/x-www-form-urlencoded" };
+      const headers = { origin, cookie: [...cookies].map((c) => c.join("=")).join("; "), "content-type": "application/x-www-form-urlencoded" };
       const response = await app.fetch(new Request(origin + path, fields ? { method: "POST", headers, body: new URLSearchParams(fields).toString() } : { headers }));
-      cookie = response.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+      for (const set of response.headers.getSetCookie()) {
+        const [name, value] = set.split(";")[0]!.split("=");
+        cookies.set(name!, value!);
+      }
       return { status: response.status, location: response.headers.get("location"), html: await response.text() };
     };
   };
@@ -86,6 +89,10 @@ describe("creating spaces", () => {
     // A Rule of another space brings the person to it, with the list and the filters of that space.
     await visit("/rules/MAIL-001");
     expect(await list()).toContain("A Rule of Acme.");
+    // The product last opened does not take the person back out of a space they switched to (RULARK-217).
+    await visit(`/spaces/${globex!.id}/switch`, {});
+    expect(await list()).toContain("A Rule of Globex.");
+    expect(await list()).not.toContain("A Rule of Acme.");
   });
 
   it("says so when a form names a space the person is not in, and saves nothing", async () => {

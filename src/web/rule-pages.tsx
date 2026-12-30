@@ -9,6 +9,7 @@ import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via 
 import { exampleDiff } from "./example-diff";
 import { FilterBar } from "./filter-bar";
 import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, noFilter, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
+import { WaitingPane } from "./waiting-pane";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -56,21 +57,25 @@ export function RulesPage(props: {
   open: (RuleRecord & { history: HistoryEntry[] }) | undefined;
   // The person asked for the open Rule, instead of getting the first one of the list.
   reading: boolean;
+  // The address names nothing to show, so what waits takes the place of a Rule.
+  home: boolean;
   filter: Filter;
   viewer: Viewer;
   notice?: Notice;
   selection?: Selection;
   mcpUrl: string;
 }) {
-  const { rules, products, open, reading, filter, viewer, notice, selection, mcpUrl } = props;
+  const { rules, products, open, reading, home, filter, viewer, notice, selection, mcpUrl } = props;
   const context = { filter, products, rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
+  const waiting = home && rules.length > 0;
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
+  const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
   return (
-    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
-      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />
+    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} home={waiting}>
+      {!waiting && index}
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
-        <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
+        <section id="rule" class="read" aria-label={open ? open.rule.id : waiting ? "Waiting for approval" : "Rule"} tabindex={0} data-rule={open?.rule.id}>
           <div class="inner">
             {reading && (
               <a class="button small back" href={withQuery("/", filter)}>
@@ -78,7 +83,7 @@ export function RulesPage(props: {
               </a>
             )}
             {notice && <NoticeView notice={notice} context={context} open={reading ? open : undefined} />}
-            {open ? <RuleView {...open} position={waitingPosition(rules, open.rule.id, filter)} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.rolesIn(products[0]?.prefix)} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
+            {waiting ? <WaitingPane rules={rules} products={products} rolesIn={viewer.rolesIn} /> : open ? <RuleView {...open} position={waitingPosition(rules, open.rule.id, filter)} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.rolesIn(products[0]?.prefix)} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
           </div>
         </section>
         {open && (
@@ -87,6 +92,8 @@ export function RulesPage(props: {
           </div>
         )}
       </div>
+      {/* What waits comes first, as a phone shows it; the styles put it beside the list on a wide screen. */}
+      {waiting && index}
     </RulesLayout>
   );
 }
@@ -112,8 +119,8 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
   );
 }
 
-export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; rolesIn: RolesIn; space: number }) {
-  const { rules, products, filter, openId, reading, selection, rolesIn, space } = props;
+export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; home?: boolean; selection: Selection | undefined; rolesIn: RolesIn; space: number }) {
+  const { rules, products, filter, openId, reading, home, selection, rolesIn, space } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
@@ -125,7 +132,7 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
   return (
     <nav id="index" class="index" aria-label="Rules">
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
-      {!reading && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
+      {!reading && !home && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
       <p class="message" data-unpicked hidden></p>
       {rules.length > 0 && <FilterBar rules={rules} products={products} filter={filter} />}
       {elsewhere > 0 && (

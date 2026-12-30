@@ -121,8 +121,8 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
 
 // The page with the list of Rules beside the open one. reading: the person opened this Rule, so on a narrow screen it
 // takes the place of the list.
-export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; children: Child }) {
-  const { title, viewer, filter, reading, children } = props;
+export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; home?: boolean; children: Child }) {
+  const { title, viewer, filter, reading, home, children } = props;
   return (
     <Document title={title}>
       <div class="app">
@@ -133,7 +133,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
         )}
         <TopBar viewer={viewer} filter={filter} space={viewer.spaceId} />
         {viewer.deletesAt && <FrozenNotice space={viewer.spaceId} deletesAt={viewer.deletesAt} />}
-        <main class={`split ${reading ? "reading" : "listing"}`}>{children}</main>
+        <main class={`split ${home ? "home" : reading ? "reading" : "listing"}`}>{children}</main>
       </div>
     </Document>
   );

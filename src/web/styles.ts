@@ -133,6 +133,13 @@ summary::-webkit-details-marker { display: none; }
 .refinement .button, .refine .button { gap: 6px; }
 
 .pane { display: flex; flex-direction: column; min-height: 0; }
+.split.home .pane { grid-area: 1 / 2; }
+.split.home .index { grid-area: 1 / 1; }
+.queues { max-width: 34rem; }
+.queues ul { list-style: none; padding: 0; margin-top: 20px; }
+.queues li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.queues li div { display: grid; }
+.queues li div a { font-weight: 600; color: var(--ink); }
 .read:focus-visible { outline-offset: -2px; }
 .read { flex: 1; overflow-y: auto; padding: 28px 40px 40px; scrollbar-color: var(--edge) transparent; }
 .inner { max-width: 900px; margin-inline: auto; }
@@ -277,9 +284,12 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .split.listing .pane .inner > .message { margin: 0; }
   .split.listing .pane:has(.inner > .message) :is(.bar, .inner > :not(.message)) { display: none; }
   .index { overflow: visible; border: 0; }
+  /* What waits comes before the list. */
+  .split.home .pane { border-bottom: 1px solid var(--line); }
+  .split.home :is(.pane, .index) { grid-area: auto; }
   /* The search and the filters stay in view while the page scrolls the list. */
-  html:has(.split.listing) { scroll-padding-top: calc(var(--filters, 52px) + 108px); }
-  body:has(.split.listing) .top { position: sticky; top: 0; z-index: 5; background: var(--canvas); }
+  html:has(.split:is(.listing, .home)) { scroll-padding-top: calc(var(--filters, 52px) + 108px); }
+  body:has(.split:is(.listing, .home)) .top { position: sticky; top: 0; z-index: 5; background: var(--canvas); }
   .filterbar { top: 56px; }
   .group > h2 { top: calc(var(--filters, 52px) + 56px); }
   .listing .item:has(> [aria-current]) { background: none; }
@@ -296,7 +306,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 }
 @media (max-width: 420px) { .app .brand .name, .app .space-name { display: none; } .priority span { flex-basis: 100%; } }
 /* Zoomed in, a fixed bar would cover most of the text. */
-@media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read, .side, .content { overflow: visible; } .bar, body:has(.split.listing) .top { position: static; } .filterbar { position: relative; top: auto; } .group > h2 { top: 0; } }
+@media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read, .side, .content { overflow: visible; } .bar, body:has(.split:is(.listing, .home)) .top { position: static; } .filterbar { position: relative; top: auto; } .group > h2 { top: 0; } }
 @media (prefers-reduced-motion: no-preference) {
   /* The script marks a Rule that is not the one the person was reading. Only the new page moves, so it takes clicks
      all the while. */

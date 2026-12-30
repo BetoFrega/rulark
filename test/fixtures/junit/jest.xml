@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="5" failures="1" errors="1" time="0.222">
+  <testsuite name="refunds (SHOP-004 v1)" errors="0" failures="1" skipped="1" timestamp="2026-12-30T00:24:24" time="0.099" tests="5">
+    <testcase classname="refunds (SHOP-004 v1) pays" name="refunds (SHOP-004 v1) pays" time="0.002">
+    </testcase>
+    <testcase classname="refunds (SHOP-004 v1) fails" name="refunds (SHOP-004 v1) fails" time="0.001">
+      <failure>Error: expect(received).toBe(expected) // Object.is equality
+
+Expected: 2
+Received: 1</failure>
+    </testcase>
+    <testcase classname="refunds (SHOP-004 v1) skipped" name="refunds (SHOP-004 v1) skipped" time="0">
+      <skipped/>
+    </testcase>
+    <testcase classname="refunds (SHOP-004 v1) later" name="refunds (SHOP-004 v1) later" time="0">
+    </testcase>
+    <testcase classname="retry flaky SHOP-005 v1" name="retry flaky SHOP-005 v1" time="0">
+    </testcase>
+    <testcase classname=" known failing SHOP-006 v1" name=" known failing SHOP-006 v1" time="0">
+    </testcase>
+  </testsuite>
+  <testsuite name="t/b.test.js" errors="1" failures="0" skipped="0" timestamp="1970-01-01T00:00:00" time="0" tests="0">
+    <testcase classname="Test suite failed to run" name="t/b.test.js" time="0">
+      <error>  ● Test suite failed to run
+
+    Must use import to load ES Module: /work/js/t/b.test.js
+
+    The file contains ESM syntax (import/export) that could not be executed as CommonJS. Either:
+      - Configure a transform (e.g. babel-jest) that compiles this file to CommonJS (see https://jestjs.io/docs/code-transformation)
+      - If the file is in &quot;node_modules&quot;, allow it to be transformed by adjusting &quot;transformIgnorePatterns&quot; (see https://jestjs.io/docs/configuration#transformignorepatterns-arraystring)
+      - Use Node v24.9+ where Jest supports require(esm) natively (see https://jestjs.io/docs/ecmascript-modules#require-of-esm)
+
+</error>
+    </testcase>
+    <testcase classname="Test suite failed to run" name="t/b.test.js" time="0">
+      <failure>{&quot;code&quot;:&quot;ERR_REQUIRE_ESM&quot;}</failure>
+    </testcase>
+  </testsuite>
+</testsuites>

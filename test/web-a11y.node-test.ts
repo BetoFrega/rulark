@@ -16,6 +16,7 @@ import { spaceMembers, spaceRoles, users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
 import { confirm } from "../src/cloud/email";
+import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import type { SendEmail } from "../src/web/invite-email";
@@ -141,7 +142,7 @@ async function withGitHub(
 }
 
 // Serves the web app to Ana, a member of the first space with these roles. The server of the other tests has no login.
-async function asAna(own: Role[], run: (origin: string) => Promise<void>, sendEmail: SendEmail = async () => {}, log: Log = failOnLog) {
+async function asAna(own: Role[], run: (origin: string) => Promise<void>, sendEmail: SendEmail = async () => {}, log: Log = failOnLog, memberLimit?: MemberLimit) {
   await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
   await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
   for (const role of own) await giveAna(role);
@@ -150,7 +151,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>, sendEm
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log, canSignOut: true, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log, canSignOut: true, sendEmail }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -487,6 +488,26 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     });
   });
 
+  it("has no axe violations where a space is full, on the members page and on the page of an invite (CLOUD-016, CLOUD-035)", async () => {
+    let most = 3;
+    await asAna(["administers"], async (origin) => {
+      await expectAccessible("/settings/members", origin);
+      await page.getByText("This space has 1 of 3 people.").waitFor();
+      const { token } = await makeInvite(db, 1, { roles: [], products: null, email: null, by: "ana" });
+      await db.execute(sql`delete from space_members where user_id = 'ana'`);
+      await page.context().addCookies([{ name: INVITE_COOKIE, value: token, url: `${origin}/join` }]);
+      await expectAccessible("/join", origin);
+      // The space fills while the page is open.
+      most = 0;
+      await tabTo(page.getByRole("button", { name: "Join Rulark" }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("This space is full");
+      await expectNoViolations();
+      await expectAccessible("/join", origin);
+      await page.getByRole("heading", { name: "You cannot join Rulark now" }).waitFor();
+    }, async () => {}, failOnLog, () => ({ most, more: "" }));
+  });
+
   it("has no axe violations on adding a person to a product, reached from the list with the keyboard alone", async () => {
     await asAna(["administers"], async (origin) => {
       await db.insert(users).values({ id: "bruno", name: "Bruno", email: "bruno@example.com" });
@@ -801,9 +822,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.locator(".menu summary").click();
         await page.getByRole("button", { name: "Switch to Acme" }).click();
         await expectOutcome("You are in Acme now.");
-        // The list starts right under the message, with no empty stretch between them.
+        // The message, the counts (RULARK-217) and the list follow each other, with no empty stretch between them.
         const message = (await page.getByRole("status").boundingBox())!;
-        expect((await page.locator(".filterbar").boundingBox())!.y - message.y - message.height).toBeLessThan(40);
+        const counts = (await page.locator(".queues").boundingBox())!;
+        expect(counts.y - message.y - message.height).toBeLessThan(80);
+        expect((await page.locator(".filterbar").boundingBox())!.y - counts.y - counts.height).toBeLessThan(120);
         await expectNoViolations();
         expect(new URL(page.url()).pathname).toBe("/");
         await page.locator(".menu summary").click();
@@ -1023,7 +1046,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const examples = Array.from({ length: 12 }, (_, i) => `Given case ${i}, when the PO reads the Rule, then its text is long enough to need scrolling.`);
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples, reason: "Why." })).id);
-    await page.goto(base);
+    await page.goto(`${base}/rules/${ids[0]}`);
 
     const approve = (id: string) => page.getByRole("button", { name: `Approve ${id} v1` });
     const first = (await approve(ids[0]!).boundingBox())!;
@@ -1076,7 +1099,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
-    await page.goto(base);
+    await page.goto(`${base}/rules/${rule.id}`);
     await tabTo(page.locator("summary").and(page.getByLabel(`Archive: ${rule.id}`)));
     await page.keyboard.press("Enter");
     await expect.poll(() => page.getByLabel(`Why archive ${rule.id}`).evaluate((el) => el === document.activeElement)).toBe(true);
@@ -1317,6 +1340,22 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.waitForURL(`${base}/?q=number+3`);
     await page.locator(".pick input").first().check();
     expect(await page.locator("#found").textContent()).toBe("1 selected Rule to archive");
+  });
+
+  it("shows what waits above the list on a phone and beside it on a computer, with no axe violations (RULARK-214 v1)", async () => {
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await expectAccessible("/");
+    await expectContrastInDark();
+    const top = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    expect((await top(".pane")).x).toBeGreaterThan((await top(".index")).x);
+    await page.setViewportSize({ width: 375, height: 700 });
+    await expectNoViolations();
+    expect((await top(".pane")).y).toBeLessThan((await top(".index")).y);
+    await tabTo(page.getByRole("link", { name: "Review 1 in Bookshop" }));
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Approve SHOP-001 v1" }).click();
+    await expectOutcome("SHOP-001 v1 is approved.");
+    await expectAccessible("/");
   });
 
   it("keeps the checkbox apart from the link and the markers of the open Rule, with 44px to press", async () => {
