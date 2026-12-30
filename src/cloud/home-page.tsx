@@ -342,10 +342,12 @@ function Start({ mcpUrl }: { mcpUrl: string }) {
           <details>
             <summary>
               <span>
-                Run it on your own machine today <small>Open source, for one person, with Node 22 and Docker</small>
+                Run it on your own machine today <small>Open source, for one person</small>
               </span>
             </summary>
-            <p>Start it:</p>
+            <p>
+              Check <a href={`${REPOSITORY}#run-it-locally`}>what it needs</a>, then start it:
+            </p>
             <Command id="run-own" name="the commands that start Rulark">
               {`git clone ${REPOSITORY}
 cd rulark && npm install && npm run local`}
