@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
-import worker, { type Env } from "../src/entry/worker";
+import worker, { encryptionConfig, type Env } from "../src/entry/worker";
 import { databaseUrl } from "#test-env";
 import { withTestDb } from "./db";
 
@@ -62,4 +62,37 @@ it("the Workers entry opens encrypted text with its master key", async () => {
 
   const page = await request("/rules/SHOP-001", { headers: { cookie } });
   expect(await page.text()).toContain("Stored encrypted.");
+});
+
+it("moves the keys to the new master key only once the current key is the next one and a former one is set, and logs how many are left", async () => {
+  const cookie = await signIn();
+  await reachOf(db, { login: "Beto", userId: null }, "web", { masterKey, sealing: true }).own((space) => space.createRule({ product: "SHOP", area: "Checkout", sentence: "Stored encrypted." }));
+  const lines = vi.spyOn(console, "error").mockImplementation(() => {});
+  const logged = () => lines.mock.calls.flat().filter((line) => String(line).includes("master_key."));
+  const next = "next-master-key-not-for-production-0";
+  const settings = { RULARK_MASTER_KEY: masterKey, RULARK_MASTER_KEY_NEXT: next, RULARK_MASTER_KEY_FORMER: masterKey };
+  try {
+    Object.assign(env, settings);
+    await request("/rules/SHOP-001", { headers: { cookie } });
+    expect(logged()).toEqual([]);
+
+    env.RULARK_MASTER_KEY = next;
+    await request("/rules/SHOP-001", { headers: { cookie } });
+    expect(logged()).toEqual([expect.stringMatching(/master_key\.moved.*"moved":1.*"left":0/)]);
+
+    delete env.RULARK_MASTER_KEY_NEXT;
+    delete env.RULARK_MASTER_KEY_FORMER;
+    expect(await (await request("/rules/SHOP-001", { headers: { cookie } })).text()).toContain("Stored encrypted.");
+  } finally {
+    env.RULARK_MASTER_KEY = masterKey;
+    delete env.RULARK_MASTER_KEY_NEXT;
+    delete env.RULARK_MASTER_KEY_FORMER;
+  }
+});
+
+it("refuses a master key that is neither the next nor the former one while a former one is set", () => {
+  const former = { RULARK_MASTER_KEY_FORMER: "former-master-key-not-for-production" };
+  for (const other of [former, { ...former, RULARK_MASTER_KEY_NEXT: "next-master-key-not-for-production-0" }]) {
+    expect(() => encryptionConfig({ ...env, ...other })).toThrow("must equal it or RULARK_MASTER_KEY_NEXT");
+  }
 });
