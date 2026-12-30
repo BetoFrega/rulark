@@ -16,4 +16,5 @@ The Rules are the contract; read them in Rulark.
 
 ## Out of this slice
 - A stability promise for the MCP tools or the web app: the version stays below 1.0 and alpha.
-- A package or container image in a registry.
+- A package in a registry.
+- Hosting anywhere but a Cloudflare account, which the database move ends.

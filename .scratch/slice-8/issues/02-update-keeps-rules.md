@@ -14,7 +14,7 @@ The test itself, in CI.
 [Slice 8](../../../docs/slices/slice-8.md)
 
 ## Prerequisites
-The database move to Cloudflare, with its path for people who host Rulark elsewhere, and RULARK-198 approved.
+The database move to Cloudflare, after which a Rulark is hosted only on a Cloudflare account, and RULARK-198 approved.
 
 ## Readiness
-Needs info. From the plan of the database move: what a self-hosted Rulark runs on.
+Needs info. From Beto: the approval of RULARK-198. The test also waits for the database move.
