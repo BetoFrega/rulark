@@ -20,7 +20,7 @@ import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMem
 import { NoSpacePage } from "./sign-in-pages";
 import { NewSpacePage } from "./space-pages";
 import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
-import { type Filter, filterInQuery, firstListed, matches, nextWaiting, oneProduct, readFilter, rulePath } from "./rule-index";
+import { type Filter, filterInQuery, firstListed, isFiltering, matches, nextWaiting, oneProduct, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 import { settingsPath } from "./settings-layout";
 
@@ -56,6 +56,9 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
   take_out_of_icebox: (space, id, { text }) => space.moveRule(id, "take_out_of_icebox", text),
 };
 
+// The product of the last Rule the person had open in this browser.
+const LAST_PRODUCT = "last_product";
+
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
 export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
@@ -71,27 +74,32 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   // The space that has the Rule.
   const atRule = (c: Context<WebEnv>, id: string | undefined) => c.get("reach").at(id === undefined ? undefined : prefixOf(id));
 
-  // The list of Rules with one of them open: the Rule named, or else the first one listed.
+  // The list of Rules with one of them open: the Rule named, or else the first one listed. At its own address none is open
+  // (RULARK-214), and the list shows the product last opened (RULARK-217).
   async function showRules(
     c: Context<WebEnv>,
     filter: Filter,
     { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | { created: number } | { switched: number } | Notice; selection?: Selection } = {},
   ) {
+    const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
+    const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
     const { records, products, rolesIn, spaceId, name } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn, spaceId: space.spaceId, name: space.name }));
     const { login, canSignOut, spaces } = await viewer(c);
     rememberSpace(c, spaceId);
     const rules = records.map((r) => r.rule);
     const named = id === undefined ? undefined : normalizeRuleId(id);
-    const shown = oneProduct(rules, filter, rules.find((r) => r.id === named));
-    const ruleId = named ?? firstListed(rules.filter((r) => matches(r, shown)))?.id;
+    const shown = oneProduct(rules, filter, rules.find((r) => (home ? r.product.prefix === last : r.id === named)));
+    const ruleId = named ?? (home ? undefined : firstListed(rules.filter((r) => matches(r, shown)))?.id);
     const open = records.find((r) => r.rule.id === ruleId);
     if (!open && id !== undefined) throw new RuleNotFound(id);
+    if (open && id !== undefined) setCookie(c, LAST_PRODUCT, open.rule.product.prefix, { path: "/", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
     return (
       <RulesPage
         rules={rules}
         products={products}
         open={open && { ...open, history: historyOf(open) }}
         reading={id !== undefined}
+        home={home}
         filter={shown}
         viewer={{ login, canSignOut, spaces, rolesIn, spaceId }}
         selection={selection}
@@ -102,7 +110,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
 
     // The address names a space, which another tab may have left for a different one since.
     function ofShown(id: number, text: string): Notice | undefined {
-      return id === spaceId ? { text } : undefined;
+      return id === spaceId ? { text, space: true } : undefined;
     }
 
     function archivedNotice(ids: string[]): Notice | undefined {
@@ -113,7 +121,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     function outcome(result: ActionResult, about: string): Notice | undefined {
       const record = records.find((r) => r.rule.id === about);
       const text = record && outcomeText(record, result);
-      return text ? { text, refused: result === "pending-changed" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
+      return text ? { text, refused: result === "pending-changed" || result === "nothing-to-approve" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
     }
   }
 
