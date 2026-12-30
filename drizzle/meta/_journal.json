@@ -134,13 +134,6 @@
       "when": 1798652288841,
       "tag": "0018_agent_spaces",
       "breakpoints": true
-    },
-    {
-      "idx": 19,
-      "version": "7",
-      "when": 1798656367950,
-      "tag": "0019_space_deletion",
-      "breakpoints": true
     }
   ]
 }
