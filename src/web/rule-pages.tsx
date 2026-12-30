@@ -152,20 +152,22 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
               <>
                 <h3>{areaName(inArea[0]!, filter.product ? [] : products)}</h3>
                 <ul>
-                  {inArea.map((r) => (
-                    // "All Rules" returns to the first place the list shows the Rule.
-                    <li class="item" id={group.id === "in-effect" && r.pending ? undefined : `at-${r.id}`}>
-                      <Row rule={r} group={group} filter={filter} open={r.id === openId} />
-                      {/* A Rule with a change waiting is listed twice, and can be picked where it waits. */}
-                      {canMove(r, "archive", rolesIn) && !(group.id === "in-effect" && r.pending) && (
-                        <label class="pick">
-                          <input type="checkbox" name="id" value={r.id} form="archive" checked={selection?.ids.includes(r.id)} />
-                          <span class="hidden-text">Select {r.id} to archive</span>
-                        </label>
-                      )}
-                      {group.id === "in-effect" && <MarksView rule={r} />}
-                    </li>
-                  ))}
+                  {inArea.map((r) => {
+                    // A Rule with a change waiting is listed twice. "All Rules" returns to it, and it is picked, where it waits.
+                    const again = group.id === "in-effect" && r.pending !== null;
+                    return (
+                      <li class="item" id={again ? undefined : `at-${r.id}`}>
+                        <Row rule={r} group={group} filter={filter} open={r.id === openId} />
+                        {canMove(r, "archive", rolesIn) && !again && (
+                          <label class="pick">
+                            <input type="checkbox" name="id" value={r.id} form="archive" checked={selection?.ids.includes(r.id)} />
+                            <span class="hidden-text">Select {r.id} to archive</span>
+                          </label>
+                        )}
+                        {group.id === "in-effect" && <MarksView rule={r} />}
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             ))}
