@@ -3,6 +3,7 @@ import { personalData } from "../src/core/account";
 import type { SpaceDb } from "../src/core/texts";
 import { oauthClients, oauthConsents, oauthRefreshTokens, spaceMembers, spaceRoles, users } from "../src/db/schema";
 import { createApp } from "../src/app";
+import { products } from "../src/db/space-schema";
 import * as rules from "../src/core/rules";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
@@ -51,5 +52,20 @@ describe("the person's own account", () => {
 
     expect(response.headers.get("content-disposition")).toBe('attachment; filename="rulark-space-1.json"');
     expect(await response.json()).toMatchObject({ format: "rulark.space/1", rules: [{ id, versions: [{ number: 1, sentence: "Kept in the file." }] }] });
+  });
+});
+
+describe("the personal file after access is lost", () => {
+  it("leaves out what a space no longer shows the person (RULARK-219)", async () => {
+    await person("Ana");
+    await rules.createRule(db, { product: "SHOP", area: "Rules", sentence: "A sentence." }, { by: "Ana", via: "web" });
+    await db.update(products).set({ restricted: true });
+    await db.update(spaceMembers).set({ whole: false });
+
+    const hidden = await personalData(db, { login: "Ana", userId: "Ana" });
+    expect(hidden.spaces[0]!.activity).toEqual([]);
+
+    await db.delete(spaceMembers);
+    expect((await personalData(db, { login: "Ana", userId: "Ana" })).spaces).toEqual([]);
   });
 });
