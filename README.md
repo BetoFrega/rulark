@@ -150,7 +150,7 @@ A space on Rulark Cloud takes at most 3 members ([CLOUD-035](https://rulark.freg
 
 ## Claude Code plugin
 
-The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.dev/mcp`, and skills that teach the agent to write Rules (`write-rules`), refine them with a person (`refine-rules`), settle the open questions on them (`resolve-questions`), build from the approved ones (`build-from-rules`), and write a feature request when Rulark itself gets in the way (`request-feature`):
+The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.dev/mcp`, and skills that teach the agent to write Rules (`write-rules`), refine them with a person (`refine-rules`), settle the open questions on them (`resolve-questions`), build from the approved ones (`build-from-rules`), check a change against them in a code review (`review-against-rules`), and write a feature request when Rulark itself gets in the way (`request-feature`):
 
 ```
 /plugin install rulark --marketplace BetoFrega/rulark
