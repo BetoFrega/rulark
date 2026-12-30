@@ -51,7 +51,6 @@ A wording the person approved after it passed this review is written without ano
 ## Creating
 
 - Call `list_rules` for the Area first. `create_rule` refuses a sentence that another Rule in the Area already has, but not a reworded duplicate or a Rule that contradicts this one. Bring a near duplicate or a conflict to the person.
-- Give each Rule examples, and recommend them strongly to a person who dictates a Rule without any: write them and offer them. An example shows what the sentence means in a concrete case, so the person who approves and whoever builds read it the same way. Write one for the normal case and one for each edge case the sentence leaves open, such as the exact limit, the actor who may not, or what already exists. An example settles how the sentence reads and states no behavior of its own; when you do not know what happens in an edge case, ask the person. A person may still decline them.
 - Write one behavior per Rule. A sentence joined by "and" or "or" that a person could approve one half of is two Rules.
 - In a Rule's examples, name other Rules by role, such as "a new Rule" or "Rule A", not by id: an id like SHOP-001 reads as a reference to that real Rule.
 - Pass an `idempotencyKey` so a retry after a timeout returns the Rule already created instead of creating a second one.
