@@ -11,7 +11,7 @@ import { makeInvite } from "../src/core/invites";
 import { type Role, roles } from "../src/core/roles";
 import { type Person, reachesOf, reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
-import { spaceDeletionLinks, spaceMembers, spaceRoles, spaces, users, spaceDeletionLinks } from "../src/db/schema";
+import { spaceDeletionLinks, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import type { Log } from "../src/log";
 import { createMcpServer } from "../src/mcp/server";
 import type { Email, SendEmail } from "../src/web/invite-email";
