@@ -65,6 +65,18 @@ describe("MCP", () => {
     }
   });
 
+  it("RULARK-202 v1: marks as read-only each tool that only reads, and no other", async () => {
+    const { tools } = await (await connect()).listTools();
+    expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort()).toEqual([
+      "get_rule",
+      "list_areas",
+      "list_deltas",
+      "list_open_questions",
+      "list_products",
+      "list_rules",
+    ]);
+  });
+
   it("creates a rule and reads it back", async () => {
     const client = await connect();
     const created = data(

@@ -11,6 +11,9 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    env:
+      # The Codex that test/codex-plugin.node-test.ts runs (RULARK-201).
+      CODEX_VERSION: 0.180.0
     services:
       postgres:
         image: postgres:16
@@ -33,6 +36,15 @@ jobs:
           key: playwright-${{ hashFiles('package-lock.json') }}
       - name: Chromium for the accessibility tests
         run: npx playwright install --with-deps chromium
+      - uses: actions/cache@v4
+        id: codex
+        with:
+          path: ~/codex
+          key: codex-${{ runner.os }}-${{ env.CODEX_VERSION }}
+      - name: Codex for the plugin test
+        if: steps.codex.outputs.cache-hit != 'true'
+        run: npm install --prefix ~/codex --no-audit --no-fund "@openai/codex@$CODEX_VERSION"
+      - run: echo "CODEX_BIN=$HOME/codex/node_modules/.bin/codex" >> "$GITHUB_ENV"
       - name: Create test databases
         run: |
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_node;"

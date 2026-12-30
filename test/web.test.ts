@@ -211,8 +211,10 @@ describe("web app", () => {
     expect(asked.list).not.toContain(login);
   });
 
-  it("shows how to connect an agent while there are no Rules", async () => {
-    expect((await read("/")).rule).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
+  it("RULARK-203 v1: gives the command that connects Claude Code and the one that connects Codex, each named", async () => {
+    const { rule } = await read("/");
+    expect(rule).toContain(`Claude Code: claude mcp add --transport http rulark ${origin}/mcp`);
+    expect(rule).toContain(`Codex: codex mcp add rulark --url ${origin}/mcp`);
   });
 
   it("shows a withdrawn change in the history, compared with the approved version it would have replaced", async () => {

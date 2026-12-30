@@ -22,6 +22,12 @@ Connect Claude Code:
 claude mcp add --transport http rulark http://127.0.0.1:8787/mcp
 ```
 
+Or Codex:
+
+```sh
+codex mcp add rulark --url http://127.0.0.1:8787/mcp
+```
+
 The server listens on 127.0.0.1 only, because the Node entries have no login.
 
 ## Products
@@ -30,7 +36,7 @@ One Rulark holds the Rules of several products. Register each one at `/products`
 
 ## Sign-in on the Workers entry
 
-Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except the [home page](src/cloud/home-page.tsx) that only Rulark Cloud ([terms](CONTEXT.md)) shows at `/` to a person who is not signed in. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
+Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except the [home page](src/cloud/home-page.tsx) that only Rulark Cloud ([terms](CONTEXT.md)) shows at `/` to a person who is not signed in. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code and Codex find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
 
 To run your own on your Cloudflare account, first set `name` in `wrangler.hosted.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
 
@@ -135,13 +141,36 @@ The first time, sign in through `/mcp` in Claude Code: Rulark asks for GitHub si
 
 Cloud sessions get the plugin through the claude.ai account it was added to ([Customize > Plugins](https://claude.ai/customize/plugins)), as a copy taken when the account last pulled this repository. After a change to `plugin/`, bump `version` in [plugin/.claude-plugin/plugin.json](plugin/.claude-plugin/plugin.json); Claude Code uses the version to detect an update ([plugin versions](https://code.claude.com/docs/en/plugins/loading#versions-and-updates)). Then pull it on claude.ai with **Check for updates** on the marketplace, or turn on **Sync automatically** there ([managing plugins](https://claude.com/docs/plugins/overview#manage-installed-plugins)). MCP servers load at session start, so the new copy reaches the next new session.
 
+## Codex
+
+Codex reads the same plugin, so it gets the same MCP server and skills:
+
+```sh
+codex plugin marketplace add BetoFrega/rulark
+codex plugin add rulark@rulark
+codex mcp login rulark
+```
+
+The last command signs in to Rulark's own Rulark. For your own Rulark, add its address under the same name, which replaces the plugin's. Codex then asks you to sign in when your Rulark requires it:
+
+```sh
+codex mcp add rulark --url https://rulark.example.com/mcp
+```
+
+Codex asks before it runs a tool that changes something. Where nobody can answer, as in `codex exec`, it cancels the call. To let every Rulark tool run without asking, add to `~/.codex/config.toml`:
+
+```toml
+[plugins."rulark@rulark".mcp_servers.rulark]   # or [mcp_servers.rulark], when you added the server by its address
+default_tools_approval_mode = "approve"
+```
+
 ## Develop
 
 ```sh
 npm run check   # lint, typecheck, tests on Node and inside the Workers runtime, both Workers builds
 ```
 
-The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.hosted.jsonc`).
+The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). The test that installs the plugin in Codex runs in CI, and locally when `CODEX_BIN` is the path of a `codex` command. Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.hosted.jsonc`).
 
 Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-4/issues](.scratch/slice-4/issues).
 
