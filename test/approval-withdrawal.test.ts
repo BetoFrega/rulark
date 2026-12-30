@@ -145,6 +145,19 @@ describe("withdrawing an approval (RULARK-119 v2)", () => {
     expect(await getRule(db, id)).toMatchObject({ approved: { number: 2 }, pending: { number: 3 } });
   });
 
+  it("refuses the withdrawal from a page that did not show the take as it is now (RULARK-148 v1)", async () => {
+    const id = await twice();
+    await takeDelta(db, id, { version: 2, by: "theo" });
+    const beforeRetake = approvalSeen(await getRule(db, id));
+    await releaseDelta(db, id, { version: 2, by: "theo", reason: "Later." });
+    await takeDelta(db, id, { version: 2, by: "theo" });
+    await expect(withdrawApproval(db, id, { version: 2, by, reason: why, seen: beforeRetake })).rejects.toThrow(PendingChanged);
+
+    const beforePullRequest = approvalSeen(await getRule(db, id));
+    await recordPullRequest(db, id, { version: 2, pullRequest: pr });
+    await expect(withdrawApproval(db, id, { version: 2, by, reason: why, seen: beforePullRequest })).rejects.toThrow(PendingChanged);
+  });
+
   it("withdraws a change that waits again below one already withdrawn with the same reason", async () => {
     const id = await twice();
     const dropped = { by, reason: "Not wanted." };
