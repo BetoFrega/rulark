@@ -44,12 +44,32 @@ export function WaitingPage({ login, points, link, address }: { login: string; p
         <label for="link">Your link</label>
         <input id="link" type="text" readonly value={link} />
       </div>
+      <p>
+        <a href="/waitlist/leave">Leave the waitlist</a>
+      </p>
       <form method="post" action="/waitlist/sign-out">
         <p class="soft">Signed in with GitHub as {login}.</p>
         <button type="submit" class="button small">
           Sign out
         </button>
       </form>
+    </SinglePage>
+  );
+}
+
+export function LeavePage() {
+  return (
+    <SinglePage title="Leave the waitlist" heading="Leave the waitlist?">
+      <p>Rulark Cloud erases your GitHub id and username, the date you joined, whose link you came from, your email addresses and your points. If you join again, you start with a new place.</p>
+      <p>If we sent you a confirmation link in the last day, we keep your GitHub id with how many we sent and when, for up to two more days, so that leaving does not lift the daily limit.</p>
+      <form method="post" action="/waitlist/leave">
+        <button type="submit" class="button main">
+          Leave and erase
+        </button>
+      </form>
+      <p>
+        <a href="/waitlist">Stay on the waitlist</a>
+      </p>
     </SinglePage>
   );
 }

@@ -8,7 +8,7 @@ import type { SignInConfig } from "../src/auth";
 import { LINKS_A_DAY } from "../src/cloud/email";
 import { cloudExtension } from "../src/cloud/extension";
 import { emails, waitlist } from "../src/cloud/schema";
-import { isLetIn, join, queue } from "../src/cloud/waitlist";
+import { eraseStale, isLetIn, join, queue } from "../src/cloud/waitlist";
 import type { SpaceDb } from "../src/core/texts";
 import { createDb } from "../src/db/client";
 import type { Email } from "../src/web/invite-email";
@@ -232,6 +232,46 @@ describe("Rulark Cloud", () => {
       await joined("ana", 2);
       await join(db, { githubId: "2", githubLogin: "ana", githubEmail: null, createdAt: new Date(0), publicRepositories: 1 }, await codeOf("2"));
       expect((await queue(db))[0]!.points).toBe(0);
+    });
+  });
+
+  describe("leaving the waitlist", () => {
+    it("erases the person once they confirm, with the point they gave and the points they had (CLOUD-039 v2)", async () => {
+      await joined("ana", 2);
+      const bruno = await joined("bruno", 3, await codeOf("2"));
+      await joined("carla", 4, await codeOf("3"));
+      expect((await bruno.open("/waitlist/leave")).html).toContain("Leave and erase");
+      expect(await queue(db)).toHaveLength(3);
+
+      expect((await bruno.post("/waitlist/leave")).html).toContain("You left the waitlist");
+      expect((await bruno.open("/waitlist")).html).toContain("Join with GitHub");
+      expect((await queue(db)).map((w) => [w.githubLogin, w.points, w.broughtBy])).toEqual([["ana", 0, null], ["carla", 0, null]]);
+      // Bruno accepted the address GitHub verified, so no link was sent and nothing of him stays.
+      expect((await db.select().from(emails)).map((e) => e.githubId).sort()).toEqual(["2", "4"]);
+    });
+
+    it("keeps only the count of links, for a day, so that leaving does not lift the limit (CLOUD-039 v2, CLOUD-034 v2)", async () => {
+      const bruno = await joined("bruno", 3);
+      await bruno.post("/email", { next: "/waitlist", address: "someone@work.example" });
+      await bruno.post("/waitlist/leave");
+      const [kept] = await db.select().from(emails);
+      expect(kept).toMatchObject({ githubId: "3", confirmed: null, pending: null, tokenHash: null, sentCount: 1 });
+
+      await bruno.post("/waitlist/join");
+      expect((await bruno.post("/email", { next: "/waitlist", address: "someone@work.example" })).html).toContain("wait a minute");
+      await bruno.post("/email/accept", { next: "/waitlist" });
+      await bruno.post("/waitlist/leave");
+      await eraseStale(db, new Date(Date.now() + 25 * 60 * 60 * 1000));
+      expect(await db.select().from(emails)).toEqual([]);
+    });
+
+    it("erases by itself who did not confirm an address within 30 days (CLOUD-042 v1)", async () => {
+      await joined("ana", 2);
+      github("bruno", 3);
+      await new Browser().post("/waitlist/join");
+      expect(await eraseStale(db, new Date(Date.now() + 29 * 24 * 60 * 60 * 1000))).toBe(0);
+      expect(await eraseStale(db, new Date(Date.now() + 31 * 24 * 60 * 60 * 1000))).toBe(1);
+      expect((await db.select().from(waitlist)).map((w) => w.githubLogin)).toEqual(["ana"]);
     });
   });
 

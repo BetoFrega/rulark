@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { hashOf, newToken } from "../core/tokens";
 import type { Db } from "../db/client";
 import type { Email } from "../web/invite-email";
@@ -18,6 +18,21 @@ export async function addressOf(db: Db, githubId: string) {
 export async function confirm(db: Db, githubId: string, address: string): Promise<void> {
   const settled = { confirmed: address, pending: null, tokenHash: null };
   await db.insert(emails).values({ githubId, ...settled }).onConflictDoUpdate({ target: emails.githubId, set: settled });
+}
+
+// No link went out in the last day, so the row no longer limits anything.
+const spent = (now: Date) => or(isNull(emails.sentAt), lte(emails.sentAt, new Date(now.getTime() - DAY)));
+
+// Erases a person's addresses. After a link in the last day, the count of links stays until eraseSpentCounts, so that
+// erasing does not lift the limit of CLOUD-034.
+export async function forgetAddress(db: Db, githubId: string, now = new Date()): Promise<void> {
+  await db.delete(emails).where(and(eq(emails.githubId, githubId), spent(now)));
+  await db.update(emails).set({ confirmed: null, pending: null, tokenHash: null }).where(eq(emails.githubId, githubId));
+}
+
+// Removes the rows that forgetAddress left with a count only.
+export async function eraseSpentCounts(db: Db, now = new Date()): Promise<void> {
+  await db.delete(emails).where(and(isNull(emails.confirmed), isNull(emails.pending), isNull(emails.tokenHash), spent(now)));
 }
 
 // The token of a new link to this address, or which limit refused it (CLOUD-034). An earlier link stops working only when

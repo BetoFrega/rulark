@@ -595,6 +595,12 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await press(page.getByRole("link", { name: "Continue" }));
         await page.getByRole("heading", { name: "You are on the waitlist" }).waitFor();
         await check();
+        await press(page.getByRole("link", { name: "Leave the waitlist" }));
+        await page.getByRole("button", { name: "Leave and erase" }).waitFor();
+        await check();
+        await press(page.getByRole("button", { name: "Leave and erase" }));
+        await expectFocusedOn("We erased your place");
+        await check();
         await page.goto(`${origin}/email/confirm?token=none`);
         await check();
       }));
