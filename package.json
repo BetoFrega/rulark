@@ -52,6 +52,7 @@
   "overrides": {
     "@esbuild-kit/core-utils": {
       "esbuild": "^0.25.0"
-    }
+    },
+    "ws": "^8.23.2"
   }
 }
