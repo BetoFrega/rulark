@@ -389,6 +389,8 @@ function Refinement({ rule: { refinement } }: { rule: Rule }) {
 
 function RefinementForm({ rule, context }: { rule: Rule; context: Context }) {
   const { id, refinement } = rule;
+  // The actions bar has the button then; a second one with the same name would only repeat it.
+  if (blockedByMark(rule, context.roles)) return <p class="refinement"><Refinement rule={rule} /></p>;
   return (
     <form class="refinement" method="post" action={`/rules/${id}/refinement`}>
       <HiddenFields fields={filterFields(context.filter)} />
@@ -746,6 +748,12 @@ function allows(rule: Rule, action: FormAction, roles: ReadonlySet<Role>, questi
   }
 }
 
+// Whether this person would approve the Rule if it were not marked, so the Approve button gives way to the one that
+// removes the mark.
+function blockedByMark({ place, pending, refinement }: Rule, roles: ReadonlySet<Role>): boolean {
+  return place === "active" && pending !== null && refinement !== null && roles.has("approves");
+}
+
 // Every action on the Rule itself, and the way to the next one waiting; answering is next to each question.
 function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; context: Context }) {
   const { id, place, pending, approved } = rule;
@@ -759,14 +767,15 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
   ];
   const questions = openQuestions(rule).length;
   const waitingHint = questions === 0 ? context.roles.has("approves") ? "Agents get this version once you approve it" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
-  const hint = { active: pending && (questions > 0 || !rule.refinement) && waitingHint, icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
+  const blocked = blockedByMark(rule, context.roles);
+  const hint = { active: pending && (blocked ? "Cannot be approved while marked for refinement" : waitingHint), icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
   return (
     <div class="actions">
-      {place === "active" && pending && context.roles.has("approves") && (rule.refinement ? (
-        <form method="post" action={`/rules/${id}/refinement`} class="blocked">
+      {place === "active" && pending && context.roles.has("approves") && (blocked ? (
+        <form method="post" action={`/rules/${id}/refinement`} class="refine">
           <HiddenFields fields={filterFields(context.filter)} />
-          <span>Marked for refinement, so it cannot be approved.</span>
-          <button type="submit" class="button" name="marked" value="no">
+          <button type="submit" class="button" name="marked" value="no" aria-label={`Remove refinement mark: ${id}`}>
+            <Icon name="refine" />
             Remove refinement mark
           </button>
         </form>
@@ -784,7 +793,7 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
         .map((form) => (
           <TextAction rule={rule} context={context} about={id} {...form} />
         ))}
-      {hint && <span class={`hint ${questions === 0 ? "optional" : ""}`}>{hint}</span>}
+      {hint && <span class={`hint ${questions === 0 && !blocked ? "optional" : ""}`}>{hint}</span>}
       {next && (
         <a class="button next" href={rulePath(next.id, context.filter)} aria-label={`Next Rule: ${next.id}`}>
           Next Rule

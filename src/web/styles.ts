@@ -111,8 +111,7 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .priority [aria-pressed=true] { background: var(--tint); border-color: var(--accent); }
 .priority .button { gap: 6px; }
 .refinement { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
-.refinement .button { gap: 6px; }
-.blocked { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.refinement .button, .refine .button { gap: 6px; }
 
 .pane { display: flex; flex-direction: column; min-height: 0; }
 .read:focus-visible { outline-offset: -2px; }

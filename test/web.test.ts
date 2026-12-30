@@ -369,7 +369,8 @@ describe("web app", () => {
     expect(set.headers.get("location")).toBe(`/rules/${id}?result=refinement`);
     const { rule, list } = await read(set.headers.get("location")!);
     expect(rule).toContain(`${id} is marked for refinement.`);
-    expect(rule).toContain("Remove refinement mark Marked for refinement by local user");
+    expect(rule).toContain("Marked for refinement by local user");
+    expect(rule).toContain("Remove refinement mark");
     expect(list).toContain("To refine 1");
     expect(list).toContain(`${id} New To refine Refunds.`);
 
@@ -425,7 +426,8 @@ describe("web app", () => {
     expect(late.headers.get("location")).toBe(`/rules/${id}?result=marked`);
     const blocked = await read(late.headers.get("location")!);
     expect(blocked.rule).toContain(`Nothing was approved: ${id} is marked for refinement.`);
-    expect(blocked.rule).toContain("Marked for refinement, so it cannot be approved. Remove refinement mark");
+    expect(blocked.rule).toContain("Cannot be approved while marked for refinement");
+    expect(blocked.rule.match(/Remove refinement mark/g)).toHaveLength(1);
     expect(blocked.rule).not.toContain(`Approve ${id}`);
     expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending" });
 
