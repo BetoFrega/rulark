@@ -93,6 +93,17 @@ export function SpacePage({ viewer, list }: { viewer: SettingsViewer; list: Memb
     <SettingsLayout title="Space" viewer={viewer} space={list} current={settingsPath.space(list.id)}>
       <h1>{list.space}</h1>
       <p class="soft">The name of this space. Its products and members are on the other pages.</p>
+      {list.administers && (
+        <>
+          <h2>Data</h2>
+          <p>A JSON file with every product and Rule of this space, with their history.</p>
+          <p>
+            <a href={`/settings/space/data.json?space=${list.id}`} download>
+              Download this space
+            </a>
+          </p>
+        </>
+      )}
     </SettingsLayout>
   );
 }

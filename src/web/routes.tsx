@@ -16,6 +16,7 @@ import { inviteEmail, type SendEmail } from "./invite-email";
 import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage } from "./layout";
 import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
+import { download } from "./download";
 import { NoSpacePage } from "./sign-in-pages";
 import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
 import { type Filter, filterInQuery, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
@@ -234,6 +235,16 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   web.get("/settings", (c) => c.redirect(`/settings/members${new URL(c.req.url).search}`));
 
   web.get("/settings/space", async (c) => c.html(<SpacePage viewer={viewer(c)} list={await spaceList(c, spaceInQuery(c))} />));
+
+  web.get("/settings/space/data.json", async (c) => {
+    try {
+      const data = await c.get("reach").in(spaceInQuery(c))(async (space) => ({ format: "rulark.space/1", space: space.spaceId, ...(await space.exportSpace(undefined)) }));
+      return download(`rulark-space-${data.space}.json`, data);
+    } catch (error) {
+      if (isRefusal(error)) return c.html(<MessagePage title="Nothing was downloaded" message={refusalText(error)} />, refusalStatus(error));
+      throw error;
+    }
+  });
 
   web.get("/settings/new-product", async (c) => c.html(<NewProductPage viewer={viewer(c)} list={await spaceList(c, spaceInQuery(c))} />));
 

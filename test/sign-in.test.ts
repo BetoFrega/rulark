@@ -306,6 +306,23 @@ describe("sign-in on the Workers entry", () => {
     expect(await (await browser.open(`/rules/${stored.id}`)).text()).toContain("Stored encrypted.");
   });
 
+  it("lets the person disconnect an agent, which is refused from its next request (RULARK-221), and download their data (RULARK-219)", async () => {
+    const browser = await signedIn("Beto");
+    const provider = new TestOAuthClient();
+    const { page: consent, transport } = await startAuthorization(browser, provider);
+    const agent = await allow(browser, consent, provider, transport);
+    await agent.callTool({ name: "list_products", arguments: {} });
+
+    const account = await browser.open("/account");
+    expect(await account.clone().text()).toContain("Test Agent");
+    const data = await browser.open("/account/data.json");
+    expect(data.headers.get("content-disposition")).toBe('attachment; filename="rulark-Beto.json"');
+    expect(await data.json()).toMatchObject({ profile: { githubLogin: "Beto" }, agents: [{ name: "Test Agent" }] });
+
+    expect(await (await browser.submit(account)).text()).toContain("Test Agent is disconnected.");
+    await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
+  });
+
   it("sends the MCP client back with access_denied when the PO denies it", async () => {
     const browser = await signedIn("Beto");
     const { page: consent } = await startAuthorization(browser, new TestOAuthClient());

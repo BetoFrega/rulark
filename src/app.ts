@@ -3,6 +3,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
+import { agentAllowed } from "./core/account";
 import { type Person, reachesOf, reachOf } from "./core/spaces";
 import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
@@ -72,6 +73,10 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
         const login = allowedLogin(signIn, user);
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
+        const clientId = claims.azp ?? claims.client_id;
+        if (typeof clientId !== "string" || !(await agentAllowed(db, user.id, clientId, claims.iat ?? 0))) {
+          return new Response("This agent was disconnected. Connect it again.", { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${new URL("/.well-known/oauth-protected-resource/mcp", signIn.baseUrl)}"` } });
+        }
         return serveMcp(request, { login, userId: user.id });
       },
       { resource: mcpResource(signIn) },
@@ -80,7 +85,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     app.route("/", createSignInApp(auth, log));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
     app.use(requireSignIn(auth, signIn));
-    app.route("/", createSignedInApp(auth, log));
+    app.route("/", createSignedInApp(auth, db, log, encryption));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
