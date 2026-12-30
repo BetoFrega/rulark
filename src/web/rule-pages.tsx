@@ -194,7 +194,7 @@ function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, c
   const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
   const archivable = ids(rules.filter((r) => canMove(r, "archive", rolesIn)));
   // With these two, the script unpicks what the person can no longer archive because they lost a role.
-  const own = products.flatMap(({ prefix }) => [...rolesIn(prefix)].map((role) => `${prefix}:${role}`)).join(" ");
+  const own = products.flatMap(({ prefix }) => [...rolesIn(prefix)].map((role) => `${prefix}:${role}`)).sort().join(" ");
   const barred = ids(rules.filter((r) => !hasAny(rolesIn(r.product.prefix), rolesToMove(r, "archive"))));
   return (
     <>

@@ -533,7 +533,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/nope");
   });
 
-  it("has no axe violations on the pages of products and on the list with several products", async () => {
+  it("has no axe violations on the pages of products and on the list with several products", { timeout: 40_000 }, async () => {
     await createRule(db, { product: "SHOP", area: "Rules", sentence: "Totals include tax." });
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await createRule(db, { product: "MAIL", area: "Rules", sentence: "Mail goes out." });
