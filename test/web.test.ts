@@ -44,8 +44,10 @@ function visibleText(html: string, { origins = false } = {}): string {
 
 // The list of Rules and the open Rule, apart.
 function parts(html: string): { list: string; rule: string } {
-  const at = html.indexOf('<section id="rule"');
-  return { list: visibleText(html.slice(0, at) + "</main>"), rule: visibleText("<main>" + html.slice(at)) };
+  // The list comes first in the page, except at the app's own address.
+  const nav = /<nav id="index"[^]*?<\/nav>/.exec(html)?.[0] ?? "";
+  const pane = html.slice(html.indexOf('<section id="rule"')).replace(nav, "");
+  return { list: visibleText(`<main>${nav}</main>`), rule: visibleText(`<main>${pane}</main>`) };
 }
 
 async function read(path: string) {
@@ -279,6 +281,12 @@ describe("web app", () => {
     const home = parts(await (await request("/", { headers: { cookie } })).text());
     expect(home.list).toContain("Mail is free.");
     expect(home.list).not.toContain("Refunds are free.");
+
+    // Only a Rule the person opened counts, not the first one a search or a list shows.
+    expect((await request("/?q=refunds")).headers.get("set-cookie")).toBeNull();
+    expect((await request("/?product=SHOP")).headers.get("set-cookie")).toBeNull();
+    const gone = parts(await (await request("/", { headers: { cookie: "last_product=NOPE" } })).text());
+    expect(gone.list).toContain("Refunds are free.");
   });
 
   it("shows how to connect an agent while there are no Rules", async () => {
@@ -609,7 +617,7 @@ describe("web app", () => {
 
     const rows = async (path: string) => {
       const html = await (await request(path)).text();
-      return [...html.slice(0, html.indexOf('<section id="rule"')).matchAll(/<a class="row"[^]*?<\/a>/g)].map(([row]) => [/SHOP-\d+/.exec(row)![0], row.includes('class="wrote"')]);
+      return [...html.matchAll(/<a class="row"[^]*?<\/a>/g)].map(([row]) => [/SHOP-\d+/.exec(row)![0], row.includes('class="wrote"')]);
     };
     // The changed Rule is listed where its change waits, marked, and where it is in effect, showing the text without the mark.
     expect(await rows("/")).toEqual([[changed, true], [asked, false], [old, false], [own, true], [changed, false]]);

@@ -69,7 +69,7 @@ export function RulesPage(props: {
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} home={waiting}>
-      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} />
+      {!waiting && <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} />}
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : waiting ? "Waiting for approval" : "Rule"} tabindex={0} data-rule={open?.rule.id}>
@@ -89,6 +89,8 @@ export function RulesPage(props: {
           </div>
         )}
       </div>
+      {/* What waits comes first, as a phone shows it; the styles put it beside the list on a wide screen. */}
+      {waiting && <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} />}
     </RulesLayout>
   );
 }

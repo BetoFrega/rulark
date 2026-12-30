@@ -69,23 +69,23 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   // The space that has the Rule.
   const atRule = (c: Context<WebEnv>, id: string | undefined) => c.get("reach").at(id === undefined ? undefined : prefixOf(id));
 
-  // The list of Rules with one of them open: the Rule named, or else the first one listed.
+  // The list of Rules with one of them open: the Rule named, or else the first one listed. At its own address, none.
   async function showRules(
     c: Context<WebEnv>,
     filter: Filter,
     { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice; selection?: Selection } = {},
   ) {
-    const { records, products, rolesIn, spaceId } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn, spaceId: space.spaceId }));
+    // At its own address the app opens no Rule (RULARK-214), and lists the product the person last had open (RULARK-217).
+    const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
+    const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
+    const { records, products, rolesIn, spaceId } = await (id === undefined ? c.get("reach").at(last || filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn, spaceId: space.spaceId }));
     const rules = records.map((r) => r.rule);
     const named = id === undefined ? undefined : normalizeRuleId(id);
-    // At its own address the app opens no Rule (RULARK-214), and lists the product the person last had open (RULARK-217).
-    const home = id === undefined && !selection && !notice && !isFiltering(filter) && !filter.everyProduct;
-    const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
     const shown = oneProduct(rules, filter, rules.find((r) => (home ? r.product.prefix === last : r.id === named)));
     const ruleId = named ?? (home ? undefined : firstListed(rules.filter((r) => matches(r, shown)))?.id);
     const open = records.find((r) => r.rule.id === ruleId);
     if (!open && id !== undefined) throw new RuleNotFound(id);
-    if (open) setCookie(c, LAST_PRODUCT, open.rule.product.prefix, { path: "/", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
+    if (open && id !== undefined) setCookie(c, LAST_PRODUCT, open.rule.product.prefix, { path: "/", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
     return (
       <RulesPage
         rules={rules}

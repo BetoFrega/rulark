@@ -118,6 +118,16 @@ describe("roles", () => {
     }
   });
 
+  it("offers to review what waits only to who approves (RULARK-216 v1)", async () => {
+    const id = await draft();
+    await give(ana, "writes");
+    const without = (await web(ana, "GET", "/")).html;
+    expect(without).toContain("1 Rule waits for approval");
+    expect(without).not.toContain(`href="/rules/${id}?product=SHOP"`);
+    await give(ana, "approves");
+    expect((await web(ana, "GET", "/")).html).toContain(`href="/rules/${id}?product=SHOP"`);
+  });
+
   describe("moving a Rule", () => {
     const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", rolesIn: () => new Set(own) })));
 

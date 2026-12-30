@@ -131,6 +131,8 @@ summary::-webkit-details-marker { display: none; }
 .refinement .button, .refine .button { gap: 6px; }
 
 .pane { display: flex; flex-direction: column; min-height: 0; }
+.split.home .pane { grid-area: 1 / 2; }
+.split.home .index { grid-area: 1 / 1; }
 .queues { max-width: 34rem; }
 .queues ul { list-style: none; padding: 0; margin-top: 20px; }
 .queues li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
@@ -267,7 +269,8 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .split.listing .pane, .split.reading .index { display: none; }
   .index { overflow: visible; border: 0; }
   /* What waits comes before the list. */
-  .split.home .pane { order: -1; border-bottom: 1px solid var(--line); }
+  .split.home .pane { border-bottom: 1px solid var(--line); }
+  .split.home :is(.pane, .index) { grid-area: auto; }
   /* The search and the filters stay in view while the page scrolls the list. */
   html:has(.split:is(.listing, .home)) { scroll-padding-top: calc(var(--filters, 52px) + 108px); }
   body:has(.split:is(.listing, .home)) .top { position: sticky; top: 0; z-index: 5; background: var(--canvas); }

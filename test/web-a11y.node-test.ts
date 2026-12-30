@@ -929,6 +929,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.setViewportSize({ width: 375, height: 700 });
     await expectNoViolations();
     expect((await top(".pane")).y).toBeLessThan((await top(".index")).y);
+    await tabTo(page.getByRole("link", { name: "Review 1 in Bookshop" }));
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Approve SHOP-001 v1" }).click();
+    await expectOutcome("SHOP-001 v1 is approved.");
+    await expectAccessible("/");
   });
 
   it("keeps the checkbox apart from the link and the markers of the open Rule, with 44px to press", async () => {
