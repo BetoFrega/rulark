@@ -5,7 +5,7 @@ import { z } from "zod";
 import type { Extension, ExtensionContext } from "../extension";
 import { describeEmailError, describeError } from "../log";
 import { errorPage, notFoundPage, type WebEnv } from "../web/routes";
-import { addressOf, addressToConfirm, confirm, confirmationEmail, letInEmail, newLink } from "./email";
+import { addressOf, addressToConfirm, confirm, confirmationEmail, confirmLink, letInEmail, newLink } from "./email";
 import { accountFor, authorizeUrl, WAITLIST_CALLBACK } from "./github";
 import { ConfirmPage, EmailPage, InPage, JoinPage, LeavePage, Note, OperatorPage, ReviewPage, WaitingPage } from "./pages";
 import { entry, isLetIn, join, leave, letIn, queue, type Waiting } from "./waitlist";
@@ -124,7 +124,7 @@ function openRoutes(context: ExtensionContext): Hono {
   async function emailPage(c: Context, person: Person, next: string, refused?: { problem: string; status: 400 | 429 | 502; typed?: string }) {
     const row = await addressOf(db, person.githubId);
     return c.html(
-      <EmailPage next={next} github={person.github} confirmed={row?.confirmed ?? null} pending={refused ? null : (row?.pending ?? null)} canSend={sendEmail !== undefined} problem={refused?.problem} typed={refused?.typed} />,
+      <EmailPage next={next} leave={(await waitingPerson(context, c))?.githubId === person.githubId} github={person.github} confirmed={row?.confirmed ?? null} pending={refused ? null : (row?.pending ?? null)} canSend={sendEmail !== undefined} problem={refused?.problem} typed={refused?.typed} />,
       refused?.status ?? 200,
     );
   }
@@ -178,8 +178,7 @@ function openRoutes(context: ExtensionContext): Hono {
   app.post("/email/confirm", async (c) => {
     const { token, next } = await c.req.parseBody();
     const found = typeof token === "string" ? await addressToConfirm(db, token) : undefined;
-    if (!found) return c.html(expired, 410);
-    await confirm(db, found.githubId, found.address);
+    if (!found || !(await confirmLink(db, token as string, found.address))) return c.html(expired, 410);
     return c.html(<Note title="Address confirmed" message={`We will write to ${found.address}.`} href={localPath(next)} label="Continue" />);
   });
 

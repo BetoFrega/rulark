@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, notInArray, type SQL, sql } from "drizzle-orm";
 import { newToken } from "../core/tokens";
 import { atomically, type Db } from "../db/client";
-import { eraseSpentCounts, forgetAddress } from "./email";
+import { eraseSpentCounts, forgetAddresses } from "./email";
 import { emails, waitlist } from "./schema";
 
 // What an account needs for its joining to count as a point (CLOUD-022).
@@ -89,7 +89,7 @@ async function erase(db: Db, which: SQL, now: Date): Promise<number> {
     if (!gone.length) return 0;
     const ids = gone.map((row) => row.githubId);
     await tx.update(waitlist).set({ broughtBy: null, counted: false }).where(inArray(waitlist.broughtBy, ids));
-    for (const id of ids) await forgetAddress(tx, id, now);
+    await forgetAddresses(tx, ids, now);
     return ids.length;
   });
 }
@@ -105,5 +105,7 @@ export async function eraseStale(db: Db, now = new Date()): Promise<number> {
   const old = lte(waitlist.joinedAt, new Date(now.getTime() - DAYS_TO_CONFIRM * 24 * 60 * 60 * 1000));
   const erased = await erase(db, and(old, notInArray(waitlist.githubId, confirmed))!, now);
   await eraseSpentCounts(db, now);
+  // Whoever joined through a link while its owner was leaving can still name them.
+  await db.update(waitlist).set({ broughtBy: null, counted: false }).where(sql`${waitlist.broughtBy} is not null and ${waitlist.broughtBy} not in (select github_id from cloud_waitlist)`);
   return erased;
 }

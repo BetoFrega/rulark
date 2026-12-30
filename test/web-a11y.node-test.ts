@@ -14,6 +14,7 @@ import { getRule, listRules } from "../src/core/rules";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
+import { waitlist } from "../src/cloud/schema";
 import { confirm } from "../src/cloud/email";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
@@ -574,7 +575,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.goto(`${origin}/waitlist`);
         await check();
         await press(page.getByRole("button", { name: "Join with GitHub" }));
-        await page.getByRole("button", { name: "Send me the link" }).waitFor();
+        await page.getByRole("link", { name: "Leave the waitlist" }).waitFor();
         await check();
         const field = page.getByRole("textbox", { name: /address/i });
         await field.fill("not an address");
@@ -604,6 +605,12 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.goto(`${origin}/email/confirm?token=none`);
         await check();
       }));
+
+    it("erases once a day, with the database the Worker is given (CLOUD-042 v1)", async () => {
+      await db.insert(waitlist).values({ githubId: "9", githubLogin: "old", linkCode: "old", joinedAt: new Date(0) });
+      await cloud.scheduled!(undefined, { ...env, BETTER_AUTH_URL: "https://rulark.test" });
+      expect(await db.select().from(waitlist)).toEqual([]);
+    });
 
     it("lets a person in by keyboard, with no violation on any page on the way", () =>
       onRularkCloud(async (origin, github) => {

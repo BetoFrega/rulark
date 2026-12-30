@@ -265,6 +265,13 @@ describe("Rulark Cloud", () => {
       expect(await db.select().from(emails)).toEqual([]);
     });
 
+    it("offers leaving before any address is confirmed (CLOUD-039 v2, CLOUD-028 v2)", async () => {
+      const bruno = new Browser();
+      expect((await bruno.post("/waitlist/join")).html).toContain('href="/waitlist/leave"');
+      await bruno.post("/waitlist/leave");
+      expect(await db.select().from(waitlist)).toEqual([]);
+    });
+
     it("erases by itself who did not confirm an address within 30 days (CLOUD-042 v1)", async () => {
       await joined("ana", 2);
       github("bruno", 3);

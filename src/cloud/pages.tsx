@@ -94,12 +94,14 @@ export interface EmailState {
   confirmed: string | null;
   pending: string | null;
   canSend: boolean;
+  // Whether the person is waiting, so they can leave before confirming any address.
+  leave: boolean;
   problem?: string;
   // What the person typed, when it was refused.
   typed?: string;
 }
 
-export function EmailPage({ next, github, confirmed, pending, canSend, problem, typed }: EmailState) {
+export function EmailPage({ next, github, confirmed, pending, canSend, leave, problem, typed }: EmailState) {
   return (
     <SinglePage title="Your email address" heading={pending ? "Open the link we sent you" : "Which email address should we use?"}>
       {problem && (
@@ -139,6 +141,11 @@ export function EmailPage({ next, github, confirmed, pending, canSend, problem, 
             </button>
           </div>
         </form>
+      )}
+      {leave && (
+        <p>
+          <a href="/waitlist/leave">Leave the waitlist</a>
+        </p>
       )}
     </SinglePage>
   );
