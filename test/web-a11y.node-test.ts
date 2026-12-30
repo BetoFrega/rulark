@@ -970,6 +970,28 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.evaluate(() => document.activeElement?.getAttribute("name"))).toBe("q");
   });
 
+  it("takes the outcome away when the person scrolls by keyboard or by the scrollbar (RULARK-223 v1)", async () => {
+    const examples = Array.from({ length: 40 }, (_, i) => `Given case ${i}, when the PO reads it, then the page needs scrolling.`);
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples })).id);
+    const toast = page.locator(".toast");
+    const approve = async (id: string) => {
+      await page.goto(`${base}/rules/${id}`);
+      await page.getByRole("button", { name: `Approve ${id} v1` }).click();
+      await expectOutcome(`${id} v1 is approved.`);
+    };
+    await approve(ids[0]!);
+    await page.keyboard.press("PageDown");
+    await toast.waitFor({ state: "detached" });
+    // The same press scrolls the Rule.
+    await expect.poll(() => page.locator("#rule").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    // What a drag of the scrollbar does: the page scrolls with no other event.
+    await approve(ids[1]!);
+    await page.locator("#rule").evaluate((el) => el.scrollBy(0, 200));
+    await toast.waitFor({ state: "detached" });
+  });
+
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(`${base}/rules/${rule.id}`);
