@@ -538,6 +538,94 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const onRularkCloud = (run: (origin: string) => Promise<void>) =>
       withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
 
+    it("keeps the picked Rules of a space to that space, and clears them on sign out (RULARK-051 v1)", () =>
+      onRularkCloud(async (origin) => {
+        const create = async (space: string) => {
+          await page.goto(`${origin}/spaces/new`);
+          await page.getByLabel("Name of the space").fill(space);
+          await page.getByRole("button", { name: "Create the space" }).click();
+          await expectOutcome(`${space} is created.`);
+        };
+        await page.goto(`${origin}/sign-in`);
+        await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+        await page.getByRole("link", { name: "create a space" }).waitFor();
+        await create("Acme");
+        const [ana] = await db.select({ id: users.id }).from(users);
+        const [acme] = await reachOf(db, { login: "ana", userId: ana!.id }, "web").spaces.list();
+        const mine = reachOf(db, { login: "ana", userId: ana!.id }, "web", { masterKey: "test-master-key-not-for-production", sealing: true }).in(acme!.id);
+        await mine((s) => s.registerProduct({ name: "Mail", prefix: "MAIL" }));
+        await mine((s) => s.createRule({ product: "MAIL", area: "A", sentence: "Mail is sent." }));
+        await page.goto(origin);
+        await page.getByRole("checkbox", { name: /MAIL-001/ }).check();
+        await create("Globex");
+        expect(await page.locator("#archive [name=id]").count()).toBe(0);
+        // On a narrow screen too, where the list takes the place of the open Rule.
+        // Tall, so that a stretched row would show.
+        await page.setViewportSize({ width: 320, height: 1200 });
+        await page.locator(".menu summary").click();
+        await page.getByRole("button", { name: "Switch to Acme" }).click();
+        await expectOutcome("You are in Acme now.");
+        // The list starts right under the message, with no empty stretch between them.
+        const message = (await page.getByRole("status").boundingBox())!;
+        expect((await page.locator(".filterbar").boundingBox())!.y - message.y - message.height).toBeLessThan(40);
+        await expectNoViolations();
+        expect(new URL(page.url()).pathname).toBe("/");
+        await page.locator(".menu summary").click();
+        await page.getByRole("button", { name: "Sign out" }).click();
+        await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+        expect(await page.evaluate(() => sessionStorage.getItem("picks"))).toBeNull();
+      }));
+
+    it("creates, switches and renames spaces with the keyboard alone (RULARK-049 v3, RULARK-051 v1)", () =>
+      onRularkCloud(async (origin) => {
+        const press = async (control: Locator) => {
+          await tabTo(control);
+          await page.keyboard.press("Enter");
+        };
+        const name = page.getByLabel("Name of the space");
+        const create = async (typed: string) => {
+          await page.goto(`${origin}/spaces/new`);
+          await tabTo(name);
+          await page.keyboard.type(typed);
+          await press(page.getByRole("button", { name: "Create the space" }));
+        };
+        await page.goto(`${origin}/sign-in`);
+        await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+        await page.getByRole("link", { name: "create a space" }).click();
+        await expectNoViolations();
+        await create("example.com");
+        await page.getByText("A name can have only letters").waitFor();
+        await expectNoViolations();
+        await create("Acme");
+        await expectOutcome("Acme is created.");
+        await create("Globex");
+        await expectOutcome("Globex is created.");
+        await expectNoViolations();
+        // Without the message, which takes the focus past the header.
+        await page.goto(origin);
+        await press(page.locator(".menu summary"));
+        await expectNoViolations();
+        await press(page.getByRole("button", { name: "Switch to Acme" }));
+        await expectOutcome("You are in Acme now.");
+        await page.goto(origin);
+        await press(page.getByRole("link", { name: "Settings" }));
+        await press(page.getByRole("link", { name: "Space", exact: true }));
+        await press(page.getByText("Rename the space"));
+        await tabTo(name);
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.type("Acme & Co");
+        await press(page.getByRole("button", { name: "Save the name" }));
+        await expectOutcome("This space is now named Acme & Co.");
+        await page.getByText("Rename the space").click();
+        await name.fill("example.com");
+        await page.getByRole("button", { name: "Save the name" }).click();
+        await page.getByText("Nothing was changed: A name can have only letters").waitFor();
+        await expectNoViolations();
+        await page.setViewportSize({ width: 320, height: 740 });
+        await expectAccessible("/spaces/new", origin);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      }));
+
     it("has no axe violations on a wide and on a narrow screen", () =>
       onRularkCloud(async (origin) => {
         await expectAccessible("/", origin);

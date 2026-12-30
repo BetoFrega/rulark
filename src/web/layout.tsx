@@ -2,6 +2,7 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { RolesIn } from "../core/access";
 import type { Origin } from "../core/rules";
+import type { SpaceRef } from "../core/spaces";
 import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
@@ -14,6 +15,8 @@ export interface Viewer {
   rolesIn: RolesIn;
   // The space on the page.
   spaceId: number;
+  // All the spaces of the person. None on the Node entries.
+  spaces: SpaceRef[];
 }
 
 export function Document({ title, children }: { title: string; children: Child }) {
@@ -51,10 +54,12 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
 }
 
 // space: where the Settings link leads. here: the page is one of its Settings.
-export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut">; filter: Filter; space: number; here?: boolean }) {
+export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces">; filter: Filter; space: number; here?: boolean }) {
+  const nameOf = (id: number) => viewer.spaces.find((s) => s.id === id)?.name;
   return (
     <header class="top">
       <Brand />
+      {viewer.spaces.length > 1 && <span class="space-name soft">{nameOf(space)}</span>}
       <form class="find" role="search" method="get" action="/">
         <input type="search" name="q" value={filter.text} aria-label="Find by id, text or Area" placeholder="Find by id, text or Area" autocomplete="off" />
         <HiddenFields fields={filterFields({ ...filter, text: "" })} />
@@ -73,6 +78,21 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
           <p class="soft">
             {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
           </p>
+          {viewer.spaces.length > 0 && <p class="soft">Space: {nameOf(space)}</p>}
+          {viewer.canSignOut && (
+            <>
+              {viewer.spaces
+                .filter((other) => other.id !== space)
+                .map((other) => (
+                  <form method="post" action={`/spaces/${other.id}/switch`}>
+                    <button type="submit" class="button small">
+                      Switch to {other.name}
+                    </button>
+                  </form>
+                ))}
+              <a href="/spaces/new">New space</a>
+            </>
+          )}
           <label hidden>
             Theme
             <select name="theme" autocomplete="off">

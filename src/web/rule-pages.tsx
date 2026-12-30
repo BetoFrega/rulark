@@ -67,9 +67,10 @@ export function RulesPage(props: {
   const context = { filter, products, rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const waiting = home && rules.length > 0;
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
+  const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} home={waiting}>
-      {!waiting && <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} />}
+      {!waiting && index}
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : waiting ? "Waiting for approval" : "Rule"} tabindex={0} data-rule={open?.rule.id}>
@@ -79,7 +80,7 @@ export function RulesPage(props: {
                 All Rules
               </a>
             )}
-            {notice && <NoticeView notice={notice} context={context} open={open} />}
+            {notice && <NoticeView notice={notice} context={context} open={reading ? open : undefined} />}
             {waiting ? <WaitingPane rules={rules} products={products} rolesIn={viewer.rolesIn} /> : open ? <RuleView {...open} position={waitingPosition(rules, open.rule.id, filter)} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.rolesIn(products[0]?.prefix)} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
           </div>
         </section>
@@ -90,7 +91,7 @@ export function RulesPage(props: {
         )}
       </div>
       {/* What waits comes first, as a phone shows it; the styles put it beside the list on a wide screen. */}
-      {waiting && <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} />}
+      {waiting && index}
     </RulesLayout>
   );
 }
@@ -116,8 +117,8 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
   );
 }
 
-export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; home?: boolean; selection: Selection | undefined; rolesIn: RolesIn }) {
-  const { rules, products, filter, openId, reading, home, selection, rolesIn } = props;
+export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; home?: boolean; selection: Selection | undefined; rolesIn: RolesIn; space: number }) {
+  const { rules, products, filter, openId, reading, home, selection, rolesIn, space } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
@@ -177,14 +178,14 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
           </section>
         );
       })}
-      <ArchiveSelected rules={rules} products={products} rolesIn={rolesIn} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
+      <ArchiveSelected space={space} rules={rules} products={products} rolesIn={rolesIn} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
     </nav>
   );
 }
 
 // Shown while a Rule in the list is picked (styles.ts): a bar that stays in view, and the form it leads to at the end of
 // the list. The script counts the picked Rules and keeps them between pages.
-function ArchiveSelected({ rules, products, rolesIn, filter, selection, cancel }: { rules: Rule[]; products: Product[]; rolesIn: RolesIn; filter: Filter; selection: Selection | undefined; cancel: string }) {
+function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, cancel }: { space: number; rules: Rule[]; products: Product[]; rolesIn: RolesIn; filter: Filter; selection: Selection | undefined; cancel: string }) {
   const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
   const archivable = ids(rules.filter((r) => canMove(r, "archive", rolesIn)));
   // With these two, the script unpicks what the person can no longer archive because they lost a role.
@@ -203,7 +204,7 @@ function ArchiveSelected({ rules, products, rolesIn, filter, selection, cancel }
         </a>
       </p>
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
-      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable} data-roles={own} data-barred={barred}>
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-space={space} data-archivable={archivable} data-roles={own} data-barred={barred}>
         <HiddenFields fields={filterFields(filter)} />
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
@@ -321,7 +322,7 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
   const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, context.rolesIn, openQuestionIn(open.versions, refused.target), open.approvalLock !== null) ? refused.text.trim() : "";
   return (
     // Focus moves here after an action, so the outcome is read out first.
-    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
+    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open ? rulePath(open.rule.id, context.filter) : withQuery("/", context.filter)}>
       <Icon name={refused ? "refused" : "done"} />
       <div>
         <p>

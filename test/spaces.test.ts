@@ -116,13 +116,13 @@ describe("spaces", () => {
         const send = async (by: Person, prefix: string) => {
           await reenter();
           const member = person() !== ana || prefix === "SHOP" ? "beto" : "nobody";
-          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", member).replace(":invite{[0-9]{1,9}}", prefix === "SHOP" ? String(invite) : "0").replace("?", "");
+          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", member).replace(":space{[0-9]{1,9}}", person() !== ana || prefix === "SHOP" ? "1" : "999").replace(":invite{[0-9]{1,9}}", prefix === "SHOP" ? String(invite) : "0").replace("?", "");
           if (filled.includes(":")) throw new Error(`Say what to send in the new parameter of ${route}.`);
           const answer = await web(by, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", restricted: "yes", until: "always", access: "whole", space: person() !== ana || prefix === "SHOP" ? "1" : "999" });
           // What a new invite differs in from the one of the other request.
           await db.delete(spaceInvites).where(ne(spaceInvites.invitedBy, "beto"));
           await reenter();
-          return answer.replace(/token=\w+|invites\/\d+|made on [\d: -]+|<time.*?<\/time>/g, "");
+          return answer.replace(/created=\d+|token=\w+|invites\/\d+|made on [\d: -]+|<time.*?<\/time>/g, "");
         };
         const before = await kept();
         const answer = await send(person(), "SHOP");
@@ -132,7 +132,7 @@ describe("spaces", () => {
         if (person() === ana) expect(answer).not.toMatch(/roles of Beto|<h2>Beto/);
         // The same request reaches the Rule or the product of a member, so the comparison above can fail.
         if (/:(id|product)|archive/.test(path) || (path.includes(":") && person() === ana)) expect({ route, answer: await send(beto, "SHOP") }).not.toEqual({ route, answer: sameName(await send(beto, "NOBODY")) });
-        else if (method === "GET" && path !== "/join") expect(await send(beto, "SHOP")).toMatch(path === "/settings/members" ? /Change roles of Beto/ : redirects[path] ?? /secret|Bookshop/);
+        else if (method === "GET" && path !== "/join" && path !== "/spaces/new") expect(await send(beto, "SHOP")).toMatch(path === "/settings/members" ? /Change roles of Beto/ : redirects[path] ?? /secret|Bookshop/);
       }
     });
 
