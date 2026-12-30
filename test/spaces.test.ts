@@ -89,7 +89,7 @@ describe("spaces", () => {
   };
 
   // Everything the first space keeps.
-  const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db), await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "beto")), await listInvites(db, 1)]);
+  const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db), await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "beto")).orderBy(spaceRoles.spaceId, spaceRoles.role), await listInvites(db, 1)]);
   // The old addresses, which answer with a page of Settings.
   const redirects: Record<string, RegExp> = { "/settings": /^302 \/settings\/members\n/, "/members": /^302 \/settings\/members\n/, "/products": /^302 \/settings\/products\/SHOP\n/ };
   // The same answer for a Rule or product that is in the other space and for one that nobody has.

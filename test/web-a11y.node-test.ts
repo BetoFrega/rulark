@@ -675,7 +675,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.keyboard.press("Enter");
         await expectOutcome("blocked the space");
         await expectNoViolations();
-        await tabTo(page.getByRole("link", { name: "Rulark alpha: all Rules" }));
+        // The announcement has the focus, and the way home comes before it.
+        await page.keyboard.press("Shift+Tab");
+        expect(await page.getByRole("link", { name: "Rulark alpha: all Rules" }).evaluate((el) => el === document.activeElement)).toBe(true);
         await page.keyboard.press("Enter");
         await page.getByRole("heading", { name: "Space blocked" }).waitFor();
       } finally {
