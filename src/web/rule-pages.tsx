@@ -774,7 +774,7 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
       {place === "active" && pending && context.roles.has("approves") && (blocked ? (
         <form method="post" action={`/rules/${id}/refinement`} class="refine">
           <HiddenFields fields={filterFields(context.filter)} />
-          <button type="submit" class="button" name="marked" value="no" aria-label={`Remove refinement mark: ${id}`}>
+          <button type="submit" class="button" name="marked" value="no" aria-label={`Remove refinement mark: ${id}`} aria-describedby="blocked">
             <Icon name="refine" />
             Remove refinement mark
           </button>
@@ -793,7 +793,7 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
         .map((form) => (
           <TextAction rule={rule} context={context} about={id} {...form} />
         ))}
-      {hint && <span class={`hint ${questions === 0 && !blocked ? "optional" : ""}`}>{hint}</span>}
+      {hint && <span id={blocked ? "blocked" : undefined} class={`hint ${questions === 0 && !blocked ? "optional" : ""}`}>{hint}</span>}
       {next && (
         <a class="button next" href={rulePath(next.id, context.filter)} aria-label={`Next Rule: ${next.id}`}>
           Next Rule
