@@ -72,15 +72,16 @@ export const pageScript = `(() => {
       toast.remove();
     };
     const elsewhere = (event) => { if (!toast.contains(event.target)) close(); };
-    for (const type of ["pointerdown", "focusin"]) document.addEventListener(type, elsewhere, { signal: listening.signal });
-    // Every way of scrolling ends here, keys and the scrollbar included. Two frames on, past the scrolls of the page's own arrival.
+    // A wheel or swipe counts even on a page with nothing to scroll.
+    for (const type of ["pointerdown", "focusin", "wheel", "touchmove"]) document.addEventListener(type, elsewhere, { signal: listening.signal, passive: true });
+    // The other ways of scrolling, keys and the scrollbar, end here. Two frames on, past the scrolls of the page's own arrival.
     requestAnimationFrame(() => requestAnimationFrame(() => document.addEventListener("scroll", elsewhere, { signal: listening.signal, capture: true, passive: true })));
     dismiss.hidden = false;
     dismiss.addEventListener("click", close);
     // A scroll key moves nothing while the outcome, which is over the page, has the focus. Closing hands the focus to
     // the Rule, which that same press then scrolls.
     const closing = ["Escape", "PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"];
-    toast.addEventListener("keydown", (event) => { if (closing.includes(event.key) || (event.key === " " && event.target === toast)) close(); });
+    toast.addEventListener("keydown", (event) => { if (closing.includes(event.key) || (event.key === " " && !dismiss.contains(event.target))) close(); });
   }
 
   // What was typed in a Rule's form stays until it is saved, so an expired session or a closed form does not lose it.
