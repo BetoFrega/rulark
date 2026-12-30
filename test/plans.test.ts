@@ -24,7 +24,7 @@ describe("plans of Rulark Cloud", () => {
   });
   afterEach(() => close());
 
-  const reach = (limits: Limits = plans, on = db) => reachOf(on, ana, undefined, { limits });
+  const reach = (limits: Limits = plans, on = db) => reachOf(on, ana, "web", undefined, undefined, limits);
   const create = (name: string) => reach().spaces.create(name);
   const remove = async (space: number) => {
     await db.execute(sql.raw(`drop schema space_${space} cascade`));
@@ -84,7 +84,7 @@ describe("plans of Rulark Cloud", () => {
     });
 
     it("are not limited on a hosted Rulark", async () => {
-      const hosted = reachOf(db, ana);
+      const hosted = reachOf(db, ana, "web");
       for (const name of ["Acme", "Globex", "Initech"]) await hosted.spaces.create(name);
       expect(await onTrial()).toEqual([]);
     });
@@ -106,8 +106,8 @@ describe("plans of Rulark Cloud", () => {
   it("count the bonus in one space only, for someone who created several before the plans (CLOUD-014 v2)", async () => {
     await signedInAs("Ana");
     await setBonus(db, "Ana", { rules: 80, reason: "Testing" });
-    const first = await reachOf(db, ana).spaces.create("Acme");
-    const second = await reachOf(db, ana).spaces.create("Globex");
+    const first = await reachOf(db, ana, "web").spaces.create("Acme");
+    const second = await reachOf(db, ana, "web").spaces.create("Globex");
     expect([await limit(first), await limit(second)]).toEqual([{ plan: 100, bonus: 80 }, { plan: 100, bonus: 0 }]);
   });
 
@@ -131,7 +131,7 @@ describe("plans of Rulark Cloud", () => {
     const space = await withRules(3);
     await setBonus(db, "Ana", { rules: 80, reason: "Testing" });
     expect(await reach().in(space)((s) => s.ruleUsage())).toEqual({ active: 3, plan: 100, bonus: 80 });
-    expect(await reachOf(db, ana).in(space)((s) => s.ruleUsage())).toBeUndefined();
+    expect(await reachOf(db, ana, "web").in(space)((s) => s.ruleUsage())).toBeUndefined();
   });
 
   it("give one person one free space when two creations arrive at once (RULARK-088 v1)", async () => {
