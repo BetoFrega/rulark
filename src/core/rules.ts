@@ -121,6 +121,8 @@ export interface Rule {
   pending: RuleVersion | null;
   // True once any version was approved, also when every approval is withdrawn now.
   wasApproved: boolean;
+  // The last approved version that an agent found in the code, so no Delta starts before it.
+  foundInCodeVersion: number | null;
   // Oldest first.
   moves: Move[];
   takes: Take[];
@@ -559,6 +561,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       approved: own.filter((v) => v.approvedAt !== null).at(-1) ?? null,
       pending,
       wasApproved: own.some(wasApproved),
+      foundInCodeVersion: own.filter((v) => v.approvedAt !== null && v.foundInCode !== null).at(-1)?.number ?? null,
       moves: ownMoves,
       takes: ownTakes,
       marks: marksOf({ row: row.id, versions: own, takes: ownTakes }, evidence.get(row.productId)),

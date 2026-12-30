@@ -156,6 +156,7 @@ describe("MCP", () => {
       area: "Rules",
       url: `http://rulark.test/rules/${id}`,
       wasApproved: true,
+      foundInCodeVersion: null,
       status: "approved",
       place: "active",
       priority: "normal",

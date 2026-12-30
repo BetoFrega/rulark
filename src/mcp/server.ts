@@ -121,6 +121,7 @@ const ruleShape = z.object({
   approved: versionShape.nullable(),
   pending: versionShape.nullable(),
   wasApproved: z.boolean().describe("True once any version was approved, also when every approval is withdrawn now."),
+  foundInCodeVersion: z.number().nullable().describe("The last approved version that an agent found in the code, or null."),
   marks: marksField,
   moves: z.array(moveShape).describe("Every time the Rule was set aside or brought back, oldest first."),
   takes: z
@@ -149,7 +150,7 @@ const deltaShape = z.object({
   area: z.string(),
   priority: priorityField,
   url: urlField,
-  fromVersion: z.number().nullable().describe("The last version someone took; null when nobody took any, so the whole Rule is new to build."),
+  fromVersion: z.number().nullable().describe("The later of the last version someone took and the last one found in the code; null when there is neither, so the whole Rule is new to build."),
   toVersion: z.number().describe("The latest approved version, the one to build."),
   target: versionShape.describe("The full text of toVersion."),
   changes: z

@@ -41,7 +41,19 @@ describe("a version an agent found in the code", () => {
     expect(changed.pending!.foundInCode).toBeNull();
     await approvePending(db, rule.id);
 
-    expect(await toBuild()).toEqual([[rule.id, null, 2]]);
+    expect(await toBuild()).toEqual([[rule.id, 1, 2]]);
+  });
+
+  it("runs from the version found in the code when that is later than the last take (RULARK-005 v2)", async () => {
+    const rule = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunds take 9 days." });
+    await approvePending(db, rule.id);
+    await takeDelta(db, rule.id, { version: 1, by: "Beto", via: "web" });
+    await changeRule(db, rule.id, { sentence: "Refunds take 5 days.", changeReason: "As coded.", foundInCode: address });
+    await approvePending(db, rule.id);
+    await changeRule(db, rule.id, { sentence: "Refunds take 2 days.", changeReason: "Faster." });
+    await approvePending(db, rule.id);
+
+    expect(await toBuild()).toEqual([[rule.id, 2, 3]]);
   });
 
   it("stays when only the reason changes (RULARK-226)", async () => {

@@ -27,12 +27,12 @@ function lastHeld(rule: Rule): Take | undefined {
   return held(rule).sort((a, b) => a.toVersion - b.toVersion).at(-1);
 }
 
-// From the last version someone took to the latest approved one, or null when there is nothing left to take, as in
-// an archived Rule, or when an agent found the latest approved one in the code.
+// To the latest approved version from the later of the last one someone took and the last one an agent found in the
+// code, or null when there is nothing left to take, as in an archived Rule.
 export function untakenRange(rule: Rule): { from: number | null; to: number } | null {
-  if (rule.place !== "active" || rule.approved?.foundInCode) return null;
-  const from = lastHeld(rule)?.toVersion ?? null;
-  return rule.approved && rule.approved.number > (from ?? 0) ? { from, to: rule.approved.number } : null;
+  if (rule.place !== "active") return null;
+  const from = Math.max(lastHeld(rule)?.toVersion ?? 0, rule.foundInCodeVersion ?? 0);
+  return rule.approved && rule.approved.number > from ? { from: from || null, to: rule.approved.number } : null;
 }
 
 function untakenDelta({ rule, versions }: RuleRecord): UntakenDelta | null {
