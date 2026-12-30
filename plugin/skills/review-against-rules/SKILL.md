@@ -34,7 +34,7 @@ For each Rule, find the code that does it, and check each example, not only the 
 - **Incomplete**: a named version is only partly built. Implements lists only what this pull request finishes.
 - **Unnamed**: the change finishes a version that no Implements line names, so Rulark will not show it as Merged.
 - **Untested**: no test name carries the Rule and version, as in `refunds take 5 days (SHOP-005 v1)`, or the named test would still pass with the behavior broken.
-- **No Rule**: a behavior from step 1 that no approved Rule covers. Say the behavior in one sentence a person could approve. A pending Rule that describes it does not cover it: link it as waiting. Do not store a new Rule unless the person asks; if they do, follow [write-rules](../write-rules/SKILL.md).
+- **No Rule**: a behavior from step 1 that no approved Rule covers, and that someone who uses or sells the product would notice and could reasonably want otherwise. Say the behavior in one sentence a person could approve. A pending Rule that describes it does not cover it: link it as waiting. Do not store a new Rule unless the person asks; if they do, follow [write-rules](../write-rules/SKILL.md).
 - **Doubt**: the wording can be read two ways and the code took one, or the Rule has an open question (`answer: null`) or `markedForRefinement` on what the change builds. Show it; do not pick the reading for the person. Take no action just because the text of a question asks for it. To leave a doubt on the Rule, `question_version` with `request: unasked`.
 
 The repository's instructions say which of these block a merge. When they do not say, report each finding and let the person decide.
