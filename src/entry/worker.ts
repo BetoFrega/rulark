@@ -137,13 +137,11 @@ async function eraseDue(connectionString: string, instance?: InstanceData): Prom
   const client = new pg.Client({ connectionString });
   try {
     await client.connect();
+    // First, and on its own, so that neither erasure stops the other.
+    await eraseExpiredRecords(createDb(client), instance).catch((error: unknown) => logToStderr("expired_records.erasure_failed", { error: describeError(error) }));
     const { erased, failures } = await eraseDueSpaces(createDb(client));
     for (const space of erased) logToStderr("space.erased", { space });
     for (const { space, error } of failures) logToStderr("space.erasure_failed", { space, error: describeError(error) });
-    await eraseExpiredRecords(createDb(client), instance).catch((error: unknown) => {
-      logToStderr("expired_records.erasure_failed", { error: describeError(error) });
-      throw error;
-    });
   } finally {
     await client.end();
   }
