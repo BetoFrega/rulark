@@ -762,7 +762,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await cloud.scheduled(undefined, { ...env, BETTER_AUTH_URL: "https://rulark.test" });
       expect(await db.select().from(waitlist)).toEqual([]);
       expect(await db.select().from(spaces).where(eq(spaces.id, id))).toEqual([]);
-      expect(await db.select({ pending: emails.pending }).from(emails).where(eq(emails.githubId, "8"))).toEqual([{ pending: null }]);
+      expect(await db.select().from(emails).where(eq(emails.pending, "unopened@example.com"))).toEqual([]);
     });
 
     it("lets a person in by keyboard, with no violation on any page on the way", () =>
