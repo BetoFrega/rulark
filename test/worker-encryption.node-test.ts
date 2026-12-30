@@ -74,12 +74,9 @@ it("moves the keys to the new master key only once the current key is the next o
   try {
     Object.assign(env, settings);
     await request("/rules/SHOP-001", { headers: { cookie } });
-    env.RULARK_MASTER_KEY = next;
-    delete env.RULARK_MASTER_KEY_NEXT;
-    await request("/rules/SHOP-001", { headers: { cookie } });
     expect(logged()).toEqual([]);
 
-    env.RULARK_MASTER_KEY_NEXT = next;
+    env.RULARK_MASTER_KEY = next;
     await request("/rules/SHOP-001", { headers: { cookie } });
     expect(logged()).toEqual([expect.stringMatching(/master_key\.moved.*"moved":1.*"left":0/)]);
 
@@ -93,7 +90,9 @@ it("moves the keys to the new master key only once the current key is the next o
   }
 });
 
-it("refuses a master key that is neither the next nor the former one while both are set", () => {
-  const other = { RULARK_MASTER_KEY_NEXT: "next-master-key-not-for-production-0", RULARK_MASTER_KEY_FORMER: "former-master-key-not-for-production" };
-  expect(() => encryptionConfig({ ...env, ...other })).toThrow("must be the next or the former");
+it("refuses a master key that is neither the next nor the former one while a former one is set", () => {
+  const former = { RULARK_MASTER_KEY_FORMER: "former-master-key-not-for-production" };
+  for (const other of [former, { ...former, RULARK_MASTER_KEY_NEXT: "next-master-key-not-for-production-0" }]) {
+    expect(() => encryptionConfig({ ...env, ...other })).toThrow("must equal it or RULARK_MASTER_KEY_NEXT");
+  }
 });

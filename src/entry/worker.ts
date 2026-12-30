@@ -54,8 +54,8 @@ export function encryptionConfig(env: Env): Encryption {
   if (!masterKey) throw new Error("Rulark cannot encrypt the text of its spaces: set RULARK_MASTER_KEY to at least 32 characters");
   const next = read("RULARK_MASTER_KEY_NEXT");
   const former = read("RULARK_MASTER_KEY_FORMER");
-  // With both, the keys are being swapped, and any other value would seal keys that nobody keeps.
-  if (next && former && masterKey !== next && masterKey !== former) throw new Error("RULARK_MASTER_KEY must be the next or the former master key while both are set");
+  // The former key opens the key of another space, so without this check any RULARK_MASTER_KEY could seal the key of a new one.
+  if (former && masterKey !== former && masterKey !== next) throw new Error("While RULARK_MASTER_KEY_FORMER is set, RULARK_MASTER_KEY must equal it or RULARK_MASTER_KEY_NEXT");
   return { masterKey, sealing: true, otherMasterKeys: [next, former].filter(Boolean) };
 }
 

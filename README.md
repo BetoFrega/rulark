@@ -69,14 +69,14 @@ The master key encrypts the text of each space in the database ([ADR 0006](docs/
 
 #### Replacing the master key
 
-Every space stays open meanwhile, and the text is not encrypted again. Create the new key as above, as a second item such as `Rulark master key 2`, so that you keep both. Then change one secret at a time, in this order, each with `op read "op://<vault>/<item>/password" | npx wrangler secret put <name>` (with `--config wrangler.hosted.jsonc` for your own Rulark), and wait until the new version is live:
+Every space stays open meanwhile, and the text is not encrypted again. Create the new key as above, as a second item such as `Rulark master key 2`, so that you keep both. For your own Rulark, first deploy a version that has these steps (`npm run deploy:hosted`): older code ignores the two other secrets. Then change one secret at a time, in this order, each with `op read "op://<vault>/<item>/password" | npx wrangler secret put <name>` (with `--config wrangler.hosted.jsonc` for your own Rulark), and wait until the new version is live:
 
 1. `RULARK_MASTER_KEY_NEXT`: the new key.
 2. `RULARK_MASTER_KEY_FORMER`: the current key.
-3. `RULARK_MASTER_KEY`: the new key. From now on, after a request, Rulark stores the key of every space under the new master key and logs `master_key.moved` with `left`, the number of spaces still to move. It moves nothing unless this value equals `RULARK_MASTER_KEY_NEXT`, so a log without `master_key.moved` means that one of the two is wrong: set both again from the new item.
-4. Only when `left` is 0 and there is no `master_key.move_failed`, delete `RULARK_MASTER_KEY_NEXT` and then `RULARK_MASTER_KEY_FORMER` (`npx wrangler secret delete`).
+3. `RULARK_MASTER_KEY`: the new key. From now on, after a request, Rulark stores the key of every space under the new master key and logs `master_key.moved` with `left`, the number of spaces still to move. Before this step, check with `npx wrangler secret list` that the two other secrets are there. If pages fail or no `master_key.moved` is logged afterwards, one of the three secrets is wrong and nothing is lost: set `RULARK_MASTER_KEY_FORMER` from the current item again, then `RULARK_MASTER_KEY_NEXT` and `RULARK_MASTER_KEY` from the new one.
+4. Only when the latest `master_key.moved`, a few minutes after step 3, has `left` 0 and there is no `master_key.move_failed`, delete `RULARK_MASTER_KEY_FORMER` and then `RULARK_MASTER_KEY_NEXT` (`npx wrangler secret delete`).
 
-Keep the former key: a database backup from before step 3 opens with it, as `RULARK_MASTER_KEY`. A backup taken later, while the keys moved, needs the new key as `RULARK_MASTER_KEY` and the former one as `RULARK_MASTER_KEY_FORMER`.
+Keep the former key: a database backup from before step 3 opens with it, as `RULARK_MASTER_KEY`. A backup taken later, while the keys moved, needs the new key as `RULARK_MASTER_KEY` and `RULARK_MASTER_KEY_NEXT`, and the former one as `RULARK_MASTER_KEY_FORMER`, followed by step 4.
 
 ### Sending invites by email
 
