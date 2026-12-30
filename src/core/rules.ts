@@ -436,8 +436,10 @@ export interface RuleRecord {
   // The id of the Rule's row, which the other tables refer to.
   row: number;
   rule: Rule;
-  // A merged pull request built the version in effect, so its approval stands.
-  approvedIsMerged: boolean;
+  // Why the product's setting keeps the approval of the version in effect from being withdrawn, or null when it does not.
+  approvalLock: string | null;
+  // The take that withdrawing that approval ends: of a version that is taken and not Merged.
+  endsTake: Take | undefined;
   // Oldest first.
   versions: RuleVersion[];
 }
@@ -460,7 +462,7 @@ async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
 // In the order they were created. where can use the columns of rules and products.
 export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const rows = await q
-    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(and(where, q.visible))
@@ -538,8 +540,10 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       marks: marksOf({ row: row.id, versions: own, takes: ownTakes }, evidence.get(row.productId)),
     };
     const proof: Evidence | undefined = evidence.get(row.productId);
-    const approvedIsMerged = rule.approved !== null && isMerged({ row: row.id, versions: own, takes: ownTakes }, proof, rule.approved);
-    return { row: row.id, rule, approvedIsMerged, versions: own };
+    const merged = rule.approved !== null && isMerged({ row: row.id, versions: own, takes: ownTakes }, proof, rule.approved);
+    const held = ownTakes.find((t) => t.releasedAt === null && t.toVersion === rule.approved?.number);
+    const lock = merged ? "is Merged" : row.withdrawUntil === "taken" && held ? `was taken to build by ${held.takenBy}` : null;
+    return { row: row.id, rule, approvalLock: row.withdrawUntil === "always" ? null : lock, endsTake: merged ? undefined : held, versions: own };
   });
 }
 
@@ -736,10 +740,10 @@ export async function withdrawPending(db: SpaceDb, id: string, input: Actor & { 
 }
 
 // What the form to withdraw an approval says will happen, so that a page that is stale by then is refused.
-export function approvalSeen({ approved, pending, takes }: Rule): string {
+export function approvalSeen({ approved, pending, takes, marks }: Rule): string {
   const waiting = pending && [pending.number, pending.sentence, pending.examples, pending.reason, pending.changeReason];
   const take = takes.find((t) => t.releasedAt === null && t.toVersion === approved?.number);
-  return JSON.stringify([approved?.approvedAt, waiting, take?.takenAt, take?.pullRequest]);
+  return JSON.stringify([approved?.approvedAt, waiting, take?.takenAt, take?.pullRequest, marks.merged?.version]);
 }
 
 // Takes back the approval of the version in effect: the one approved before it, if any, is in effect again. The version waits for
@@ -748,7 +752,7 @@ export function approvalSeen({ approved, pending, takes }: Rule): string {
 export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & { version: number; reason: string; seen?: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return transaction(db, async (tx) => {
-    const { row, rule, versions, approvedIsMerged } = await load(tx, id, { lock: true });
+    const { row, rule, versions, approvalLock, endsTake } = await load(tx, id, { lock: true });
     requireActive(rule);
     const version = rule.approved;
     if (version?.number !== input.version) {
@@ -757,8 +761,8 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
       throw new InvalidRule(`v${input.version} of ${rule.id} is not in effect, so it has no approval to withdraw.`);
     }
     if (input.seen !== undefined && input.seen !== approvalSeen(rule)) throw new PendingChanged(rule.id);
-    if (approvedIsMerged) {
-      throw new InvalidRule(`v${version.number} of ${rule.id} is Merged, so its approval cannot be withdrawn. To change the behavior, change the Rule and approve the change.`);
+    if (approvalLock) {
+      throw new InvalidRule(`v${version.number} of ${rule.id} ${approvalLock}, so its approval cannot be withdrawn. To change the behavior, change the Rule and approve the change.`);
     }
     const versionId = await versionRowId(tx, row, version.number);
     const waits = rule.pending === null;
@@ -768,11 +772,13 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
       reason: await tx.texts.seal(reason, approvalReasonPlace(versionId)),
       ...(!waits && { outcome: "newer_waiting" as const, outcomeAt: sql`now()` }),
     });
-    // Nobody builds what is not approved, so a take of this version ends with the same reason.
-    await tx
-      .update(deltaTakes)
-      .set({ releasedAt: sql`now()`, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
-      .where(and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, version.number), isNull(deltaTakes.releasedAt)));
+    // Nobody builds what is not approved, so a take of this version ends with the same reason. A Merged one is already built.
+    if (endsTake) {
+      await tx
+        .update(deltaTakes)
+        .set({ releasedAt: sql`now()`, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
+        .where(and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, version.number), isNull(deltaTakes.releasedAt)));
+    }
     return (await load(tx, rule.id)).rule;
   });
 }

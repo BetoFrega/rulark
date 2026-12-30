@@ -2,6 +2,10 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
+// Until when the approval of a version of the product can be withdrawn: until someone takes it to build, until it is Merged, or always.
+export const withdrawalLimits = ["taken", "merged", "always"] as const;
+export type WithdrawalLimit = (typeof withdrawalLimits)[number];
+
 export const products = pgTable(
   "products",
   {
@@ -10,9 +14,10 @@ export const products = pgTable(
     prefix: text("prefix").notNull().unique(),
     // Only the people included in it, and whoever administers the whole space, see it.
     restricted: boolean("restricted").notNull().default(false),
+    withdrawUntil: text("withdraw_until", { enum: withdrawalLimits }).notNull().default("merged"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("products_name_not_blank", sql`btrim(${t.name}) <> ''`), check("products_prefix_letters", sql`${t.prefix} ~ '^[A-Z]{2,10}$'`)],
+  (t) => [check("products_name_not_blank", sql`btrim(${t.name}) <> ''`), check("products_prefix_letters", sql`${t.prefix} ~ '^[A-Z]{2,10}$'`), check("products_withdraw_until_known", sql`${t.withdrawUntil} in ('taken', 'merged', 'always')`)],
 );
 
 // The prefixes a product had before its current one. They stay reserved, so an old id never points to another product.
