@@ -3,6 +3,7 @@ import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
+import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
 import { type Person, reachesOf, reachOf } from "./core/spaces";
 import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
@@ -42,8 +43,9 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension }): Hono<WebEnv> {
   const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, extension } = options;
   const signIn = options.signIn && extension ? { ...options.signIn, admits: (id: string) => extension.admits(db, id), refusedPath: extension.refusedPath } : options.signIn;
-  const serveMcp = async (request: Request, person: Person) => {
-    const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
+  // only: the spaces that the person ticked for this agent; without it, the agent is on localhost and reaches what there is.
+  const serveMcp = async (request: Request, person: Person, only?: number[]) => {
+    const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, undefined, only), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
     const response = await handler.fetch(request);
     // To a client of a protocol before 2026-07-28, the SDK answers with a stream before the tool runs, and the Workers entry
@@ -75,7 +77,16 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
         const login = await allowedLogin(signIn, user);
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
-        return serveMcp(request, { login, userId: user.id });
+        const agent = String(claims.azp ?? claims.client_id ?? "");
+        const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
+        if (!(await agentAllowed(db, user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
+        const only = await reachedSpaces(db, user.id, agent);
+        if (only.length === 0) {
+          // Without this, authorizing again would skip the page where the spaces are ticked.
+          await forgetAgent(db, user.id, agent);
+          return refused("This agent reaches no space. Authorize it again and tick the spaces it may use.");
+        }
+        return serveMcp(request, { login, userId: user.id }, only);
       },
       { resource: mcpResource(signIn) },
     );
@@ -87,7 +98,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     app.use(requireSignIn(auth, signIn));
     if (extension) app.use(extension.signedInGate(context));
     if (extension) app.route("/", extension.signedInRoutes(context));
-    app.route("/", createSignedInApp(auth, log));
+    app.route("/", createSignedInApp(auth, db, log));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));

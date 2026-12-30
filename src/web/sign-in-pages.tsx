@@ -1,4 +1,6 @@
-import { HiddenFields, Icon, SinglePage } from "./layout";
+import type { Agent } from "../core/agents";
+import type { SpaceRef } from "../core/spaces";
+import { HiddenFields, Icon, SinglePage, Time } from "./layout";
 
 const notices = {
   failed: "GitHub did not complete the sign-in, so you are not signed in. Try again.",
@@ -48,10 +50,47 @@ export function NotAllowedPage({ next, waitlist }: { next: string; waitlist?: st
   );
 }
 
+const utc = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+
+export function AgentsPage({ agents, canceled }: { agents: Agent[]; canceled?: string }) {
+  return (
+    <SinglePage title="Agents" heading="Agents you authorized">
+      {canceled && (
+        <div class="message" role="status" tabindex={-1} autofocus data-url="/agents">
+          <p>The access of {canceled} is canceled. It is refused from its next call.</p>
+        </div>
+      )}
+      {agents.length === 0 && <p>No app has access to your spaces. An app asks for it when you connect it to Rulark.</p>}
+      {agents.map((agent) => (
+        <section>
+          <h2>{agent.name}</h2>
+          <p>Uses: {agent.spaces.map((space) => space.name).join(", ") || "no space"}</p>
+          <p class="soft">
+            Allowed on <Time at={agent.since} />
+          </p>
+          <form method="post" action="/agents/cancel">
+            <input type="hidden" name="agent" value={agent.clientId} />
+            <button type="submit" class="button" aria-label={`Cancel the access of ${agent.name}, allowed on ${utc(agent.since)}`}>
+              Cancel the access of {agent.name}
+            </button>
+          </form>
+        </section>
+      ))}
+      <p class="soft">To change the spaces of an app, cancel its access and connect it again.</p>
+      <p>
+        <a href="/">All Rules</a>
+      </p>
+    </SinglePage>
+  );
+}
+
 export function NoSpacePage({ login, message }: { login: string; message: string }) {
   return (
     <SinglePage title="No space" heading="You are not in any space">
       <p>{message}</p>
+      <p>
+        <a href="/agents">Agents you authorized</a>
+      </p>
       <p>You are signed in as {login}. If another GitHub account of yours is in a space, sign in with that one. Otherwise, ask someone who administers a space for an invite.</p>
       <p>
         You can also <a href="/spaces/new">create a space</a> of your own.
@@ -73,7 +112,7 @@ export function NoSpacePage({ login, message }: { login: string; message: string
   );
 }
 
-export function ConsentPage({ clientName, redirectHost, login, oauthQuery }: { clientName: string; redirectHost: string; login: string; oauthQuery: string }) {
+export function ConsentPage({ clientName, redirectHost, login, oauthQuery, spaces, unticked }: { clientName: string; redirectHost: string; login: string; oauthQuery: string; spaces: SpaceRef[]; unticked?: boolean }) {
   const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(redirectHost);
   return (
     <SinglePage title="Allow access" heading={`Allow ${clientName} to use Rulark?`}>
@@ -87,7 +126,7 @@ export function ConsentPage({ clientName, redirectHost, login, oauthQuery }: { c
       </div>
       <div class="two">
         <div>
-          <h2>It can</h2>
+          <h2>In the spaces you tick, it can</h2>
           <ul>
             <li>Read every Rule</li>
             <li>Create Rules, and propose or withdraw changes</li>
@@ -104,14 +143,36 @@ export function ConsentPage({ clientName, redirectHost, login, oauthQuery }: { c
           </ul>
         </div>
       </div>
-      <form method="post" action="/consent">
+      <form class="fields" method="post" action="/consent">
         <input type="hidden" name="oauth_query" value={oauthQuery} />
-        <button type="submit" name="accept" value="true" class="button main">
-          Allow {clientName}
-        </button>
-        <button type="submit" name="accept" value="false" class="button">
-          Deny
-        </button>
+        {unticked && (
+          <div class="message refused" role="alert" tabindex={-1} autofocus>
+            <p>Tick at least one space, or deny the access.</p>
+          </div>
+        )}
+        {spaces.length === 0 ? (
+          <p>You are not in any space, so there is nothing this app could use.</p>
+        ) : (
+          <fieldset class="ticks">
+            <legend>Spaces it can use</legend>
+            {spaces.map((space) => (
+              <label>
+                <input type="checkbox" name="space" value={String(space.id)} />
+                {space.name}
+              </label>
+            ))}
+          </fieldset>
+        )}
+        <div class="send">
+          {spaces.length > 0 && (
+            <button type="submit" name="accept" value="true" class="button main">
+              Allow {clientName}
+            </button>
+          )}
+          <button type="submit" name="accept" value="false" class="button">
+            Deny
+          </button>
+        </div>
       </form>
     </SinglePage>
   );

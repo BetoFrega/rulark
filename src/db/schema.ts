@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, foreignKey, index, integer, pgTable, primaryKey, serial, text, timestamp } from "drizzle-orm/pg-core";
 import { roles } from "../core/roles";
-import { users } from "./auth-schema";
+import { oauthClients, users } from "./auth-schema";
 
 // What the spaces share, in the schema public (ADR 0005): people, their sign-in, the spaces and who is in each one.
 
@@ -98,6 +98,17 @@ export const spaceInvites = pgTable("space_invites", {
   // When someone joined with it or an administrator cancelled it.
   closedAt: timestamp("closed_at", { withTimezone: true }),
 });
+
+// The spaces that the person ticked when authorizing an agent (src/core/agents.ts).
+export const agentSpaces = pgTable(
+  "agent_spaces",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull().references(() => oauthClients.clientId, { onDelete: "cascade" }),
+    spaceId: integer("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.clientId, table.spaceId] })],
+);
 
 // Every prefix that a product has or had, in any space. The database fills it when a product is saved.
 export const spacePrefixes = pgTable("space_prefixes", {
