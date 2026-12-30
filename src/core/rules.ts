@@ -172,6 +172,11 @@ export class PendingChanged extends Error {
     super(`The pending version of ${ruleId} changed after it was reviewed`);
   }
 }
+export class MarkedForRefinement extends Error {
+  constructor(readonly ruleId: string) {
+    super(`${ruleId} is marked for refinement, so it cannot be approved. Remove the mark first.`);
+  }
+}
 export class NothingToApprove extends Error {
   constructor(readonly ruleId: string) {
     super(`${ruleId} has no pending version to approve`);
@@ -599,8 +604,8 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     requireActive(rule);
     if (!rule.pending) throw new NothingToApprove(rule.id);
     if (!reviewed || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
+    if (rule.refinement) throw new MarkedForRefinement(rule.id);
     await updateVersion(tx, row, rule.pending, { approvedAt: sql`now()`, approvedBy: approver });
-    await unmarkRefinement(tx, row);
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -666,8 +671,8 @@ async function unmarkRefinement(tx: SpaceTx, row: number): Promise<void> {
   await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(eq(rules.id, row));
 }
 
-// Changes no version or status. The mark stays until someone removes it, the text changes, a version is approved or
-// the Rule is moved.
+// Changes no version or status. The mark stays until someone removes it, the text changes or the Rule is moved, and
+// no version is approved while it is there.
 export async function setRefinement(db: SpaceDb, id: string, marked: boolean, { by, via }: Actor): Promise<Rule> {
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });

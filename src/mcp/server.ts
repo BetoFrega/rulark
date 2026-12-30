@@ -386,7 +386,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     {
       description:
         "Mark a Rule for refinement, when it needs another look and the question is not yet known, or remove the mark. The Rule's versions and status stay as they are. " +
-        "Changing the Rule's text, approving a version, archiving it or putting it in the icebox removes the mark by itself. A Rule in the icebox or archived is refused.",
+        "A marked Rule cannot be approved. Changing the Rule's text, archiving it or putting it in the icebox removes the mark by itself. A Rule in the icebox or archived is refused.",
       inputSchema: z.object({ id: idField, request: requestField, marked: z.boolean().describe("true marks the Rule; false removes the mark.") }),
       outputSchema: ruleShape,
     },

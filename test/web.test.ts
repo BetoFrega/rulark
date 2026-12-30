@@ -415,6 +415,27 @@ describe("web app", () => {
     expect(list).toContain("To refine 1");
   });
 
+  it("refuses to approve a marked Rule, also from a page opened before the mark, and offers to remove it (RULARK-140 v2)", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
+    const reviewed = reviewedOn(await (await request(`/rules/${id}`)).text());
+    await postForm(id, "refinement", { marked: "yes" });
+
+    const late = await postApprove(id, reviewed, { origin });
+    expect(late.headers.get("location")).toBe(`/rules/${id}?result=marked`);
+    const blocked = await read(late.headers.get("location")!);
+    expect(blocked.rule).toContain(`Nothing was approved: ${id} is marked for refinement.`);
+    expect(blocked.rule).toContain("Marked for refinement, so it cannot be approved. Remove refinement mark");
+    expect(blocked.rule).not.toContain(`Approve ${id}`);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending" });
+
+    await postForm(id, "refinement", { marked: "no" });
+    expect((await read(`/rules/${id}`)).rule).toContain(`Approve ${id} v1`);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending" });
+    await approve(id);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "approved" });
+  });
+
   it("sets the priority of a Rule in effect, with nothing left to approve, and shows it in the list (RULARK-096 v1)", async () => {
     const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
     await approve(id);

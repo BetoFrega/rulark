@@ -230,7 +230,7 @@ describe("MCP", () => {
     expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
   });
 
-  it("marks Rules for refinement, lists only those, and removes the mark when the text changes or is approved (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1, RULARK-140 v1)", async () => {
+  it("marks Rules for refinement, lists only those, and removes the mark when the text changes (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1)", async () => {
     const client = await connect();
     const call = async (name: string, args: object) => data(await client.callTool({ name, arguments: { ...args } }));
     const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })) as { id: string };
@@ -242,10 +242,6 @@ describe("MCP", () => {
     expect(await mark()).toMatchObject({ status: "pending", refinement: { by: "local user", via: "asked" }, pending: { number: 1 } });
     expect(await marked()).toEqual([id]);
     expect(await call("set_refinement", { id, marked: false })).toMatchObject({ refinement: null });
-
-    await mark();
-    await approvePending(db, id);
-    expect(await marked()).toEqual([]);
 
     await mark();
     expect(await call("change_rule", { id, sentence: "Refunds are partial.", changeReason: "Partial ones exist." })).toMatchObject({ refinement: null, status: "pending" });

@@ -12,7 +12,7 @@ import { wordDiff } from "./word-diff";
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
-export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", "refinement", ...formActionNames] as const;
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", "refinement", "marked", ...formActionNames] as const;
 export type ActionResult = (typeof actionResults)[number];
 
 // A form Rulark refused, with what the person typed, so they can send it again.
@@ -759,10 +759,18 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
   ];
   const questions = openQuestions(rule).length;
   const waitingHint = questions === 0 ? context.roles.has("approves") ? "Agents get this version once you approve it" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
-  const hint = { active: pending && waitingHint, icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
+  const hint = { active: pending && (questions > 0 || !rule.refinement) && waitingHint, icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
   return (
     <div class="actions">
-      {place === "active" && pending && context.roles.has("approves") && (
+      {place === "active" && pending && context.roles.has("approves") && (rule.refinement ? (
+        <form method="post" action={`/rules/${id}/refinement`} class="blocked">
+          <HiddenFields fields={filterFields(context.filter)} />
+          <span>Marked for refinement, so it cannot be approved.</span>
+          <button type="submit" class="button" name="marked" value="no">
+            Remove refinement mark
+          </button>
+        </form>
+      ) : (
         <form method="post" action={`/rules/${id}/approve`}>
           <Reviewed version={pending} />
           <HiddenFields fields={filterFields(context.filter)} />
@@ -770,7 +778,7 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
             Approve {id} v{pending.number}
           </button>
         </form>
-      )}
+      ))}
       {forms
         .filter(({ action }) => allows(rule, action, context.roles))
         .map((form) => (
@@ -877,6 +885,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return approved && !pending ? `${id} v${approved.number} was already approved, so there was nothing left to approve.` : undefined;
     case "priority":
       return `${id} has ${priorityNames[rule.priority]} priority.`;
+    case "marked":
+      return rule.refinement ? `Nothing was approved: ${id} is marked for refinement. Remove the mark to approve it.` : undefined;
     case "refinement":
       return rule.refinement ? `${id} is marked for refinement.` : `${id} is not marked for refinement.`;
     case "withdraw":

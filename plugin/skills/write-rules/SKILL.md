@@ -50,7 +50,7 @@ You can do only what the person signed in can do in that space. Writes creates a
 
 ## Marking for refinement
 
-`set_refinement` marks a Rule that needs another look when nobody has a question to write yet, or removes the mark. Anyone who sees the product can. Rulark removes the mark when the Rule's sentence, examples or reason change, a person approves its pending version, or the Rule is archived or put in the icebox.
+`set_refinement` marks a Rule that needs another look when nobody has a question to write yet, or removes the mark. Anyone who sees the product can. A person cannot approve a marked Rule until the mark is removed. Rulark removes the mark when the Rule's sentence, examples or reason change, or the Rule is archived or put in the icebox.
 
 ## Questioning
 
