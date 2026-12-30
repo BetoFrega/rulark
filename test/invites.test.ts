@@ -62,7 +62,7 @@ describe("invites", () => {
   const membersOf = async (space = 1) => (await db.select({ id: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, space))).map((m) => m.id).sort();
   const NOT_VALID = "This invite is no longer valid.";
 
-  it("by email, the person joins with the roles of the invite, given by who made it, who can also copy the link (RULARK-044 v1, RULARK-045 v2)", async () => {
+  it("by email, the person joins with the roles of the invite, given by who made it, who can also copy the link (RULARK-044 v2, RULARK-045 v2)", async () => {
     const made = await invite(ana, ["builds"], " lead@example.com ");
     expect(made.html).toContain("The invite is on its way to lead@example.com.");
     expect(sent.map((e) => e.to)).toEqual(["lead@example.com"]);
