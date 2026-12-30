@@ -1,5 +1,5 @@
 import { and, eq, isNotNull, isNull } from "drizzle-orm";
-import type { Db } from "../db/client";
+import { atomically, type Db } from "../db/client";
 import { spaces } from "../db/schema";
 import type { Tx } from "./rules";
 
@@ -21,7 +21,7 @@ export function withTexts<T extends Db | Tx>(q: T, texts: Texts): T & { texts: T
 }
 
 export function transaction<T>(db: SpaceDb, work: (tx: SpaceTx) => Promise<T>): Promise<T> {
-  return db.transaction((tx) => work(withTexts(tx, db.texts)));
+  return atomically(db, (tx) => work(withTexts(tx, db.texts)));
 }
 
 export interface Encryption {

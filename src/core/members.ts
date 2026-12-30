@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull, notInArray, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
+import { atomically, type Db } from "../db/client";
 import { spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { missingRoleText, MissingRole, type Role } from "./roles";
 import type { Tx } from "./rules";
@@ -42,7 +42,7 @@ interface LockedSpace {
 
 // These changes run one at a time in a space, so two administrators cannot remove each other.
 async function changeSpace<T>(db: Db, space: number, work: (tx: Tx, locked: LockedSpace) => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
+  return atomically(db, async (tx) => {
     const [locked] = await tx.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, space)).for("update");
     return work(tx, { name: locked!.name, members: await listMembers(tx, space) });
   });

@@ -1,5 +1,5 @@
 import { and, asc, count, DrizzleQueryError, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
+import { atomically, type Db } from "../db/client";
 import { formerPrefixes, productRepositories, products, rules } from "../db/space-schema";
 import type { Tx } from "./rules";
 
@@ -65,7 +65,7 @@ export async function findProduct(q: Db | Tx, prefix: string | undefined, { lock
 
 export async function registerProduct(db: Db | Tx, input: Product): Promise<Product> {
   const product = { name: validName(input.name), prefix: validPrefix(input.prefix) };
-  await db.transaction(async (tx) => {
+  await atomically(db, async (tx) => {
     await lockProducts(tx);
     await refuseUsedPrefix(tx, product.prefix);
     await savingPrefix(product.prefix, () => tx.insert(products).values(product));
@@ -75,7 +75,7 @@ export async function registerProduct(db: Db | Tx, input: Product): Promise<Prod
 
 // Fields left out keep their value. The prefix can change only before the first Rule, whose id starts with it.
 export async function changeProduct(db: Db | Tx, prefix: string | undefined, change: Partial<Product>): Promise<Product> {
-  return db.transaction(async (tx) => {
+  return atomically(db, async (tx) => {
     await lockProducts(tx);
     const product = await findProduct(tx, prefix, { lock: true });
     const next = {

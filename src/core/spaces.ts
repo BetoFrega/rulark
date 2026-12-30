@@ -1,5 +1,5 @@
 import { and, asc, eq, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
+import { atomically, type Db } from "../db/client";
 import { spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
 import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
 import { InvalidMember, leaveSpace, listMembers, removeMember, setRoles, type SpaceMember } from "./members";
@@ -147,7 +147,7 @@ export async function spaceOfPrefix(db: Db, prefix: string): Promise<(<T>(work: 
 // space alone (ADR 0005). All three end with the transaction.
 export function inSpace<T>(db: Db, space: number, work: (tx: Tx) => Promise<T>): Promise<T> {
   const schema = `space_${space}`;
-  return db.transaction(async (tx) => {
+  return atomically(db, async (tx) => {
     await tx.execute(sql`select set_config('role', 'rulark_space', true), set_config('search_path', ${schema}, true), set_config('rulark.space', ${schema}, true)`);
     return work(tx);
   });

@@ -5,6 +5,8 @@ import tseslint from "typescript-eslint";
 const notCloud = { group: ["**/cloud/**"], message: "Only Rulark Cloud runs src/cloud: a hosted Rulark is built without it (ADR 0008)." };
 const notCloudDynamic = { selector: "ImportExpression[source.value=/(^|\\u002F)cloud\\u002F/]", message: notCloud.message };
 
+const onlyAtomically = { selector: "CallExpression[callee.property.name='transaction']", message: "Open a transaction with atomically (src/db/client.ts)." };
+
 const nodeOnly = {
   paths: [
     ...["fs", "net", "tls", "http", "https", "child_process", "path", "os", "buffer", "crypto", "@hono/node-server"].map((name) => ({
@@ -36,7 +38,7 @@ export default tseslint.config(
   },
   {
     files: ["src/**/*.{ts,tsx}"],
-    rules: { "no-restricted-syntax": ["error", notCloudDynamic] },
+    rules: { "no-restricted-syntax": ["error", notCloudDynamic, onlyAtomically] },
   },
   {
     files: ["src/entry/node*.ts"],

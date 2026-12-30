@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
+import { atomically, type Db } from "../db/client";
 import { spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { administer, loginOf } from "./members";
 import type { Role } from "./roles";
@@ -80,7 +80,7 @@ export async function readInvitation(db: Db, token: string, userId: string): Pro
 
 // Puts the person in the space of the invite, and adds its roles to the ones they have there. Returns the name of the space.
 export async function acceptInvite(db: Db, token: string, userId: string): Promise<string> {
-  return db.transaction(async (tx) => {
+  return atomically(db, async (tx) => {
     const { id, space, spaceId, roles, invitedBy, closedAt } = await findInvite(tx, token, userId);
     // The space first and then the invite, as every change to its members does, or the two could wait for each other.
     await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for("key share");
