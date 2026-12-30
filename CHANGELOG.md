@@ -6,7 +6,7 @@ Each released version has two parts: what changed since the released version bef
 
 ### Changes
 
-- First released version, so this describes what it does rather than what changed. Agents write Rules through MCP and a person approves them in the web app. Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of its product's repository sends.
+- Agents write Rules through MCP and a person approves them in the web app. Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of its product's repository sends.
 
 ### To update
 

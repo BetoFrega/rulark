@@ -10,7 +10,7 @@ The Rules are the contract; read them in Rulark.
 
 | Ticket | Rules | Starts |
 | --- | --- | --- |
-| [01](../../.scratch/slice-9/issues/01-release-notes.md): CI publishes a version with its notes | [199](https://rulark.frega.dev/rules/RULARK-199) | Now |
+| [01](../../.scratch/slice-9/issues/01-release-notes.md): CI publishes a version with its notes | [199](https://rulark.frega.dev/rules/RULARK-199) | Done |
 | [02](../../.scratch/slice-9/issues/02-update-keeps-rules.md): updating keeps every Rule | [198](https://rulark.frega.dev/rules/RULARK-198) | After the database move |
 | [03](../../.scratch/slice-9/issues/03-release-0.1.0.md): release 0.1.0 with an action to pin | [200](https://rulark.frega.dev/rules/RULARK-200) | After 01 and 02 |
 
