@@ -58,6 +58,9 @@ summary::-webkit-details-marker { display: none; }
 .button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .button.main:hover { background: color-mix(in oklab, var(--accent), var(--ink) 14%); }
 .button.small { min-height: 34px; padding: 0 12px; width: fit-content; }
+/* A second line inside a button, without making the button taller. */
+.button:has(> small) { flex-direction: column; line-height: 1.15; }
+.button > small { font-size: 12px; font-weight: 400; }
 
 .app { height: 100dvh; display: flex; flex-direction: column; }
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
@@ -119,6 +122,9 @@ ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: no
 .read { flex: 1; overflow-y: auto; padding: 28px 40px 40px; scrollbar-color: var(--edge) transparent; }
 .inner { max-width: 900px; margin-inline: auto; }
 .back { display: none; }
+.opened { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin-bottom: 8px; }
+.opened .id { font-size: 22px; line-height: 1.3; }
+.opened .position { color: var(--soft); font-size: 14px; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; color: var(--soft); font-size: 14px; }
 .meta b { color: var(--ink); font-weight: 500; }
 h1.rule { font: 500 23px/1.42 var(--sans); letter-spacing: -.011em; margin-top: 14px; max-width: 46ch; text-wrap: pretty; }
@@ -228,6 +234,10 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 /* Zoomed in, a fixed bar would cover most of the text. */
 @media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read { overflow: visible; } .bar { position: static; } }
 @media (prefers-reduced-motion: no-preference) {
+  /* The script marks a Rule that is not the one the person was reading. Only the new page moves, so it takes clicks
+     all the while. */
+  .read.entered > .inner { animation: enter .3s ease-out; }
+  @keyframes enter { from { opacity: 0; translate: 0 64px; } }
   .history .entry > .icon { transition: rotate .15s; }
 }
 `;
