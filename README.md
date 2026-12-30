@@ -96,6 +96,12 @@ Without this, an administrator copies the link of each invite and sends it. To h
 
 When an email cannot be sent, the page shows the link to copy, and the log has `invite.email_failed` with the [error code](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/#error-codes).
 
+### Deleting a space
+
+On a Rulark that sends email, who administers a space deletes it on its Settings, Space page. The space is frozen for 7 days, and a [cron trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) of the Worker erases it once a day after that (`triggers` in the Wrangler configuration).
+
+Without email, or to delete a space yourself, run `DATABASE_URL=<direct connection string> npm run delete-space -- <id> "<name>"`. It erases the space at once, and nothing brings it back. The id and name are in the table `spaces`. Do not delete space 1 on a Rulark started with `npm start`, which works only in that space.
+
 ### Connecting a repository
 
 The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it. Once a run of a repository's CI has reached a space, the repository connects in that space alone, where several products can have it; a space that only typed its name loses the connection then:
@@ -191,7 +197,7 @@ default_tools_approval_mode = "approve"
 npm run check   # lint, typecheck, tests on Node and inside the Workers runtime, both Workers builds
 ```
 
-The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.hosted.jsonc`).
+The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need three databases: `rulark_test_node`, `rulark_test_workers` and `rulark_test_copy`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.hosted.jsonc`).
 
 Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-4/issues](.scratch/slice-4/issues).
 

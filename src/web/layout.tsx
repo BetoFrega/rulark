@@ -3,6 +3,7 @@ import type { Child } from "hono/jsx";
 import type { RolesIn } from "../core/access";
 import type { Origin } from "../core/rules";
 import type { SpaceRef } from "../core/spaces";
+import { FrozenNotice } from "./deletion-pages";
 import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
@@ -15,6 +16,8 @@ export interface Viewer {
   rolesIn: RolesIn;
   // The space on the page.
   spaceId: number;
+  // Set while the deletion of that space is scheduled.
+  deletesAt: Date | null;
   // All the spaces of the person. None on the Node entries.
   spaces: SpaceRef[];
 }
@@ -129,6 +132,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
           </a>
         )}
         <TopBar viewer={viewer} filter={filter} space={viewer.spaceId} />
+        {viewer.deletesAt && <FrozenNotice space={viewer.spaceId} deletesAt={viewer.deletesAt} />}
         <main class={`split ${home ? "home" : reading ? "reading" : "listing"}`}>{children}</main>
       </div>
     </Document>

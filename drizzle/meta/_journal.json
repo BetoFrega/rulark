@@ -148,6 +148,13 @@
       "when": 1798658906564,
       "tag": "0020_space_erasure",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798660150758,
+      "tag": "0021_space_deletion",
+      "breakpoints": true
     }
   ]
 }
