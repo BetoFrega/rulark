@@ -15,3 +15,4 @@ import "./roles.test";
 import "./encryption.test";
 import "./invites.test";
 import "./create-spaces.test";
+import "./product-access.test";

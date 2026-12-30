@@ -9,6 +9,7 @@ export interface RefusedProduct {
   // The prefix of the product being changed; undefined for the form that registers one.
   product?: string;
   typed: Product;
+  restricted: boolean;
   field: keyof Product;
   text: string;
 }
@@ -20,9 +21,9 @@ export interface RefusedRepository {
   text: string;
 }
 
-type ProductRow = ProductWithRepository & { rules: number };
+type ProductRow = ProductWithRepository & { rules: number; administers: boolean };
 
-// administers: whether the person can change the products.
+// administers: whether the person can register products; each product says whether they can change it.
 export function ProductsPage({ space, products, administers, saved, refused, refusedRepository }: { space: SpaceRef; products: ProductRow[]; administers: boolean; saved?: string; refused?: RefusedProduct; refusedRepository?: RefusedRepository }) {
   return (
     <SinglePage title="Products" heading={`Products of ${space.name}`}>
@@ -40,7 +41,8 @@ export function ProductsPage({ space, products, administers, saved, refused, ref
             <li>
               <h2>{product.name}</h2>
               <p class="soft">
-                <span class="id">{product.prefix}</span> · {product.rules === 0 ? "No Rules yet" : <a href={withQuery("/", { ...noFilter, product: product.prefix })}>{product.rules === 1 ? "1 Rule" : `${product.rules} Rules`}</a>}
+                <span class="id">{product.prefix}</span>
+                {product.restricted && " · Restricted"} · {product.rules === 0 ? "No Rules yet" : <a href={withQuery("/", { ...noFilter, product: product.prefix })}>{product.rules === 1 ? "1 Rule" : `${product.rules} Rules`}</a>}
               </p>
               <p class="soft">
                 {product.repository ? (
@@ -51,7 +53,7 @@ export function ProductsPage({ space, products, administers, saved, refused, ref
                   "No repository, so its Rules show no marks"
                 )}
               </p>
-              {administers && (
+              {product.administers && (
                 <>
                   <details open={refused?.product === product.prefix}>
                     <summary class="button small" aria-label={`Change ${productLabel(product, products)}`}>
@@ -60,6 +62,7 @@ export function ProductsPage({ space, products, administers, saved, refused, ref
                     <ProductForm action={`/products/${product.prefix}`} id={product.prefix} values={product} about={productLabel(product, products)} fixedPrefix={product.rules > 0} refused={refused?.product === product.prefix ? refused : undefined} send="Save" />
                   </details>
                   <RepositoryForms product={product} label={productLabel(product, products)} refused={refusedRepository?.product === product.prefix ? refusedRepository : undefined} />
+                  <RestrictionForm product={product} label={productLabel(product, products)} />
                 </>
               )}
             </li>
@@ -72,12 +75,35 @@ export function ProductsPage({ space, products, administers, saved, refused, ref
           <ProductForm space={space.id} action="/products" id="new" refused={refused?.product === undefined ? refused : undefined} send="Register" />
         </section>
       ) : (
-        <p class="soft">Only a person with the Administers role changes the products.</p>
+        <p class="soft">Only a person with the Administers role on the whole space registers products.</p>
       )}
       <p>
         <a href="/">All Rules</a>
       </p>
     </SinglePage>
+  );
+}
+
+function RestrictionForm({ product, label }: { product: ProductRow; label: string }) {
+  const { prefix, restricted } = product;
+  return (
+    <details>
+      <summary class="button small" aria-label={restricted ? `Remove restriction of ${label}` : `Restrict ${label}`}>
+        {restricted ? "Remove restriction" : "Restrict"}
+      </summary>
+      <form method="post" action={`/products/${prefix}/restriction`}>
+        <HiddenFields fields={{ restricted: restricted ? "no" : "yes" }} />
+        <p>
+          {restricted
+            ? `Everyone in the whole space, and their agents, will see ${label} and its Rules at once.`
+            : `Only the people included in ${label}, and whoever administers the whole space, will see it. The others and their agents stop seeing it at once.`}{" "}
+          <a href="/members">See who is included</a>.
+        </p>
+        <button type="submit" class="button main">
+          {restricted ? `Show ${label} to everyone` : `Restrict ${label}`}
+        </button>
+      </form>
+    </details>
   );
 }
 
@@ -164,6 +190,14 @@ function ProductForm(props: { space?: number; action: string; id: string; values
         )
       ) : (
         input("prefix", "Prefix", "2 to 10 letters. It starts the id of each Rule, as in SHOP-001, and cannot change after the first Rule.")
+      )}
+      {!values && (
+        <label class="tick">
+          <input type="checkbox" name="restricted" value="yes" checked={refused?.restricted} />
+          <span>
+            Restricted <span class="soft">Only the people you include, and whoever administers the whole space, see it</span>
+          </span>
+        </label>
       )}
       <div class="send">
         <button type="submit" class="button main" aria-label={about && `${send}: ${about}`}>
