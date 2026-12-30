@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
-import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
+import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, mcpResource, type SignInConfig } from "./auth";
+import * as authSchema from "./db/auth-schema";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
 import { type Person, reachesOf, reachOf } from "./core/spaces";
 import type { Encryption } from "./core/texts";
@@ -54,7 +55,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
   };
   const app = new Hono<WebEnv>();
   if (signIn) {
-    const auth = createAuth(db, signIn, log);
+    const auth = createAuth(authDatabase(db, "pg", authSchema), signIn, log);
     // Better Auth starts reading the database as soon as it is created. Every request waits for that, so it never
     // outlives the request's database connection.
     app.use(async (_c, next) => {

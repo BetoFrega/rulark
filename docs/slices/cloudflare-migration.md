@@ -42,7 +42,7 @@ A push to `main` deploys Rulark Cloud. Until the switch, the new store has its o
 
 1. `atomically` in `src/db/client.ts` is the core's one interface for transactions, still on PostgreSQL. Gate: lint refuses any other `.transaction(` in `src`.
 2. SQLite schema and the space's object. The tables of a space, its members' roles and invites included, exist (`src/db/space-sqlite-schema.ts`); a test fails when a PostgreSQL one gains a table, column, index, check or foreign key that they lack. It does not compare triggers. The core's queries are still PostgreSQL ones. Gate: the suite passes on the Workers runtime, including the rollback and the approved-version trigger.
-3. D1 for the shared data, the Worker placed next to it, and a local entry without sign-in. The tables of D1 exist (`src/db/shared-sqlite-schema.ts`, `drizzle/d1`), under the same drift test. Gate: the Rule list measured end to end on a deployed preview, from GRU.
+3. D1 for the shared data, the Worker placed next to it, and a local entry without sign-in. The tables of D1 exist (`src/db/shared-sqlite-schema.ts`, `drizzle/d1`), under the same drift test, and a test signs in and registers an agent on them through Better Auth. Gate: the Rule list measured end to end on a deployed preview, from GRU.
 4. Copy and check tool, rehearsed on a Neon branch copy. The copy and the row comparison exist (`src/migration/copy.ts`), run by a test on a local PostgreSQL; refusing writes, running it on the deployed Workers, the comparison over MCP, opening each encrypted text and the way back do not. Gate: see below.
 5. Switch, only on Beto's word. After acceptance, remove PostgreSQL, the Node entries and the Docker image.
 
