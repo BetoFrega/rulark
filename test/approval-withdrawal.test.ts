@@ -100,17 +100,6 @@ describe("withdrawing an approval (RULARK-119 v2)", () => {
     await expect(withdraw(id, 1)).rejects.toThrow(`${id} is archived`);
   });
 
-  it("refuses to bring back a sentence that another Rule in the Area now has (RULARK-141 v1)", async () => {
-    const id = await twice();
-    const other = await draft("Refunds take 5 days.");
-    await expect(withdraw(id, 2)).rejects.toThrow(`v1 of ${id} cannot be in effect again: ${other} in Area Checkout now has its sentence.`);
-    expect(await getRule(db, id)).toMatchObject({ status: "approved", approved: { number: 2 } });
-
-    // The advice of the refusal lifts it.
-    await change(other, "Refunds take 7 days.");
-    expect(await withdraw(id, 2)).toMatchObject({ approved: { number: 1 } });
-  });
-
   it("refuses to approve from a page loaded before the approval was withdrawn, though the text is the same (RULARK-148 v1)", async () => {
     const id = await approved();
     await change(id, "Refunds take 2 days.");

@@ -277,21 +277,7 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 // Two Rules in one Area of a product must not say the same thing. Compares with each other Rule's sentence in effect and its
 // pending one, not with superseded versions. Callers hold the product's lock.
-async function refuseDuplicate(
-  tx: SpaceTx,
-  prefix: string,
-  area: string,
-  sentence: string,
-  except?: number,
-  refusal = (other: Rule) => {
-    const next = {
-      active: "Change that Rule with change_rule",
-      icebox: "It is in the icebox: take it out",
-      archived: "It is archived: unarchive it",
-    }[other.place];
-    return `${other.id} in Area ${area} already has this sentence. ${next}, or write a different sentence.`;
-  },
-): Promise<void> {
+async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, sentence: string, except?: number): Promise<void> {
   // The database compares the readable sentences. The encrypted ones are compared here.
   const candidates = await tx
     .select({ row: rules.id, rule: rules.number, number: ruleVersions.number, sentence: ruleVersions.sentence })
@@ -304,18 +290,19 @@ async function refuseDuplicate(
         eq(rules.area, area),
         or(eq(ruleVersions.sentence, sentence), like(ruleVersions.sentence, `${SEALED}%`)),
         except === undefined ? undefined : ne(rules.id, except),
-        // The pending version, the one whose withdrawn approval waits again, and the latest one whose approval holds.
-        sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null)
-          or exists (select from ${approvalWithdrawals} a where a.version_id = ${ruleVersions.id} and a.outcome is null)
-          or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null
-            and not exists (select from ${approvalWithdrawals} a where a.version_id = w.id and a.outcome is distinct from 'approved')))`,
+        sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null) or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
       ),
     );
   const sentences = await Promise.all(candidates.map((c) => tx.texts.open(c.sentence, versionPlace(c, "sentence"))));
   const duplicate = candidates[sentences.indexOf(sentence)];
   if (duplicate) {
     const { rule } = await load(tx, formatRuleId(prefix, duplicate.rule));
-    throw new InvalidRule(refusal(rule));
+    const next = {
+      active: "Change that Rule with change_rule",
+      icebox: "It is in the icebox: take it out",
+      archived: "It is archived: unarchive it",
+    }[rule.place];
+    throw new InvalidRule(`${rule.id} in Area ${area} already has this sentence. ${next}, or write a different sentence.`);
   }
 }
 
@@ -758,16 +745,6 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
     if (input.seen !== undefined && input.seen !== approvalSeen(rule)) throw new PendingChanged(rule.id);
     if (approvedIsMerged) {
       throw new InvalidRule(`v${version.number} of ${rule.id} is Merged, so its approval cannot be withdrawn. To change the behavior, change the Rule and approve the change.`);
-    }
-    const previous = versions.findLast((v) => v.number < version.number && v.approvedAt !== null);
-    if (previous && previous.sentence !== version.sentence) {
-      await findProduct(tx, rule.product.prefix, { lock: true });
-      await refuseDuplicate(tx, rule.product.prefix, rule.area, previous.sentence, row, (other) => {
-        // Setting that Rule aside keeps its sentence, so only a change frees it.
-        const back = { active: "", icebox: `Take ${other.id} out of the icebox. `, archived: `Unarchive ${other.id}. ` }[other.place];
-        const approve = other.approved ? " and approve the change" : "";
-        return `v${previous.number} of ${rule.id} cannot be in effect again: ${other.id} in Area ${rule.area} now has its sentence. ${back}Change ${other.id} to a different sentence${approve}, then withdraw again.`;
-      });
     }
     const versionId = await versionRowId(tx, row, version.number);
     const waits = rule.pending === null;

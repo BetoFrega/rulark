@@ -678,16 +678,6 @@ describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
     expect(await callTool(agent, "get_rule", { id })).toMatchObject({ approved: { number: 1 }, pending: { number: 3 } });
   });
 
-  it("says which Rule has the sentence that a withdrawal would bring back, and how to free it (RULARK-141 v1)", async () => {
-    const id = await twice();
-    const other = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." })).id as string;
-    const refused = await withdraw(id, "2", "Wrong.");
-    expect(refused.status).toBe(422);
-    const { rule } = parts(await refused.text());
-    expect(rule).toContain(`Nothing was changed: v1 of ${id} cannot be in effect again: ${other} in Area Checkout now has its sentence. Change ${other} to a different sentence, then withdraw again.`);
-    expect(rule).toContain("v2 in effect");
-  });
-
   it("keeps the text of a refused form, and refuses a form sent from another site", async () => {
     const id = await twice();
     expect((await withdraw(id, "2", "Wrong.", { origin: "http://evil.test" })).status).toBe(403);
