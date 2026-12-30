@@ -247,8 +247,10 @@ export function required(value: string, field: string, hint = ""): string {
 // Only the form of the address is checked, and that it is of the repository of the product when it has one.
 // Rulark does not read the file: that the code does this is what the agent says.
 async function codeAddress(tx: SpaceTx, productId: number, address: string): Promise<string> {
-  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/blob\/[0-9a-f]{40}\/[^\s?#]+(#L\d+(-L\d+)?)?$/.exec(address.trim());
-  if (!match) throw new InvalidRule(`${address} is not the address of a file at a commit, such as https://github.com/owner/name/blob/<the 40 characters of the commit>/path/to/file#L12.`);
+  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/blob\/([0-9a-f]{40})\/[^\s?#]+(#L\d+(-L\d+)?)?$/.exec(address.trim());
+  // A browser follows "..", "%2e%2e" and "\" out of the repository and the commit that the text of the address names.
+  const commit = match && `https://github.com/${match[1]}/blob/${match[2]}/`;
+  if (!match || !new URL(match[0]).href.startsWith(commit!)) throw new InvalidRule(`${address} is not the address of a file at a commit, such as https://github.com/owner/name/blob/<the 40 characters of the commit>/path/to/file#L12.`);
   const [connected] = await tx.select({ name: productRepositories.name }).from(productRepositories).where(eq(productRepositories.productId, productId));
   if (connected && connected.name.toLowerCase() !== match[1]!.toLowerCase()) {
     throw new InvalidRule(`The product of this Rule is connected to ${connected.name}, so the file must be in that repository, not in ${match[1]}.`);

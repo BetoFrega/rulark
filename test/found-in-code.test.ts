@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listUntakenDeltas, takeDelta } from "../src/core/deltas";
-import { InvalidRule, removeFoundInCode } from "../src/core/rules";
+import { InvalidRule, removeFoundInCode, withdrawApproval } from "../src/core/rules";
 import type { SpaceDb } from "../src/core/texts";
 import { approvePending, withTestDb } from "./db";
 import { changeRule, createRule } from "./core";
@@ -62,7 +62,18 @@ describe("a version an agent found in the code", () => {
     expect(await toBuild()).toEqual([[rule.id, null, 1]]);
   });
 
+  it("waits as the next version without what the agent said, when its approval had been withdrawn (RULARK-228)", async () => {
+    const rule = await found();
+    await approvePending(db, rule.id);
+    await withdrawApproval(db, rule.id, { version: 1, by: "Beto", via: "web", reason: "Not so." });
+
+    const removed = await removeFoundInCode(db, rule.id);
+
+    expect(removed.pending).toMatchObject({ number: 2, sentence: "Refunds take 5 days.", foundInCode: null });
+  });
+
   it.each([
+    ["a path that leaves the commit", `https://github.com/acme/shop/blob/${commit}/%2e%2e/%2e%2e/releases`],
     ["no commit", "https://github.com/acme/shop/blob/main/src/refunds.ts"],
     ["another repository", `https://github.com/acme/other/blob/${commit}/src/refunds.ts`],
   ])("is refused with %s (RULARK-226)", async (_, foundInCode) => {

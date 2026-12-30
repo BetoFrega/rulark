@@ -68,7 +68,7 @@ export async function takeDelta(db: SpaceDb, id: string, { version, by, via }: A
     const holder = held(rule).find((t) => (t.fromVersion ?? 0) < version && version <= t.toVersion);
     if (holder) throw new InvalidRule(`${holder.takenBy} already took the Delta of ${rule.id} up to v${holder.toVersion}.`);
     const range = untakenRange(rule);
-    if (rule.approved?.number === version && rule.approved.foundInCode) throw new InvalidRule(`The code already does v${version} of ${rule.id}, as an agent found, so there is nothing to build.`);
+    if (rule.approved?.foundInCode) throw new InvalidRule(`The code already does v${rule.approved.number} of ${rule.id}, as an agent found, so there is nothing to build.`);
     if (range?.to !== version) {
       throw new InvalidRule(
         range
