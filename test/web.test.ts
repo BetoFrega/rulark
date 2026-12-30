@@ -246,6 +246,14 @@ describe("web app", () => {
     expect(asked.list).not.toContain(login);
   });
 
+  it("shows each filter that is on with an X that turns off that one only (RULARK-176 v1)", async () => {
+    await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." });
+    const { html } = await read("/?q=refunds&refinement=marked&questions=open");
+    expect(html).toContain('<a class="chip on" href="/?q=refunds&amp;refinement=marked">');
+    expect(html).toContain('<a class="chip on" href="/?q=refunds&amp;questions=open">');
+    expect((await read("/?q=refunds")).html).not.toContain('class="chip on');
+  });
+
   it("shows how to connect an agent while there are no Rules", async () => {
     expect((await read("/")).rule).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
   });
@@ -524,7 +532,7 @@ describe("web app", () => {
     // The changed Rule is listed where its change waits, marked, and where it is in effect, showing the text without the mark.
     expect(await rows("/")).toEqual([[changed, true], [asked, false], [old, false], [own, true], [changed, false]]);
     expect(await rows("/?written=agent")).toEqual([[changed, true], [own, true], [changed, false]]);
-    expect(await (await request("/")).text()).toContain("Agent wrote unasked 2");
+    expect((await read("/")).list).toContain("Agent wrote unasked 2");
   });
 
   it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {

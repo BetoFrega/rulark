@@ -35,6 +35,17 @@ export const pageScript = `(() => {
     $("form", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
   }
 
+  // A menu of the filters closes like the settings menu. The list's contents are replaced while the person searches.
+  const openMenus = () => all(".picker[open]");
+  document.addEventListener("click", (event) => { for (const picker of openMenus()) if (!picker.contains(event.target)) picker.open = false; });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    for (const picker of openMenus()) {
+      picker.open = false;
+      $("summary", picker).focus();
+    }
+  });
+
   // The outcome was shown; reloading the page or sharing its address must not show it again.
   const message = $(".message[data-url]");
   if (message) history.replaceState(null, "", message.dataset.url);
@@ -77,8 +88,14 @@ export const pageScript = `(() => {
 
   const index = $("#index");
   if (!index) return;
-  index.scrollTop = Number(store.get("index-scroll"));
-  addEventListener("pagehide", () => store.set("index-scroll", String(index.scrollTop)));
+  // The place in the list is kept for the same filters only; a list narrowed differently starts at its top.
+  const listed = () => {
+    const query = new URLSearchParams(location.search);
+    for (const name of ["result", "about", "archived"]) query.delete(name);
+    return "index-scroll?" + query;
+  };
+  index.scrollTop = Number(store.get(listed()));
+  addEventListener("pagehide", () => store.set(listed(), String(index.scrollTop)));
   const current = all("[aria-current=page]", index);
   const inView = (row) => {
     const { top, bottom } = row.getBoundingClientRect();
@@ -200,6 +217,8 @@ export const pageScript = `(() => {
         // The list came from a Rule's page; Cancel stays on the page the person is on.
         $("[data-clear]", index).href = location.pathname + url.search;
         index.scrollTop = 0;
+        // On a narrow screen the page is what scrolls the list.
+        scrollTo(0, 0);
         // The open Rule's forms and links carry the filter too.
         for (const form of all(".pane form")) {
           for (const old of all("[name=q]", form)) old.remove();

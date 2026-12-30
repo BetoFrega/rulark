@@ -60,12 +60,24 @@ summary::-webkit-details-marker { display: none; }
 
 .app { height: 100dvh; display: flex; flex-direction: column; }
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
-.index { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 24px; scrollbar-color: var(--edge) transparent; scroll-padding-top: 48px; }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 20px 0; }
-ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: none; }
-.filters a { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); color: var(--ink); padding: 5px 12px; font-size: 14px; text-decoration: none; }
-.filters a[aria-current] { background: var(--tint); border-color: var(--accent); }
-.group > h2 { position: sticky; top: 0; z-index: 1; background: var(--surface); display: flex; justify-content: space-between; font: 600 14px/1.4 var(--sans); padding: 14px 20px 8px; }
+.index { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 24px; scrollbar-color: var(--edge) transparent; scroll-padding-top: 100px; }
+.filterbar { position: sticky; top: 0; z-index: 3; display: flex; gap: 8px; align-items: center; height: 52px; padding: 0 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.chip { display: inline-flex; flex: none; gap: 6px; align-items: center; min-height: 34px; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); color: var(--ink); padding: 0 10px; font-size: 14px; text-decoration: none; white-space: nowrap; }
+.chip.on { background: var(--tint); border-color: var(--accent); }
+.chip.lead { border-radius: 6px 0 0 6px; }
+.chip.trail { border-radius: 0 6px 6px 0; margin-left: -9px; }
+.picker > summary { list-style: none; cursor: pointer; }
+.picker > summary::-webkit-details-marker { display: none; }
+.picker > summary .icon { rotate: 90deg; flex: none; }
+.picker .chosen { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+.picker > ul { position: absolute; left: 12px; top: 48px; width: min(300px, calc(100% - 24px)); max-height: min(420px, 60vh); overflow-y: auto; margin: 0; padding: 6px; list-style: none; background: var(--canvas); border: 1px solid var(--edge); border-radius: 8px; }
+.picker a { display: flex; gap: 8px; align-items: center; min-height: 36px; padding: 4px 8px; border-radius: 6px; color: var(--ink); font-size: 14px; text-decoration: none; }
+.picker a:hover, .picker a[aria-current] { background: var(--tint); }
+.picker a[aria-current] { font-weight: 600; }
+.picker .count { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
+/* Scrolls sideways when many are on, so the bar keeps its height. */
+.applied { display: flex; gap: 8px; min-width: 0; overflow-x: auto; margin: 0; padding: 4px 0; }
+.group > h2 { position: sticky; top: 52px; z-index: 1; background: var(--surface); display: flex; justify-content: space-between; font: 600 14px/1.4 var(--sans); padding: 14px 20px 8px; }
 .group > h2 span { color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
 .group > h3 { font: 400 13px/1.4 var(--sans); color: var(--soft); padding: 8px 20px 2px; }
 .group > p, .index > p.soft { font-size: 14px; color: var(--soft); padding: 2px 20px 4px; }
@@ -211,6 +223,11 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   /* One thing at a time: the list, or the Rule the person opened. */
   .split.listing .pane, .split.reading .index { display: none; }
   .index { overflow: visible; border: 0; }
+  /* The search and the filters stay in view while the page scrolls the list. */
+  html:has(.split.listing) { scroll-padding-top: 160px; }
+  body:has(.split.listing) .top { position: sticky; top: 0; z-index: 5; background: var(--canvas); }
+  .filterbar { top: 56px; }
+  .group > h2 { top: 108px; }
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }
   .back { display: inline-flex; margin-bottom: 14px; }
@@ -225,7 +242,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 }
 @media (max-width: 420px) { .app .brand .name { display: none; } .priority span { flex-basis: 100%; } }
 /* Zoomed in, a fixed bar would cover most of the text. */
-@media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read { overflow: visible; } .bar { position: static; } }
+@media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read { overflow: visible; } .bar, .filterbar, body:has(.split.listing) .top { position: static; } .group > h2 { top: 0; } }
 @media (prefers-reduced-motion: no-preference) {
   .history .entry > .icon { transition: rotate .15s; }
 }

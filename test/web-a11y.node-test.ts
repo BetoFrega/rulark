@@ -53,6 +53,12 @@ afterEach(async () => {
   await close();
 });
 
+// Opens one of the menus of the filters with the keyboard.
+async function openMenu(name: string) {
+  await tabTo(page.locator(".picker summary", { hasText: name }));
+  await page.keyboard.press("Enter");
+}
+
 async function expectAccessible(path: string, origin = base) {
   await page.goto(origin + path);
   await expectNoViolations();
@@ -603,6 +609,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Enter");
     await expectOutcome(`${id} is marked for refinement.`);
     await page.goto(base);
+    await openMenu("Filter");
     await tabTo(page.getByRole("link", { name: "To refine 1" }));
     await page.keyboard.press("Enter");
     await page.getByRole("link", { name: /^To refine 1 ?, remove filter$/ }).waitFor();
@@ -617,6 +624,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const other = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take 5 days." });
     const listed = (id: string) => page.locator(".row").filter({ hasText: id });
     await page.goto(base);
+    await openMenu("Filter");
+    await expectNoViolations();
     await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1" }));
     await page.keyboard.press("Enter");
     await listed(other.id).waitFor({ state: "detached" });
@@ -646,7 +655,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await listed(mail.id).count()).toBe(0);
     // Another product leaves the Area behind.
     await page.goto(address);
-    await tabTo(page.getByRole("link", { name: "Mail", exact: true }));
+    await openMenu("Product:");
+    await tabTo(page.getByRole("link", { name: "Mail 1" }));
     await page.keyboard.press("Enter");
     await listed(mail.id).waitFor();
     expect(page.url()).toBe(`${base}/?product=MAIL`);
@@ -955,11 +965,13 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     for (const product of ["SHOP", "MAIL"]) for (const sentence of ["Refunds are free.", "Gifts expire."]) await createRule(db, { product, area: "Rules", sentence });
     await page.goto(base);
-    await page.getByRole("link", { name: "Mail", exact: true }).click();
+    await page.locator(".picker summary", { hasText: "Product:" }).click();
+    await page.getByRole("link", { name: "Mail 2" }).click();
     await page.getByRole("searchbox").fill("refund");
     await page.getByText("1 Rule found").waitFor({ state: "attached" });
     expect(await page.locator(".row .id").allInnerTexts()).toEqual(["MAIL-001"]);
-    await page.getByRole("link", { name: "All products" }).click();
+    await page.locator(".picker summary", { hasText: "Product:" }).click();
+    await page.getByRole("link", { name: /^All products/ }).click();
     await page.waitForURL(`${base}/?q=refund`);
     expect(await page.locator(".row .id").allInnerTexts()).toEqual(["SHOP-001", "MAIL-001"]);
   });
@@ -987,6 +999,32 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator(".row").isVisible()).toBe(false);
     await page.getByRole("link", { name: "All Rules", exact: true }).click();
     await page.locator(".row").waitFor();
+  });
+
+  it("keeps the search and the filter menus on screen however far the list scrolls (RULARK-174 v1)", async () => {
+    let last = "";
+    for (let i = 1; i <= 30; i++) last = (await createRule(db, { product: "SHOP", area: "Rules", sentence: `Refunds take ${i} days.` })).id;
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.goto(base);
+      await page.locator(".row").filter({ hasText: last }).scrollIntoViewIfNeeded();
+      for (const control of [page.getByRole("searchbox"), page.locator(".picker summary", { hasText: "Filter" })]) {
+        const box = (await control.boundingBox())!;
+        expect({ width, onScreen: box.y >= 0 && box.y + box.height <= 700 }).toEqual({ width, onScreen: true });
+      }
+      await expectNoViolations();
+    }
+  });
+
+  it("keeps the product menu one line high after a product is picked (RULARK-175 v1)", async () => {
+    await registerProduct(db, { name: "Rulark", prefix: "RULARK" });
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await createRule(db, { product: "RULARK", area: "Rules", sentence: "Refunds are free." });
+    await page.goto(base);
+    const menu = page.locator(".picker summary", { hasText: "Product:" });
+    const height = (await menu.boundingBox())!.height;
+    await page.goto(`${base}/?product=RULARK`);
+    expect((await menu.boundingBox())!.height).toBe(height);
   });
 
   it("goes to the next Rule with the keyboard, without deciding any", async () => {

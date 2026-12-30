@@ -30,7 +30,7 @@ export function isFiltering(filter: Filter): boolean {
 }
 
 // Whether the Rule is of the product and Area the list is narrowed to, which is what its other filters count and search.
-export function inScope(rule: Rule, { product, area }: Filter): boolean {
+function inScope(rule: Rule, { product, area }: Filter): boolean {
   return (product === "" || rule.product.prefix === product) && (area === "" || rule.area === area);
 }
 

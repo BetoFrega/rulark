@@ -234,7 +234,7 @@ describe("products", () => {
       await changeProduct(db, "MAIL", { name: "Bookshop" });
       const html = await page("/");
       expect(headings(html)).toEqual(["Bookshop (MAIL) · Checkout", "Bookshop (SHOP) · Checkout"]);
-      expect(html).toMatch(/href="\/\?product=MAIL"[^>]*>Bookshop \(MAIL\)</);
+      expect(html).toMatch(/href="\/\?product=MAIL"[^>]*><span>Bookshop \(MAIL\)</);
       await registerProduct(db, { name: "Bookshop", prefix: "BOOK" });
       expect(await page("/?product=BOOK")).toContain("No Rule in Bookshop (BOOK)");
       const products = await page("/products");
