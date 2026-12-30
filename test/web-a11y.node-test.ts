@@ -1097,6 +1097,28 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.evaluate(() => document.activeElement?.getAttribute("name"))).toBe("q");
   });
 
+  it("takes the outcome away when the person scrolls by keyboard or by the scrollbar (RULARK-223 v1)", async () => {
+    const examples = Array.from({ length: 40 }, (_, i) => `Given case ${i}, when the PO reads it, then the page needs scrolling.`);
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples })).id);
+    const toast = page.locator(".toast");
+    const approve = async (id: string) => {
+      await page.goto(`${base}/rules/${id}`);
+      await page.getByRole("button", { name: `Approve ${id} v1` }).click();
+      await expectOutcome(`${id} v1 is approved.`);
+    };
+    await approve(ids[0]!);
+    await page.keyboard.press("PageDown");
+    await toast.waitFor({ state: "detached" });
+    // The same press scrolls the Rule.
+    await expect.poll(() => page.locator("#rule").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    // What a drag of the scrollbar does: the page scrolls with no other event.
+    await approve(ids[1]!);
+    await page.locator("#rule").evaluate((el) => el.scrollBy(0, 200));
+    await toast.waitFor({ state: "detached" });
+  });
+
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(`${base}/rules/${rule.id}`);
@@ -1667,6 +1689,26 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Enter");
     for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
     expect(await open.count()).toBe(0);
+  });
+
+  it("returns with All Rules to the Rule far down the list, clear of what stays in view, on a narrow screen", async () => {
+    const made: string[] = [];
+    for (let i = 1; i <= 14; i++) made.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Refunds take ${i} days.` })).id);
+    const [far, after] = made.slice(-2) as [string, string];
+    await page.setViewportSize({ width: 375, height: 600 });
+    await page.goto(`${base}/rules/${far}`);
+    // The next one, so the return is to the Rule that is open and not to the one picked in the list.
+    await page.getByRole("link", { name: `Next Rule: ${after}` }).click();
+    await tabTo(page.getByRole("link", { name: "All Rules", exact: true }));
+    await page.keyboard.press("Enter");
+    const row = page.locator(`#at-${after} .row`);
+    // What is on top at the row's first line is the row itself, not the search, the filters or a heading.
+    await expect.poll(() => row.evaluate((el) => {
+      const { left, top } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(left + 20, top + 6));
+    })).toBe(true);
+    expect(await page.locator(`#at-${after}`).evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
+    await expectNoViolations();
   });
 
   it("goes to the next Rule with the keyboard, without deciding any", async () => {
