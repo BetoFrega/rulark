@@ -32,7 +32,7 @@ The server listens on 127.0.0.1 only, because the Node entries have no login.
 
 ## Products
 
-One Rulark holds the Rules of several products. Register each one at `/products` or through an agent, with a name and a prefix. The prefix starts the ids of its Rules, as in `SHOP-001`, and cannot change once the product has a Rule.
+One Rulark holds the Rules of several products. Register each one in **Settings** or through an agent, with a name and a prefix. The prefix starts the ids of its Rules, as in `SHOP-001`, and cannot change once the product has a Rule.
 
 ## Sign-in on the Workers entry
 
@@ -53,7 +53,7 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `EMAIL_FROM` | variable, optional | The address that sends the invites ([below](#sending-invites-by-email)) |
 | `RULARK_MASTER_KEY` | secret | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
 
-An account that signs in for the first time is in no space, and Rulark says so. Someone who administers a space invites it on the **Members** page, with a link that works once, for 7 days. The account also has to be on the allowlist. In a new Rulark nobody can invite yet, so the maintainer adds the first person to the first space in the database, with every role. The Members page shows `<your login>` as who gave them:
+An account that signs in for the first time is in no space, and Rulark says so. Someone who administers a space invites it in **Settings**, under **Members and invites**, with a link that works once, for 7 days. The account also has to be on the allowlist. In a new Rulark nobody can invite yet, so the maintainer adds the first person to the first space in the database, with every role. That page shows `<your login>` as who gave them:
 
 ```sql
 WITH person AS (SELECT id FROM users WHERE github_login = '<login>'),
@@ -73,6 +73,17 @@ The master key encrypts the text of each space in the database ([ADR 0006](docs/
 - **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY` (with `--config wrangler.hosted.jsonc` for your own Rulark).
 - **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
 
+#### Replacing the master key
+
+Every space stays open meanwhile, and the text is not encrypted again. Create the new key as above, as a second item such as `Rulark master key 2`, so that you keep both. For your own Rulark, first deploy a version that has these steps (`npm run deploy:hosted`): older code ignores the two other secrets. Then change one secret at a time, in this order, each with `op read "op://<vault>/<item>/password" | npx wrangler secret put <name>` (with `--config wrangler.hosted.jsonc` for your own Rulark), and wait until the new version is live:
+
+1. `RULARK_MASTER_KEY_NEXT`: the new key.
+2. `RULARK_MASTER_KEY_FORMER`: the current key.
+3. `RULARK_MASTER_KEY`: the new key. From now on, after a request, Rulark stores the key of every space under the new master key and logs `master_key.moved` with `left`, the number of spaces still to move. Before this step, check with `npx wrangler secret list` that the two other secrets are there. If pages fail or no `master_key.moved` is logged afterwards, one of the three secrets is wrong and nothing is lost: set `RULARK_MASTER_KEY_FORMER` from the current item again, then `RULARK_MASTER_KEY_NEXT` and `RULARK_MASTER_KEY` from the new one.
+4. Only when the latest `master_key.moved`, a few minutes after step 3, has `left` 0 and there is no `master_key.move_failed`, delete `RULARK_MASTER_KEY_FORMER` and then `RULARK_MASTER_KEY_NEXT` (`npx wrangler secret delete`).
+
+Keep the former key: a database backup from before step 3 opens with it, as `RULARK_MASTER_KEY`. A backup taken later, while the keys moved, needs the new key as `RULARK_MASTER_KEY` and `RULARK_MASTER_KEY_NEXT`, and the former one as `RULARK_MASTER_KEY_FORMER`, followed by step 4.
+
 ### Sending invites by email
 
 Without this, an administrator copies the link of each invite and sends it. To have Rulark email it, with [Cloudflare Email Service](https://developers.cloudflare.com/email-service/):
@@ -85,9 +96,9 @@ When an email cannot be sent, the page shows the link to copy, and the log has `
 
 ### Connecting a repository
 
-The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it:
+The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it. Once a run of a repository's CI has reached a space, the repository connects in that space alone, where several products can have it; a space that only typed its name loses the connection then:
 
-1. In a Rulark that requires sign-in, open **Products** and connect the repository to the product, which needs the Administers role, or ask your agent, which uses `connect_repository`.
+1. In a Rulark that requires sign-in, open **Settings**, then the product, and connect the repository, which needs the Administers role, or ask your agent, which uses `connect_repository`.
 2. In the repository, add a job that names the product. It runs on pushes to `main`, after the job that tests, and also when that one fails:
 
    ```yaml

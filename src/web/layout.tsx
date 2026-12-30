@@ -1,7 +1,7 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { type Product, productLabel } from "../core/products";
-import type { Role } from "../core/roles";
+import type { RolesIn } from "../core/access";
 import type { Origin } from "../core/rules";
 import { type Filter, filterFields, withQuery } from "./rule-index";
 import { pageScript, headScript } from "./script";
@@ -12,10 +12,12 @@ export interface Viewer {
   login: string;
   canSignOut: boolean;
   // What the person can do in the space on the page.
-  roles: ReadonlySet<Role>;
+  rolesIn: RolesIn;
+  // The space on the page.
+  spaceId: number;
 }
 
-function Document({ title, children }: { title: string; children: Child }) {
+export function Document({ title, children }: { title: string; children: Child }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
@@ -49,6 +51,50 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
   );
 }
 
+// space: where the Settings link leads. here: the page is one of its Settings.
+export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut">; filter: Filter; space: number; here?: boolean }) {
+  return (
+    <header class="top">
+      <Brand />
+      <form class="find" role="search" method="get" action="/">
+        <input type="search" name="q" value={filter.text} aria-label="Find by id, text or Area" placeholder="Find by id, text or Area" autocomplete="off" />
+        <HiddenFields fields={filterFields({ ...filter, text: "" })} />
+        <p id="found" class="hidden-text" aria-live="polite"></p>
+      </form>
+      <a class="settings" href={`/settings?space=${space}`} aria-current={here ? "true" : undefined}>
+        Settings
+      </a>
+      <details class="menu">
+        <summary>
+          <span class="login">{viewer.login}</span>
+          <span class="hidden-text">Your account</span>
+          <Icon name="chevron" />
+        </summary>
+        <div>
+          <p class="soft">
+            {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
+          </p>
+          <label hidden>
+            Theme
+            <select name="theme" autocomplete="off">
+              <option value="">Same as the system</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          {viewer.canSignOut && (
+            <form method="post" action="/sign-out">
+              <button type="submit" class="button small">
+                Sign out
+              </button>
+            </form>
+          )}
+        </div>
+      </details>
+    </header>
+  );
+}
+
 // The page with the list of Rules beside the open one. reading: the person opened this Rule, so on a narrow screen it
 // takes the place of the list.
 export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; children: Child }) {
@@ -61,43 +107,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
             Skip to the Rule
           </a>
         )}
-        <header class="top">
-          <Brand />
-          <form class="find" role="search" method="get" action="/">
-            <input type="search" name="q" value={filter.text} aria-label="Find a Rule by id, text or Area" placeholder="Find a Rule by id, text or Area" autocomplete="off" />
-            <HiddenFields fields={filterFields({ ...filter, text: "" })} />
-            <p id="found" class="hidden-text" aria-live="polite"></p>
-          </form>
-          <details class="menu">
-            <summary>
-              <span class="login">{viewer.login}</span>
-              <span class="hidden-text">Settings</span>
-              <Icon name="chevron" />
-            </summary>
-            <div>
-              <p class="soft">
-                {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
-              </p>
-              <a href="/products">Products</a>
-              <a href="/members">Members</a>
-              <label hidden>
-                Theme
-                <select name="theme" autocomplete="off">
-                  <option value="">Same as the system</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </label>
-              {viewer.canSignOut && (
-                <form method="post" action="/sign-out">
-                  <button type="submit" class="button small">
-                    Sign out
-                  </button>
-                </form>
-              )}
-            </div>
-          </details>
-        </header>
+        <TopBar viewer={viewer} filter={filter} space={viewer.spaceId} />
         <main class={`split ${reading ? "reading" : "listing"}`}>{children}</main>
       </div>
     </Document>
@@ -230,7 +240,7 @@ export function ProductFilter({ filter, products }: { filter: Filter; products: 
     <ul class="filters" aria-label="Product">
       {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
         <li>
-          <a href={withQuery("/", { ...filter, product: prefix })} aria-current={filter.product === prefix ? "true" : undefined}>
+          <a href={withQuery("/", { ...filter, product: prefix, area: "" })} aria-current={filter.product === prefix ? "true" : undefined}>
             {label}
           </a>
         </li>
@@ -239,12 +249,23 @@ export function ProductFilter({ filter, products }: { filter: Filter; products: 
   );
 }
 
+// After the name of a filter that is on: an X stands for removing it, and a screen reader says so in words.
+export function RemoveMark() {
+  return (
+    <>
+      <span aria-hidden="true">✕</span>
+      <span class="hidden-text">, remove filter</span>
+    </>
+  );
+}
+
 // A switch of the list: following it narrows the list to what it names, and following it again takes that narrowing off.
 export function FilterLink({ filter, by, icon, name, count }: { filter: Filter; by: "openQuestions" | "agentWrote" | "markedForRefinement"; icon: IconName; name: string; count: number }) {
   return (
     <a href={withQuery("/", { ...filter, [by]: !filter[by] })} aria-current={filter[by] ? "true" : undefined}>
       <Icon name={icon} />
-      {filter[by] ? `${name} ${count} · Remove filter` : `${name} ${count}`}
+      {`${name} ${count}`}
+      {filter[by] && <RemoveMark />}
     </a>
   );
 }
