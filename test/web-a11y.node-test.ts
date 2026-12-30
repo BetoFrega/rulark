@@ -1365,6 +1365,26 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await open.count()).toBe(0);
   });
 
+  it("returns with All Rules to the Rule far down the list, clear of what stays in view, on a narrow screen", async () => {
+    const made: string[] = [];
+    for (let i = 1; i <= 14; i++) made.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Refunds take ${i} days.` })).id);
+    const [far, after] = made.slice(-2) as [string, string];
+    await page.setViewportSize({ width: 375, height: 600 });
+    await page.goto(`${base}/rules/${far}`);
+    // The next one, so the return is to the Rule that is open and not to the one picked in the list.
+    await page.getByRole("link", { name: `Next Rule: ${after}` }).click();
+    await tabTo(page.getByRole("link", { name: "All Rules", exact: true }));
+    await page.keyboard.press("Enter");
+    const row = page.locator(`#at-${after} .row`);
+    // What is on top at the row's first line is the row itself, not the search, the filters or a heading.
+    await expect.poll(() => row.evaluate((el) => {
+      const { left, top } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(left + 20, top + 6));
+    })).toBe(true);
+    expect(await page.locator(`#at-${after}`).evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
+    await expectNoViolations();
+  });
+
   it("goes to the next Rule with the keyboard, without deciding any", async () => {
     const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
     const aside = await create("Gift cards expire.");
