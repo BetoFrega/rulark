@@ -75,7 +75,8 @@ async function expectContrastInDark() {
 async function expectOutcome(text: string) {
   const status = page.getByRole("status").filter({ hasText: text });
   await status.waitFor();
-  expect(await status.evaluate((el) => el === document.activeElement)).toBe(true);
+  // The script of the page moves the focus after the outcome is drawn.
+  await expect.poll(() => status.evaluate((el) => el === document.activeElement)).toBe(true);
 }
 
 async function tabTo(control: Locator) {
