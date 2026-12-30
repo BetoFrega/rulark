@@ -1598,6 +1598,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await skip.isVisible()).toBe(false);
   });
 
+  it("keeps All Rules in view while a long Rule scrolls, on a narrow screen tall enough for it", async () => {
+    const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire.", examples: Array.from({ length: 30 }, (_, i) => `Given card ${i}, when a year passes, then it expires.`) });
+    const back = page.getByRole("link", { name: "All Rules", exact: true });
+    const scrolled = async (width: number, height: number) => {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${base}/rules/${rule.id}`);
+      await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+      return back.evaluate((el) => {
+        const { left, top } = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(left + 10, top + 10));
+      });
+    };
+    expect(await scrolled(375, 640)).toBe(true);
+    await expectNoViolations();
+    expect(await scrolled(667, 375)).toBe(false);
+  });
+
   it("goes to the next Rule with the keyboard, without deciding any", async () => {
     const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
     const aside = await create("Gift cards expire.");
