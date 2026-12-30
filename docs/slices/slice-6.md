@@ -10,9 +10,9 @@ The Rules are the contract; read them in Rulark. This table says which ticket bu
 
 | Ticket | Rules |
 | --- | --- |
-| [01](../../.scratch/slice-6/issues/01-connect-a-repository.md): a person or an agent connects a repository to a product | [027 v3](https://rulark.frega.workers.dev/rules/RULARK-027), [085](https://rulark.frega.workers.dev/rules/RULARK-085), [086](https://rulark.frega.workers.dev/rules/RULARK-086) |
+| [01](../../.scratch/slice-6/issues/01-connect-a-repository.md): a person or an agent connects a repository to a product | [027 v3](https://rulark.frega.dev/rules/RULARK-027), [085](https://rulark.frega.dev/rules/RULARK-085), [086](https://rulark.frega.dev/rules/RULARK-086) |
 | 01, for several products: they can have the same repository, and each counts only what the workflow sent for it | [099](https://rulark.frega.dev/rules/RULARK-099) |
-| [02](../../.scratch/slice-6/issues/02-send-from-any-repository.md): any repository can send its evidence, Playwright tests included | None new: [020](https://rulark.frega.workers.dev/rules/RULARK-020), [022](https://rulark.frega.workers.dev/rules/RULARK-022) and [023](https://rulark.frega.workers.dev/rules/RULARK-023) hold for more repositories |
+| [02](../../.scratch/slice-6/issues/02-send-from-any-repository.md): any repository can send its evidence, Playwright tests included | None new: [020](https://rulark.frega.dev/rules/RULARK-020), [022](https://rulark.frega.dev/rules/RULARK-022) and [023](https://rulark.frega.dev/rules/RULARK-023) hold for more repositories |
 | [03](../../.scratch/slice-6/issues/03-connect-tudo-macae.md): Tudo Macaé sends its evidence | None: it is work in the other repository |
 
 01 comes first, then 02, then 03.
