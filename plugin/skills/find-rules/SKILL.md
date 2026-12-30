@@ -5,9 +5,9 @@ description: Use when a person wants the rules their code already follows writte
 
 # Find the rules in the code
 
-The product already follows rules that nobody wrote down. Put the ones worth a person's approval in front of them, a few at a time. A person reads and decides each Rule, so ten they care about beat a hundred that are only true.
+The product already follows rules that nobody wrote down. Store the ones worth a person's approval as pending Rules, and they decide each one on its page in the Rulark web app. A person reads every Rule you store, so ten they care about beat a hundred that are only true.
 
-Until the person picks, write nothing to Rulark.
+When the person only asked what the rules are, answer and offer to store them.
 
 ## Know what is already there
 
@@ -17,7 +17,7 @@ Tell the person first where the code does something other than an approved Rule 
 
 ## Take one part at a time
 
-Unless the person named a part, look at what people can do with the product (screens, endpoints, commands, emails, jobs) and name its parts in the words of its users, using the Areas the product already has. Start with the part where a silent change would cost the most, usually money, access, limits or deadlines. Do not wait for a go-ahead: show the parts and your pick in the same message as what you found there, and offer the next.
+Unless the person named a part, look at what people can do with the product (screens, endpoints, commands, emails, jobs) and name its parts in the words of its users, using the Areas the product already has. Start with the part where a silent change would cost the most, usually money, access, limits or deadlines. Do not wait for a go-ahead: read it and store its rules, then report the parts, which one you did and which you suggest next.
 
 ## What counts as a rule
 
@@ -27,9 +27,9 @@ Leave out how the code works inside (retries, caching, indexes, batch sizes, typ
 
 Tests, user-facing messages and documentation show which behavior somebody meant. Read them along with the code, and follow each candidate to where it takes effect: code nobody calls, a flag that is off or a value that configuration overrides is not how the product behaves. Say when configuration that is not in the repository could change what you found.
 
-## What to ask instead of state
+## Doubts
 
-Code shows what happens, never that somebody wants it. Put a candidate among the questions when:
+Code shows what happens, never that somebody wants it. Store a doubtful rule like any other and record the doubt on it with `question_version`, saying what you saw and where, when:
 
 - the code, its tests, its messages or its documentation disagree with each other;
 - a comment or commit calls it temporary, a workaround or a TODO, or dates it to an event that has passed;
@@ -37,25 +37,25 @@ Code shows what happens, never that somebody wants it. Put a candidate among the
 - it looks like a mistake, such as a limit that one way in checks and another does not, or a blocked state with no way out;
 - terms, help or marketing pages promise it and no code does it.
 
+The sentence says what the code does, or what is promised when no code does it, and the question asks whether that is what they want.
+
 ## Reasons
 
-Give a reason only when the repository states one, in a comment, a commit message, a decision record or a document, and say where. Otherwise the Rule has none: a plausible reason that you wrote would be approved as the product's own. Offer the person the chance to give it.
+Give a reason only when the repository states one, in a comment, a commit message, a decision record or a document, or the person does. Otherwise the Rule has none: a plausible reason that you wrote would be approved as the product's own.
 
-## Show the list
+## Store them
 
-At most ten rules in one message, the costliest to get wrong first, numbered, each with:
+Store every rule of the part with the [write-rules](../write-rules/SKILL.md) skill, the costliest to get wrong first, in an Area named for the part of the product. Each sentence holds one behavior, so the person can accept or refuse it whole, in the language of the product's Rules, or of the person when it has none. When a create is refused for the space's limit, stop.
 
-- one behavior in one sentence, so the person can accept or refuse it whole, in the language of the product's Rules, or of the person when it has none;
-- the file and line it comes from, and the reason if the repository states one.
+## Report
 
-Then the questions, at most five, each with what you saw and where. Say how many more candidates the part holds. Ask the person which to store, which to reword and which to drop, and what they answer to the questions.
+Tell the person, in one message:
 
-## Store what they picked
-
-Create each picked rule with the [write-rules](../write-rules/SKILL.md) skill, in an Area named for the part of the product. A question the person answered becomes a Rule that says what they want, even when the code does something else; then tell them the code has to change. One they could not answer is not stored unless they ask.
-
-Rulark's Rules have no field for code, so the files stay in your message. When a create is refused for the space's limit, stop and tell the person which picked rules were not stored.
+- each Rule you stored, linked, with the file and line it comes from, since Rulark's Rules have no field for code;
+- which of them carry a question, so they read those first;
+- what you did not store because of the space's limit;
+- the parts of the product, and the one you suggest next.
 
 ## After they approve
 
-The product already does what these Rules say, but Rulark does not know it: an approved Rule shows as a Delta to build. Offer to name each approved version in the tests that check it, as [build-from-rules](../build-from-rules/SKILL.md) says, in a pull request whose description lists them under `Implements`. Rulark then shows them as Tested and Merged.
+The product already does what these Rules say, but Rulark does not know it: an approved Rule shows as a Delta to build. Offer to name each approved version in the tests that check it, as [build-from-rules](../build-from-rules/SKILL.md) says, in a pull request whose description lists them under `Implements`. Rulark then shows them as Tested and Merged. A Rule that promises what no code does is still to build.
