@@ -1,7 +1,7 @@
 // Moves the data of a Rulark from PostgreSQL to D1 and the SQLite database of each space, keeping every id, and tells whether
 // both hold the same (docs/slices/cloudflare-migration.md). Rulark refuses writes while it runs. Text of a space goes as it is
 // stored, encrypted or not. Delete with PostgreSQL.
-import { asc, count, getTableColumns, sql } from "drizzle-orm";
+import { count, getTableColumns, sql } from "drizzle-orm";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { getTableConfig as sqliteConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
@@ -20,6 +20,8 @@ export interface Table {
   rows: Record<string, unknown>[];
   // The last id that PostgreSQL gave out, so that an id is never used again. Undefined for a table that numbers nothing.
   lastId?: number;
+  // How many rows PostgreSQL counts, asked apart from the read, so that a read that misses rows does not pass the check.
+  counted: number;
 }
 
 // In the order their rows can be written.
@@ -44,7 +46,7 @@ export const sharedTables: Pair[] = [
   [shared.spaceRepositories, sharedLite.spaceRepositories],
 ];
 
-const ofSpace: Pair[] = [
+export const ofSpace: Pair[] = [
   [space.products, spaceLite.products],
   [space.formerPrefixes, spaceLite.formerPrefixes],
   [space.productRepositories, spaceLite.productRepositories],
@@ -58,7 +60,7 @@ const ofSpace: Pair[] = [
 ];
 
 // What PostgreSQL keeps for every space at once and SQLite inside each one.
-const membersOfSpace: Pair[] = [
+export const membersOfSpace: Pair[] = [
   [shared.spaceMembers, spaceLite.spaceMembers],
   [shared.productMembers, spaceLite.productMembers],
   [shared.productRoles, spaceLite.productRoles],
@@ -68,23 +70,27 @@ const membersOfSpace: Pair[] = [
 
 export async function readShared(db: Db, pairs: Pair[] = sharedTables): Promise<Table[]> {
   const tables: Table[] = [];
-  for (const [from, to] of pairs) tables.push(await readTable(db, from, to, "public"));
+  for (const [from, to] of pairs) tables.push(await readTable(db, db, from, to, "public"));
   return tables;
 }
 
 export async function readSpace(db: Db, spaceId: number): Promise<Table[]> {
   const tables = await inSpace(db, spaceId, async (tx) => {
     const own: Table[] = [];
-    for (const [from, to] of ofSpace) own.push(await readTable(tx, from, to, `space_${spaceId}`));
+    for (const [from, to] of ofSpace) own.push(await readTable(db, tx, from, to, `space_${spaceId}`));
     return own;
   });
-  for (const [from, to] of membersOfSpace) tables.push(await readTable(db, from, to, "public", spaceId));
+  for (const [from, to] of membersOfSpace) tables.push(await readTable(db, db, from, to, "public", spaceId));
   return tables;
 }
 
-async function readTable(db: Db | Tx, from: PgTable, to: SQLiteTable, schema: string, spaceId?: number): Promise<Table> {
-  const all = db.select().from(from);
-  const found = await (spaceId === undefined ? all : all.where(sql`space_id = ${spaceId}`));
+// owner counts and reads the sequences, outside the role that opens a space; reader reads the rows.
+async function readTable(owner: Db, reader: Db | Tx, from: PgTable, to: SQLiteTable, schema: string, spaceId?: number): Promise<Table> {
+  const ofOne = spaceId === undefined ? undefined : sql`space_id = ${spaceId}`;
+  const found = await reader.select().from(from).where(ofOne);
+  const name = getTableConfig(from).name;
+  const { rows: total } = await owner.execute<{ rows: string }>(sql`select count(*) as rows from ${sql.identifier(schema)}.${sql.identifier(name)} where ${ofOne ?? sql`true`}`);
+  const counted = Number(total[0]!.rows);
   const columns = Object.entries(getTableColumns(to));
   const rows = found.map((row: Record<string, unknown>) =>
     Object.fromEntries(
@@ -97,10 +103,10 @@ async function readTable(db: Db | Tx, from: PgTable, to: SQLiteTable, schema: st
       }),
     ),
   );
-  if (!columns.some(([, column]) => (column as { autoIncrement?: boolean }).autoIncrement)) return { to, rows };
-  const sequence = sql`pg_get_serial_sequence(${`${schema}.${getTableConfig(from).name}`}, 'id')::regclass`;
-  const { rows: last } = await db.execute<{ id: string | null }>(sql`select pg_sequence_last_value(${sequence}) as id`);
-  return { to, rows, lastId: Number(last[0]!.id ?? 0) };
+  if (!columns.some(([, column]) => (column as { autoIncrement?: boolean }).autoIncrement)) return { to, rows, counted };
+  const sequence = sql`pg_get_serial_sequence(${`${schema}.${name}`}, 'id')::regclass`;
+  const { rows: last } = await owner.execute<{ id: string | null }>(sql`select pg_sequence_last_value(${sequence}) as id`);
+  return { to, rows, counted, lastId: Number(last[0]!.id ?? 0) };
 }
 
 // D1 and a space's object take at most 100 values in one statement.
@@ -123,13 +129,17 @@ export async function write(target: Target, tables: Table[]): Promise<void> {
   }
 }
 
-// The names of the tables that do not hold exactly the rows read from PostgreSQL. Says nothing of what the rows are.
+// What does not hold exactly what PostgreSQL does, one line for each table. Says nothing of what the rows are.
 export async function differences(target: Target, tables: Table[]): Promise<string[]> {
   const different: string[] = [];
-  for (const { to, rows } of tables) {
-    const found = await target.select().from(to).orderBy(asc(sql`rowid`));
-    const canonical = (all: Record<string, unknown>[]) => JSON.stringify(all.map((row) => JSON.stringify(Object.keys(getTableColumns(to)).map((name) => row[name]))).sort());
-    if (canonical(found) !== canonical(rows)) different.push(`${sqliteConfig(to).name}: ${rows.length} rows in PostgreSQL, ${found.length} in SQLite`);
+  for (const { to, rows, counted, lastId } of tables) {
+    const { name } = sqliteConfig(to);
+    const found = await target.select().from(to);
+    const canonical = (all: Record<string, unknown>[]) => JSON.stringify(all.map((row) => JSON.stringify(Object.keys(getTableColumns(to)).map((column) => row[column]))).sort());
+    if (found.length !== counted || canonical(found) !== canonical(rows)) different.push(`${name}: ${counted} rows in PostgreSQL, ${found.length} in SQLite`);
+    if (!lastId) continue;
+    const [last] = await target.values<[number]>(sql`select seq from sqlite_sequence where name = ${name}`);
+    if (last?.[0] !== lastId) different.push(`${name}: the next id would not follow the ${lastId} of PostgreSQL`);
   }
   return different;
 }

@@ -69,7 +69,7 @@ No open pull request blocks a slice that only adds files. Whatever production ha
 ## Data copy, check and way back
 
 - **Copy:** Rulark refuses writes, the tool reads PostgreSQL and writes D1 and each space's object, keeping every id. Encrypted text is bound to its space, row and version, so it is copied as stored and the master key does not change. Sessions and agent tokens are copied, so nobody signs in again.
-- **Check:** per table, the same row count and the same rows in a canonical form; every encrypted text opens in the new store; the Rule list and each Rule read the same over MCP before and after.
+- **Check:** per table, the same row count and the same rows in a canonical form, times to the millisecond, and the same next id; every encrypted text opens in the new store; the Rule list and each Rule read the same over MCP before and after.
 - **Read-only time:** expected under 10 minutes for 14 MB. The rehearsal measures it.
 - **Way back:** Neon stays untouched until Beto accepts the migration. Going back is a new deploy of the PostgreSQL code that still exports the Durable Object class, because Cloudflare refuses a rollback across a change of classes. After the first write on the new store, the writes exist only on Cloudflare: the tool MUST first copy them to a new Neon branch, leaving the production branch as it was, and the rehearsal covers that direction. Pointing Rulark at that branch needs Beto's word.
 - **Release:** an update MUST NOT lose Rules or approvals. The same tool and check serve anyone who runs Rulark with data in PostgreSQL, hosted or local.
