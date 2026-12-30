@@ -772,7 +772,7 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by, movedVia: via })));
   if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
   // Bringing a Rule back removes a mark too, so that one stored while it was set aside does not reappear.
-  for (const { row } of moving) await unmarkRefinement(tx, row);
+  if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(inArray(rules.id, moving.map((m) => m.row)));
 }
 
 // product: the prefix of one. Left out, the call is refused with the products to choose from.

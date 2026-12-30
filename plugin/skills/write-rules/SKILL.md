@@ -50,7 +50,7 @@ You can do only what the person signed in can do in that space. Writes creates a
 
 ## Marking for refinement
 
-`set_refinement` marks a Rule that needs another look when nobody has a question to write yet, or removes the mark. Anyone who sees the product can. Rulark removes the mark when the Rule's sentence, examples or reason change, or a person approves its pending version.
+`set_refinement` marks a Rule that needs another look when nobody has a question to write yet, or removes the mark. Anyone who sees the product can. Rulark removes the mark when the Rule's sentence, examples or reason change, a person approves its pending version, or the Rule is archived or put in the icebox.
 
 ## Questioning
 
@@ -58,7 +58,7 @@ You can do only what the person signed in can do in that space. Writes creates a
 
 ## Setting aside
 
-Setting a Rule aside always takes a reason. `put_in_icebox` is for "it may be worth it, but it is not a priority now", and only for a Rule never approved. `archive_rule` is for a Rule nobody wants, and `archive_rules` archives several at once with one reason, or none of them. An approved Rule can be archived only while none of its versions is Merged and nobody holds its Delta. Archiving it undoes a person's approval, so do it only when the person asked. `take_out_of_icebox` and `unarchive_rule` bring a Rule back as it was, with the same versions and questions. `list_rules` leaves these Rules out unless you pass `place`. Until it is back, a Rule can only be read or moved.
+Setting a Rule aside always takes a reason. `put_in_icebox` is for "it may be worth it, but it is not a priority now", and only for a Rule never approved. `archive_rule` is for a Rule nobody wants, and `archive_rules` archives several at once with one reason, or none of them. An approved Rule can be archived only while none of its versions is Merged and nobody holds its Delta. Archiving it undoes a person's approval, so do it only when the person asked. `take_out_of_icebox` and `unarchive_rule` bring a Rule back as it was, with the same versions and questions and no mark for refinement. `list_rules` leaves these Rules out unless you pass `place`. Until it is back, a Rule can only be read or moved.
 
 ## Reporting
 

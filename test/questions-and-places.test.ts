@@ -214,6 +214,7 @@ describe("the icebox and the archive (RULARK-016 v2, RULARK-017 v2, RULARK-018 v
     await db.execute(sql`update rules set refinement_by = 'Ana'`);
     expect(await getRule(db, id)).toMatchObject({ refinement: null });
     expect(await listRules(db, { product: "SHOP", place: "archived", markedForRefinement: true })).toEqual([]);
+    expect(await moveRule(db, id, "unarchive", { by, reason: "Wanted" })).toMatchObject({ refinement: null });
   });
 
   it("keeps who marked a Rule when another person marks it again (RULARK-102 v2)", async () => {

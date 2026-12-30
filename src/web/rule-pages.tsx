@@ -338,7 +338,7 @@ export function RuleView({ rule, history, context }: { rule: Rule; history: Hist
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
-      {rule.place === "active" ? <RefinementForm rule={rule} context={context} /> : rule.refinement && <p class="refinement"><Refinement rule={rule} /></p>}
+      {rule.place === "active" && <RefinementForm rule={rule} context={context} />}
       <History rule={rule} history={history} context={context} />
     </>
   );

@@ -182,8 +182,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await rules.setRefinement(db, change.id, true, { by: "Beto", via: "asked" });
     await expectAccessible("/?refinement=marked");
     await expectAccessible(`/rules/${change.id}`);
-    const setAside = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Marked, then set aside." })).id;
-    await rules.setRefinement(db, setAside, true, { by: "Beto", via: "web" });
+    const setAside = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Set aside." })).id;
     await moveRule(db, setAside, "archive", { by: "Beto", reason: "Not now." });
     await expectAccessible(`/rules/${setAside}`);
     await expectAccessible("/");

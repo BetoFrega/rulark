@@ -386,7 +386,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     {
       description:
         "Mark a Rule for refinement, when it needs another look and the question is not yet known, or remove the mark. The Rule's versions and status stay as they are. " +
-        "Changing the Rule's text or approving a version removes the mark by itself. A Rule in the icebox or archived is refused.",
+        "Changing the Rule's text, approving a version, archiving it or putting it in the icebox removes the mark by itself. A Rule in the icebox or archived is refused.",
       inputSchema: z.object({ id: idField, request: requestField, marked: z.boolean().describe("true marks the Rule; false removes the mark.") }),
       outputSchema: ruleShape,
     },
@@ -395,13 +395,13 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
 
   const moveTools: [name: string, kind: MoveKind, description: string][] = [
     ["archive_rule", "archive", "Archive a Rule nobody wants, from the active Rules or the icebox. An approved Rule leaves the Deltas to build; it is refused when a version is Merged or someone holds its Delta. It can be unarchived."],
-    ["unarchive_rule", "unarchive", "Bring an archived Rule back to the active Rules as it was, pending or approved, with the same versions and questions. An approved one is in effect again."],
+    ["unarchive_rule", "unarchive", "Bring an archived Rule back to the active Rules as it was, pending or approved, with the same versions and questions and no mark for refinement. An approved one is in effect again."],
     [
       "put_in_icebox",
       "put_in_icebox",
       "Put a Rule that was never approved in the icebox: nobody knows yet if it is worth it, and it is not a priority now. A Rule nobody wants goes to archive_rule.",
     ],
-    ["take_out_of_icebox", "take_out_of_icebox", "Bring a Rule in the icebox back to the active Rules, pending, with the same version and questions."],
+    ["take_out_of_icebox", "take_out_of_icebox", "Bring a Rule in the icebox back to the active Rules, pending, with the same version and questions and no mark for refinement."],
   ];
   for (const [name, kind, description] of moveTools) {
     server.registerTool(
