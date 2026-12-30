@@ -32,7 +32,9 @@ One Rulark holds the Rules of several products. Register each one in **Settings*
 
 Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except the [home page](src/cloud/home-page.tsx) that only Rulark Cloud ([terms](CONTEXT.md)) shows at `/` to a person who is not signed in. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
 
-To run your own on your Cloudflare account, first set `name` in `wrangler.hosted.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
+### Run your own Rulark
+
+A team runs its own Rulark, with GitHub sign-in, on its own Cloudflare account and PostgreSQL database. Then nobody outside the team operates it. First set `name` in `wrangler.hosted.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
 
 The Worker reads its sign-in settings from its environment ([src/entry/worker.ts](src/entry/worker.ts)):
 
@@ -47,7 +49,7 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `EMAIL_FROM` | variable, optional | The address that sends the invites ([below](#sending-invites-by-email)) |
 | `RULARK_MASTER_KEY` | secret | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
 
-An account that signs in for the first time is in no space, and Rulark says so. Someone who administers a space invites it in **Settings**, under **Members and invites**, with a link that works once, for 7 days. The account also has to be on the allowlist. In a new Rulark nobody can invite yet, so the maintainer adds the first person to the first space in the database, with every role. That page shows `<your login>` as who gave them:
+An account that signs in for the first time is in no space. It creates its own, or someone who administers a space invites it in **Settings**, under **Members and invites**, with a link that works once, for 7 days. The account also has to be on the allowlist. The first space of a new Rulark has no member, so to use it the maintainer adds the first person in the database, with every role. The **Members and invites** page shows `<your login>` as who gave them:
 
 ```sql
 WITH person AS (SELECT id FROM users WHERE github_login = '<login>'),

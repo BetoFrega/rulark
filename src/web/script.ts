@@ -32,7 +32,7 @@ export const pageScript = `(() => {
       $("summary", menu).focus();
     });
     // What someone typed stays in this browser tab only until they sign out.
-    $("form", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
+    $("form[action='/sign-out']", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
   }
 
   // A menu of the filters closes like the settings menu. The list's contents are replaced while the person searches.
@@ -150,7 +150,7 @@ export const pageScript = `(() => {
     $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
   const keepPicks = () => {
-    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen }));
+    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen, space: several().dataset.space }));
     showCount();
   };
   const rolesNow = () => several().dataset.roles.split(" ");
@@ -197,7 +197,8 @@ export const pageScript = `(() => {
     keepPicks();
   };
   const keptPicks = () => JSON.parse(store.get("picks"));
-  const stored = keptPicks();
+  // Picks of another space stay out: this list has none of those Rules, and they would be archived from here.
+  const stored = keptPicks()?.space === several().dataset.space ? keptPicks() : null;
   // A Rule just archived with the form on its own page is no longer picked.
   if (stored && saved) stored.ids = stored.ids.filter((id) => sent !== "draft:/rules/" + id + "/archive:");
   if (stored) {

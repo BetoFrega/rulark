@@ -40,6 +40,7 @@ summary::-webkit-details-marker { display: none; }
 .top { display: flex; align-items: center; gap: 16px; padding: 0 20px; height: 56px; border-bottom: 1px solid var(--line); flex: none; }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; font: 500 19px/1 var(--title); letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
 .brand svg { width: 24px; height: 24px; }
+.space-name { font-size: 14px; max-width: 16ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stage { margin-left: -2px; border: 1px solid var(--edge); border-radius: 4px; padding: 3px 5px; font: 500 11px/1 var(--mono); letter-spacing: 0; color: var(--soft); }
 .find { flex: 0 1 420px; margin-inline: auto; }
 .find input:placeholder-shown::-webkit-search-cancel-button { display: none; }
@@ -261,6 +262,12 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .split { grid-template-columns: minmax(0, 1fr); }
   /* One thing at a time: the list, or the Rule the person opened. */
   .split.listing .pane, .split.reading .index { display: none; }
+  /* Beside the list, a message about the space, such as after switching, goes above it. */
+  .split.listing:has(.pane .inner > .message) { grid-template-rows: auto 1fr; }
+  .split.listing .pane:has(.inner > .message) { display: block; order: -1; }
+  .split.listing .pane:has(.inner > .message) .read { padding-block: 12px; }
+  .split.listing .pane .inner > .message { margin: 0; }
+  .split.listing .pane:has(.inner > .message) :is(.bar, .inner > :not(.message)) { display: none; }
   .index { overflow: visible; border: 0; }
   /* The search and the filters stay in view while the page scrolls the list. */
   html:has(.split.listing) { scroll-padding-top: calc(var(--filters, 52px) + 108px); }
@@ -279,7 +286,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .page { padding-top: 32px; }
   .columns { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 420px) { .app .brand .name { display: none; } .priority span { flex-basis: 100%; } }
+@media (max-width: 420px) { .app .brand .name, .app .space-name { display: none; } .priority span { flex-basis: 100%; } }
 /* Zoomed in, a fixed bar would cover most of the text. */
 @media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read, .side, .content { overflow: visible; } .bar, body:has(.split.listing) .top { position: static; } .filterbar { position: relative; top: auto; } .group > h2 { top: 0; } }
 @media (prefers-reduced-motion: no-preference) {

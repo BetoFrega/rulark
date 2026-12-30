@@ -48,6 +48,9 @@ export function NoSpacePage({ login, message }: { login: string; message: string
     <SinglePage title="No space" heading="You are not in any space">
       <p>{message}</p>
       <p>You are signed in as {login}. If another GitHub account of yours is in a space, sign in with that one. Otherwise, ask someone who administers a space for an invite.</p>
+      <p>
+        You can also <a href="/spaces/new">create a space</a> of your own.
+      </p>
       <div class="actions">
         <form method="post" action="/sign-in/github">
           <HiddenFields fields={{ account: "choose", next: "/" }} />
