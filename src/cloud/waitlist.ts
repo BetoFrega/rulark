@@ -22,8 +22,6 @@ export interface Waiting {
   joinedAt: Date;
   points: number;
   broughtBy: string | null;
-  // The place in the queue, from 1.
-  place: number;
 }
 
 // Joining again changes nothing, so the date stays and nobody gains a second point.
@@ -56,7 +54,7 @@ export async function queue(db: Db): Promise<Waiting[]> {
     .from(waitlist)
     .where(isNull(waitlist.letInAt))
     .orderBy(desc(sql`points`), asc(waitlist.joinedAt), asc(waitlist.githubId));
-  return rows.map((row, index) => ({ ...row, place: index + 1 }));
+  return rows;
 }
 
 export async function entry(db: Db, githubId: string) {

@@ -30,15 +30,15 @@ export function JoinPage({ failed }: { failed: boolean }) {
   );
 }
 
-export function WaitingPage({ login, place, points, link, address }: { login: string; place: number; points: number; link: string; address: string }) {
+export function WaitingPage({ login, points, link, address }: { login: string; points: number; link: string; address: string }) {
   return (
-    <SinglePage title="Your place" heading={`You are number ${place} in the queue`}>
+    <SinglePage title="Waitlist" heading="You are on the waitlist">
       <p>
         Rulark Cloud lets people in by groups, mostly in queue order. You cannot use it yet. When you are let in, we email {address}. <a href="/email?next=/waitlist">Change address</a>
       </p>
       <h2>Move up</h2>
       <p>
-        Each person who joins through your link gives you a point, and more points put you ahead. Only a GitHub account at least {COUNTS_AFTER_DAYS} days old with a public repository counts. You have {points} {points === 1 ? "point" : "points"}.
+        Each person who joins through your link moves you ahead. Only a GitHub account at least {COUNTS_AFTER_DAYS} days old with a public repository counts. {points === 0 ? "Nobody has counted yet." : points === 1 ? "1 person has counted so far." : `${points} people have counted so far.`}
       </p>
       <div class="fields">
         <label for="link">Your link</label>

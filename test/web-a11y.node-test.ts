@@ -499,7 +499,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await expectFocusedOn("We will write to bruno@work.example.");
         await check();
         await press(page.getByRole("link", { name: "Continue" }));
-        await page.getByText("You are number 1 in the queue").waitFor();
+        await page.getByRole("heading", { name: "You are on the waitlist" }).waitFor();
         await check();
         await page.goto(`${origin}/email/confirm?token=none`);
         await check();

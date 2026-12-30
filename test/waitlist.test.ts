@@ -175,11 +175,15 @@ describe("Rulark Cloud", () => {
   });
 
   describe("the queue", () => {
-    it("shows a person their place, the link to invite and the address (CLOUD-020 v1, CLOUD-021 v1)", async () => {
+    it("shows a person who counted for them and no place, the link to invite and the address (CLOUD-020 v2, CLOUD-021 v1)", async () => {
       await joined("ana", 2);
       const bruno = await joined("bruno", 3);
       const { html } = await bruno.open("/waitlist");
-      expect(html).toContain("You are number 2 in the queue");
+      expect(html).toContain("You are on the waitlist");
+      expect(html).toContain("Nobody has counted yet.");
+      expect(html).not.toMatch(/number \d|in the queue,/);
+      await joined("carla", 4, await codeOf("3"));
+      expect((await bruno.open("/waitlist")).html).toContain("1 person has counted so far.");
       expect(html).toContain(`${origin}/waitlist?ref=${await codeOf("3")}`);
       expect(html).toContain("bruno@example.com");
     });

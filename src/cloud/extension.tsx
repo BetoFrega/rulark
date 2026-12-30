@@ -71,8 +71,8 @@ function openRoutes(context: ExtensionContext): Hono {
     if (mine.letInAt) return c.html(<InPage />);
     const address = (await addressOf(db, mine.githubId))?.confirmed;
     if (!address) return c.redirect("/email?next=/waitlist", 303);
-    const { place, points } = (await queue(db)).find((w) => w.githubId === mine.githubId)!;
-    return c.html(<WaitingPage login={mine.githubLogin} place={place} points={points} address={address} link={`${signIn.baseUrl}/waitlist?ref=${mine.linkCode}`} />);
+    const { points } = (await queue(db)).find((w) => w.githubId === mine.githubId)!;
+    return c.html(<WaitingPage login={mine.githubLogin} points={points} address={address} link={`${signIn.baseUrl}/waitlist?ref=${mine.linkCode}`} />);
   });
 
   app.post("/waitlist/join", async (c) => {
