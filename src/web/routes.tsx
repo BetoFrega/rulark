@@ -39,7 +39,7 @@ export const INVITE_COOKIE = "rulark_invite";
 const SPACE_COOKIE = "rulark_space";
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
-const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null, approvalWithdrawals: [] };
+const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null, foundInCode: null, approvalWithdrawals: [] };
 
 type FormInput = { text: string; target: number; reviewed: ReviewedVersion | undefined; seen: string };
 
@@ -168,6 +168,19 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       if (!priority) throw new InvalidRule("Choose High, Normal or Low.");
       const rule = await atRule(c, id)((space) => space.setPriority(id, priority));
       return c.redirect(rulePath(rule.id, filter, { result: "priority" }), 303);
+    } catch (error) {
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { id, notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
+      throw error;
+    }
+  });
+
+  web.post("/rules/:id/code-claim", async (c) => {
+    const form = await c.req.parseBody();
+    const filter = readFilter(form);
+    const id = c.req.param("id");
+    try {
+      const rule = await atRule(c, id)((space) => space.removeFoundInCode(id));
+      return c.redirect(rulePath(rule.id, filter, { result: "code-claim" }), 303);
     } catch (error) {
       if (isRefusal(error)) return c.html(await showRules(c, filter, { id, notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
       throw error;
@@ -667,7 +680,7 @@ function readRoles(field: string | File | (string | File)[] | undefined): Role[]
 }
 
 // The Approve and Withdraw forms carry the content the person reviewed (see approveRule).
-const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable(), approvalWithdrawals: z.array(z.unknown()), approved: z.number().nullable() });
+const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable(), foundInCode: z.string().nullable(), approvalWithdrawals: z.array(z.unknown()), approved: z.number().nullable() });
 
 function readReviewed(field: unknown): ReviewedVersion | undefined {
   return reviewedShape.safeParse(typeof field === "string" ? safeJson(field) : undefined).data;

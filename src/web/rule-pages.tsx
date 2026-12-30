@@ -15,7 +15,7 @@ import { wordDiff } from "./word-diff";
 const formActionNames = ["withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
-export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", "refinement", "marked", ...formActionNames] as const;
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", "refinement", "marked", "code-claim", ...formActionNames] as const;
 export type ActionResult = (typeof actionResults)[number];
 
 // A form Rulark refused, with what the person typed, so they can send it again.
@@ -239,7 +239,7 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
   const questions = openQuestions(rule).length;
   const state = {
     waiting: pending && withdrawalOf(pending) ? "Approval withdrawn" : approved ? `Change to v${approved.number}` : rule.wasApproved ? "Change" : "New",
-    "in-effect": pending ? `Change waits, v${pending.number}` : holder(rule) ? `Taken by ${holder(rule)!.takenBy}` : "Not taken to build",
+    "in-effect": pending ? `Change waits, v${pending.number}` : holder(rule) ? `Taken by ${holder(rule)!.takenBy}` : approved!.foundInCode ? "Nothing to build" : "Not taken to build",
     icebox: "",
     archived: "",
   }[group.id];
@@ -265,6 +265,7 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
         )}
       </span>{" "}
       <span class="sentence">{(inEffect ? approved! : currentVersions(rule)[0]!).sentence}</span>{" "}
+      {(inEffect ? approved! : currentVersions(rule)[0]!).foundInCode && <span class="wrote">Agent says it is in the code</span>}{" "}
       {/* The mark goes with the text it is about: a row that shows the version in effect while another waits has none. */}
       {agentWrote(rule) && !(inEffect && pending) && (
         <span class="wrote">
@@ -376,6 +377,7 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
         <Text text={version.sentence} change={changes?.sentence} />
       </h1>
       {version.changeReason && <ChangeReason reason={version.changeReason} pending={pending !== null} />}
+      {version.foundInCode && <FoundInCode address={version.foundInCode} />}
       <Details version={version} changes={changes} heading="h2" />
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
@@ -552,6 +554,19 @@ function Added({ text }: { text: string }) {
 }
 
 // heading: one level below what the version sits under.
+// Said as a claim of the agent, so that it does not read as the proof a mark from GitHub is.
+function FoundInCode({ address }: { address: string }) {
+  const [, , , , , , commit, ...path] = address.split("/");
+  return (
+    <p class="why">
+      <span class="soft">An agent says the code already does this:</span>{" "}
+      <a href={address}>
+        {path.join("/")} at {commit!.slice(0, 7)}
+      </a>
+    </p>
+  );
+}
+
 function Details({ version, changes, heading: H }: { version: RuleVersion; changes: Delta | null; heading: "h2" | "h3" }) {
   const { examples, reason } = version;
   return (
@@ -657,11 +672,13 @@ function Build({ rule }: { rule: Rule }) {
           <>
             Nobody took v{untaken.to} to build yet. <span class="soft">{untaken.from === null ? "Its Delta is the whole Rule." : `Its Delta runs from v${untaken.from} to v${untaken.to}.`}</span>
           </>
+        ) : !take ? (
+          `Nothing to build for v${rule.approved!.number}: an agent found it in the code.`
         ) : (
           <>
-            {take!.takenBy} <Via via={take!.takenVia} by={take!.takenBy} /> took v{take!.toVersion} to build{" "}
+            {take.takenBy} <Via via={take.takenVia} by={take.takenBy} /> took v{take.toVersion} to build{" "}
             <span class="soft">
-              on <Time at={take!.takenAt} />
+              on <Time at={take.takenAt} />
             </span>
           </>
         )}
@@ -784,6 +801,7 @@ function HistoryVersion({ rule, versions, entry: { version, comparedWith, delta:
           <Text text={version.sentence} change={changes?.sentence} />
         </p>
         {version.changeReason && <ChangeReason reason={version.changeReason} pending={false} />}
+        {version.foundInCode && <FoundInCode address={version.foundInCode} />}
         <Details version={version} changes={changes} heading="h3" />
         {/* Questions on the version in effect are above. */}
         {number !== rule.approved?.number && version.questions.map((q) => <QuestionView rule={rule} version={version} question={q} context={context} />)}
@@ -866,6 +884,19 @@ function Actions({ rule, approvalLocked, endsTake, next, context }: { rule: Rule
           </button>
         </form>
       ))}
+      {place === "active" && pending?.foundInCode && approves && (
+        <>
+          <form method="post" action={`/rules/${id}/code-claim`}>
+            <HiddenFields fields={filterFields(context.filter)} />
+            <button type="submit" class="button" aria-label={`Ask for it to be built: ${id}`} aria-describedby="nothing-to-build">
+              Ask for it to be built
+            </button>
+          </form>
+          <p id="nothing-to-build" class="hint">
+            An agent says the code already does this, so approving it creates nothing to build.
+          </p>
+        </>
+      )}
       {forms
         .filter(({ action }) => allows(rule, action, context.rolesIn, false, approvalLocked))
         .map((form) => (
@@ -955,8 +986,8 @@ function TextAction(props: {
 
 // What the person saw, so the server can refuse when the version changed meanwhile.
 function Reviewed({ rule }: { rule: Rule }) {
-  const { sentence, examples, reason, changeReason, approvalWithdrawals } = rule.pending!;
-  const reviewed = { sentence, examples, reason, changeReason, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt), approved: rule.approved?.number ?? null };
+  const { sentence, examples, reason, changeReason, foundInCode, approvalWithdrawals } = rule.pending!;
+  const reviewed = { sentence, examples, reason, changeReason, foundInCode, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt), approved: rule.approved?.number ?? null };
   return <input type="hidden" name="reviewed" value={JSON.stringify(reviewed)} />;
 }
 
@@ -989,6 +1020,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return `${id} has ${priorityNames[rule.priority]} priority.`;
     case "marked":
       return rule.refinement ? `Nothing was approved: ${id} is marked for refinement. Remove the mark to approve it.` : undefined;
+    case "code-claim":
+      return pending && !pending.foundInCode ? `Approving ${id} v${pending.number} now creates it to be built.` : undefined;
     case "refinement":
       return rule.refinement ? `${id} is marked for refinement.` : `${id} is not marked for refinement.`;
     case "withdraw":

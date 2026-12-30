@@ -35,6 +35,7 @@ const versionShape = z.object({
   sentence: z.string(),
   examples: z.array(z.string()),
   reason: z.string().nullable(),
+  foundInCode: z.string().nullable().describe("The file at a commit on GitHub where an agent says the code already does this version, or null. Rulark did not check it: it is not Merged, Deployed or Tested."),
   createdAt: z.string().describe("When this version was first proposed."),
   createdBy: z.string().nullable().describe("Who wrote the text it has now."),
   createdVia: viaField,
@@ -182,10 +183,15 @@ const summaryShape = z.object({
   place: placeField,
   priority: priorityField,
   markedForRefinement: z.boolean(),
+  foundInCode: z.string().nullable().describe("Where an agent says the code already does this sentence, or null."),
   marks: marksField,
   lastMove: moveShape.nullable().describe("The latest time the Rule was set aside or brought back, with who and why."),
   url: urlField,
 });
+
+const foundInCodeDescription =
+  "Only when the code already does what the sentence and every example say and you have no doubt: the address of the file at a commit, " +
+  "as https://github.com/owner/name/blob/<40-character commit>/path#L12. Approving the version then creates nothing to build.";
 
 const idField = z.string().describe("The Rule id, e.g. SHOP-042.");
 
@@ -311,6 +317,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
           .optional()
           .describe("Optional examples in free text, written as Given / When / Then."),
         reason: z.string().optional().describe("Optional: why the rule exists."),
+        foundInCode: z.string().optional().describe(foundInCodeDescription),
         idempotencyKey: z
           .string()
           .optional()
@@ -335,6 +342,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
         sentence: z.string().optional().describe("The new sentence."),
         examples: z.array(z.string()).optional().describe("The full new list of examples; an empty list removes them all."),
         reason: z.string().nullable().optional().describe("The new reason why the Rule exists; null removes it."),
+        foundInCode: z.string().optional().describe(`${foundInCodeDescription} Left out, what an agent said before stays only while the sentence and the examples stay the same.`),
         changeReason: z
           .string()
           .optional()

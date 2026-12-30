@@ -28,9 +28,9 @@ function lastHeld(rule: Rule): Take | undefined {
 }
 
 // From the last version someone took to the latest approved one, or null when there is nothing left to take, as in
-// an archived Rule.
+// an archived Rule, or when an agent found the latest approved one in the code.
 export function untakenRange(rule: Rule): { from: number | null; to: number } | null {
-  if (rule.place !== "active") return null;
+  if (rule.place !== "active" || rule.approved?.foundInCode) return null;
   const from = lastHeld(rule)?.toVersion ?? null;
   return rule.approved && rule.approved.number > (from ?? 0) ? { from, to: rule.approved.number } : null;
 }
@@ -68,6 +68,7 @@ export async function takeDelta(db: SpaceDb, id: string, { version, by, via }: A
     const holder = held(rule).find((t) => (t.fromVersion ?? 0) < version && version <= t.toVersion);
     if (holder) throw new InvalidRule(`${holder.takenBy} already took the Delta of ${rule.id} up to v${holder.toVersion}.`);
     const range = untakenRange(rule);
+    if (rule.approved?.number === version && rule.approved.foundInCode) throw new InvalidRule(`The code already does v${version} of ${rule.id}, as an agent found, so there is nothing to build.`);
     if (range?.to !== version) {
       throw new InvalidRule(
         range

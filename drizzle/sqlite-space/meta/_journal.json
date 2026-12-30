@@ -15,6 +15,13 @@
       "when": 1798657583913,
       "tag": "0001_settled_records",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798663560708,
+      "tag": "0002_slimy_goblin_queen",
+      "breakpoints": true
     }
   ]
 }

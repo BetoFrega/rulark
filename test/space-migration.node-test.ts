@@ -73,6 +73,7 @@ describe("moving the products to the first space", () => {
     // The core writes and reads these columns, which later migrations of each space add.
     await client.query("alter table rules add column priority text not null default 'normal'");
     await client.query("alter table status_evidence add column product_id integer");
+    await client.query("alter table rule_versions add column found_in_code text");
     await client.query("create table approval_withdrawals (id serial, version_id integer, withdrawn_by text, withdrawn_at timestamptz, reason text, outcome text, outcome_at timestamptz, outcome_by text, outcome_reason text, outcome_via text)");
     await client.query("alter table products add column restricted boolean not null default false, add column withdraw_until text not null default 'merged'");
     // And these, which record how each action came.
@@ -112,13 +113,24 @@ describe("moving the products to the first space", () => {
     await alter("drop");
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
+    await client.query("alter table rule_versions drop column found_in_code");
     await client.query("drop table approval_withdrawals");
     await client.query("alter table products drop column restricted, drop column withdraw_until");
   }, 30_000);
   afterEach(() => client.end());
 
   const kept = async (q: SpaceDb) => ({ rules: await listRuleRecords(q), products: await listProducts(q), deltas: await listUntakenDeltas(q, "SHOP") });
-  const inFirstSpace = () => inReadableSpace(db, 1, kept);
+  // spaceFolder ends before columns that the core reads, so such a space has them only while it is read.
+  const inFirstSpace = async () => {
+    const { rows } = await client.query("select 1 from information_schema.columns where table_schema = 'space_1' and table_name = 'rule_versions' and column_name = 'found_in_code'");
+    if (rows.length > 0) return inReadableSpace(db, 1, kept);
+    await client.query("alter table space_1.rule_versions add column found_in_code text");
+    try {
+      return await inReadableSpace(db, 1, kept);
+    } finally {
+      await client.query("alter table space_1.rule_versions drop column found_in_code");
+    }
+  };
 
   it("keeps every product, Rule, version, question, move, take and mark, for the people who could sign in", async () => {
     const every = { version: 1 };

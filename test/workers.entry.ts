@@ -22,3 +22,4 @@ import "./withdrawal-limit.test";
 import "./create-spaces.test";
 import "./product-access.test";
 import "./waitlist.test";
+import "./found-in-code.test";

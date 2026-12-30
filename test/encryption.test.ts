@@ -40,7 +40,7 @@ describe("the text of a space", () => {
       await space.changeRule(id, { reason: null, changeReason: `${secret} 11` });
       await space.takeDelta(id, 1);
       await space.releaseDelta(id, { version: 1, reason: `${secret} 12` });
-      const other = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13` });
+      const other = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13`, foundInCode: `https://github.com/acme/shop/blob/${"a".repeat(40)}/${secret}%2015` });
       await space.moveRule(other.id, "put_in_icebox", `${secret} 14`);
       // Both reasons of a withdrawn approval: its own, and the one that withdraws the version that waits again.
       const third = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 16`, reason: `${secret} 21` });
