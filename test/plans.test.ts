@@ -1,7 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SpaceDb } from "../src/core/texts";
+import { visibleTo } from "../src/core/access";
+import { spaceActions } from "../src/core/space-actions";
+import { type SpaceDb, transaction, viewOf } from "../src/core/texts";
 import { bonusOf, setBonus } from "../src/cloud/bonus";
 import { plans } from "../src/cloud/plans";
 import { type Limits } from "../src/core/limits";
@@ -132,6 +134,16 @@ describe("plans of Rulark Cloud", () => {
     await setBonus(db, "Ana", { rules: 80, reason: "Testing" });
     expect(await reach().in(space)((s) => s.ruleUsage())).toEqual({ active: 3, plan: 100, bonus: 80 });
     expect(await reachOf(db, ana, "web").in(space)((s) => s.ruleUsage())).toBeUndefined();
+  });
+
+  it("keep how full a space is from a person who does not see all its products (CLOUD-016 v1)", async () => {
+    const usage = (whole: boolean) =>
+      transaction(db, (tx) => {
+        const seen = viewOf(tx, { texts: db.texts, visible: visibleTo({ roles: new Set(), whole, products: new Map() }) });
+        return spaceActions(seen, { login: "Ana", via: "web", rolesIn: () => new Set(), ruleLimit: { plan: 100, bonus: 0 } }).ruleUsage();
+      });
+    expect(await usage(true)).toEqual({ active: 0, plan: 100, bonus: 0 });
+    expect(await usage(false)).toBeUndefined();
   });
 
   it("give one person one free space when two creations arrive at once (RULARK-088 v1)", async () => {

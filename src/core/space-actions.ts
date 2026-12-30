@@ -1,3 +1,5 @@
+import { not } from "drizzle-orm";
+import { products } from "../db/space-schema";
 import type { RolesIn } from "./access";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "./deltas";
 import { countActive, ensureRoom, type RuleLimit } from "./limits";
@@ -77,8 +79,13 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn, ruleLimit }
     listUntakenDeltas: (product: string | undefined) => listUntakenDeltas(tx, product),
     askQuestion: (id: string, input: { version: number; reason: string }) => askQuestion(tx, id, { ...input, ...actor }),
 
-    // How many active Rules the space has against its limit; undefined when it has none.
-    ruleUsage: async () => (ruleLimit ? { active: await countActive(tx), ...ruleLimit } : undefined),
+    // How many active Rules the space has against its limit; undefined when it has none, and for a person who does not see
+    // every product, because the number counts the Rules of all of them.
+    ruleUsage: async () => {
+      if (!ruleLimit) return undefined;
+      const hidden = tx.visible ? await tx.select({ id: products.id }).from(products).where(not(tx.visible)).limit(1) : [];
+      return hidden.length > 0 ? undefined : { active: await countActive(tx), ...ruleLimit };
+    },
 
     createRule: inProduct("writes", "create a Rule", ({ product }: NewRule) => product, (input: NewRule) => createRule(tx, input, actor, room)),
     changeRule: only("writes", "change a Rule", ofRule, (id: string, change: RuleChange) => changeRule(tx, id, change, actor)),
