@@ -290,7 +290,11 @@ async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, senten
         eq(rules.area, area),
         or(eq(ruleVersions.sentence, sentence), like(ruleVersions.sentence, `${SEALED}%`)),
         except === undefined ? undefined : ne(rules.id, except),
-        sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null) or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
+        // The pending version, the one whose withdrawn approval waits again, and the latest one whose approval holds.
+        sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null)
+          or exists (select from ${approvalWithdrawals} a where a.version_id = ${ruleVersions.id} and a.outcome is null)
+          or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null
+            and not exists (select from ${approvalWithdrawals} a where a.version_id = w.id and a.outcome is distinct from 'approved')))`,
       ),
     );
   const sentences = await Promise.all(candidates.map((c) => tx.texts.open(c.sentence, versionPlace(c, "sentence"))));
