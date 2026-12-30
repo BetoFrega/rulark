@@ -14,7 +14,7 @@ interface Config {
   columns: { name: string; notNull: boolean; hasDefault: boolean; primary: boolean; isUnique: boolean }[];
   indexes: { config: { name?: string } }[];
   checks: { name: string }[];
-  foreignKeys: unknown[];
+  foreignKeys: { onDelete?: string; reference(): { columns: { name: string }[]; foreignColumns: { name: string; table: object }[] } }[];
 }
 
 // What both databases must say alike. A serial has a default in PostgreSQL, and an id of SQLite has none.
@@ -23,7 +23,13 @@ const shape = (table: Config) => ({
   columns: table.columns.map((c) => [c.name, c.notNull, c.primary ? "id" : c.hasDefault, c.isUnique]).sort(),
   indexes: table.indexes.map((i) => i.config.name).sort(),
   checks: table.checks.map((c) => c.name).sort(),
-  foreignKeys: table.foreignKeys.length,
+  foreignKeys: table.foreignKeys
+    .map((key) => {
+      const { columns, foreignColumns } = key.reference();
+      const target = (foreignColumns[0]!.table as Record<symbol, string>)[Symbol.for("drizzle:Name")];
+      return [columns.map((c) => c.name).join(), `${target}(${foreignColumns.map((c) => c.name).join()})`, key.onDelete ?? "no action"].join(" ");
+    })
+    .sort(),
 });
 
 const tables = <T>(module: object, type: new (...args: never[]) => T) => Object.values(module).filter((value) => is(value, type as never)) as T[];
@@ -32,16 +38,15 @@ const sqliteOf = (...modules: object[]) => new Map(modules.flatMap((m) => tables
 
 type Shape = ReturnType<typeof shape>;
 const without = (table: Shape, columns: string[], foreignKeys = table.foreignKeys): Shape => ({ ...table, columns: table.columns.filter(([name]) => !columns.includes(name as string)), foreignKeys });
+// A key on the member of one space no longer names the space. Keys that led out of the object are gone.
+const inside = (table: Shape) => table.foreignKeys.filter((key) => !/ (spaces|users)\(/.test(key)).map((key) => key.replaceAll("space_id,", ""));
 
 // What PostgreSQL keeps for every space and SQLite keeps inside one, where no column names the space and the people are in D1.
 const inSpace = (shared: Map<string, Shape>) =>
-  [
-    without(shared.get("space_members")!, ["space_id"], 0),
-    without(shared.get("product_members")!, ["space_id"]),
-    without(shared.get("product_roles")!, ["space_id"]),
-    without(shared.get("space_roles")!, ["space_id"]),
-    without(shared.get("space_invites")!, ["space_id"], 0),
-  ].map((table) => [table.name, table] as const);
+  ["space_members", "product_members", "product_roles", "space_roles", "space_invites"].map((name) => {
+    const table = shared.get(name)!;
+    return [name, without(table, ["space_id"], inside(table))] as const;
+  });
 
 test("the SQLite database of a space has the tables of the PostgreSQL one, and its members", () => {
   expect(sqliteOf(liteSpace)).toEqual(new Map([...postgresOf(pgSpace), ...inSpace(postgresOf(pgShared))]));
