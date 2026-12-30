@@ -128,8 +128,10 @@ export function rateLimitKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-interface Worker {
+export interface Worker {
   fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
+  // What a cron trigger of the instance runs; a hosted Rulark has none.
+  scheduled?(event: unknown, env: Env): Promise<void>;
 }
 
 // What an instance does with a request after the redirect from the former URL. answer() connects to the database and
