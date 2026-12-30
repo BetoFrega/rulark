@@ -112,8 +112,11 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
           {roles.has("administers") ? <a href="/settings/new-product">Register your product</a> : "Someone with the Administers role registers the product"}, with a name and the prefix of its Rules.
         </p>
       )}
-      <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect Claude Code:</p>
+      <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect your agent with one of these commands.</p>
+      <p>Claude Code:</p>
       <pre>claude mcp add --transport http rulark {mcpUrl}</pre>
+      <p>Codex:</p>
+      <pre>codex mcp add rulark --url {mcpUrl}</pre>
       <p>Then ask it, for example: "Write a Rule that a refund never exceeds what the customer paid."</p>
     </div>
   );
@@ -194,7 +197,7 @@ function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, c
   const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
   const archivable = ids(rules.filter((r) => canMove(r, "archive", rolesIn)));
   // With these two, the script unpicks what the person can no longer archive because they lost a role.
-  const own = products.flatMap(({ prefix }) => [...rolesIn(prefix)].map((role) => `${prefix}:${role}`)).join(" ");
+  const own = products.flatMap(({ prefix }) => [...rolesIn(prefix)].map((role) => `${prefix}:${role}`)).sort().join(" ");
   const barred = ids(rules.filter((r) => !hasAny(rolesIn(r.product.prefix), rolesToMove(r, "archive"))));
   return (
     <>

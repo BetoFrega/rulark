@@ -15,6 +15,13 @@
       "when": 1798657583913,
       "tag": "0001_settled_records",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798660460133,
+      "tag": "0002_space_members",
+      "breakpoints": true
     }
   ]
 }
