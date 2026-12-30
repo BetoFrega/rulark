@@ -134,6 +134,20 @@
       "when": 1798652288841,
       "tag": "0018_agent_spaces",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798657286002,
+      "tag": "0019_waitlist",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798658906564,
+      "tag": "0020_space_erasure",
+      "breakpoints": true
     }
   ]
 }

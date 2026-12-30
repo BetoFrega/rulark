@@ -1,3 +1,4 @@
+import { hashOf, newToken } from "./tokens";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
@@ -44,9 +45,6 @@ export async function listInvites(db: Db, space: number): Promise<OpenInvite[]> 
     .where(and(eq(spaceInvites.spaceId, space), open))
     .orderBy(asc(spaceInvites.id));
 }
-
-// Hexadecimal, because Cloudflare's logs hide a long hexadecimal value in an address (OBSERVABILITY.md §4).
-export const newToken = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
 
 // Returns the token of the link, which only this call has: the database keeps its hash.
 export async function makeInvite(db: Db, space: number, input: { roles: Role[]; products: number[] | null; email: string | null; by: string }): Promise<{ token: string; space: string }> {
@@ -137,6 +135,3 @@ async function close(tx: Tx, which: ReturnType<typeof and>): Promise<boolean> {
   return closed.length > 0;
 }
 
-export async function hashOf(token: string): Promise<string> {
-  return Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token))).toString("hex");
-}

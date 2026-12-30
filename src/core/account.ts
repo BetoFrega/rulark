@@ -3,16 +3,25 @@ import { asc, eq } from "drizzle-orm";
 import { type Db } from "../db/client";
 import { accounts, sessions, spaceMembers, spaces, users } from "../db/schema";
 import { listAgents } from "./agents";
-import type { RuleRecord } from "./rules";
+import type { RuleRecord, Tx } from "./rules";
 import type { GivenRole } from "./members";
 import { type Person, reachOf } from "./spaces";
 import type { Encryption } from "./texts";
+
+// What one instance keeps about a GitHub account besides what Rulark keeps (ADR 0008), which the person takes and erases
+// with their account.
+export interface InstanceData {
+  data(db: Db, githubId: string): Promise<object>;
+  // The address the instance writes to, when the person confirmed one.
+  address(db: Db | Tx, githubId: string): Promise<string | undefined>;
+  erase(tx: Tx, githubId: string): Promise<void>;
+}
 
 // Who gave a role is someone else's data.
 const withoutGiver = (given: GivenRole[]) => given.map(({ role, givenAt }) => ({ role, givenAt }));
 
 // Every column named, so that no token or secret gets in.
-export async function personalData(db: Db, person: Person & { userId: string }, encryption?: Encryption) {
+export async function personalData(db: Db, person: Person & { userId: string }, encryption?: Encryption, instance?: InstanceData) {
   const { userId } = person;
   const [profile] = await db
     .select({ name: users.name, email: users.email, image: users.image, githubId: users.githubId, githubLogin: users.githubLogin, createdAt: users.createdAt })
@@ -41,7 +50,8 @@ export async function personalData(db: Db, person: Person & { userId: string }, 
       connectedRepositories: listed.flatMap(({ prefix, repository }) => (repository?.connectedBy === person.login ? [{ product: prefix, repository: repository.name, at: repository.connectedAt }] : [])),
     });
   }
-  return { format: "rulark.personal-data/1", profile, signInProviders: providers, sessions: signIns, agents: await listAgents(db, userId), spaces: inSpaces };
+  const own = instance && profile!.githubId ? await instance.data(db, profile!.githubId) : {};
+  return { format: "rulark.personal-data/1", profile, ...own, signInProviders: providers, sessions: signIns, agents: await listAgents(db, userId), spaces: inSpaces };
 }
 
 // What this person did to a Rule, without what others did.
