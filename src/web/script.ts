@@ -41,10 +41,20 @@ export const pageScript = `(() => {
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
     for (const picker of openMenus()) {
+      if (picker.contains(event.target)) $("summary", picker).focus();
       picker.open = false;
-      $("summary", picker).focus();
     }
   });
+  // Tabbing out closes it too. A click on one of its links can leave focus nowhere, so that does not count.
+  document.addEventListener("focusout", (event) => { for (const picker of openMenus()) if (picker.contains(event.target) && event.relatedTarget && !picker.contains(event.relatedTarget)) picker.open = false; });
+
+  const filterSize = new ResizeObserver(([bar]) => document.documentElement.style.setProperty("--filters", bar.target.offsetHeight + "px"));
+  const watchFilters = () => {
+    filterSize.disconnect();
+    const bar = $(".filterbar");
+    if (bar) filterSize.observe(bar);
+  };
+  watchFilters();
 
   // The outcome was shown; reloading the page or sharing its address must not show it again.
   const message = $(".message[data-url]");
@@ -212,6 +222,7 @@ export const pageScript = `(() => {
         const picked = { ids: picks(), text: $("textarea", several()).value };
         const said = $("[data-unpicked]", index).textContent;
         index.replaceChildren(...found.childNodes);
+        watchFilters();
         sayUnpicked(said);
         restorePicks(picked);
         // The list came from a Rule's page; Cancel stays on the page the person is on.

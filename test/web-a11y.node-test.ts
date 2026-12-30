@@ -1027,6 +1027,42 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect((await menu.boundingBox())!.height).toBe(height);
   });
 
+  it("keeps every filter and its X in sight when they do not fit in one line (RULARK-176 v1)", async () => {
+    await registerProduct(db, { name: "A product with a rather long name", prefix: "LONG" });
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await createRule(db, { product: "LONG", area: "Gift cards and refunds by email", sentence: "Refunds are free." });
+    for (const [width, height] of [[1280, 800], [320, 640], [667, 375]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.goto(`${base}/?product=LONG&area=Gift+cards+and+refunds+by+email&questions=open&written=agent&refinement=marked`);
+      const chips = page.locator(".filterbar .chip");
+      expect(await chips.count()).toBe(7);
+      // Each one is what a click at its end, where the X or the arrow is, would reach.
+      const reached = await chips.evaluateAll((all) => all.map((chip) => {
+        const box = chip.getBoundingClientRect();
+        return box.right <= innerWidth && chip.contains(document.elementFromPoint(box.right - 12, box.top + box.height / 2));
+      }));
+      expect({ width, reached }).toEqual({ width, reached: Array(7).fill(true) });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      await page.locator(".picker summary", { hasText: "Filter" }).click();
+      const list = (await page.locator(".picker[open] > ul").boundingBox())!;
+      const button = (await page.locator(".picker[open] > summary").boundingBox())!;
+      expect(list.y).toBeGreaterThanOrEqual(button.y + button.height);
+      await expectNoViolations();
+    }
+  });
+
+  it("closes a filter menu when the keyboard leaves it", async () => {
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(base);
+    const open = page.locator(".picker[open]");
+    await openMenu("Filter");
+    await page.keyboard.press("Escape");
+    expect(await open.count()).toBe(0);
+    await page.keyboard.press("Enter");
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
+    expect(await open.count()).toBe(0);
+  });
+
   it("goes to the next Rule with the keyboard, without deciding any", async () => {
     const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
     const aside = await create("Gift cards expire.");

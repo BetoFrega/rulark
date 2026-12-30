@@ -20,7 +20,7 @@ export function FilterBar({ rules, products, filter }: { rules: Rule[]; products
   return (
     <div class="filterbar">
       {products.length > 1 && (
-        <>
+        <span class="joined">
           <Menu
             label={
               <>
@@ -40,32 +40,26 @@ export function FilterBar({ rules, products, filter }: { rules: Rule[]; products
               <RemoveMark />
             </a>
           )}
-        </>
+        </span>
       )}
       <Menu label="Filter" on={false}>
         {switches.map(({ by, icon, name }) => (
           <Choice href={withQuery("/", { ...filter, [by]: !filter[by] })} chosen={filter[by]} icon={icon} label={name} count={count({ [by]: true })} />
         ))}
       </Menu>
-      <p class="applied">
-        {filter.area && (
-          <>
-            <a class="chip on" href={withQuery("/", { ...filter, area: "" })}>
-              Area {filter.area}
-              <RemoveMark />
-            </a>{" "}
-          </>
-        )}
-        {on.map(({ by, icon, name }) => (
-          <>
-            <a class="chip on" href={withQuery("/", { ...filter, [by]: false })}>
-              <Icon name={icon} />
-              {`${name} ${count({})}`}
-              <RemoveMark />
-            </a>{" "}
-          </>
-        ))}
-      </p>
+      {filter.area && (
+        <a class="chip on" href={withQuery("/", { ...filter, area: "" })}>
+          <span class="label">Area {filter.area}</span>
+          <RemoveMark />
+        </a>
+      )}
+      {on.map(({ by, icon, name }) => (
+        <a class="chip on" href={withQuery("/", { ...filter, [by]: false })}>
+          <Icon name={icon} />
+          {`${name} ${count({})}`}
+          <RemoveMark />
+        </a>
+      ))}
     </div>
   );
 }
