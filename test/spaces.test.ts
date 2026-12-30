@@ -118,7 +118,7 @@ describe("spaces", () => {
           const member = person() !== ana || prefix === "SHOP" ? "beto" : "nobody";
           const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", member).replace(":invite{[0-9]{1,9}}", prefix === "SHOP" ? String(invite) : "0").replace("?", "");
           if (filled.includes(":")) throw new Error(`Say what to send in the new parameter of ${route}.`);
-          const answer = await web(by, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", restricted: "yes", access: "whole", space: person() !== ana || prefix === "SHOP" ? "1" : "999" });
+          const answer = await web(by, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", restricted: "yes", until: "always", access: "whole", space: person() !== ana || prefix === "SHOP" ? "1" : "999" });
           // What a new invite differs in from the one of the other request.
           await db.delete(spaceInvites).where(ne(spaceInvites.invitedBy, "beto"));
           await reenter();
@@ -134,6 +134,10 @@ describe("spaces", () => {
         if (/:(id|product)|archive/.test(path) || (path.includes(":") && person() === ana)) expect({ route, answer: await send(beto, "SHOP") }).not.toEqual({ route, answer: sameName(await send(beto, "NOBODY")) });
         else if (method === "GET" && path !== "/join") expect(await send(beto, "SHOP")).toMatch(path === "/settings/members" ? /Change roles of Beto/ : redirects[path] ?? /secret|Bookshop/);
       }
+    });
+
+    it(`the list narrowed to a product of a space answers as for a product nobody has (${rule})`, async () => {
+      expect(await web(person(), "GET", "/?product=SHOP&area=Checkout")).toBe(sameName(await web(person(), "GET", "/?product=NOBODY&area=Checkout")));
     });
 
     it(`every MCP tool answers as if it did not exist, and changes nothing in it (${rule}) (fitness function)`, async () => {
@@ -201,6 +205,8 @@ describe("spaces", () => {
     expect(await web(beto, "GET", "/rules/MAIL-001")).toContain("Mail goes out.");
     expect(await web(beto, "GET", "/rules/SHOP-001")).toContain("A secret of Acme.");
     expect(await web(beto, "GET", "/rules/SHOP-001")).not.toContain("Mail goes out.");
+    // The link of a product's list, as of an Area, opens the space that has the product.
+    for (const prefix of ["MAIL", "SHOP"]) expect(await web(beto, "GET", `/?product=${prefix}`)).toContain(`${prefix}-001`);
   });
 
   it("the CI of a repository marks the Rules of its product, in whichever space that is", async () => {

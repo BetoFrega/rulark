@@ -59,7 +59,8 @@ describe("moving the products to the first space", () => {
     // The core writes and reads these columns, which later migrations of each space add.
     await client.query("alter table rules add column priority text not null default 'normal'");
     await client.query("alter table status_evidence add column product_id integer");
-    await client.query("alter table products add column restricted boolean not null default false");
+    await client.query("create table approval_withdrawals (id serial, version_id integer, withdrawn_by text, withdrawn_at timestamptz, reason text, outcome text, outcome_at timestamptz, outcome_by text, outcome_reason text, outcome_via text)");
+    await client.query("alter table products add column restricted boolean not null default false, add column withdraw_until text not null default 'merged'");
     // And these, which record how each action came.
     const added = {
       rules: ["priority_by", "priority_via", "refinement_by", "refinement_via"],
@@ -97,7 +98,8 @@ describe("moving the products to the first space", () => {
     await alter("drop");
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
-    await client.query("alter table products drop column restricted");
+    await client.query("drop table approval_withdrawals");
+    await client.query("alter table products drop column restricted, drop column withdraw_until");
   });
   afterEach(() => client.end());
 
@@ -109,7 +111,8 @@ describe("moving the products to the first space", () => {
     expect(before.rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks).toMatchObject({ merged: every, deployed: every, tested: every });
     await migrateDatabase(url);
     const { rows } = await client.query<{ name: string }>("select relname as name from pg_class where relnamespace = 'space_1'::regnamespace and relkind = 'r'");
-    for (const { name } of rows) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });
+    // approval_withdrawals is newer than the spaces, so the move has nothing to bring to it.
+    for (const { name } of rows.filter((r) => r.name !== "approval_withdrawals")) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });
     expect(await inFirstSpace()).toEqual(before);
     // The connections from before count against the other spaces.
     expect((await client.query("select space_id, name from public.space_repositories")).rows).toEqual([{ space_id: 1, name: shop.name }]);

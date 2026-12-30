@@ -50,7 +50,7 @@ describe("products", () => {
     it("through an agent shows on the web too (RULARK-079 v1)", async () => {
       const agent = await connectMcp({ db, log: failOnLog });
       expect((await agent.callTool({ name: "register_product", arguments: mail })).structuredContent).toEqual(mail);
-      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP", restricted: false, repository: null }, { ...mail, restricted: false, repository: null }] });
+      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP", restricted: false, withdrawUntil: "merged", repository: null }, { ...mail, restricted: false, withdrawUntil: "merged", repository: null }] });
       expect(await page("/settings/products/MAIL")).toContain("<h1>Mail</h1>");
     });
 
@@ -126,7 +126,7 @@ describe("products", () => {
         expect((await agent.callTool({ name: "connect_repository", arguments: { product: "SHOP", repository } })).structuredContent).toMatchObject({ prefix: "SHOP", repository: { name: repository } });
       }
       expect(await page("/settings/products/SHOP")).toContain("acme/books");
-      expect((await agent.callTool({ name: "disconnect_repository", arguments: { product: "SHOP" } })).structuredContent).toEqual({ name: "Bookshop", prefix: "SHOP", restricted: false, repository: null });
+      expect((await agent.callTool({ name: "disconnect_repository", arguments: { product: "SHOP" } })).structuredContent).toEqual({ name: "Bookshop", prefix: "SHOP", restricted: false, withdrawUntil: "merged", repository: null });
       expect(await page("/settings/products/SHOP")).toContain("No repository");
     });
 

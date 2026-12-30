@@ -40,7 +40,7 @@ describe("status evidence", () => {
   describe("Merged, from an Implements line", () => {
     it("names the version and links the pull request (RULARK-020 v2, RULARK-025 v1)", async () => {
       expect(await send(db, { pullRequests: [implementsV1()] })).toEqual([]);
-      expect(await marks()).toEqual({ ...none, merged: { version: 1, url: pullRequest(12), outdated: false } });
+      expect(await marks()).toEqual({ ...none, merged: { version: 1, url: pullRequest(12), outdated: false, approvalWithdrawn: false } });
     });
 
     it("needs the line: a mention is not enough (RULARK-020 v2)", async () => {
@@ -90,7 +90,7 @@ describe("status evidence", () => {
       await send(db, {});
       expect(await marks()).toEqual(none);
       await send(db, { pullRequests: [merged(12, "Faster refunds")] });
-      expect((await marks()).merged).toEqual({ version: 1, url: pullRequest(12), outdated: false });
+      expect((await marks()).merged).toEqual({ version: 1, url: pullRequest(12), outdated: false, approvalWithdrawn: false });
     });
 
     it("counts only the last pull request recorded for the Delta", async () => {
@@ -125,7 +125,7 @@ describe("status evidence", () => {
       await send(db, { pullRequests: [implementsV1()], deployment: deployment(500, 3) });
       expect((await marks()).deployed).toBeNull();
       await send(db, { pullRequests: [implementsV1()], deployment: deployment(501, 3, 12) });
-      expect((await marks()).deployed).toEqual({ version: 1, url: `https://github.com/${shop.name}/deployments/production`, outdated: false });
+      expect((await marks()).deployed).toEqual({ version: 1, url: `https://github.com/${shop.name}/deployments/production`, outdated: false, approvalWithdrawn: false });
     });
 
     it("goes away when older code is deployed again, and late evidence of an earlier deployment does not bring it back", async () => {
@@ -141,7 +141,7 @@ describe("status evidence", () => {
   describe("Tested (RULARK-023 v1)", () => {
     it("shows when every test that names the version passed, and links the CI run (RULARK-025 v1)", async () => {
       await send(db, { tests: [passed(`refunds are fast (${id} v1)`), passed(`late refunds (${id} v1, SHOP-99999 v1)`)] }, { runId: 77 });
-      expect(await marks()).toEqual({ ...none, tested: { version: 1, url: `https://github.com/${shop.name}/actions/runs/77`, outdated: false } });
+      expect(await marks()).toEqual({ ...none, tested: { version: 1, url: `https://github.com/${shop.name}/actions/runs/77`, outdated: false, approvalWithdrawn: false } });
     });
 
     it("does not show when one of them did not pass, or when the tests name no version", async () => {
@@ -261,11 +261,11 @@ describe("status evidence", () => {
       await changeRule(db, id, { sentence: "Refunds take 2 days.", changeReason: "Faster" });
       expect((await marks()).merged?.outdated).toBe(false);
       await approvePending(db, id);
-      const v1 = { version: 1, outdated: true };
+      const v1 = { version: 1, outdated: true, approvalWithdrawn: false };
       expect(await marks()).toMatchObject({ merged: v1, deployed: v1, tested: v1 });
 
       await send(db, { ...all(), pullRequests: [implementsV1(), merged(13, `Implements ${id} v2`)] });
-      expect(await marks()).toMatchObject({ merged: { version: 2, url: pullRequest(13), outdated: false }, deployed: v1 });
+      expect(await marks()).toMatchObject({ merged: { version: 2, url: pullRequest(13), outdated: false, approvalWithdrawn: false }, deployed: v1 });
     });
   });
 
@@ -336,7 +336,7 @@ describe("status evidence", () => {
       expect(shown(html.slice(pane))).toEqual([expected]);
 
       const client = await connectMcp({ db, log: failOnLog });
-      const forAgents = { merged: { version: 1, url: pullRequest(12), outdated: false }, deployed: null, tested: { version: 1, url: run, outdated: false } };
+      const forAgents = { merged: { version: 1, url: pullRequest(12), outdated: false, approvalWithdrawn: false }, deployed: null, tested: { version: 1, url: run, outdated: false, approvalWithdrawn: false } };
       expect((await client.callTool({ name: "get_rule", arguments: { id } })).structuredContent).toMatchObject({ marks: forAgents });
       expect((await client.callTool({ name: "list_rules", arguments: { product: "SHOP" } })).structuredContent).toMatchObject({ rules: [{ id, marks: forAgents }] });
     });

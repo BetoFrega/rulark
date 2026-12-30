@@ -2,6 +2,10 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
+// Until when the approval of a version of the product can be withdrawn: until someone takes it to build, until it is Merged, or always.
+export const withdrawalLimits = ["taken", "merged", "always"] as const;
+export type WithdrawalLimit = (typeof withdrawalLimits)[number];
+
 export const products = pgTable(
   "products",
   {
@@ -10,9 +14,10 @@ export const products = pgTable(
     prefix: text("prefix").notNull().unique(),
     // Only the people included in it, and whoever administers the whole space, see it.
     restricted: boolean("restricted").notNull().default(false),
+    withdrawUntil: text("withdraw_until", { enum: withdrawalLimits }).notNull().default("merged"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("products_name_not_blank", sql`btrim(${t.name}) <> ''`), check("products_prefix_letters", sql`${t.prefix} ~ '^[A-Z]{2,10}$'`)],
+  (t) => [check("products_name_not_blank", sql`btrim(${t.name}) <> ''`), check("products_prefix_letters", sql`${t.prefix} ~ '^[A-Z]{2,10}$'`), check("products_withdraw_until_known", sql`${t.withdrawUntil} in ('taken', 'merged', 'always')`)],
 );
 
 // The prefixes a product had before its current one. They stay reserved, so an old id never points to another product.
@@ -97,6 +102,35 @@ export const ruleVersions = pgTable(
     check("rule_versions_approval_complete", sql`(${t.approvedAt} is null) = (${t.approvedBy} is null)`),
     check("rule_versions_one_outcome", sql`num_nonnulls(${t.approvedAt}, ${t.withdrawnAt}, ${t.replacedAt}) <= 1`),
     check("rule_versions_withdrawal_complete", sql`num_nonnulls(${t.withdrawnAt}, ${t.withdrawnBy}, ${t.withdrawnReason}) in (0, 3)`),
+  ],
+);
+
+// How a withdrawal of an approval ended: the version was approved again, its pending change was withdrawn, or a change took its
+// place. newer_waiting: another version already waited, so it never waited.
+export const withdrawalOutcomes = ["approved", "withdrawn", "replaced", "newer_waiting"] as const;
+
+// A withdrawal of the approval of a version. The version's own row never changes (ADR 0002), so what happens to it afterwards is
+// recorded here. While outcome is null the version waits for approval again.
+export const approvalWithdrawals = pgTable(
+  "approval_withdrawals",
+  {
+    id: serial("id").primaryKey(),
+    versionId: integer("version_id").notNull().references(() => ruleVersions.id),
+    withdrawnBy: text("withdrawn_by").notNull(),
+    withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }).notNull().defaultNow(),
+    reason: text("reason").notNull(),
+    outcome: text("outcome", { enum: withdrawalOutcomes }),
+    outcomeAt: timestamp("outcome_at", { withTimezone: true }),
+    // Who approved it again or withdrew the pending change; outcomeReason says why it was withdrawn.
+    outcomeBy: text("outcome_by"),
+    outcomeVia: origin("outcome_via"),
+    outcomeReason: text("outcome_reason"),
+  },
+  (t) => [
+    index("approval_withdrawals_version").on(t.versionId),
+    uniqueIndex("approval_withdrawals_one_waiting").on(t.versionId).where(sql`${t.outcome} is null`),
+    check("approval_withdrawals_outcome_known", sql`${t.outcome} in ('approved', 'withdrawn', 'replaced', 'newer_waiting')`),
+    check("approval_withdrawals_outcome_dated", sql`(${t.outcome} is null) = (${t.outcomeAt} is null)`),
   ],
 );
 

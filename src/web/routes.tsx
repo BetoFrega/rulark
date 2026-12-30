@@ -1,9 +1,10 @@
+import { withdrawalLimits } from "../db/space-schema";
 import { type Context, type ErrorHandler, Hono } from "hono";
 import { deleteCookie, getCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { historyOf, InvalidRule, MalformedRuleId, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
+import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
 import { InvalidInvite } from "../core/invites";
 import { InvalidMember } from "../core/members";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
@@ -16,7 +17,7 @@ import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage } from "./layout";
 import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
 import { NoSpacePage } from "./sign-in-pages";
-import { NewProductPage, ProductPage, type ProductPageProps, SpacePage } from "./product-pages";
+import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
 import { type Filter, filterInQuery, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 import { settingsPath } from "./settings-layout";
@@ -33,14 +34,15 @@ export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: stri
 export const INVITE_COOKIE = "rulark_invite";
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
-const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null };
+const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null, approvalWithdrawals: [] };
 
-type FormInput = { text: string; target: number; reviewed: ReviewedVersion | undefined };
+type FormInput = { text: string; target: number; reviewed: ReviewedVersion | undefined; seen: string };
 
 // The forms that ask for a text: the reason, the question or the answer. target is the version questioned or the
-// question answered, and reviewed the pending version the page showed.
+// question answered, reviewed the pending version the page showed, and seen what it said about the approval.
 const formActions: Record<FormAction, (space: SpaceActions, id: string, input: FormInput) => Promise<Rule>> = {
   withdraw: (space, id, { text, reviewed }) => space.withdrawPending(id, { reason: text, reviewed: reviewed ?? NOTHING_REVIEWED }),
+  withdraw_approval: (space, id, { text, target, seen }) => space.withdrawApproval(id, { version: target, reason: text, seen }),
   question: (space, id, { text, target }) => space.askQuestion(id, { version: target, reason: text }),
   answer: (space, id, { text, target }) => space.answerQuestion(id, { question: target, answer: text }),
   archive: (space, id, { text }) => space.moveRule(id, "archive", text),
@@ -97,7 +99,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     function outcome(result: ActionResult, about: string): Notice | undefined {
       const record = records.find((r) => r.rule.id === about);
       const text = record && outcomeText(record, result);
-      return text ? { text, refused: result === "pending-changed" || undefined, about: about === ruleId ? undefined : about } : undefined;
+      return text ? { text, refused: result === "pending-changed" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
     }
   }
 
@@ -124,6 +126,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
       if (error instanceof PendingChanged) return c.redirect(rulePath(error.ruleId, filter, { result: "pending-changed" }), 303);
+      if (error instanceof MarkedForRefinement) return c.redirect(rulePath(error.ruleId, filter, { result: "marked" }), 303);
       if (isRefusal(error)) return c.html(await showRules(c, filter, { id: c.req.param("id"), notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
       throw error;
     }
@@ -181,7 +184,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       const text = typeof form.text === "string" ? form.text : "";
       const target = Number(form.target);
       try {
-        const rule = await atRule(c, id)((space) => run(space, id, { text, target, reviewed: readReviewed(form.reviewed) }));
+        const rule = await atRule(c, id)((space) => run(space, id, { text, target, reviewed: readReviewed(form.reviewed), seen: typeof form.seen === "string" ? form.seen : "" }));
         return c.redirect(rulePath(rule.id, filter, { result: action }), 303);
       } catch (error) {
         const refused = { action, target, text };
@@ -236,7 +239,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
 
   web.get("/settings/products/:product", async (c) => {
     const prefix = c.req.param("product");
-    const { saved, repository, restriction, people } = c.req.query();
+    const { saved, repository, restriction, withdrawal, people } = c.req.query();
     const page = await productPage(c, prefix, ({ product, label, list }) => {
       // The address reports what was saved, so it is said only of this product and of a member.
       const member = list.members.find((m) => m.userId === people);
@@ -251,7 +254,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
               ? product.restricted
                 ? `${label} is restricted: only the people included in it, and whoever administers the whole space, see it.`
                 : `Everyone in the whole space sees ${label}.`
-              : member && `The roles of ${member.login} are saved.`;
+              : withdrawal === product.prefix
+                ? withdrawalText(label, product.withdrawUntil)
+                : member && `The roles of ${member.login} are saved.`;
       return { notice: text ? { text } : undefined };
     });
     return page ? c.html(page) : noProduct(c, prefix);
@@ -301,6 +306,19 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     try {
       const { prefix } = await c.get("reach").at(c.req.param("product"))((space) => space.restrictProduct(c.req.param("product"), restricted === "yes"));
       return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ restriction: prefix })}`, 303);
+    } catch (error) {
+      if (error instanceof InvalidProduct) return productNotFound(c, error.message);
+      throw error;
+    }
+  });
+
+  web.post("/products/:product/withdrawal", async (c) => {
+    const form = await c.req.parseBody();
+    const until = withdrawalLimits.find((limit) => limit === form.until);
+    if (!until) return c.html(<MessagePage title="Nothing was changed" message="The form did not say until when an approval can be withdrawn." />, 422);
+    try {
+      const { prefix } = await c.get("reach").at(c.req.param("product"))((space) => space.limitWithdrawal(c.req.param("product"), until));
+      return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ withdrawal: prefix })}`, 303);
     } catch (error) {
       if (error instanceof InvalidProduct) return productNotFound(c, error.message);
       throw error;
@@ -564,7 +582,7 @@ function readRoles(field: string | File | (string | File)[] | undefined): Role[]
 }
 
 // The Approve and Withdraw forms carry the content the person reviewed (see approveRule).
-const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable() });
+const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable(), approvalWithdrawals: z.array(z.unknown()), approved: z.number().nullable() });
 
 function readReviewed(field: unknown): ReviewedVersion | undefined {
   return reviewedShape.safeParse(typeof field === "string" ? safeJson(field) : undefined).data;
