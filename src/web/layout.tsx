@@ -1,9 +1,9 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
-import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import type { Origin } from "../core/rules";
-import { type Filter, filterFields, withQuery } from "./rule-index";
+import type { SpaceRef } from "../core/spaces";
+import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
 
@@ -15,6 +15,8 @@ export interface Viewer {
   rolesIn: RolesIn;
   // The space on the page.
   spaceId: number;
+  // All the spaces of the person. None on the Node entries.
+  spaces: SpaceRef[];
 }
 
 export function Document({ title, children }: { title: string; children: Child }) {
@@ -52,10 +54,12 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
 }
 
 // space: where the Settings link leads. here: the page is one of its Settings.
-export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut">; filter: Filter; space: number; here?: boolean }) {
+export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces">; filter: Filter; space: number; here?: boolean }) {
+  const nameOf = (id: number) => viewer.spaces.find((s) => s.id === id)?.name;
   return (
     <header class="top">
       <Brand />
+      {viewer.spaces.length > 1 && <span class="space-name soft">{nameOf(space)}</span>}
       <form class="find" role="search" method="get" action="/">
         <input type="search" name="q" value={filter.text} aria-label="Find by id, text or Area" placeholder="Find by id, text or Area" autocomplete="off" />
         <HiddenFields fields={filterFields({ ...filter, text: "" })} />
@@ -74,6 +78,21 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
           <p class="soft">
             {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
           </p>
+          {viewer.spaces.length > 0 && <p class="soft">Space: {nameOf(space)}</p>}
+          {viewer.canSignOut && (
+            <>
+              {viewer.spaces
+                .filter((other) => other.id !== space)
+                .map((other) => (
+                  <form method="post" action={`/spaces/${other.id}/switch`}>
+                    <button type="submit" class="button small">
+                      Switch to {other.name}
+                    </button>
+                  </form>
+                ))}
+              <a href="/spaces/new">New space</a>
+            </>
+          )}
           <label hidden>
             Theme
             <select name="theme" autocomplete="off">
@@ -231,41 +250,5 @@ export function Icon({ name, class: extra = "" }: { name: IconName; class?: stri
     <svg class={`icon ${extra}`} viewBox="0 0 16 16" aria-hidden="true">
       {iconPaths[name]}
     </svg>
-  );
-}
-
-// Shows the Rules of one product or of all of them.
-export function ProductFilter({ filter, products }: { filter: Filter; products: Product[] }) {
-  return (
-    <ul class="filters" aria-label="Product">
-      {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
-        <li>
-          <a href={withQuery("/", { ...filter, product: prefix, area: "" })} aria-current={filter.product === prefix ? "true" : undefined}>
-            {label}
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// After the name of a filter that is on: an X stands for removing it, and a screen reader says so in words.
-export function RemoveMark() {
-  return (
-    <>
-      <span aria-hidden="true">✕</span>
-      <span class="hidden-text">, remove filter</span>
-    </>
-  );
-}
-
-// A switch of the list: following it narrows the list to what it names, and following it again takes that narrowing off.
-export function FilterLink({ filter, by, icon, name, count }: { filter: Filter; by: "openQuestions" | "agentWrote" | "markedForRefinement"; icon: IconName; name: string; count: number }) {
-  return (
-    <a href={withQuery("/", { ...filter, [by]: !filter[by] })} aria-current={filter[by] ? "true" : undefined}>
-      <Icon name={icon} />
-      {`${name} ${count}`}
-      {filter[by] && <RemoveMark />}
-    </a>
   );
 }

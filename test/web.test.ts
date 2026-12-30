@@ -224,12 +224,20 @@ describe("web app", () => {
     const { list, html } = await read(address);
     for (const id of [card, old]) expect(list).toContain(id);
     expect(list).not.toContain(login);
-    expect(html).toContain('Area Gift cards &amp; refunds<span aria-hidden="true">✕</span><span class="hidden-text">, remove filter</span>');
+    expect(html).toContain('Area Gift cards &amp; refunds</span><span aria-hidden="true">✕</span><span class="hidden-text">, remove filter</span>');
     expect((await read("/?product=SHOP&area=Nowhere")).list).toContain("No Rule in Area Nowhere in Bookshop.");
 
     // Acting on a Rule keeps the list narrowed.
     const asked = await act(`/rules/${card}${address.slice(1)}`, card, "question", "Always?");
     expect(asked.list).not.toContain(login);
+  });
+
+  it("shows each filter that is on with an X that turns off that one only (RULARK-176 v1)", async () => {
+    await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." });
+    const { html } = await read("/?q=refunds&refinement=marked&questions=open");
+    expect(html).toContain('<a class="chip on" href="/?q=refunds&amp;refinement=marked">');
+    expect(html).toContain('<a class="chip on" href="/?q=refunds&amp;questions=open">');
+    expect((await read("/?q=refunds")).html).not.toContain('class="chip on');
   });
 
   it("counts on each filter the Rules it shows together with the search and the other filters (RULARK-167 v1)", async () => {
@@ -579,7 +587,7 @@ describe("web app", () => {
     // The changed Rule is listed where its change waits, marked, and where it is in effect, showing the text without the mark.
     expect(await rows("/")).toEqual([[changed, true], [asked, false], [old, false], [own, true], [changed, false]]);
     expect(await rows("/?written=agent")).toEqual([[changed, true], [own, true], [changed, false]]);
-    expect(await (await request("/")).text()).toContain("Agent wrote unasked 2");
+    expect((await read("/")).list).toContain("Agent wrote unasked 2");
   });
 
   it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {

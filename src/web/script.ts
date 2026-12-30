@@ -32,8 +32,29 @@ export const pageScript = `(() => {
       $("summary", menu).focus();
     });
     // What someone typed stays in this browser tab only until they sign out.
-    $("form", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
+    $("form[action='/sign-out']", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
   }
+
+  // A menu of the filters closes like the settings menu. The list's contents are replaced while the person searches.
+  const openMenus = () => all(".picker[open]");
+  document.addEventListener("click", (event) => { for (const picker of openMenus()) if (!picker.contains(event.target)) picker.open = false; });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    for (const picker of openMenus()) {
+      if (picker.contains(event.target)) $("summary", picker).focus();
+      picker.open = false;
+    }
+  });
+  // Tabbing out closes it too. A click on one of its links can leave focus nowhere, so that does not count.
+  document.addEventListener("focusout", (event) => { for (const picker of openMenus()) if (picker.contains(event.target) && event.relatedTarget && !picker.contains(event.relatedTarget)) picker.open = false; });
+
+  const filterSize = new ResizeObserver(([bar]) => document.documentElement.style.setProperty("--filters", bar.target.offsetHeight + "px"));
+  const watchFilters = () => {
+    filterSize.disconnect();
+    const bar = $(".filterbar");
+    if (bar) filterSize.observe(bar);
+  };
+  watchFilters();
 
   // The outcome was shown; reloading the page or sharing its address must not show it again.
   const message = $(".message[data-url]");
@@ -104,10 +125,33 @@ export const pageScript = `(() => {
     addEventListener("pageshow", (event) => { if (event.persisted) store.set("rule", rule.dataset.rule); });
   }
 
+  const search = $(".find");
+  const box = search && $("[name=q]", search);
+  if (box) {
+    // A placeholder cut off mid-word says nothing, so a narrow box gets a short one; the aria-label keeps the full name.
+    const longHint = box.placeholder;
+    const ruler = document.createElement("canvas").getContext("2d");
+    const fitHint = () => {
+      const style = getComputedStyle(box);
+      ruler.font = style.font;
+      const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      box.placeholder = ruler.measureText(longHint).width > room ? "Find" : longHint;
+    };
+    new ResizeObserver(fitHint).observe(box);
+    // The web font can arrive after the first measure, and it does not resize the box.
+    document.fonts.ready.then(fitHint);
+  }
+
   const index = $("#index");
   if (!index) return;
-  index.scrollTop = Number(store.get("index-scroll"));
-  addEventListener("pagehide", () => store.set("index-scroll", String(index.scrollTop)));
+  // The place in the list is kept for the same filters only; a list narrowed differently starts at its top.
+  const listed = () => {
+    const query = new URLSearchParams(location.search);
+    for (const name of ["result", "about", "archived"]) query.delete(name);
+    return "index-scroll?" + query;
+  };
+  index.scrollTop = Number(store.get(listed()));
+  addEventListener("pagehide", () => store.set(listed(), String(index.scrollTop)));
   const current = all("[aria-current=page]", index);
   const inView = (row) => {
     const { top, bottom } = row.getBoundingClientRect();
@@ -124,7 +168,7 @@ export const pageScript = `(() => {
     $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
   const keepPicks = () => {
-    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen }));
+    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen, space: several().dataset.space }));
     showCount();
   };
   const rolesNow = () => several().dataset.roles.split(" ");
@@ -171,7 +215,8 @@ export const pageScript = `(() => {
     keepPicks();
   };
   const keptPicks = () => JSON.parse(store.get("picks"));
-  const stored = keptPicks();
+  // Picks of another space stay out: this list has none of those Rules, and they would be archived from here.
+  const stored = keptPicks()?.space === several().dataset.space ? keptPicks() : null;
   // A Rule just archived with the form on its own page is no longer picked.
   if (stored && saved) stored.ids = stored.ids.filter((id) => sent !== "draft:/rules/" + id + "/archive:");
   if (stored) {
@@ -193,8 +238,6 @@ export const pageScript = `(() => {
     else if (event.persisted) restorePicks({ ids: [], text: "" });
   });
 
-  const search = $(".find");
-  const box = $("[name=q]", search);
   addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
@@ -224,11 +267,14 @@ export const pageScript = `(() => {
         const picked = { ids: picks(), text: $("textarea", several()).value };
         const said = $("[data-unpicked]", index).textContent;
         index.replaceChildren(...found.childNodes);
+        watchFilters();
         sayUnpicked(said);
         restorePicks(picked);
         // The list came from a Rule's page; Cancel stays on the page the person is on.
         $("[data-clear]", index).href = location.pathname + url.search;
         index.scrollTop = 0;
+        // On a narrow screen the page is what scrolls the list.
+        scrollTo(0, 0);
         // The open Rule's forms and links carry the filter too.
         for (const form of all(".pane form")) {
           for (const old of all("[name=q]", form)) old.remove();
@@ -250,7 +296,8 @@ export const pageScript = `(() => {
         history.replaceState(null, "", url);
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
         const unpicked = $("[data-unpicked]", index).textContent;
-        $("#found").textContent = (rules === 1 ? "1 Rule found" : rules + " Rules found") + (unpicked && ". " + unpicked);
+        const heard = [rules === 1 ? "1 Rule found" : rules + " Rules found", $("[data-elsewhere]", index)?.textContent, unpicked];
+        $("#found").textContent = heard.filter(Boolean).join(". ");
       } catch (error) {
         if (error.name !== "AbortError") search.requestSubmit();
       }

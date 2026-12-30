@@ -37,16 +37,23 @@ function endBefore(migrations: string, tag: string) {
   writeFileSync(path, JSON.stringify({ ...journal, entries: journal.entries.slice(0, journal.entries.findIndex((e) => e.tag === tag)) }));
 }
 
+// One database for the whole file, emptied before each test. Dropping a database makes PostgreSQL write every change of the
+// whole test run to disk first, which takes longer than a hook may.
+const emptied = `DO $$ DECLARE name text; BEGIN
+  FOR name IN SELECT nspname FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' LOOP EXECUTE format('DROP SCHEMA %I CASCADE', name); END LOOP;
+  CREATE SCHEMA public;
+  GRANT USAGE ON SCHEMA public TO PUBLIC;
+END $$`;
+
 // The shared migrations up to the last one before spaces.
-beforeAll(() => {
+beforeAll(async () => {
+  await admin("drop database if exists rulark_test_migration with (force)");
+  await admin("create database rulark_test_migration");
   cpSync("drizzle", folder, { recursive: true });
   endBefore(folder, "0011_spaces");
   endBefore(spaceFolder, "0011_settled_versions");
 });
-afterAll(async () => {
-  rmSync(folder, { recursive: true });
-  await admin("drop database if exists rulark_test_migration with (force)");
-});
+afterAll(() => rmSync(folder, { recursive: true }));
 
 describe("moving the products to the first space", () => {
   let client: pg.Client;
@@ -56,11 +63,11 @@ describe("moving the products to the first space", () => {
   const merged = { number: 1, mergedAt: "2026-12-20T10:00:00Z", description: "Implements SHOP-001 v1" };
   const beto = { login: "Beto", userId: "beto" };
 
+  // It creates and migrates a database while the other test files load the same server: about 6 s on a CI runner.
   beforeEach(async () => {
-    await admin("drop database if exists rulark_test_migration with (force)");
-    await admin("create database rulark_test_migration");
     client = new pg.Client({ connectionString: url });
     await client.connect();
+    await client.query(emptied);
     db = spaceDb(client);
     await migrate(db, { migrationsFolder: folder });
     // The core writes and reads these columns, which later migrations of each space add.
@@ -107,7 +114,7 @@ describe("moving the products to the first space", () => {
     await client.query("alter table status_evidence drop column product_id");
     await client.query("drop table approval_withdrawals");
     await client.query("alter table products drop column restricted, drop column withdraw_until");
-  });
+  }, 30_000);
   afterEach(() => client.end());
 
   const kept = async (q: SpaceDb) => ({ rules: await listRuleRecords(q), products: await listProducts(q), deltas: await listUntakenDeltas(q, "SHOP") });

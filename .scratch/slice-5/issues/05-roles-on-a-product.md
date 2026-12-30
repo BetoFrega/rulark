@@ -15,7 +15,7 @@ An administrator gives a role on one product, or invites a person to only some p
 Core, web and MCP tests on Node and inside the Workers runtime; axe on each new or changed page, in each state.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [036](https://rulark.frega.workers.dev/rules/RULARK-036), [040](https://rulark.frega.workers.dev/rules/RULARK-040), [041](https://rulark.frega.workers.dev/rules/RULARK-041), [042](https://rulark.frega.workers.dev/rules/RULARK-042), [048](https://rulark.frega.workers.dev/rules/RULARK-048), [061](https://rulark.frega.workers.dev/rules/RULARK-061).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [036](https://rulark.frega.dev/rules/RULARK-036), [040](https://rulark.frega.dev/rules/RULARK-040), [041](https://rulark.frega.dev/rules/RULARK-041), [042](https://rulark.frega.dev/rules/RULARK-042), [048](https://rulark.frega.dev/rules/RULARK-048), [061](https://rulark.frega.dev/rules/RULARK-061).
 
 ## Prerequisites
 04, and [slice 6](../../../docs/slices/slice-6.md), for the RULARK-040 example that connects one. The Rules above approved.

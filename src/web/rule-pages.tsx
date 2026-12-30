@@ -5,9 +5,10 @@ import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { type ApprovalWithdrawal, approvalSeen, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
-import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RemoveMark, RulesLayout, Time, type Viewer, Via } from "./layout";
+import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
+import { FilterBar } from "./filter-bar";
+import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, noFilter, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -64,7 +65,7 @@ export function RulesPage(props: {
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
-      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} rolesIn={viewer.rolesIn} />
+      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
@@ -74,7 +75,7 @@ export function RulesPage(props: {
                 All Rules
               </a>
             )}
-            {notice && <NoticeView notice={notice} context={context} open={open} />}
+            {notice && <NoticeView notice={notice} context={context} open={reading ? open : undefined} />}
             {open ? <RuleView {...open} position={waitingPosition(rules, open.rule.id, filter)} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.rolesIn(products[0]?.prefix)} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
           </div>
         </section>
@@ -109,43 +110,38 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
   );
 }
 
-export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; rolesIn: RolesIn }) {
-  const { rules, products, filter, openId, reading, selection, rolesIn } = props;
+export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; rolesIn: RolesIn; space: number }) {
+  const { rules, products, filter, openId, reading, selection, rolesIn, space } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
-  // Each Rule once, though the list can show it twice.
-  const countWith = (by: "openQuestions" | "agentWrote" | "markedForRefinement") => rules.filter((r) => matches(r, { ...filter, [by]: true })).length;
+  // Seeing every product is a choice of the person, so it is only ever offered, as a link.
+  const everyProduct = { ...filter, product: "", everyProduct: products[0]?.prefix ?? "", area: "" };
+  // What the list leaves out: the matches of a search, or else the Rules that wait for approval.
+  const elsewhere = filter.product === "" ? 0 : rules.filter((r) => (filter.text !== "" || groups[0].holds(r)) && matches(r, everyProduct) && r.product.prefix !== filter.product).length;
+  const narrowed = isFiltering({ ...filter, product: "" });
   return (
     <nav id="index" class="index" aria-label="Rules">
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
       {!reading && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
       <p class="message" data-unpicked hidden></p>
-      {products.length > 1 && <ProductFilter filter={filter} products={products} />}
-      <p class="filters">
-        {filter.area && (
-          <>
-            <a href={withQuery("/", { ...filter, area: "" })} aria-current="true">
-              Area {filter.area}
-              <RemoveMark />
-            </a>{" "}
-          </>
-        )}
-        <FilterLink filter={filter} by="openQuestions" icon="question" name="Open questions" count={countWith("openQuestions")} />{" "}
-        <FilterLink filter={filter} by="agentWrote" icon="agent" name="Agent wrote unasked" count={countWith("agentWrote")} />{" "}
-        <FilterLink filter={filter} by="markedForRefinement" icon="refine" name="To refine" count={countWith("markedForRefinement")} />
-      </p>
+      {rules.length > 0 && <FilterBar rules={rules} products={products} filter={filter} />}
+      {elsewhere > 0 && (
+        <p class="soft" data-elsewhere>
+          <a href={withQuery("/", everyProduct)}>{`${elsewhere} ${filter.text ? "found" : "waiting"} in other products`}</a>
+        </p>
+      )}
       {found.length === 0 && isFiltering(filter) && (
         <p class="soft">
           No Rule{isFiltering({ ...filter, product: "", area: "" }) && " matches"}
           {filter.text && ` “${filter.text}”`}
           {filter.area && ` in Area ${filter.area}`}
-          {productName && ` in ${productName}`}. <a href="/">Show all Rules</a>
+          {productName && ` in ${productName}`}. <a href={withQuery("/", { ...noFilter, everyProduct: products.length > 1 ? everyProduct.everyProduct : "" })}>Show all Rules</a>
         </p>
       )}
       {groups.map((group) => {
         const inGroup = found.filter(group.holds);
-        if (inGroup.length === 0 && isFiltering(filter)) return null;
+        if (inGroup.length === 0 && (narrowed || (found.length === 0 && isFiltering(filter)))) return null;
         return (
           <section class={`group ${group.id}`} aria-labelledby={group.id}>
             <h2 id={group.id}>
@@ -175,14 +171,14 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
           </section>
         );
       })}
-      <ArchiveSelected rules={rules} products={products} rolesIn={rolesIn} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
+      <ArchiveSelected space={space} rules={rules} products={products} rolesIn={rolesIn} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
     </nav>
   );
 }
 
 // Shown while a Rule in the list is picked (styles.ts): a bar that stays in view, and the form it leads to at the end of
 // the list. The script counts the picked Rules and keeps them between pages.
-function ArchiveSelected({ rules, products, rolesIn, filter, selection, cancel }: { rules: Rule[]; products: Product[]; rolesIn: RolesIn; filter: Filter; selection: Selection | undefined; cancel: string }) {
+function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, cancel }: { space: number; rules: Rule[]; products: Product[]; rolesIn: RolesIn; filter: Filter; selection: Selection | undefined; cancel: string }) {
   const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
   const archivable = ids(rules.filter((r) => canMove(r, "archive", rolesIn)));
   // With these two, the script unpicks what the person can no longer archive because they lost a role.
@@ -201,7 +197,7 @@ function ArchiveSelected({ rules, products, rolesIn, filter, selection, cancel }
         </a>
       </p>
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
-      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable} data-roles={own} data-barred={barred}>
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-space={space} data-archivable={archivable} data-roles={own} data-barred={barred}>
         <HiddenFields fields={filterFields(filter)} />
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
@@ -320,7 +316,7 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
   const [before, ...after] = about ? text.split(about) : [text];
   return (
     // Focus moves here after an action, so the outcome is read out first.
-    <div class={`message ${refused ? "refused" : "toast"}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
+    <div class={`message ${refused ? "refused" : "toast"}`} role="status" tabindex={-1} autofocus data-url={open ? rulePath(open.rule.id, context.filter) : withQuery("/", context.filter)}>
       <Icon name={refused ? "refused" : "done"} />
       <div>
         <p>
