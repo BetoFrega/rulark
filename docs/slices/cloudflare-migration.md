@@ -55,7 +55,7 @@ Today's page costs about 6 database round trips without sign-in and more with it
 | #71 repository in one space | Land before. |
 | #63 and #65 settings and access per product | Land before: they rewrite members, invites and spaces, which the port also rewrites. |
 | #73 withdraw an approval | Land before if its Rules are approved soon; otherwise build on the new store. |
-| #81 limits and bonus, create-spaces | Build on the new store unless ready before slice 1 starts. |
+| #81 limits and bonus, create-spaces | Land before: both are built on PostgreSQL and wait only on Rule approvals and #71. Port them with the rest. |
 | #85 waitlist | Either: shared Cloud-only tables, cheap to port. |
 | #76–#84 without schema changes | Unaffected. |
 
