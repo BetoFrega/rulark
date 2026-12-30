@@ -231,7 +231,7 @@ describe("Rulark Cloud", () => {
       expect((await bruno.open("/waitlist")).html).toContain("You are in");
     });
 
-    it("lets in any one person, who can then sign in (CLOUD-026 v1, CLOUD-027 v1)", async () => {
+    it("lets in any one person, who can then sign in (CLOUD-026 v1, CLOUD-027 v1, RULARK-003 v4)", async () => {
       await joined("ana", 2);
       await joined("bruno", 3);
       const beto = await operator();
