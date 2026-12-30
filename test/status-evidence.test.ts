@@ -139,6 +139,15 @@ describe("status evidence", () => {
   });
 
   describe("Tested (RULARK-023 v1)", () => {
+    it("counts underscores for the hyphen and the space in a test name, not on an Implements line (RULARK-178 v1)", async () => {
+      const underscored = id.replace("-", "_");
+      await send(db, { tests: [passed(`test_refunds_${underscored}_v1`), passed(`TestRefunds/${id}_v1_fast`)], pullRequests: [merged(12, `Implements ${underscored}_v1`)] });
+      expect((await marks()).tested?.version).toBe(1);
+      expect((await marks()).merged).toBeNull();
+      await send(db, { tests: [passed(`test_${underscored}_v1`), failed(`Test_${underscored}_v1`)] }, { runId: 2 });
+      expect((await marks()).tested).toBeNull();
+    });
+
     it("shows when every test that names the version passed, and links the CI run (RULARK-025 v1)", async () => {
       await send(db, { tests: [passed(`refunds are fast (${id} v1)`), passed(`late refunds (${id} v1, SHOP-99999 v1)`)] }, { runId: 77 });
       expect(await marks()).toEqual({ ...none, tested: { version: 1, url: `https://github.com/${shop.name}/actions/runs/77`, outdated: false, approvalWithdrawn: false } });

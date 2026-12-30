@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites tests="5" failures="2" errors="0" time="0.003383">
+	<testsuite tests="5" failures="2" skipped="1" time="0.003000" name="lab/a" timestamp="2026-12-30T00:27:38Z">
+		<properties>
+			<property name="go.version" value="go1.27.5 linux/amd64"></property>
+		</properties>
+		<testcase classname="lab/a" name="TestRefunds/SHOP-005_v1_fails" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestRefunds/SHOP-005_v1_fails&#xA;    a_test.go:3: x&#xA;--- FAIL: TestRefunds/SHOP-005_v1_fails (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="lab/a" name="TestRefunds" time="0.000000">
+			<failure message="Failed" type="">=== RUN   TestRefunds&#xA;--- FAIL: TestRefunds (0.00s)&#xA;</failure>
+		</testcase>
+		<testcase classname="lab/a" name="TestRefunds/SHOP-006_v1" time="0.000000">
+			<skipped message="=== RUN   TestRefunds/SHOP-006_v1&#xA;    a_test.go:3: &#xA;--- SKIP: TestRefunds/SHOP-006_v1 (0.00s)&#xA;"></skipped>
+		</testcase>
+		<testcase classname="lab/a" name="TestRefunds/SHOP-004_v1" time="0.000000"></testcase>
+		<testcase classname="lab/a" name="Test_SHOP_004_v1" time="0.000000"></testcase>
+	</testsuite>
+</testsuites>
