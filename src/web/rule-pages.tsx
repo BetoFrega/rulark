@@ -71,7 +71,7 @@ export function RulesPage(props: {
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
   return (
-    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} home={waiting}>
+    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} hasRule={!waiting && open !== undefined} home={waiting}>
       {!waiting && index}
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
@@ -112,8 +112,11 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
           {roles.has("administers") ? <a href="/settings/new-product">Register your product</a> : "Someone with the Administers role registers the product"}, with a name and the prefix of its Rules.
         </p>
       )}
-      <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect Claude Code:</p>
+      <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect your agent with one of these commands.</p>
+      <p>Claude Code:</p>
       <pre>claude mcp add --transport http rulark {mcpUrl}</pre>
+      <p>Codex:</p>
+      <pre>codex mcp add rulark --url {mcpUrl}</pre>
       <p>Then ask it, for example: "Write a Rule that a refund never exceeds what the customer paid."</p>
     </div>
   );

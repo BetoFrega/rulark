@@ -98,7 +98,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     app.use(requireSignIn(auth, signIn));
     if (extension) app.use(extension.signedInGate(context));
     if (extension) app.route("/", extension.signedInRoutes(context));
-    app.route("/", createSignedInApp(auth, db, log));
+    app.route("/", createSignedInApp(auth, db, log, encryption, sendEmail, extension?.account));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
