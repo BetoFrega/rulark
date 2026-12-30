@@ -25,6 +25,18 @@ export default defineConfig({
           include: ["test/workers.entry.ts"],
         },
       },
+      {
+        plugins: [
+          cloudflareTest({
+            main: "./test/durable-object/worker.ts",
+            miniflare: { compatibilityDate: "2026-08-01", compatibilityFlags: ["nodejs_compat"], durableObjects: { SPACE: { className: "Space", useSQLite: true } } },
+          }),
+        ],
+        test: {
+          name: "durable-object",
+          include: ["test/durable-object/*.do-test.ts"],
+        },
+      },
     ],
   },
 });

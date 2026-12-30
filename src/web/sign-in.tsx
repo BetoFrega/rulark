@@ -1,13 +1,16 @@
-import { Hono, type HonoRequest, type MiddlewareHandler } from "hono";
+import { type Context, Hono, type HonoRequest, type MiddlewareHandler } from "hono";
 import { setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
+import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
+import { type Person, reachOf } from "../core/spaces";
+import type { Db } from "../db/client";
 import type { Log } from "../log";
 import { MessagePage } from "./layout";
 import { filterInQuery, readFilter, withQuery } from "./rule-index";
 import { errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
-import { ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
+import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
 // Pages anyone may open: they start GitHub sign-in (ADR 0003).
 export function createSignInApp(auth: Auth, log: Log): Hono {
@@ -56,17 +59,16 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
 }
 
 // The pages about the person's own sign-in: the consent an MCP client's authorization request lands on, and signing out.
-export function createSignedInApp(auth: Auth, log: Log): Hono<WebEnv> {
+export function createSignedInApp(auth: Auth, db: Db, log: Log): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   app.use(csrf());
   app.onError(errorPage(log));
 
-  app.get("/consent", async (c) => {
-    const oauthQuery = signedQuery(c.req.url);
-    const clientId = c.req.query("client_id");
-    const redirectUri = c.req.query("redirect_uri");
-    if (!oauthQuery || !clientId || !redirectUri) return c.redirect("/", 303);
-    if (!URL.canParse(redirectUri)) return notContinued(400);
+  const spacesOf = (person: Person) => reachOf(db, person, "web").spaces.list();
+
+  // The consent page of an authorization request, which names the client and where the access goes.
+  async function consentPage(c: Context<WebEnv>, { oauthQuery, clientId, redirectUri, unticked }: { oauthQuery: string; clientId: string | null; redirectUri: string | null; unticked?: boolean }) {
+    if (!clientId || !redirectUri || !URL.canParse(redirectUri)) return notContinued(400);
     let client;
     try {
       client = await auth.api.getOAuthClientPublic({ query: { client_id: clientId }, headers: c.req.raw.headers });
@@ -74,18 +76,51 @@ export function createSignedInApp(auth: Auth, log: Log): Hono<WebEnv> {
       if (!(error instanceof APIError)) throw error;
       return notContinued(error.statusCode);
     }
-    return c.html(<ConsentPage clientName={client.client_name ?? clientId} redirectHost={new URL(redirectUri).host} login={c.get("person").login} oauthQuery={oauthQuery} />);
+    const person = c.get("person");
+    const page = <ConsentPage clientName={client.client_name ?? clientId} redirectHost={new URL(redirectUri).host} login={person.login} oauthQuery={oauthQuery} spaces={await spacesOf(person)} unticked={unticked} />;
+    return c.html(page, unticked ? 422 : 200);
+  }
+
+  app.get("/consent", (c) => {
+    const oauthQuery = signedQuery(c.req.url);
+    const clientId = c.req.query("client_id");
+    const redirectUri = c.req.query("redirect_uri");
+    if (!oauthQuery || !clientId || !redirectUri) return c.redirect("/", 303);
+    return consentPage(c, { oauthQuery, clientId, redirectUri });
   });
 
   app.post("/consent", async (c) => {
-    const form = await c.req.parseBody();
-    return redirectFromJson(() =>
-      auth.api.oauth2Consent({
-        body: { accept: form.accept === "true", oauth_query: typeof form.oauth_query === "string" ? form.oauth_query : undefined },
-        headers: c.req.raw.headers,
-        asResponse: true,
-      }),
-    );
+    const form = await c.req.parseBody({ all: true });
+    const oauthQuery = typeof form.oauth_query === "string" ? form.oauth_query : undefined;
+    const person = c.get("person");
+    const accept = form.accept === "true";
+    const ticked = new Set([form.space].flat().map(Number));
+    // Only spaces of the person, whatever the form sends.
+    const chosen = accept ? (await spacesOf(person)).filter((space) => ticked.has(space.id)).map((space) => space.id) : [];
+    const request = new URLSearchParams(oauthQuery);
+    if (accept && oauthQuery && chosen.length === 0) return consentPage(c, { oauthQuery, clientId: request.get("client_id"), redirectUri: request.get("redirect_uri"), unticked: true });
+    const response = await redirectFromJson(() => auth.api.oauth2Consent({ body: { accept, oauth_query: oauthQuery }, headers: c.req.raw.headers, asResponse: true }));
+    // Better Auth refuses a request that was altered, so the client id is the signed one once it accepts.
+    const agent = request.get("client_id");
+    if (accept && response.status === 303 && person.userId && agent) await grantSpaces(db, person.userId, agent, chosen);
+    return response;
+  });
+
+  // Signed-in people only, so userId is never null here.
+  app.get("/agents", async (c) => {
+    const agents = await listAgents(db, c.get("person").userId!);
+    // The address names the agent, so only one that is no longer authorized is said to be canceled.
+    const named = c.req.query("canceled");
+    const canceled = named !== undefined && !agents.some((a) => a.clientId === named) ? await clientName(db, named) : undefined;
+    return c.html(<AgentsPage agents={agents} canceled={canceled} />);
+  });
+
+  app.post("/agents/cancel", async (c) => {
+    const { agent } = await c.req.parseBody();
+    const userId = c.get("person").userId!;
+    const found = (await listAgents(db, userId)).find((a) => a.clientId === agent);
+    if (found) await forgetAgent(db, userId, found.clientId);
+    return c.redirect(`/agents${found ? `?${new URLSearchParams({ canceled: found.clientId })}` : ""}`, 303);
   });
 
   app.post("/sign-out", async (c) => {
@@ -108,12 +143,30 @@ export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandl
   };
 }
 
-// Signing in brings the person back to the page they asked for, or to the Rule, the list, the products or the members whose form they sent.
+// Signing in brings the person back to the page they asked for, or to the Rule, the list or the Settings page whose form they sent.
 async function pathToSignIn(req: HonoRequest): Promise<string> {
   if (req.method === "GET") return signInPath({ next: returnPath(req.path + new URL(req.url).search) });
-  const sentFrom = req.path === "/archive" ? "/" : req.path.startsWith("/invites") ? "/members" : /^\/(products|members|join)\b|^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
+  const sentFrom = pageOfForm(req.path);
   if (!sentFrom) return "/sign-in";
-  return signInPath({ next: returnPath(withQuery(sentFrom, readFilter(await req.parseBody()))), unsaved: true });
+  const form = await req.parseBody();
+  const space = sentFrom.startsWith("/settings") && typeof form.space === "string" ? `?${new URLSearchParams({ space: form.space })}` : "";
+  const next = sentFrom.includes("?") || space ? sentFrom + space : withQuery(sentFrom, readFilter(form));
+  return signInPath({ next: returnPath(next), unsaved: true });
+}
+
+// The page that has the form sent to this path.
+function pageOfForm(path: string): string | undefined {
+  if (path === "/archive") return "/";
+  if (path === "/agents/cancel") return "/agents";
+  const product = /^(?:\/members\/[^/]+)?\/products\/([A-Za-z]{2,10})(?:\/|$)/.exec(path)?.[1];
+  if (product) return `/settings/products/${product}`;
+  if (path === "/products") return "/settings/new-product";
+  if (path === "/spaces") return "/spaces/new";
+  // The form that renames a space names it in its address.
+  const renamed = /^\/spaces\/(\d{1,9})\/name$/.exec(path)?.[1];
+  if (renamed) return `/settings/space?space=${renamed}`;
+  if (/^\/(invites|members)\b/.test(path)) return "/settings/members";
+  return /^\/join\b|^\/rules\/[^/]+(?=\/)/.exec(path)?.[0];
 }
 
 function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): string {
@@ -122,10 +175,14 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 }
 
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
-// filter, the products, the members or an invite: sign-in must not send the person to another site.
+// filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
-  return path ? withQuery(path, filterInQuery(new URLSearchParams(query))) : "/";
+  const [, path, query] = (typeof next === "string" && /^(\/|\/agents|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  if (!path) return "/";
+  const params = new URLSearchParams(query);
+  // A page of Settings keeps the space it was of.
+  const space = path.startsWith("/settings") && /^\d{1,9}$/.exec(params.get("space") ?? "")?.[0];
+  return space ? `${path}?space=${space}` : withQuery(path, filterInQuery(params));
 }
 
 // The signed authorization request Better Auth adds to the sign-in and consent URLs, read as its client plugin

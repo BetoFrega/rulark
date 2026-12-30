@@ -15,7 +15,7 @@ The allowlist becomes optional. When every other ticket is done and checked on t
 Web and MCP tests on Node and inside the Workers runtime, then the path above on the deployed Rulark.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [003](https://rulark.frega.workers.dev/rules/RULARK-003).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [003](https://rulark.frega.dev/rules/RULARK-003).
 
 ## Prerequisites
 01 to 09 and 11. RULARK-003 v2 approved.
