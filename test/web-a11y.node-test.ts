@@ -1149,6 +1149,12 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.setViewportSize({ width: 375, height: 740 });
     await page.goto(base);
+    // The long hint does not fit beside the header on a phone.
+    const hint = () => page.getByRole("searchbox", { name: "Find by id, text or Area" }).getAttribute("placeholder");
+    await expect.poll(hint).toBe("Find");
+    await page.setViewportSize({ width: 1280, height: 740 });
+    await expect.poll(hint).toBe("Find by id, text or Area");
+    await page.setViewportSize({ width: 375, height: 740 });
     const approve = page.getByRole("button", { name: `Approve ${rule.id} v1` });
     expect(await approve.isVisible()).toBe(false);
     await page.locator(".row").click();

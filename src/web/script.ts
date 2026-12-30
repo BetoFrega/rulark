@@ -204,6 +204,15 @@ export const pageScript = `(() => {
 
   const search = $(".find");
   const box = $("[name=q]", search);
+  // A placeholder cut off mid-word says nothing, so a narrow box gets a short one; the aria-label keeps the full name.
+  const longHint = box.placeholder;
+  const ruler = document.createElement("canvas").getContext("2d");
+  new ResizeObserver(() => {
+    const style = getComputedStyle(box);
+    ruler.font = style.font;
+    const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    box.placeholder = ruler.measureText(longHint).width > room ? "Find" : longHint;
+  }).observe(box);
   addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
