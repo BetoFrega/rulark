@@ -2,7 +2,7 @@ import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
 import { type Encryption, moveSpaceKeys } from "../core/texts";
-import { createDb } from "../db/client";
+import { createDb, type Db } from "../db/client";
 import { describeError, logToStderr } from "../log";
 import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
@@ -131,9 +131,17 @@ interface Worker {
   fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
 }
 
+// What an entry that wraps this one may use for requests it answers itself.
+export interface Instance {
+  // Whether the request is within the per-IP limit, counted apart for each scope.
+  limit(request: Request, scope: string): Promise<boolean>;
+  // Connects to the database for one piece of work.
+  withDb<T>(work: (db: Db, encryption: Encryption) => Promise<T>): Promise<T>;
+}
+
 // What an instance does with a request after the redirect from the former URL. answer() connects to the database and
 // lets the app answer.
-type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
+type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>, instance: Instance) => Promise<Response>;
 
 export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer()): Worker => ({
   async fetch(request: Request, env, ctx) {
@@ -144,16 +152,33 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
     const encryption = encryptionConfig(env);
     const signIn = atRequestedUrl(request, configured, env.FORMER_URL);
     if (signIn instanceof Response) return signIn;
-    return handle(request, signIn, async () => {
+    const connect = async () => {
       const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
       await client.connect();
-      const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
+      return client;
+    };
+    const limit = async (r: Request, scope = "") => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: scope + rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
+    const instance: Instance = {
+      limit,
+      withDb: async (work) => {
+        const client = await connect();
+        try {
+          return await work(createDb(client), encryption);
+        } finally {
+          ctx.waitUntil(client.end());
+        }
+      },
+    };
+    const answer = async () => {
+      const client = await connect();
+      const limitOpenRoutes = (r: Request) => limit(r);
       const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env) }).fetch(request);
       ctx.waitUntil(client.end());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(moveKeys(env, encryption));
       return response;
-    });
+    };
+    return handle(request, signIn, answer, instance);
   },
 });
 

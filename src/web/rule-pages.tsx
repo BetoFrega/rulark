@@ -1,6 +1,6 @@
 import type { Child } from "hono/jsx";
 import { untakenRange } from "../core/deltas";
-import { type MarkName, markNames } from "../core/marks";
+import { type Mark, type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
@@ -272,24 +272,30 @@ const markLabels: Record<MarkName, string> = { merged: "Merged", deployed: "Depl
 const markProofs: Record<MarkName, string> = { merged: "pull request", deployed: "deployment", tested: "CI run" };
 
 // Whether the code has the Rule, production runs it and tests cover it, each with a link to the proof on GitHub.
-export function MarksView({ rule }: { rule: Rule }) {
+// A mark without a url, as on a public page, links nowhere.
+export function MarksView({ rule }: { rule: { id: string; marks: Record<MarkName, (Pick<Mark, "version" | "outdated"> & { url?: string; approvalWithdrawn?: boolean }) | null> } }) {
   const shown = markNames.flatMap((name) => (rule.marks[name] ? [{ name, ...rule.marks[name] }] : []));
   if (shown.length === 0) return null;
   return (
     <p class="marks">
-      {shown.map(({ name, version, url, outdated, approvalWithdrawn }) => (
-        <>
-          <a href={url} class={outdated || approvalWithdrawn ? "outdated" : undefined}>
-            <Icon name={outdated || approvalWithdrawn ? "outdated" : "done"} />
-            {markLabels[name]} v{version}
-            {approvalWithdrawn && ", approval withdrawn"}
-            {outdated && ", Outdated"}
-            <span class="hidden-text">
-              : {markProofs[name]} for {rule.id} on GitHub
-            </span>
-          </a>{" "}
-        </>
-      ))}
+      {shown.map(({ name, version, url, outdated, approvalWithdrawn }) => {
+        const Tag = url ? "a" : "span";
+        return (
+          <>
+            <Tag href={url} class={outdated || approvalWithdrawn ? "outdated" : undefined}>
+              <Icon name={outdated || approvalWithdrawn ? "outdated" : "done"} />
+              {markLabels[name]} v{version}
+              {approvalWithdrawn && ", approval withdrawn"}
+              {outdated && ", Outdated"}
+              {url && (
+                <span class="hidden-text">
+                  : {markProofs[name]} for {rule.id} on GitHub
+                </span>
+              )}
+            </Tag>{" "}
+          </>
+        );
+      })}
     </p>
   );
 }
@@ -560,7 +566,7 @@ function Details({ version, changes, heading: H }: { version: RuleVersion; chang
 }
 
 // The new list in its order, after the examples that are gone. Their order is part of the version (ADR 0002).
-function ChangedExamples({ from, to }: { from: string[]; to: string[] }) {
+export function ChangedExamples({ from, to }: { from: string[]; to: string[] }) {
   const { removed, items, reordered } = exampleDiff(from, to);
   return (
     <>
