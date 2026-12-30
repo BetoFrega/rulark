@@ -161,7 +161,7 @@ describe("web app", () => {
     expect(approved.headers.get("location")).toBe(`/rules/${third}?result=approved&about=${second}`);
     const after = await read(approved.headers.get("location")!);
     expect(after.rule).toContain(`${second} v1 is approved.`);
-    expect(after.html).toContain(`<a href="/rules/${second}">Open ${second}</a>`);
+    expect(after.html).toContain(`<a href="/rules/${second}">${second}</a> v1 is approved.`);
     expect(after.rule).toContain(`Approve ${third} v1`);
     expect(after.list).toContain("Waiting for approval 2");
     expect(after.list).toMatch(new RegExp(`In effect 1 B area ${second} Not taken to build`));

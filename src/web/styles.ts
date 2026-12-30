@@ -184,6 +184,10 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .message.refused a { color: inherit; }
 .message blockquote { margin: 6px 0 0; padding-left: 12px; border-left: 1px solid currentColor; white-space: pre-wrap; }
 
+/* Over the top bar, so it never covers the Rule that just opened. Without the script nothing could close it, so it stays in the page. */
+.scripted .toast { position: fixed; top: 4px; left: 0; right: 0; z-index: 3; width: fit-content; max-width: min(640px, 100% - 16px); margin: 0 auto; border: 1px solid var(--edge); box-shadow: 0 6px 20px rgb(0 0 0 / .18); }
+.dismiss { flex: none; align-self: start; width: 28px; height: 28px; margin: -3px -8px 0 0; border: 0; border-radius: 6px; background: none; font-size: 20px; line-height: 1; cursor: pointer; }
+
 .page { max-width: 560px; margin: 0 auto; padding: 12vh 20px 40px; display: grid; gap: 16px; }
 .page h1 { font: 500 28px/1.25 var(--title); letter-spacing: -.02em; text-wrap: balance; }
 .page :is(h2, h3) { font: 600 15px/1.4 var(--sans); margin-bottom: 4px; }
@@ -271,6 +275,8 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
      all the while. */
   .read.entered > .inner { animation: enter .3s ease-out; }
   @keyframes enter { from { opacity: 0; translate: 0 64px; } }
+  .scripted .toast { animation: drop .2s ease-out; }
+  @keyframes drop { from { opacity: 0; translate: 0 -16px; } }
   .history .entry > .icon { transition: rotate .15s; }
 }
 `;

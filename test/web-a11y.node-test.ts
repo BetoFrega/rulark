@@ -669,6 +669,38 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(new URL(page.url()).search).toBe("");
   });
 
+  it("shows an approval over the page, links the id to the approved Rule, and takes it away (RULARK-223 v1, RULARK-224 v1)", async () => {
+    const approved = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." })).id;
+    const waiting = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take 5 days." })).id;
+    await page.clock.install();
+    await page.goto(`${base}/rules/${approved}`);
+    await page.getByRole("button", { name: `Approve ${approved} v1` }).click();
+
+    await expectOutcome(`${approved} v1 is approved.`);
+    expect(new URL(page.url()).pathname).toBe(`/rules/${waiting}`);
+    const toast = page.getByRole("status").filter({ hasText: approved });
+    expect(await toast.evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
+    await expectNoViolations();
+    const link = toast.getByRole("link", { name: approved });
+    // Neither the pointer on it nor the keyboard on its link lets it leave.
+    await toast.hover();
+    await page.clock.fastForward(60_000);
+    await page.mouse.move(0, 700);
+    await page.keyboard.press("Tab");
+    await expect.poll(() => link.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.clock.fastForward(60_000);
+    expect(await toast.count()).toBe(1);
+    await link.evaluate((el: HTMLElement) => el.blur());
+    await page.clock.fastForward(11_000);
+    await toast.waitFor({ state: "detached" });
+
+    await page.goto(`${base}/rules/${waiting}`);
+    await page.getByRole("button", { name: `Approve ${waiting} v1` }).click();
+    await page.getByRole("button", { name: "Dismiss" }).click();
+    expect(await page.getByRole("status").filter({ hasText: waiting }).count()).toBe(0);
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("rule");
+  });
+
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(base);

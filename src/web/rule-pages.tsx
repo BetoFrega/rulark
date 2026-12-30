@@ -23,11 +23,11 @@ export interface RefusedForm {
   text: string;
 }
 
-// What the page says first after an action.
+// What the page says first after an action. Unless refused, the script shows it over the page for a while.
 export interface Notice {
   text: string;
   refused?: RefusedForm | true;
-  // The Rule the notice is about, when another Rule is open.
+  // The Rule the notice is about, when another Rule is open. The text names it, and the name links to it.
   about?: string;
 }
 
@@ -317,13 +317,20 @@ function holder(rule: Rule) {
 function NoticeView({ notice: { text, refused, about }, context, open }: { notice: Notice; context: Context; open: RuleRecord | undefined }) {
   // The form usually has the text again; when the Rule no longer allows the action, there is no form.
   const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, context.rolesIn, openQuestionIn(open.versions, refused.target), open.approvalLock !== null) ? refused.text.trim() : "";
+  const [before, ...after] = about ? text.split(about) : [text];
   return (
     // Focus moves here after an action, so the outcome is read out first.
-    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
+    <div class={`message ${refused ? "refused" : "toast"}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
       <Icon name={refused ? "refused" : "done"} />
       <div>
         <p>
-          {text} {about && <a href={rulePath(about, context.filter)}>Open {about}</a>}
+          {before}
+          {about && (
+            <>
+              <a href={rulePath(about, context.filter)}>{about}</a>
+              {after.join(about)}
+            </>
+          )}
         </p>
         {lost && (
           <>
@@ -332,6 +339,11 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
           </>
         )}
       </div>
+      {!refused && (
+        <button type="button" class="dismiss" aria-label="Dismiss" hidden>
+          ×
+        </button>
+      )}
     </div>
   );
 }
