@@ -1,9 +1,8 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
-import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import type { Origin } from "../core/rules";
-import { type Filter, filterFields, withQuery } from "./rule-index";
+import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
 
@@ -231,41 +230,5 @@ export function Icon({ name, class: extra = "" }: { name: IconName; class?: stri
     <svg class={`icon ${extra}`} viewBox="0 0 16 16" aria-hidden="true">
       {iconPaths[name]}
     </svg>
-  );
-}
-
-// Shows the Rules of one product or of all of them.
-export function ProductFilter({ filter, products }: { filter: Filter; products: Product[] }) {
-  return (
-    <ul class="filters" aria-label="Product">
-      {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
-        <li>
-          <a href={withQuery("/", { ...filter, product: prefix, area: "" })} aria-current={filter.product === prefix ? "true" : undefined}>
-            {label}
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// After the name of a filter that is on: an X stands for removing it, and a screen reader says so in words.
-export function RemoveMark() {
-  return (
-    <>
-      <span aria-hidden="true">✕</span>
-      <span class="hidden-text">, remove filter</span>
-    </>
-  );
-}
-
-// A switch of the list: following it narrows the list to what it names, and following it again takes that narrowing off.
-export function FilterLink({ filter, by, icon, name, count }: { filter: Filter; by: "openQuestions" | "agentWrote" | "markedForRefinement"; icon: IconName; name: string; count: number }) {
-  return (
-    <a href={withQuery("/", { ...filter, [by]: !filter[by] })} aria-current={filter[by] ? "true" : undefined}>
-      <Icon name={icon} />
-      {`${name} ${count}`}
-      {filter[by] && <RemoveMark />}
-    </a>
   );
 }

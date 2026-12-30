@@ -63,6 +63,7 @@ describe("moving the products to the first space", () => {
   const merged = { number: 1, mergedAt: "2026-12-20T10:00:00Z", description: "Implements SHOP-001 v1" };
   const beto = { login: "Beto", userId: "beto" };
 
+  // It creates and migrates a database while the other test files load the same server: about 6 s on a CI runner.
   beforeEach(async () => {
     client = new pg.Client({ connectionString: url });
     await client.connect();
@@ -113,7 +114,7 @@ describe("moving the products to the first space", () => {
     await client.query("alter table status_evidence drop column product_id");
     await client.query("drop table approval_withdrawals");
     await client.query("alter table products drop column restricted, drop column withdraw_until");
-  });
+  }, 30_000);
   afterEach(() => client.end());
 
   const kept = async (q: SpaceDb) => ({ rules: await listRuleRecords(q), products: await listProducts(q), deltas: await listUntakenDeltas(q, "SHOP") });
