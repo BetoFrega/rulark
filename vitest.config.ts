@@ -1,6 +1,8 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
+const COPY_DATABASE = "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_copy";
+
 const testEnv = (file: string) => ({ "#test-env": new URL(`./test/${file}`, import.meta.url).pathname });
 
 // The migrations of a space's SQLite database are imported as text, as Wrangler imports them with a Text rule.
@@ -38,10 +40,13 @@ export default defineConfig({
               compatibilityFlags: ["nodejs_compat"],
               durableObjects: { SPACE: { className: "Space", useSQLite: true } },
               d1Databases: ["DB"],
+              // The PostgreSQL that the copy reads.
+              hyperdrives: { HYPERDRIVE: COPY_DATABASE },
               bindings: { MIGRATIONS: await readD1Migrations("./drizzle/d1") },
             },
           })),
         ],
+        resolve: { alias: testEnv("env.workers.ts") },
         test: {
           name: "durable-object",
           include: ["test/durable-object/*.do-test.ts"],
