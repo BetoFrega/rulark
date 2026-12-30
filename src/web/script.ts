@@ -17,9 +17,14 @@ export const pageScript = `(() => {
   for (const time of all("time[datetime]")) time.textContent = format.format(new Date(time.dateTime));
 
   // How this person reads a pending change: the last way they chose in this browser.
-  const chosen = document.documentElement.dataset.changeView;
-  const choice = all(".views input").find((input) => input.value === chosen);
-  if (choice) choice.checked = true;
+  const showChosen = (view) => {
+    document.documentElement.dataset.changeView = view;
+    const choice = all(".views input").find((input) => input.value === view);
+    if (choice) choice.checked = true;
+  };
+  showChosen(document.documentElement.dataset.changeView);
+  // A page the browser brings back as it was may predate the last choice.
+  addEventListener("pageshow", (event) => { if (event.persisted) try { showChosen(localStorage.changeView || "diff"); } catch {} });
   document.addEventListener("change", (event) => {
     if (event.target.name !== "change-view") return;
     document.documentElement.dataset.changeView = event.target.value;

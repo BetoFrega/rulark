@@ -429,11 +429,11 @@ function ChangeViews({ approved, pending, changes }: { approved: RuleVersion; pe
       </div>
       <div class="as-before">
         <p class="label details">{inEffect}</p>
-        <Details version={approved} changes={null} heading="h2" />
+        <Details version={approved} changes={null} heading="h2" of={`v${approved.number}`} />
       </div>
       <div class="as-after">
         <p class="label details only-both">{waits}</p>
-        <Details version={pending} changes={null} heading="h2" />
+        <Details version={pending} changes={null} heading="h2" of={`v${pending.number}`} />
       </div>
     </div>
   );
@@ -607,12 +607,14 @@ function Added({ text }: { text: string }) {
 }
 
 // heading: one level below what the version sits under.
-function Details({ version, changes, heading: H }: { version: RuleVersion; changes: Delta | null; heading: "h2" | "h3" }) {
+// of: tells the headings of two versions apart for someone who moves by heading.
+function Details({ version, changes, heading: H, of }: { version: RuleVersion; changes: Delta | null; heading: "h2" | "h3"; of?: string }) {
+  const which = of && <span class="hidden-text">, {of}</span>;
   const { examples, reason } = version;
   return (
     <div class="columns">
       <div>
-        <H class="label">Examples</H>
+        <H class="label">Examples{which}</H>
         {examples.length === 0 && !changes?.examples ? (
           <p class="soft">None</p>
         ) : changes?.examples ? (
@@ -626,7 +628,7 @@ function Details({ version, changes, heading: H }: { version: RuleVersion; chang
         )}
       </div>
       <div>
-        <H class="label">Why this Rule exists</H>
+        <H class="label">Why this Rule exists{which}</H>
         {reason || changes?.reason ? (
           <p>
             <Text text={reason ?? ""} change={changes?.reason} />

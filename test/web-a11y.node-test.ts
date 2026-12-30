@@ -1645,6 +1645,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await read()).not.toContain("five");
     await expectNoViolations();
     await expectContrastInDark();
+    await page.setViewportSize({ width: 320, height: 640 });
+    const tops = await page.locator(".views label").evaluateAll((labels) => labels.map((l) => l.getBoundingClientRect().top));
+    expect(new Set(tops).size, "the three choices stay on one line on a small phone").toBe(1);
   });
 
   it("shows the list, then the open Rule in its place, on a narrow screen", async () => {
