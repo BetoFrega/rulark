@@ -282,9 +282,9 @@ describe("web app", () => {
     expect(home.list).toContain("Mail is free.");
     expect(home.list).not.toContain("Refunds are free.");
 
-    // Only a Rule the person opened counts, not the first one a search or a list shows.
+    // A Rule that opens in an address naming a product counts; in one naming none, it does not.
     expect((await request("/?q=refunds")).headers.get("set-cookie")).toBeNull();
-    expect((await request("/?product=SHOP")).headers.get("set-cookie")).toBeNull();
+    expect((await request("/?product=SHOP")).headers.get("set-cookie")).toContain("last_product=SHOP;");
     const gone = parts(await (await request("/", { headers: { cookie: "last_product=NOPE" } })).text());
     expect(gone.list).toContain("Refunds are free.");
   });
