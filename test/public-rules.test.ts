@@ -78,7 +78,7 @@ describe("the public Rules of Rulark Cloud", () => {
   });
   afterEach(() => close());
 
-  it("CLOUD-017 v1: lists and opens an approved Rule with its versions, examples, dates, login and marks", async () => {
+  it("RULARK-208 v1, RULARK-209 v1: lists and opens an approved Rule with its versions, examples, dates, login and marks", async () => {
     const id = await approved("A refund takes 14 days.", { area: "Refunds", examples: ["Given day 15, then refused."] });
     await as("BetoFrega").own((space) => space.changeRule(id, { sentence: "A refund takes 30 days.", changeReason: "Secret why." }));
     await approve(id);
@@ -92,11 +92,11 @@ describe("the public Rules of Rulark Cloud", () => {
     expect(list.html).toContain(`href="/public/rules/${id}"`);
     const page = await visit(`/public/rules/${id.toLowerCase()}`);
     expect(page.status).toBe(200);
-    for (const shown of ["v2 approved by BetoFrega", "v1 to ", "14", "Given day 15, then refused.", "https://github.com/BetoFrega/rulark/pull/7", "Merged v2"]) expect(page.html).toContain(shown);
+    for (const shown of ["v2 approved by BetoFrega", "v1 to ", "14", "Given day 15, then refused.", "Merged v2"]) expect(page.html).toContain(shown);
     expect(page.html).not.toContain("Secret why");
   });
 
-  it("CLOUD-017 v1: shows nothing that is pending, withdrawn, questioned, set aside, of another product or of another space", async () => {
+  it("RULARK-208 v1: shows nothing that is pending, withdrawn, questioned, set aside, of another product or of another space", async () => {
     const open = await approved("Open sentence.", { reason: "Secret reason." });
     // A change that waits, with a question and its answer, on a Rule with a priority, a take and a refinement mark.
     await as("BetoFrega").own((space) => space.changeRule(open, { sentence: "Secret pending.", examples: ["Secret example."], changeReason: "Secret change reason." }));
@@ -128,7 +128,7 @@ describe("the public Rules of Rulark Cloud", () => {
     const page = await visit(`/public/rules/${open}?questions=open`);
     for (const { html } of [list, page]) {
       expect(html).toContain("Open sentence.");
-      expect(html).not.toMatch(/Secret|SHOP-|MAIL-|High|refine|Take|BetoFrega\/(?!rulark)/);
+      expect(html).not.toMatch(/Secret|SHOP-|MAIL-|High|refine|Take|BetoFrega\//);
     }
     expect(list.html).toContain("This is the only approved one");
 
@@ -141,23 +141,25 @@ describe("the public Rules of Rulark Cloud", () => {
     expect(unknown.html).toContain('href="/public/products/RULARK"');
   });
 
-  it("CLOUD-017 v1: names no other person who approved", async () => {
+  it("RULARK-209 v1: names whoever approved", async () => {
     const id = await rule("Approved by a member.");
-    await approve(id, "ana-secret");
-    const page = await visit(`/public/rules/${id}`);
-    expect(page.html).toContain("v1 approved on");
-    expect(page.html).not.toContain("ana-secret");
+    await approve(id, "ana");
+    expect((await visit(`/public/rules/${id}`)).html).toContain("v1 approved by ana on");
   });
 
-  it("CLOUD-017 v1: shows no mark whose proof is in another repository", async () => {
+  it("RULARK-209 v1: says a version is Merged without a link to the proof or the name of the repository", async () => {
     const id = await approved("Built elsewhere.");
     const other = { id: "2", name: "BetoFrega/secret-repository" };
     await connect(db, "RULARK", other.name);
     await send(db, { pullRequests: [merged(1, `Implements ${id} v1`)] }, { repository: other, product: "RULARK" });
-    for (const path of ["/public/products/RULARK", `/public/rules/${id}`]) expect((await visit(path)).html).not.toMatch(/secret-repository|Merged v/);
+    for (const path of ["/public/products/RULARK", `/public/rules/${id}`]) {
+      const { html } = await visit(path);
+      expect(html).toContain("Merged v1");
+      expect(html).not.toMatch(/secret-repository|github\.com/);
+    }
   });
 
-  it("CLOUD-018 v1: reads the database once an hour, whatever is asked, and says when it read", async () => {
+  it("RULARK-210 v1: reads the database once an hour, whatever is asked, and says when it read", async () => {
     const id = await approved("Read once.");
     await visit("/public/products/RULARK");
     for (const path of [`/public/rules/${id}`, "/public/rules/RULARK-999", "/public/products/RULARK?x=1"]) await visit(path);
@@ -173,7 +175,7 @@ describe("the public Rules of Rulark Cloud", () => {
     expect(reads).toBe(2);
   });
 
-  it("CLOUD-018 v1: says the Rules are unavailable when the hour passed and the database cannot be read", async () => {
+  it("RULARK-210 v1: says the Rules are unavailable when the hour passed and the database cannot be read", async () => {
     await approved("Stale sentence.");
     await visit("/public/products/RULARK");
     held = { ...held!, readAt: new Date(Date.now() - 61 * 60 * 1000).toISOString() };
@@ -213,7 +215,7 @@ describe("the public Rules of Rulark Cloud", () => {
   });
 
   // Node has no such cache.
-  it.skipIf(!("caches" in globalThis))("CLOUD-018 v1: shares what it read between instances of a location", async () => {
+  it.skipIf(!("caches" in globalThis))("RULARK-210 v1: shares what it read between instances of a location", async () => {
     const key = `${origin}/public/rules.json?${crypto.randomUUID()}`;
     const snapshot: Snapshot = { readAt: new Date().toISOString(), rules: [] };
     await edgeCache(key).put(snapshot);

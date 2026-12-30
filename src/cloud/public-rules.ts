@@ -1,7 +1,7 @@
-// What anyone may read of Rulark's own Rules without signing in (CLOUD-017). Every field is copied by name, so that
+// What anyone may read of a public product without signing in (RULARK-208, RULARK-209). Every field is copied by name, so that
 // nothing added to a Rule later becomes public by itself.
 import { eq } from "drizzle-orm";
-import { type Marks, markNames } from "../core/marks";
+import { type Mark, type MarkName, markNames } from "../core/marks";
 import { loadAll } from "../core/rules";
 import { inSpace } from "../core/spaces";
 import { type Encryption, textsOf, withTexts } from "../core/texts";
@@ -9,14 +9,11 @@ import type { Db } from "../db/client";
 import { spaces } from "../db/schema";
 import { products } from "../db/space-schema";
 
-// Fixed in the code, so that no setting and no person of another space can open a product.
+// The one public product, fixed in the code until a person can make one public in the web app (RULARK-205).
 const PUBLIC = {
   // The maintainer's space, the first one.
   space: 1,
   product: "RULARK",
-  maintainer: "BetoFrega",
-  // A mark links to its proof, so only proofs in the public repository are shown.
-  proofs: "https://github.com/betofrega/rulark/",
 };
 
 export interface PublicVersion {
@@ -24,7 +21,6 @@ export interface PublicVersion {
   sentence: string;
   examples: string[];
   approvedAt: string;
-  // Only the maintainer's login is public.
   approvedBy: string | null;
 }
 
@@ -33,7 +29,8 @@ export interface PublicRule {
   area: string;
   // The one in effect first.
   versions: [PublicVersion, ...PublicVersion[]];
-  marks: Marks;
+  // Without the proofs: their addresses would name the team's repository.
+  marks: Record<MarkName, Pick<Mark, "version" | "outdated"> | null>;
 }
 
 export interface Snapshot {
@@ -52,14 +49,14 @@ export async function readPublicRules(db: Db, encryption: Encryption | undefined
       .flatMap((v) =>
         v.approvedAt === null || v.withdrawnAt !== null || v.replacedAt !== null
           ? []
-          : [{ number: v.number, sentence: v.sentence, examples: v.examples, approvedAt: v.approvedAt.toISOString(), approvedBy: v.approvedBy === PUBLIC.maintainer ? v.approvedBy : null }],
+          : [{ number: v.number, sentence: v.sentence, examples: v.examples, approvedAt: v.approvedAt.toISOString(), approvedBy: v.approvedBy }],
       )
       .reverse();
     if (!current) return [];
-    const marks: Marks = { merged: null, deployed: null, tested: null };
+    const marks: PublicRule["marks"] = { merged: null, deployed: null, tested: null };
     for (const name of markNames) {
       const mark = rule.marks[name];
-      if (mark?.url.toLowerCase().startsWith(PUBLIC.proofs)) marks[name] = { version: mark.version, url: mark.url, outdated: mark.outdated };
+      if (mark) marks[name] = { version: mark.version, outdated: mark.outdated };
     }
     return [{ id: rule.id, area: rule.area, versions: [current, ...earlier], marks }];
   });

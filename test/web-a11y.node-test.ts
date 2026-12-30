@@ -484,7 +484,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.getByText("You are signed in as Beto.").waitFor();
       }));
 
-    it("CLOUD-017 v1: a visitor lists and opens Rulark's Rules with the keyboard, with no axe violations on a narrow or wide screen", async () => {
+    it("RULARK-208 v1: a visitor lists and opens Rulark's Rules with the keyboard, with no axe violations on a narrow or wide screen", async () => {
       await registerProduct(db, { name: "Rulark", prefix: "RULARK" });
       const { id } = await createRule(db, { product: "RULARK", area: "Access", sentence: "Anyone reads the Rules.", examples: ["Given a visitor, when they open the list, then they see it."] });
       await approvePending(db, id, "BetoFrega");

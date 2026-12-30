@@ -1,3 +1,4 @@
+import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { normalizeRuleId } from "../core/rules";
 import type { Instance } from "../entry/worker";
@@ -52,7 +53,7 @@ function ruleId(typed: string): string | undefined {
   }
 }
 
-// Not stored by the browser, so that a page it shows is as old as the page says (CLOUD-018).
+// Not stored by the browser, so that a page it shows is as old as the page says (RULARK-210).
 function page(status: number, body: { toString(): string | Promise<string> }, headers: Record<string, string> = {}): Response {
   return new Response(String(body), { status, headers: { "content-type": "text/html; charset=UTF-8", "cache-control": "no-store", ...headers } });
 }
@@ -61,6 +62,8 @@ const style = `.page { max-width: 760px; padding-top: 32px; gap: 20px; }
 .page .rules { list-style: none; padding: 0; display: grid; gap: 4px; }
 .page .rules .row { padding: 8px 0; }
 .page .rules .marks { margin-top: -6px; }
+.page .marks > span { display: inline-flex; align-items: center; gap: 4px; }
+.page .marks > span.outdated { color: var(--soft); }
 .page .version { padding-left: 0; }
 .page h2 { margin-top: 12px; }
 .page :is(.filters, .examples, .history > ul) { padding: 0; }
@@ -69,7 +72,7 @@ const style = `.page { max-width: 760px; padding-top: 32px; gap: 20px; }
 function Public({ title, heading, children }: { title: string; heading?: Child; children: Child }) {
   return (
     <SinglePage title={title} heading={heading} brand="Rulark alpha: home">
-      <style>{style}</style>
+      <style>{raw(style)}</style>
       {children}
     </SinglePage>
   );

@@ -1,6 +1,6 @@
 import type { Snapshot } from "./public-rules";
 
-// Where the public Rules wait between reads, so that visitors do not wake the database on each request (CLOUD-018).
+// Where the public Rules wait between reads, so that visitors do not wake the database on each request (RULARK-210).
 export interface SnapshotCache {
   get(): Promise<Snapshot | undefined>;
   put(snapshot: Snapshot): Promise<void>;

@@ -1,6 +1,6 @@
 import type { Child } from "hono/jsx";
 import { untakenRange } from "../core/deltas";
-import { type MarkName, markNames } from "../core/marks";
+import { type Mark, type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
@@ -264,23 +264,29 @@ const markLabels: Record<MarkName, string> = { merged: "Merged", deployed: "Depl
 const markProofs: Record<MarkName, string> = { merged: "pull request", deployed: "deployment", tested: "CI run" };
 
 // Whether the code has the Rule, production runs it and tests cover it, each with a link to the proof on GitHub.
-export function MarksView({ rule }: { rule: Pick<Rule, "id" | "marks"> }) {
+// A mark without a url, as on a public page, links nowhere.
+export function MarksView({ rule }: { rule: { id: string; marks: Record<MarkName, (Pick<Mark, "version" | "outdated"> & { url?: string }) | null> } }) {
   const shown = markNames.flatMap((name) => (rule.marks[name] ? [{ name, ...rule.marks[name] }] : []));
   if (shown.length === 0) return null;
   return (
     <p class="marks">
-      {shown.map(({ name, version, url, outdated }) => (
-        <>
-          <a href={url} class={outdated ? "outdated" : undefined}>
-            <Icon name={outdated ? "outdated" : "done"} />
-            {markLabels[name]} v{version}
-            {outdated && ", Outdated"}
-            <span class="hidden-text">
-              : {markProofs[name]} for {rule.id} on GitHub
-            </span>
-          </a>{" "}
-        </>
-      ))}
+      {shown.map(({ name, version, url, outdated }) => {
+        const Tag = url ? "a" : "span";
+        return (
+          <>
+            <Tag href={url} class={outdated ? "outdated" : undefined}>
+              <Icon name={outdated ? "outdated" : "done"} />
+              {markLabels[name]} v{version}
+              {outdated && ", Outdated"}
+              {url && (
+                <span class="hidden-text">
+                  : {markProofs[name]} for {rule.id} on GitHub
+                </span>
+              )}
+            </Tag>{" "}
+          </>
+        );
+      })}
     </p>
   );
 }
