@@ -88,6 +88,7 @@ describe("roles", () => {
       takeDelta: [["builds"], (s) => s.takeDelta(free, 1)],
       recordPullRequest: [["builds"], (s) => s.recordPullRequest(built, { version: 1, pullRequest: "https://github.com/acme/shop/pull/1" })],
       releaseDelta: [["builds"], (s) => s.releaseDelta(built, { version: 1, reason: why })],
+      exportSpace: [["administers"], (s) => s.exportSpace(undefined)],
       registerProduct: [["administers"], (s) => s.registerProduct({ name: "Mail", prefix: "MAIL" })],
       changeProduct: [["administers"], (s) => s.changeProduct("SHOP", { name: "Books" })],
       restrictProduct: [["administers"], (s) => s.restrictProduct("SHOP", true)],

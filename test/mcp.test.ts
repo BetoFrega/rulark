@@ -65,6 +65,18 @@ describe("MCP", () => {
     }
   });
 
+  it("RULARK-202 v1: marks as read-only each tool that only reads, and no other", async () => {
+    const { tools } = await (await connect()).listTools();
+    expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort()).toEqual([
+      "get_rule",
+      "list_areas",
+      "list_deltas",
+      "list_open_questions",
+      "list_products",
+      "list_rules",
+    ]);
+  });
+
   it("tells an agent which of a given up and a postponed Rule is archived (RULARK-172 v1), and to ask when it cannot tell (RULARK-173 v1)", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
