@@ -109,7 +109,7 @@ describe("deleting a space", () => {
     return schema.rows.length > 0 ? [...left, "schema"] : left;
   };
 
-  it("schedules nothing until the person who asked confirms the link, once (RULARK-054 v1)", async () => {
+  it("schedules nothing until the person who asked confirms the link, once (RULARK-054 v3)", async () => {
     const token = await ask();
     expect(sent.map((e) => e.to)).toEqual(["ana@example.com"]);
     // Opening it, as a mail scanner might, changes nothing.
@@ -123,7 +123,7 @@ describe("deleting a space", () => {
     expect((await confirm(ana, token)).status).toBe(404);
   });
 
-  it("does not take a link after an hour, or of who no longer administers the space (RULARK-054 v1)", async () => {
+  it("does not take a link after an hour, or of who no longer administers the space (RULARK-054 v3)", async () => {
     const old = await ask();
     await db.update(spaceDeletionLinks).set({ madeAt: sql`now() - interval '61 minutes'` });
     expect((await confirm(ana, old)).status).toBe(404);
@@ -133,7 +133,7 @@ describe("deleting a space", () => {
     expect(await deletionDate()).toBeNull();
   });
 
-  it("asks only who administers the whole space, and without email says who deletes a space (RULARK-054 v1)", async () => {
+  it("asks only who administers the whole space, and without email says who deletes a space (RULARK-054 v3)", async () => {
     await web(carla, "POST", `/spaces/${acme}/delete`);
     expect(sent).toEqual([]);
     expect(await members()).toContain("Delete the space");
@@ -143,7 +143,7 @@ describe("deleting a space", () => {
     expect((await web(ana, "POST", `/spaces/${acme}/delete`)).status).toBe(422);
   });
 
-  it("offers an agent no tool that deletes a space (RULARK-054 v1)", async () => {
+  it("offers an agent no tool that deletes a space (RULARK-054 v3)", async () => {
     const mcp = await connectMcp({ db, log });
     const names = (await mcp.listTools()).tools.map((t) => t.name);
     expect(names.filter((n) => /space|delete/.test(n))).toEqual([]);
@@ -224,7 +224,7 @@ describe("deleting a space", () => {
     }
   });
 
-  it("erases it at once after its name and a second link (RULARK-057 v1)", async () => {
+  it("erases it at once after its name and a second link (RULARK-057 v2)", async () => {
     await schedule();
     await web(ana, "POST", `/spaces/${acme}/delete-now`, { name: "acme corp" });
     expect(sent).toEqual([]);
@@ -239,7 +239,7 @@ describe("deleting a space", () => {
     expect(await rowsOf(acme)).toEqual([]);
   });
 
-  it("does not erase with a second link once the deletion was canceled (RULARK-057 v1)", async () => {
+  it("does not erase with a second link once the deletion was canceled (RULARK-057 v2)", async () => {
     await schedule();
     await web(ana, "POST", `/spaces/${acme}/delete-now`, { name: "Acme" });
     const token = tokenIn(sent[0]!);

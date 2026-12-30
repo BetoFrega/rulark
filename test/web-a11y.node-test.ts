@@ -247,7 +247,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 
-  it("has no axe violations on deleting a space, and schedules, cancels and deletes it with the keyboard alone (RULARK-054 v1, RULARK-055 v1)", async () => {
+  it("has no axe violations on deleting a space, and schedules, cancels and deletes it with the keyboard alone (RULARK-054 v3, RULARK-055 v1)", async () => {
     let token = "";
     const press = async (control: Locator) => {
       await tabTo(control);
