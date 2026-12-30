@@ -18,7 +18,7 @@ Rulark keeps each space's products, Rules, questions, Deltas and marks in the sp
 Core, web and MCP tests on Node and inside the Workers runtime, with two spaces. Rehearse the migration, and the way back, on a database with rows in every table and compare it before and after. The migration itself compares the production rows, and undoes everything on a difference.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [028](https://rulark.frega.workers.dev/rules/RULARK-028).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [028](https://rulark.frega.dev/rules/RULARK-028).
 
 ## Prerequisites
 Slice 4 merged. RULARK-028 approved.

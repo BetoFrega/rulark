@@ -388,6 +388,13 @@ describe("sign-in on the Workers entry", () => {
     browser.cookies.clear();
     await browser.submit(await browser.open("/products", { method: "POST", headers, body: "space=1&name=Mail&prefix=MAIL" }));
     expect(browser.url).toBe(`${origin}/settings/new-product?space=1`);
+
+    // So do the forms that rename and create a space.
+    for (const [form, back] of [["/spaces/1/name", "/settings/space?space=1"], ["/spaces", "/spaces/new"]] as const) {
+      browser.cookies.clear();
+      await browser.submit(await browser.open(form, { method: "POST", headers, body: "name=Acme" }));
+      expect(browser.url).toBe(`${origin}${back}`);
+    }
   });
 
   it("keeps an invite through GitHub's sign-in, without its token in an address or in the database (RULARK-046 v2)", async () => {
@@ -643,7 +650,7 @@ describe("Workers entry configuration", () => {
     expect(sent).toEqual([{ ...email, from: { email: "no-reply@rulark.test", name: "Rulark" } }]);
   });
 
-  it("refuses a missing or short master key (RULARK-073 v1)", () => {
+  it("refuses a missing or short master key (RULARK-073 v2)", () => {
     for (const key of [undefined, "", "short"]) expect(() => encryptionConfig({ ...env, RULARK_MASTER_KEY: key })).toThrow("set RULARK_MASTER_KEY to at least 32 characters");
   });
 });

@@ -14,7 +14,7 @@ Another repository sends its evidence by adding a job to its workflow, without c
 Tests of the sender with real reports from both tools, and the CI of this repository on `main`.
 
 ## References
-[Slice 6](../../../docs/slices/slice-6.md), [ADR 0004](../../../docs/adr/0004-status-evidence-from-ci.md). Rules [020](https://rulark.frega.workers.dev/rules/RULARK-020), [022](https://rulark.frega.workers.dev/rules/RULARK-022), [023](https://rulark.frega.workers.dev/rules/RULARK-023).
+[Slice 6](../../../docs/slices/slice-6.md), [ADR 0004](../../../docs/adr/0004-status-evidence-from-ci.md). Rules [020](https://rulark.frega.dev/rules/RULARK-020), [022](https://rulark.frega.dev/rules/RULARK-022), [023](https://rulark.frega.dev/rules/RULARK-023).
 
 ## Prerequisites
 01.

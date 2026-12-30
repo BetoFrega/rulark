@@ -170,7 +170,7 @@ describe("the Rulark check of pull requests", () => {
     await takeDelta(db, id, { version: 1, by: "Dev" });
     await recordPullRequest(db, id, { version: 1, pullRequest: `https://github.com/${shop.name}/pull/12` });
     open = [pullRequest("")];
-    await reachOf(db, { login: "local", userId: null }, "web", undefined, checks.refreshProducts).own((space) => space.withdrawApproval(id, { version: 1, reason: "Wrong" }));
+    await reachOf(db, { login: "local", userId: null }, "web", undefined, undefined, checks.refreshProducts).own((space) => space.withdrawApproval(id, { version: 1, reason: "Wrong" }));
     await afterwards();
     expect(posted).toMatchObject([{ conclusion: "failure", output: { summary: expect.stringContaining("The approval of this version was withdrawn.") } }]);
   });
