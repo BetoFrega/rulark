@@ -298,7 +298,8 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .split:is(.listing, .home) .item:target { background: var(--selected); box-shadow: inset 0 0 0 2px var(--accent); }
   /* "All Rules" stays in view while the Rule scrolls, and what takes the focus stays clear of it. */
   .leave { position: sticky; top: 0; z-index: 3; margin: -16px -16px 14px; padding: 8px 16px; background: var(--canvas); border-bottom: 1px solid var(--line); }
-  .back { display: inline-flex; }
+  /* Stuck, it sits inside the scroll padding: without this, focusing it scrolls the Rule back. */
+  .back { display: inline-flex; scroll-margin-top: -64px; }
   html:has(.split.reading) { scroll-padding-top: 64px; }
   .read { overflow: visible; padding: 16px 16px 28px; }
   .bar { position: sticky; bottom: 0; padding: 10px 16px; }
@@ -311,7 +312,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 }
 @media (max-width: 420px) { .app .brand .name, .app .space-name { display: none; } .priority span { flex-basis: 100%; } }
 /* Zoomed in, a fixed bar would cover most of the text. */
-@media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read, .side, .content { overflow: visible; } .bar, .leave, body:has(.split:is(.listing, .home)) .top { position: static; } .filterbar { position: relative; top: auto; } .group > h2 { top: 0; } }
+@media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read, .side, .content { overflow: visible; } .bar, .leave, body:has(.split:is(.listing, .home)) .top { position: static; } .filterbar { position: relative; top: auto; } .group > h2 { top: 0; } html:has(.split.reading) { scroll-padding-top: 16px; } .back { scroll-margin-top: 0; } }
 @media (prefers-reduced-motion: no-preference) {
   /* The script marks a Rule that is not the one the person was reading. Only the new page moves, so it takes clicks
      all the while. */

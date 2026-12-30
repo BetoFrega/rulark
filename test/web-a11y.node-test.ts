@@ -1611,6 +1611,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       });
     };
     expect(await scrolled(375, 640)).toBe(true);
+    // Reaching the link by keyboard keeps the person's place in the Rule.
+    const place = await page.evaluate(() => scrollY);
+    await back.focus();
+    expect(await page.evaluate(() => scrollY)).toBe(place);
     await expectNoViolations();
     expect(await scrolled(667, 375)).toBe(false);
   });
