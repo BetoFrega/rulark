@@ -6,6 +6,7 @@ import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, pri
 import { NoSpace, type Reach } from "../core/spaces";
 import { withdrawalOutcomes } from "../db/space-schema";
 import { describeError, type Log } from "../log";
+import { readFilter, withQuery } from "../web/rule-index";
 
 const viaField = z
   .enum(origins)
@@ -542,11 +543,15 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_areas",
     {
-      description: "List the Areas of a product that have Rules.",
+      description: "List the Areas of a product that have Rules, each with the address of its Rules in the web app.",
       inputSchema: z.object({ product: productField }),
-      outputSchema: z.object({ areas: z.array(z.string()) }),
+      outputSchema: z.object({ areas: z.array(z.object({ name: z.string(), url: z.string().describe("The list of the Area's Rules in the Rulark web app.") })) }),
     },
-    ({ product }) => respond("list_areas", undefined, async () => ({ areas: await reach.at(product)((space) => space.listAreas(product)) })),
+    ({ product }) =>
+      respond("list_areas", undefined, async () => {
+        const names = await reach.at(product)((space) => space.listAreas(product));
+        return { areas: names.map((name) => ({ name, url: webOrigin + withQuery("/", readFilter({ product, area: name })) })) };
+      }),
   );
 
   server.registerTool(

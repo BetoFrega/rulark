@@ -77,7 +77,7 @@ describe("MCP", () => {
     for (const name of ["archive_rule", "put_in_icebox"]) expect(description(name)).toContain("ask before moving it");
   });
 
-  it("creates a rule and reads it back", async () => {
+  it("creates a rule and reads it back (RULARK-165 v1)", async () => {
     const client = await connect();
     const created = data(
       await client.callTool({
@@ -104,7 +104,9 @@ describe("MCP", () => {
       pending: { number: 1, sentence: "An approved rule version never changes." },
     });
 
-    expect(data(await client.callTool({ name: "list_areas", arguments: { product: "SHOP" } }))).toEqual({ areas: ["Rules"] });
+    expect(data(await client.callTool({ name: "list_areas", arguments: { product: "shop" } }))).toEqual({
+      areas: [{ name: "Rules", url: "http://rulark.test/?product=SHOP&area=Rules" }],
+    });
     expect(data(await client.callTool({ name: "list_rules", arguments: { product: "SHOP", area: "Rules" } }))).toEqual({
       rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", priority: "normal", markedForRefinement: false, lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
     });
