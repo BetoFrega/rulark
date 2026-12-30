@@ -9,7 +9,7 @@ Status: plan, not started. Beto Frega decided on 2026-12-30 to run Rulark only o
 
 - One SQLite Durable Object per space: its products, Rules, versions, questions, moves, Deltas, evidence, members, roles and invites. The core's work on a space runs inside it.
 - One D1 database for what is shared: people, sign-in, agent tokens, which space has each member, product prefix, repository and invite token, and when each person made invites, because the daily invite limit counts across spaces.
-- Sign-in, sessions and agent tokens are checked in D1 on every request, so ending a session or revoking an agent takes effect at once (decided by Beto, 2026-12-30).
+- Sign-in, sessions and agent tokens are checked in D1 on every request, so ending a session or revoking an agent takes effect at once.
 - The Worker is placed next to the database, so a request crosses from Brazil once. Each further crossing costs 120 to 150 ms. About 450 ms per request is the estimate; 414–710 ms was measured with 3 D1 queries and one object call.
 - A hosted Rulark is the same Workers, Durable Objects and D1. The Node entries, the Docker image, Kubernetes and PostgreSQL go away.
 - Rulark on one's own machine runs in Wrangler's local runtime, with no Cloudflare account, on port 8787, without sign-in.
@@ -35,8 +35,6 @@ Today's page costs about 6 database round trips without sign-in and more with it
 - Drizzle's `transaction()` on a Durable Object keeps the writes of an async operation that throws. `ctx.storage.transaction()` undoes them. `test/durable-object/transactions.do-test.ts` proves both. The core MUST use the second.
 - D1 has no interactive transaction. A rule about one space that reads, decides and writes ("a space keeps an administrator") MUST run in the space's object. A rule about one person across spaces (the daily invite limit) MUST be one D1 batch that checks and writes.
 - What is one transaction today across the shared schema and a space (create a space, reserve a prefix, claim a repository, accept an invite, remove or leave a member) becomes two steps. Each needs an order that leaves no half state on failure.
-- Point-in-time recovery of a Durable Object keeps 30 days. Erasing a space (RULARK-058) leaves its data recoverable by the operator for that long.
-- RULARK-050 and CLOUD-002 have Rulark say where it stores the data. That text changes with the move.
 
 ## Slices
 
@@ -56,13 +54,13 @@ Rules, each needing a new version or a decision before the switch:
 | --- | --- |
 | [RULARK-050](https://rulark.frega.dev/rules/RULARK-050) (approved) | Its example notice names Neon. "Run your own Rulark" now needs a Cloudflare account. |
 | [CLOUD-002](https://rulark.frega.dev/rules/CLOUD-002) (pending, in refinement) | Same notice, moving to the terms of service. |
-| [RULARK-058](https://rulark.frega.dev/rules/RULARK-058) (approved) | Deleting a space leaves it recoverable by the operator for 30 days. Either the Rule says so or only the terms do. |
+| [RULARK-058](https://rulark.frega.dev/rules/RULARK-058) (approved) | Point-in-time recovery of a Durable Object keeps 30 days, so the operator could recover a deleted space for that long. Either the Rule says so or only the terms do. |
 
 [RULARK-198](https://rulark.frega.dev/rules/RULARK-198) (pending) keeps its text: it already requires that moving to another database keeps every Rule. RULARK-073 holds as written.
 
 Decision records, replaced by ADR 0010: 0001 (Node server, PostgreSQL), 0002 decision 6 and its Node entries, 0003 (PostgreSQL, Hyperdrive), 0005 (schema per space, roles, row-level security). 0006 point 6 and 0008 name the Node entries and need amending.
 
-Documents and code, changed by the slice that makes each one true: README (requirements, local run, hosted setup, master key, first member in SQL), CONTEXT.md (hosted Rulark), OBSERVABILITY.md (where it runs), README "Deploying Rulark Cloud", AGENTS.md (tests on Node), ADR 0004 (a local Rulark serves no evidence route), the Hyperdrive settings of both Wrangler files, `scripts/check-bundles.ts`, `scripts/migrate*.ts`, `eslint.config.js`, `npm start`, `dev` and `db:*`, the home page's "run it on your machine" section, `npm run local`, `Dockerfile`, `docker-compose.yml`, the Docker build in CI, the Node run of the test suite, and `deploy`/`deploy:hosted`. The `*.node-test.ts` files include the accessibility gate (`test/web-a11y.node-test.ts`), which starts the Node entry: slice 3 MUST move them to the local entry before the Node entries go.
+Documents and code, changed by the slice that makes each one true: README (requirements, local run, hosted setup, deploying Rulark Cloud, master key, first member in SQL), CONTEXT.md (hosted Rulark), OBSERVABILITY.md (where it runs), AGENTS.md (tests on Node), ADR 0004 (a local Rulark serves no evidence route), the Hyperdrive settings of both Wrangler files, `scripts/check-bundles.ts`, `scripts/migrate*.ts`, `eslint.config.js`, `npm start`, `dev` and `db:*`, the home page's "run it on your machine" section, `npm run local`, `Dockerfile`, `docker-compose.yml`, the Docker build in CI, the Node run of the test suite, and `deploy`/`deploy:hosted`. The `*.node-test.ts` files include the accessibility gate (`test/web-a11y.node-test.ts`), which starts the Node entry: slice 3 MUST move them to the local entry before the Node entries go.
 
 ## Open pull requests that change the database
 
