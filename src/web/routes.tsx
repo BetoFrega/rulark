@@ -238,9 +238,12 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
 
   web.get("/settings/space/data.json", async (c) => {
     try {
-      const data = await c.get("reach").in(spaceInQuery(c))(async (space) => ({ format: "rulark.space/1", space: space.spaceId, ...(await space.exportSpace(undefined)) }));
-      return download(`rulark-space-${data.space}.json`, data);
+      const asked = spaceInQuery(c);
+      const data = await c.get("reach").in(asked)(async (space) => ({ format: "rulark.space/1", space: space.spaceId, ...(await space.exportSpace(undefined)) }));
+      const { space: name } = await c.get("reach").members.list(data.space);
+      return download(`rulark-space-${data.space}.json`, { ...data, name });
     } catch (error) {
+      if (error instanceof InvalidMember) return c.html(<MessagePage title="Nothing was downloaded" message={error.message} />, 422);
       if (isRefusal(error)) return c.html(<MessagePage title="Nothing was downloaded" message={refusalText(error)} />, refusalStatus(error));
       throw error;
     }

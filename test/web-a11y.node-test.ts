@@ -11,7 +11,7 @@ import { createApp } from "../src/app";
 import { makeInvite } from "../src/core/invites";
 import { registerProduct } from "../src/core/products";
 import { getRule, listRules } from "../src/core/rules";
-import { users } from "../src/db/schema";
+import { oauthClients, oauthConsents, users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
 import type { Role } from "../src/core/roles";
@@ -151,6 +151,37 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
   }
 }
 
+const account = (agents: string[]) =>
+  withGitHub(
+    (request, origin) => createApp({ db, log: failOnLog, signIn: { baseUrl: origin, secret: "test-secret-not-for-production-0123456789abcdef", github: { clientId: "id", clientSecret: "secret" }, allowedGithubIds: new Set(["1"]) } }).fetch(request),
+    async (origin) => {
+      await page.goto(`${origin}/sign-in`);
+      await page.getByRole("button", { name: /GitHub/ }).click();
+      await page.waitForURL(`${origin}/`);
+      const [user] = await db.select({ id: users.id }).from(users);
+      for (const name of agents) {
+        await db.insert(oauthClients).values({ id: name, clientId: name, name, redirectUris: [] });
+        await db.insert(oauthConsents).values({ id: name, userId: user!.id, clientId: name, scopes: [], createdAt: new Date() });
+      }
+      await expectAccessible("/account", origin);
+      for (const name of agents) {
+        await tabTo(page.getByRole("button", { name: new RegExp(`^Disconnect ${name}`) }));
+        await page.keyboard.press("Enter");
+        await expectOutcome(`${name} is disconnected.`);
+        await expectNoViolations();
+      }
+      for (const [path, control] of [["/account", "Download my data"], ["/settings/space", "Download this space"]] as const) {
+        await db.execute(sql`insert into space_members (space_id, user_id) values (1, ${user!.id}) on conflict do nothing`);
+        await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, ${user!.id}, 'administers') on conflict do nothing`);
+        await expectAccessible(path, origin);
+        await tabTo(page.getByRole("link", { name: control }));
+        const saved = page.waitForEvent("download");
+        await page.keyboard.press("Enter");
+        expect((await saved).suggestedFilename()).toMatch(/^rulark-.+\.json$/);
+      }
+    },
+  );
+
 // Opening every form at once is not possible: they close each other.
 async function openAll() {
   await page.locator("details").evaluateAll((all) => all.forEach((d) => { d.removeAttribute("name"); d.setAttribute("open", ""); }));
@@ -166,6 +197,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       }
     }
+  });
+
+  it("has no axe violations on the account with no agent and with one, disconnected and downloaded with the keyboard alone (RULARK-219 v1, RULARK-221 v1)", { timeout: 30_000 }, async () => {
+    await account(["Laptop"]);
+  });
+
+  it("says on the account that no agent is connected", async () => {
+    await account([]);
   });
 
   it("has no axe violations on the list, empty and with Rules", async () => {

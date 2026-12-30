@@ -1,5 +1,5 @@
 import type { Agent } from "../core/account";
-import { Icon, SinglePage } from "./layout";
+import { Icon, SinglePage, Time } from "./layout";
 
 export function AccountPage({ login, agents, disconnected }: { login: string; agents: Agent[]; disconnected?: string }) {
   return (
@@ -21,9 +21,13 @@ export function AccountPage({ login, agents, disconnected }: { login: string; ag
               <form method="post" action={`/account/agents/${encodeURIComponent(agent.clientId)}/disconnect`}>
                 <p>
                   <b>{agent.name}</b>
-                  {agent.allowedAt && `, allowed on ${agent.allowedAt.toISOString().slice(0, 10)}`}
+                  {agent.allowedAt && (
+                    <>
+                      , allowed on <Time at={agent.allowedAt} />
+                    </>
+                  )}
                 </p>
-                <button type="submit" class="button small" aria-label={`Disconnect ${agent.name}`}>
+                <button type="submit" class="button small" aria-label={`Disconnect ${agent.name}${agent.allowedAt ? `, allowed on ${agent.allowedAt.toISOString().slice(0, 16).replace("T", " ")} UTC` : ""}`}>
                   Disconnect
                 </button>
               </form>
@@ -32,9 +36,9 @@ export function AccountPage({ login, agents, disconnected }: { login: string; ag
         </ul>
       )}
       <h2>Your data</h2>
-      <p>A JSON file with your profile, sign-ins, agents, spaces, roles and what you did in each space.</p>
+      <p>A JSON file with your profile, sign-ins, agents, spaces, roles and what you did in each space under your current GitHub login.</p>
       <p>
-        <a href="/account/data.json" download>
+        <a href="/account/data.json">
           Download my data
         </a>
       </p>

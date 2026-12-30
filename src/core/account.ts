@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { accounts, oauthAccessTokens, oauthClients, oauthConsents, oauthRefreshTokens, sessions, spaceMembers, spaces, users } from "../db/schema";
 import type { RuleRecord } from "./rules";
+import type { GivenRole } from "./members";
 import { type Person, reachOf } from "./spaces";
 import type { Encryption } from "./texts";
 
@@ -22,6 +23,14 @@ export async function listAgents(db: Db, userId: string): Promise<Agent[]> {
     .orderBy(asc(oauthConsents.createdAt));
   const byClient = new Map(rows.map((r) => [r.clientId, { ...r, name: r.name ?? r.clientId }]));
   return [...byClient.values()];
+}
+
+// Who gave a role is someone else's data.
+const withoutGiver = (given: GivenRole[]) => given.map(({ role, givenAt }) => ({ role, givenAt }));
+
+export async function clientName(db: Db, clientId: string): Promise<string | undefined> {
+  const [client] = await db.select({ name: oauthClients.name }).from(oauthClients).where(eq(oauthClients.clientId, clientId));
+  return client && (client.name ?? clientId);
 }
 
 export async function disconnectAgent(db: Db, userId: string, clientId: string): Promise<void> {
@@ -62,8 +71,15 @@ export async function personalData(db: Db, person: Person & { userId: string }, 
   for (const { id, space, joinedAt } of memberships) {
     const { members } = await reach.members.list(id);
     const own = members.find((m) => m.userId === userId)!;
-    const records = await reach.in(id)((s) => s.listRuleRecords());
-    inSpaces.push({ space, joinedAt, roles: own.roles, products: own.products, activity: records.flatMap((record) => activityOf(record, person.login)) });
+    const { records, listed } = await reach.in(id)(async (s) => ({ records: await s.listRuleRecords(), listed: await s.listProducts() }));
+    inSpaces.push({
+      space,
+      joinedAt,
+      roles: withoutGiver(own.roles),
+      products: own.products.map(({ product, roles }) => ({ product: product.prefix, roles: withoutGiver(roles) })),
+      activity: records.flatMap((record) => activityOf(record, person.login)),
+      connectedRepositories: listed.flatMap(({ prefix, repository }) => (repository?.connectedBy === person.login ? [{ product: prefix, repository: repository.name, at: repository.connectedAt }] : [])),
+    });
   }
   return { format: "rulark.personal-data/1", profile, signInProviders: providers, sessions: signIns, agents: await listAgents(db, userId), spaces: inSpaces };
 }

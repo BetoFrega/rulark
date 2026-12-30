@@ -3,7 +3,7 @@ import { agentAllowed, disconnectAgent, listAgents, personalData } from "../src/
 import type { SpaceDb } from "../src/core/texts";
 import { oauthAccessTokens, oauthClients, oauthConsents, oauthRefreshTokens, spaceMembers, spaceRoles, users } from "../src/db/schema";
 import { createApp } from "../src/app";
-import { createRule } from "./core";
+import * as rules from "../src/core/rules";
 import { withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 
@@ -17,7 +17,7 @@ afterEach(() => close());
 async function person(id: string, roles: ("writes" | "administers")[] = []) {
   await db.insert(users).values({ id, name: id, email: `${id}@example.com`, githubLogin: id });
   await db.insert(spaceMembers).values({ spaceId: 1, userId: id });
-  for (const role of roles) await db.insert(spaceRoles).values({ spaceId: 1, userId: id, role });
+  for (const role of roles) await db.insert(spaceRoles).values({ spaceId: 1, userId: id, role, givenBy: "Bruno" });
 }
 
 async function allow(userId: string, clientId: string, at: Date) {
@@ -53,7 +53,8 @@ describe("the person's own account", () => {
     await person("Ana", ["writes"]);
     await person("Bruno", ["writes"]);
     await allow("Ana", "one", new Date());
-    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "A sentence." });
+    const { id } = await rules.createRule(db, { product: "SHOP", area: "Rules", sentence: "A sentence." }, { by: "Ana", via: "web" });
+    await rules.askQuestion(db, id, { version: 1, reason: "Why?", by: "Bruno", via: "web" });
 
     const data = await personalData(db, { login: "Ana", userId: "Ana" });
 
@@ -63,11 +64,11 @@ describe("the person's own account", () => {
     expect(text).not.toContain("Bruno");
     expect(text).not.toContain("refresh-Ana");
     expect(text).not.toContain("access-Ana");
-    expect(id).toMatch(/^SHOP-/);
+    expect(data.spaces[0]!.activity.map(({ rule, action }) => [rule, action])).toEqual([[id, "wrote a version"]]);
   });
 
   it("downloads a whole space with every Rule and its history (RULARK-220)", async () => {
-    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Kept in the file." });
+    const { id } = await rules.createRule(db, { product: "SHOP", area: "Rules", sentence: "Kept in the file." }, { by: "Ana", via: "web" });
 
     const response = await createApp({ db, log: failOnLog }).request("/settings/space/data.json");
 
