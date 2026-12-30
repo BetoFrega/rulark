@@ -129,12 +129,7 @@ interface Worker {
 // lets the app answer.
 type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
 
-// What an instance adds to a hosted Rulark (ADR 0008).
-export interface Additions {
-  handle?: Handler;
-}
-
-export const createWorker = ({ handle = (_request, _signIn, answer) => answer() }: Additions = {}): Worker => ({
+export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer()): Worker => ({
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);

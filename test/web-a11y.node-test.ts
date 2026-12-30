@@ -449,7 +449,34 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const onRularkCloud = (run: (origin: string) => Promise<void>) =>
       withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
 
-    it("creates, switches and renames spaces with the keyboard alone, (RULARK-049 v3, RULARK-051 v1)", () =>
+    it("keeps the picked Rules of a space to that space, and clears them on sign out (RULARK-051 v1)", () =>
+      onRularkCloud(async (origin) => {
+        const create = async (space: string) => {
+          await page.goto(`${origin}/spaces/new`);
+          await page.getByLabel("Name of the space").fill(space);
+          await page.getByRole("button", { name: "Create the space" }).click();
+          await expectOutcome(`${space} is created.`);
+        };
+        await page.goto(`${origin}/sign-in`);
+        await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+        await page.getByRole("link", { name: "create a space" }).waitFor();
+        await create("Acme");
+        const [ana] = await db.select({ id: users.id }).from(users);
+        const [acme] = await reachOf(db, { login: "ana", userId: ana!.id }, "web").spaces.list();
+        const mine = reachOf(db, { login: "ana", userId: ana!.id }, "web", { masterKey: "test-master-key-not-for-production", sealing: true }).in(acme!.id);
+        await mine((s) => s.registerProduct({ name: "Mail", prefix: "MAIL" }));
+        await mine((s) => s.createRule({ product: "MAIL", area: "A", sentence: "Mail is sent." }));
+        await page.goto(origin);
+        await page.getByRole("checkbox", { name: /MAIL-001/ }).check();
+        await create("Globex");
+        expect(await page.locator("#archive [name=id]").count()).toBe(0);
+        await page.locator(".menu summary").click();
+        await page.getByRole("button", { name: "Sign out" }).click();
+        await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+        expect(await page.evaluate(() => sessionStorage.getItem("picks"))).toBeNull();
+      }));
+
+    it("creates, switches and renames spaces with the keyboard alone (RULARK-049 v3, RULARK-051 v1)", () =>
       onRularkCloud(async (origin) => {
         const press = async (control: Locator) => {
           await tabTo(control);
@@ -479,7 +506,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await press(page.locator(".menu summary"));
         await expectNoViolations();
         await press(page.getByRole("button", { name: "Switch to Acme" }));
-        await page.getByRole("banner").getByText("Acme").first().waitFor();
+        await expectOutcome("You are in Acme now.");
         await page.goto(`${origin}/members`);
         await press(page.getByText("Rename the space"));
         await tabTo(name);
@@ -487,6 +514,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.keyboard.type("Acme & Co");
         await press(page.getByRole("button", { name: "Save the name" }));
         await expectOutcome("This space is now named Acme & Co.");
+        await page.getByText("Rename the space").click();
+        await name.fill("example.com");
+        await page.getByRole("button", { name: "Save the name" }).click();
+        await page.getByText("Nothing was changed: A name can have only letters").waitFor();
         await expectNoViolations();
         await page.setViewportSize({ width: 320, height: 740 });
         await expectAccessible("/spaces/new", origin);

@@ -28,7 +28,7 @@ export interface Reach {
   // The space that has the product with this prefix. When the person is not in it, or nobody has it, the work runs in their own
   // space, which does not have it either: the person gets the same answer in both cases.
   at(prefix: string | undefined): Run;
-  // The space they chose last, or else the one they were in first.
+  // The space they chose last, or else the oldest space they are in.
   own: Run;
   // One space, by its id: for a form, which names the space its page showed. Throws NotInSpace when the person is not in it.
   in(space: number): Run;
@@ -94,7 +94,7 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
     return result;
   };
   const signedIn = () => {
-    if (person.userId === null) throw new InvalidMember("Nobody signs in to this Rulark, so nobody can join or leave its space.");
+    if (person.userId === null) throw new InvalidMember("Nobody signs in to this Rulark, so nobody can create, join or leave a space.");
     return person.userId;
   };
   const enter = <T>(wanted: Wanted, work: (space: Space) => Promise<T>): Promise<T> =>

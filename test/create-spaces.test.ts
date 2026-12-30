@@ -46,7 +46,7 @@ describe("creating spaces", () => {
   it("any signed-in person creates one, and is its only member with every role (RULARK-049 v3)", async () => {
     const visit = browser(ana);
     expect((await visit("/")).html).toContain('<a href="/spaces/new">create a space</a>');
-    expect(await visit("/spaces", { name: "Acme" })).toMatchObject({ status: 303, location: "/?created" });
+    expect(await visit("/spaces", { name: "Acme" })).toMatchObject({ status: 303, location: expect.stringMatching(/^\/\?created=\d+$/) });
     const [acme] = await mine();
     expect(await db.select({ user: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, acme!.id))).toEqual([{ user: "ana" }]);
     expect((await db.select({ role: spaceRoles.role }).from(spaceRoles).where(eq(spaceRoles.spaceId, acme!.id))).map((r) => r.role).sort()).toEqual(["administers", "approves", "builds", "writes"]);
@@ -110,6 +110,7 @@ describe("creating spaces", () => {
 
   it("takes only names without links or phone numbers (RULARK-059 v1)", () => {
     for (const name of ["Johnson & Filhos 2026", "O’Brien's-Team", "Ωμέγα हिन्दी 東京", "a".repeat(40)]) expect(validSpaceName(` ${name} `)).toBe(name.normalize("NFC"));
+    for (const blank of ["\u0301", "\u3164"]) expect(() => validSpaceName(blank)).toThrow("A name can have only");
     expect(() => validSpaceName("Buy now at example.com")).toThrow("only letters, digits, spaces, hyphens, apostrophes and ampersands");
     expect(() => validSpaceName("Refund 1 800 555 0199")).toThrow("at most 4 digits");
     expect(() => validSpaceName("a".repeat(41))).toThrow("at most 40 characters");

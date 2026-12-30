@@ -63,7 +63,7 @@ export function RulesPage(props: {
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
-      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} roles={viewer.roles} />
+      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} roles={viewer.roles} space={viewer.space.id} />
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
@@ -108,8 +108,8 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
   );
 }
 
-export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; roles: ReadonlySet<Role> }) {
-  const { rules, products, filter, openId, reading, selection, roles } = props;
+export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; roles: ReadonlySet<Role>; space: number }) {
+  const { rules, products, filter, openId, reading, selection, roles, space } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
@@ -163,14 +163,14 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
           </section>
         );
       })}
-      <ArchiveSelected rules={rules} roles={roles} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
+      <ArchiveSelected space={space} rules={rules} roles={roles} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
     </nav>
   );
 }
 
 // Shown while a Rule in the list is picked (styles.ts): a bar that stays in view, and the form it leads to at the end of
 // the list. The script counts the picked Rules and keeps them between pages.
-function ArchiveSelected({ rules, roles, filter, selection, cancel }: { rules: Rule[]; roles: ReadonlySet<Role>; filter: Filter; selection: Selection | undefined; cancel: string }) {
+function ArchiveSelected({ space, rules, roles, filter, selection, cancel }: { space: number; rules: Rule[]; roles: ReadonlySet<Role>; filter: Filter; selection: Selection | undefined; cancel: string }) {
   const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
   const archivable = ids(rules.filter((r) => canMove(r, "archive", roles)));
   // With these two, the script unpicks what the person can no longer archive because they lost a role.
@@ -189,7 +189,7 @@ function ArchiveSelected({ rules, roles, filter, selection, cancel }: { rules: R
         </a>
       </p>
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
-      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable} data-roles={own} data-barred={barred}>
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-space={space} data-archivable={archivable} data-roles={own} data-barred={barred}>
         <HiddenFields fields={filterFields(filter)} />
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
@@ -301,7 +301,7 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
   const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, context.roles, openQuestionIn(open.versions, refused.target)) ? refused.text.trim() : "";
   return (
     // Focus moves here after an action, so the outcome is read out first.
-    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
+    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open ? rulePath(open.rule.id, context.filter) : withQuery("/", context.filter)}>
       <Icon name={refused ? "refused" : "done"} />
       <div>
         <p>

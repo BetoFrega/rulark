@@ -70,7 +70,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   async function showRules(
     c: Context<WebEnv>,
     filter: Filter,
-    { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | { created: true } | Notice; selection?: Selection } = {},
+    { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | { created: number } | { switched: number } | Notice; selection?: Selection } = {},
   ) {
     const { records, products, roles, space } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), roles: space.roles, space: { id: space.id, name: space.name } }));
     const spaces = await c.get("reach").spaces.list();
@@ -88,10 +88,15 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
         filter={filter}
         viewer={{ login: c.get("person").login, canSignOut, roles, space, spaces }}
         selection={selection}
-        notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? { text: `${space.name} is created. You are its only member, with every role.` } : notice)}
+        notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? ofShown(notice.created, `${space.name} is created. You are its only member, with every role.`) : "switched" in notice ? ofShown(notice.switched, `You are in ${space.name} now.`) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
       />
     );
+
+    // The address names a space, which another tab may have left for a different one since.
+    function ofShown(id: number, text: string): Notice | undefined {
+      return id === space.id ? { text } : undefined;
+    }
 
     function archivedNotice(ids: string[]): Notice | undefined {
       const text = archivedText(rules, ids);
@@ -105,7 +110,11 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     }
   }
 
-  web.get("/", async (c) => c.html(await showRules(c, filterInQuery(new URL(c.req.url).searchParams), { notice: c.req.query("created") === undefined ? undefined : { created: true } })));
+  web.get("/", async (c) => {
+    const { created, switched } = c.req.query();
+    const notice = created !== undefined ? { created: readSpace(created) } : switched !== undefined ? { switched: readSpace(switched) } : undefined;
+    return c.html(await showRules(c, filterInQuery(new URL(c.req.url).searchParams), { notice }));
+  });
 
   web.get("/rules/:id", async (c) => {
     const id = c.req.param("id");
@@ -273,8 +282,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const { name } = await c.req.parseBody();
     const typed = typeof name === "string" ? name : "";
     try {
-      rememberSpace(c, await c.get("reach").spaces.create(typed));
-      return c.redirect("/?created", 303);
+      const space = await c.get("reach").spaces.create(typed);
+      rememberSpace(c, space);
+      return c.redirect(`/?created=${space}`, 303);
     } catch (error) {
       if (error instanceof InvalidSpaceName) return c.html(<NewSpacePage refused={{ typed, text: error.message }} />, 422);
       if (error instanceof InvalidMember) return c.html(<MessagePage title="No space to create" message={error.message} />, 422);
@@ -288,22 +298,30 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       // Refuses a space that is not theirs.
       await c.get("reach").in(space)(async () => {});
       rememberSpace(c, space);
-      return c.redirect("/", 303);
+      return c.redirect(`/?switched=${space}`, 303);
     });
   });
 
   web.post("/spaces/:space{[0-9]{1,9}}/name", async (c) => {
     const space = Number(c.req.param("space"));
     const { name } = await c.req.parseBody();
+    const typed = typeof name === "string" ? name : "";
     return atMembers(c, space, async () => {
-      await c.get("reach").spaces.rename(space, typeof name === "string" ? name : "");
+      try {
+        await c.get("reach").spaces.rename(space, typed);
+      } catch (error) {
+        if (!(error instanceof InvalidSpaceName)) throw error;
+        const view = await c.get("reach").members.list(space);
+        return c.html(membersPage(c, view, { renameRefused: { typed, text: `Nothing was changed: ${error.message}` } }), 422);
+      }
       return c.redirect(`/members?${new URLSearchParams({ space: String(space), renamed: "" })}`, 303);
     });
   });
 
   type MembersView = Awaited<ReturnType<Reach["members"]["list"]>>;
 
-  function membersPage(c: Context<WebEnv>, { roles, ...view }: MembersView, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
+  function membersPage(c: Context<WebEnv>, { roles, ...view }: MembersView, outcome: Pick<MembersPageProps, "notice" | "refused" | "renameRefused"> = {}) {
+    rememberSpace(c, view.id);
     return <MembersPage {...view} you={c.get("person").userId} administers={roles.has("administers")} canEmail={sendEmail !== undefined} {...outcome} />;
   }
 

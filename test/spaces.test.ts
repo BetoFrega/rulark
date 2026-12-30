@@ -95,7 +95,7 @@ describe("spaces", () => {
           const answer = await web(person, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", space: prefix === "SHOP" ? "1" : "999" });
           // What a new invite differs in from the one of the other request.
           await db.delete(spaceInvites).where(eq(spaceInvites.invitedBy, "ana"));
-          return answer.replace(/token=\w+|invites\/\d+|made on [\d: -]+|<time.*?<\/time>/g, "");
+          return answer.replace(/created=\d+|token=\w+|invites\/\d+|made on [\d: -]+|<time.*?<\/time>/g, "");
         };
         const before = await kept();
         const answer = await send(ana, "SHOP");

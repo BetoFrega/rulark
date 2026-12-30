@@ -2,6 +2,7 @@ import { INVITE_DAYS, type OpenInvite } from "../core/invites";
 import type { SpaceMember } from "../core/members";
 import { type Role, roleNames, roles } from "../core/roles";
 import { HiddenFields, Icon, SinglePage, Time } from "./layout";
+import { TextInput } from "./product-pages";
 
 const roleUses: Record<Role, string> = {
   writes: "Creates and changes Rules, and answers questions",
@@ -38,9 +39,11 @@ export interface MembersPageProps {
   canEmail: boolean;
   notice?: MembersNotice;
   refused?: RefusedMembersForm;
+  // The name Rulark refused, and why.
+  renameRefused?: { typed: string; text: string };
 }
 
-export function MembersPage({ id, space, members, invites, you, administers, canEmail, notice, refused }: MembersPageProps) {
+export function MembersPage({ id, space, members, invites, you, administers, canEmail, notice, refused, renameRefused }: MembersPageProps) {
   return (
     <SinglePage title="Members" heading={`Members of ${space}`}>
       {notice && (
@@ -58,7 +61,7 @@ export function MembersPage({ id, space, members, invites, you, administers, can
           <p class="soft">Copy it now: Rulark does not show it again. Whoever opens it can join, once, in the next {INVITE_DAYS} days.</p>
         </div>
       )}
-      {administers && you !== null && <RenameForm spaceId={id} space={space} />}
+      {administers && you !== null && <RenameForm spaceId={id} space={space} refused={renameRefused} />}
       <p>Every member reads all the Rules and asks questions. For anything else, a role is needed.</p>
       {members.length === 0 && <p>Nobody signs in to this Rulark, so it has no members.</p>}
       <ul class="products">
@@ -103,15 +106,12 @@ export function MembersPage({ id, space, members, invites, you, administers, can
   );
 }
 
-function RenameForm({ spaceId, space }: { spaceId: number; space: string }) {
+function RenameForm({ spaceId, space, refused }: { spaceId: number; space: string; refused: MembersPageProps["renameRefused"] }) {
   return (
-    <details>
+    <details open={refused !== undefined}>
       <summary class="button small">Rename the space</summary>
       <form class="fields" method="post" action={`/spaces/${spaceId}/name`} autocomplete="off">
-        <label>
-          Name of the space
-          <input type="text" name="name" value={space} required />
-        </label>
+        <TextInput id="space-name" name="name" label="Name of the space" value={refused?.typed ?? space} error={refused?.text} />
         <div class="send">
           <button type="submit" class="button main">
             Save the name
