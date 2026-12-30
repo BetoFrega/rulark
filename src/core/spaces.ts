@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { products } from "../db/space-schema";
 import { productMembers, productRoles, spaceMembers, spacePrefixes, spaceRepositories, spaceRoles, spaces } from "../db/schema";
@@ -109,12 +109,13 @@ export type ChecksStale = (space: number, prefixes: string[]) => void;
 // via: where the request comes from, which every action records.
 // preferred: the space the person chose last, which may not be theirs anymore.
 export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption, preferred?: number, checksStale?: ChecksStale): Reach {
-  return reachesOf(db, person, encryption, preferred, checksStale)(via);
+  return reachesOf(db, person, encryption, preferred, undefined, checksStale)(via);
 }
 
 // The same, for a request whose actions come in different ways: over MCP, each tool call declares its own. All of them share the
 // request's one database connection.
-export function reachesOf(db: Db, person: Person, encryption?: Encryption, preferred?: number, checksStale?: ChecksStale): (via: Origin) => Reach {
+// only: for an agent, the only spaces it reaches, among those of the person.
+export function reachesOf(db: Db, person: Person, encryption?: Encryption, preferred?: number, only?: readonly number[], checksStale?: ChecksStale): (via: Origin) => Reach {
   // On Workers a request has one database connection. Its transactions take turns, or two of them would share a space.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -128,7 +129,7 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
   };
   const enter = <T>(wanted: Wanted, work: (space: Space) => Promise<T>): Promise<T> =>
     inTurn(async () => {
-      const space = person.userId === null ? { ...(await firstSpace(db)), access: everything, byPrefix: false } : await spaceOf(db, person.userId, { preferred, ...wanted });
+      const space = person.userId === null ? { ...(await firstSpace(db)), access: everything, byPrefix: false } : await spaceOf(db, person.userId, { preferred, only, ...wanted });
       if (wanted.id !== undefined && space?.id !== wanted.id) throw new NotInSpace();
       if (space === undefined) throw new NoSpace();
       return work(space);
@@ -155,7 +156,7 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
     own: runAs(via)({}),
     in: (space) => runAs(via)({ id: space }),
     spaces: {
-      list: () => inTurn(async () => (person.userId === null ? [] : listSpaces(db, person.userId))),
+      list: () => inTurn(async () => (person.userId === null ? [] : listSpaces(db, person.userId, only))),
       create: (typed) => inTurn(async () => createSpace(db, validSpaceName(typed), signedIn())),
       rename: (space, typed) =>
         enter({ id: space }, ({ id }) =>
@@ -232,8 +233,8 @@ async function firstSpace(db: Db): Promise<Omit<Space, "access" | "byPrefix">> {
   return space!;
 }
 
-async function listSpaces(db: Db, userId: string): Promise<SpaceRef[]> {
-  return db.select({ id: spaces.id, name: spaces.name }).from(spaceMembers).innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId)).where(eq(spaceMembers.userId, userId)).orderBy(asc(spaces.id));
+async function listSpaces(db: Db, userId: string, only: readonly number[] | undefined): Promise<SpaceRef[]> {
+  return db.select({ id: spaces.id, name: spaces.name }).from(spaceMembers).innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId)).where(and(eq(spaceMembers.userId, userId), among(only))).orderBy(asc(spaces.id));
 }
 
 // The database creates the schema, the membership and the roles in one transaction, which the role of the app cannot do itself (ADR 0005).
@@ -247,17 +248,20 @@ interface Wanted {
   id?: number;
   prefix?: string;
   preferred?: number;
+  only?: readonly number[];
 }
 
+const among = (only: readonly number[] | undefined) => only && inArray(spaceMembers.spaceId, [...only]);
+
 // The access is read on every request, so a change to it holds from the next one.
-async function spaceOf(db: Db, userId: string, { id, prefix, preferred }: Wanted): Promise<Space | undefined> {
+async function spaceOf(db: Db, userId: string, { id, prefix, preferred, only }: Wanted): Promise<Space | undefined> {
   const own = db.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, spaceMembers.spaceId), eq(spaceRoles.userId, spaceMembers.userId)));
   const [space] = await db
     .select({ id: spaceMembers.spaceId, name: spaces.name, textKey: spaces.textKey, whole: spaceMembers.whole, roles: sql<Role[]>`array(${own})`, byPrefix: sql<boolean>`${spacePrefixes.prefix} is not null` })
     .from(spaceMembers)
     .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
     .leftJoin(spacePrefixes, and(eq(spacePrefixes.spaceId, spaceMembers.spaceId), eq(spacePrefixes.prefix, prefix?.trim().toUpperCase() ?? "")))
-    .where(and(eq(spaceMembers.userId, userId), id === undefined ? undefined : eq(spaceMembers.spaceId, id)))
+    .where(and(eq(spaceMembers.userId, userId), among(only), id === undefined ? undefined : eq(spaceMembers.spaceId, id)))
     .orderBy(asc(sql`${spacePrefixes.prefix} is null`), asc(sql`${spaceMembers.spaceId} <> ${preferred ?? 0}`), asc(spaceMembers.spaceId))
     .limit(1);
   if (!space) return undefined;
