@@ -254,7 +254,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
       description:
         "Call this when the person asks to set up a repository for Rulark, to update that setup, or to remove Rulark from a repository. " +
         "Returns the block for the repository's AGENTS.md and how to write it.",
-      inputSchema: z.object({ products: z.array(z.string()).min(1).describe("The prefixes of the products the repository is for, from list_products. If you cannot tell which, ask the person.") }),
+      inputSchema: z.object({ products: z.array(z.string()).min(1).describe("The prefixes of the products the repository is for, from list_products. When the repository has a block, include every product it names. If you cannot tell which, ask the person.") }),
       outputSchema: z.object({ block: z.string(), instructions: z.string() }),
     },
     ({ products }) =>

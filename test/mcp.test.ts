@@ -101,8 +101,8 @@ describe("MCP", () => {
       const { instructions } = await setup(["SHOP"]);
 
       expect(instructions).toContain("replace only that block");
-      expect(instructions).toContain("add an import of AGENTS.md");
-      expect(instructions).toContain("write it only after they say yes");
+      expect(instructions).toContain("add one import");
+      expect(instructions).toMatch(/^[^]*change no file until they say yes/);
       expect(instructions).toContain("delete the block from AGENTS.md and change nothing else");
     });
 
@@ -113,7 +113,7 @@ describe("MCP", () => {
       expect(block).toContain("When you cannot reach Rulark, say so");
       expect(block).toContain("the Rule versions the change implements that nobody approved yet");
       expect(block).toContain("record the open choice on it");
-      expect(block).toContain("Store their answer as a pending Rule");
+      expect(block).toContain("Build their answer, and store it as a pending Rule");
     });
   });
 
