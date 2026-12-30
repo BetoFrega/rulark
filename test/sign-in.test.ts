@@ -633,7 +633,7 @@ describe("Workers entry configuration", () => {
     expect(sent).toEqual([{ ...email, from: { email: "no-reply@rulark.test", name: "Rulark" } }]);
   });
 
-  it("refuses a missing or short master key (RULARK-073 v1)", () => {
+  it("refuses a missing or short master key (RULARK-073 v2)", () => {
     for (const key of [undefined, "", "short"]) expect(() => encryptionConfig({ ...env, RULARK_MASTER_KEY: key })).toThrow("set RULARK_MASTER_KEY to at least 32 characters");
   });
 });
