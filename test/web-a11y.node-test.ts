@@ -1564,7 +1564,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await open.count()).toBe(0);
   });
 
-  it("returns with All Rules to the Rule far down the list, clear of what stays in view, on a narrow screen", async () => {
+  it("returns with All Rules to the Rule far down the list, clear of what stays in view, on a narrow screen (RULARK-168 v1)", async () => {
     const made: string[] = [];
     for (let i = 1; i <= 14; i++) made.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Refunds take ${i} days.` })).id);
     const [far, after] = made.slice(-2) as [string, string];
@@ -1582,6 +1582,20 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     })).toBe(true);
     expect(await page.locator(`#at-${after}`).evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
     await expectNoViolations();
+  });
+
+  it("skips from the top of the list page to the Rule beside it, with the keyboard (RULARK-170 v1)", async () => {
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/?q=cards`);
+    const skip = page.getByRole("link", { name: "Skip to the Rule" });
+    await page.keyboard.press("Tab");
+    expect(await skip.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await skip.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe("none");
+    await page.keyboard.press("Enter");
+    expect(await page.locator("#rule").evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.setViewportSize({ width: 375, height: 640 });
+    await page.goto(`${base}/?q=cards`);
+    expect(await skip.isVisible()).toBe(false);
   });
 
   it("goes to the next Rule with the keyboard, without deciding any", async () => {
