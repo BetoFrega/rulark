@@ -1,6 +1,6 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
+import { spaceMembers, spacePrefixes, spaceRoles, spaces, spaceRepositories } from "../db/schema";
 import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
 import { InvalidMember, leaveSpace, listMembers, removeMember, setRoles, type SpaceMember } from "./members";
 import { type Role, roles } from "./roles";
@@ -61,14 +61,17 @@ interface Space {
   roles: ReadonlySet<Role>;
 }
 
+// Called with the space and the ids of the Rules that an action changed there.
+export type RulesChanged = (space: number, ids: string[]) => void;
+
 // via: where the request comes from, which every action records.
-export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption): Reach {
-  return reachesOf(db, person, encryption)(via);
+export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption, rulesChanged?: RulesChanged): Reach {
+  return reachesOf(db, person, encryption, rulesChanged)(via);
 }
 
 // The same, for a request whose actions come in different ways: over MCP, each tool call declares its own. All of them share the
 // request's one database connection.
-export function reachesOf(db: Db, person: Person, encryption?: Encryption): (via: Origin) => Reach {
+export function reachesOf(db: Db, person: Person, encryption?: Encryption, rulesChanged?: RulesChanged): (via: Origin) => Reach {
   // On Workers a request has one database connection. Its transactions take turns, or two of them would share a space.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -90,7 +93,11 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption): (via
   const atAs = (via: Origin) => (prefix: string | undefined): Run => (work) =>
     enter({ prefix }, async ({ id, roles, textKey }) => {
       const texts = await textsOf(db, id, textKey, encryption);
-      return inSpace(db, id, (tx) => work({ roles, ...spaceActions(withTexts(tx, texts), { login: person.login, via, roles }) }));
+      const changed: string[] = [];
+      const result = await inSpace(db, id, (tx) => work({ roles, ...spaceActions(withTexts(tx, texts), { login: person.login, via, roles }, (ids) => changed.push(...ids)) }));
+      // Only once the transaction committed.
+      if (changed.length > 0) rulesChanged?.(id, changed);
+      return result;
     });
   return (via) => ({
     at: atAs(via),
@@ -141,6 +148,12 @@ export async function spaceOfPrefix(db: Db, prefix: string): Promise<(<T>(work: 
   const [found] = await db.select({ id: spacePrefixes.spaceId }).from(spacePrefixes).where(eq(spacePrefixes.prefix, prefix.trim().toUpperCase()));
   const space = found?.id;
   return space ? (work) => inSpace(db, space, work) : undefined;
+}
+
+// The space that a CI run proved the repository for, by GitHub's id. Only one space can (RULARK-053).
+export async function spaceOfRepository(db: Db, githubId: number): Promise<number | undefined> {
+  const [found] = await db.select({ id: spaceRepositories.spaceId }).from(spaceRepositories).where(eq(spaceRepositories.githubId, githubId)).limit(1);
+  return found?.id;
 }
 
 // The only place that knows where a space is. The role cannot read the shared tables, and the setting shows it the rows of this
