@@ -690,15 +690,30 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expect.poll(() => link.evaluate((el) => el === document.activeElement)).toBe(true);
     await page.clock.fastForward(60_000);
     expect(await toast.count()).toBe(1);
-    await link.evaluate((el: HTMLElement) => el.blur());
-    await page.clock.fastForward(11_000);
+    await tabTo(toast.getByRole("button", { name: "Dismiss" }));
+    await page.keyboard.press("Enter");
     await toast.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("rule");
 
     await page.goto(`${base}/rules/${waiting}`);
     await page.getByRole("button", { name: `Approve ${waiting} v1` }).click();
-    await page.getByRole("button", { name: "Dismiss" }).click();
-    expect(await page.getByRole("status").filter({ hasText: waiting }).count()).toBe(0);
+    // Left alone, with the focus Rulark gave it, it goes by itself.
+    await expectOutcome(`${waiting} v1 is approved.`);
+    const second = page.getByRole("status").filter({ hasText: waiting });
+    expect(await second.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(10);
+    await page.clock.fastForward(11_000);
+    await second.waitFor({ state: "detached" });
     expect(await page.evaluate(() => document.activeElement?.id)).toBe("rule");
+  });
+
+  it("takes the outcome away when the person goes to the search under it", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/rules/${id}`);
+    await page.getByRole("button", { name: `Approve ${id} v1` }).click();
+    await expectOutcome(`${id} v1 is approved.`);
+    await page.keyboard.press("Control+k");
+    await page.locator(".toast").waitFor({ state: "detached" });
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("name"))).toBe("q");
   });
 
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {

@@ -58,6 +58,8 @@ export const pageScript = `(() => {
     };
     dismiss.hidden = false;
     dismiss.addEventListener("click", close);
+    // It covers the top bar, so it leaves as soon as the person goes there, as with the search shortcut.
+    $(".top").addEventListener("focusin", close, { once: true });
     toast.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
     toast.addEventListener("pointerenter", () => { hovered = true; wait(); });
     toast.addEventListener("pointerleave", () => { hovered = false; wait(); });
