@@ -1,8 +1,8 @@
 // What Rulark Cloud keeps about a GitHub account: the address it writes to and the place on the waitlist. The person takes
 // it with them (RULARK-219) and it goes with their account (RULARK-218).
-import { eq } from "drizzle-orm";
+import { eq, lte } from "drizzle-orm";
 import type { InstanceData } from "../core/account";
-import { addressOf } from "./email";
+import { addressOf, LINK_HOURS } from "./email";
 import { emails, waitlist } from "./schema";
 import { entry } from "./waitlist";
 
@@ -27,5 +27,9 @@ export const account: InstanceData = {
     await tx.update(waitlist).set({ broughtBy: null, counted: false }).where(eq(waitlist.broughtBy, githubId));
     await tx.delete(waitlist).where(eq(waitlist.githubId, githubId));
     await tx.delete(emails).where(eq(emails.githubId, githubId));
+  },
+  // A link nobody opened in time: its address goes, and the counts that limit new links stay.
+  async expire(db, now) {
+    await db.update(emails).set({ pending: null, tokenHash: null }).where(lte(emails.sentAt, new Date(now.getTime() - LINK_HOURS * 60 * 60 * 1000)));
   },
 };

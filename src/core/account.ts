@@ -15,6 +15,8 @@ export interface InstanceData {
   // The address the instance writes to, when the person confirmed one.
   address(db: Db | Tx, githubId: string): Promise<string | undefined>;
   erase(tx: Tx, githubId: string): Promise<void>;
+  // Erases what of it has expired by now (RULARK-222).
+  expire(db: Db, now: Date): Promise<void>;
 }
 
 // Who gave a role is someone else's data.
