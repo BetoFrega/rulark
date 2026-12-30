@@ -280,7 +280,7 @@ function WithdrawalForm({ product, label }: { product: ProductPageProps["product
         Change
       </summary>
       <form class="fields" method="post" action={`/products/${prefix}/withdrawal`}>
-        <fieldset>
+        <fieldset class="ticks">
           <legend>An approval can be withdrawn</legend>
           {withdrawalLimits.map((until) => (
             <label>
@@ -288,9 +288,11 @@ function WithdrawalForm({ product, label }: { product: ProductPageProps["product
             </label>
           ))}
         </fieldset>
-        <button type="submit" class="button main">
-          Save
-        </button>
+        <div class="send">
+          <button type="submit" class="button main">
+            Save
+          </button>
+        </div>
       </form>
     </details>
   );
