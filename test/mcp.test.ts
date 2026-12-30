@@ -102,7 +102,7 @@ describe("MCP", () => {
 
       expect(instructions).toContain("replace only that block");
       expect(instructions).toContain("add one import");
-      expect(instructions).toMatch(/^[^]*change no file until they say yes/);
+      expect(instructions).toContain("change no file until they say yes");
       expect(instructions).toContain("delete the block from AGENTS.md");
       expect(instructions).toContain("BetoFrega/rulark/send-status");
       expect(instructions).toContain("disconnect_repository");

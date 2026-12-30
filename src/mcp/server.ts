@@ -259,9 +259,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     },
     ({ products }) =>
       respond("get_repository_setup", undefined, async () => {
-        const named = await Promise.all(
-          products.map((prefix) => reach.at(prefix)((space) => space.findProduct(prefix))),
-        );
+        const named = await Promise.all(products.map((prefix) => reach.at(prefix)((space) => space.findProduct(prefix))));
         return repositorySetup(named, `${webOrigin}/mcp`);
       }),
   );
