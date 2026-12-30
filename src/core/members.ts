@@ -1,5 +1,6 @@
 import { and, arrayContained, arrayContains, asc, eq, isNull, not, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
+import { SpaceFrozen } from "./frozen";
 import { agentSpaces, productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { missingRoleText, MissingRole, type Role } from "./roles";
 import type { Tx } from "./rules";
@@ -57,24 +58,28 @@ function administersAll(member: SpaceMember, products: number[] | null): boolean
 // A space during a change to its members, invites or roles.
 interface LockedSpace {
   name: string;
+  // Set while the deletion of the space is scheduled.
+  deletesAt: Date | null;
   members: SpaceMember[];
 }
 
 // These changes run one at a time in a space, so two administrators cannot remove each other.
-async function changeSpace<T>(db: Db, space: number, work: (tx: Tx, locked: LockedSpace) => Promise<T>): Promise<T> {
+// evenFrozen: for what deletes the space or cancels that; every other change is refused while it is frozen.
+async function changeSpace<T>(db: Db, space: number, work: (tx: Tx, locked: LockedSpace) => Promise<T>, evenFrozen = false): Promise<T> {
   return atomically(db, async (tx) => {
-    const [locked] = await tx.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, space)).for("update");
-    return work(tx, { name: locked!.name, members: await listMembers(tx, space) });
+    const [locked] = await tx.select({ name: spaces.name, deletesAt: spaces.deletesAt }).from(spaces).where(eq(spaces.id, space)).for("update");
+    if (locked!.deletesAt && !evenFrozen) throw new SpaceFrozen(locked!.deletesAt);
+    return work(tx, { ...locked!, members: await listMembers(tx, space) });
   });
 }
 
 // Runs a change that only a person who administers the space can make or, for a change to these products alone, who administers
 // each of them. by: the user id of who asks, or null on the Node entries, where nobody signs in.
-export async function administer<T>(db: Db, space: number, { by, action, products = null }: { by: string | null; action: string; products?: number[] | null }, work: (tx: Tx, locked: LockedSpace) => Promise<T>): Promise<T> {
+export async function administer<T>(db: Db, space: number, { by, action, products = null, evenFrozen }: { by: string | null; action: string; products?: number[] | null; evenFrozen?: boolean }, work: (tx: Tx, locked: LockedSpace) => Promise<T>): Promise<T> {
   return changeSpace(db, space, async (tx, locked) => {
     if (by !== null && !locked.members.some((m) => m.userId === by && administersAll(m, products))) throw new MissingRole(missingRoleText(["administers"], action));
     return work(tx, locked);
-  });
+  }, evenFrozen);
 }
 
 // Leaves the member with exactly these roles. A role they keep still says who gave it first, and when.
@@ -175,7 +180,7 @@ function isLastAdministrator(member: SpaceMember, members: SpaceMember[]): boole
 }
 
 function lastAdministratorText({ login }: SpaceMember): string {
-  return `${login} is the only person with the Administers role. Give it to someone else first.`;
+  return `${login} is the only person with the Administers role. Give it to someone else first, or delete the space.`;
 }
 
 // Their roles go with them.

@@ -278,7 +278,7 @@ describe("status evidence", () => {
     });
   });
 
-  describe("who may send evidence (RULARK-027 v3)", () => {
+  describe("who may send evidence (RULARK-027 v4)", () => {
     it.each([
       ["a repository that is not connected", { repository: mail }, 403],
       ["the branch of an open pull request", { ref: "refs/pull/12/merge" }, 403],

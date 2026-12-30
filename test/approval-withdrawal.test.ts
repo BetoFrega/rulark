@@ -236,6 +236,24 @@ describe("changing a version whose approval was withdrawn (RULARK-122 v1)", () =
   });
 });
 
+describe("archiving a Rule whose approval was withdrawn (RULARK-016 v3)", () => {
+  it("archives it when no version is Merged or taken", async () => {
+    const id = await approved();
+    await withdraw(id, 1);
+    expect((await moveRule(db, id, "archive", { by, reason: "Old." })).place).toBe("archived");
+  });
+
+  it("refuses it as already built when the withdrawn version is Merged", async () => {
+    const id = await approved();
+    await connect(db);
+    await takeDelta(db, id, { version: 1, by: "theo" });
+    await recordPullRequest(db, id, { version: 1, pullRequest: pr });
+    await withdraw(id, 1);
+    await send(db, { pullRequests: [{ number: 12, mergedAt: "2026-12-20T10:00:00Z", description: "No Implements line." }] });
+    await expect(moveRule(db, id, "archive", { by, reason: "Old." })).rejects.toThrow("is already built");
+  });
+});
+
 describe("the marks of a version whose approval was withdrawn (RULARK-124 v1)", () => {
   it("show code merged afterwards, saying the approval was withdrawn", async () => {
     const id = await twice();

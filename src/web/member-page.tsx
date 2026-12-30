@@ -43,9 +43,9 @@ export interface MembersPageProps extends MemberList {
   refused?: RefusedMembersForm;
 }
 
-export function MembersPage({ viewer, id, space, products, members, invites, administered, you, administers, people, canEmail, notice, refused }: MembersPageProps) {
+export function MembersPage({ viewer, id, space, products, members, invites, administered, you, administers, deletesAt, people, canEmail, notice, refused }: MembersPageProps) {
   return (
-    <SettingsLayout title="Members" viewer={viewer} space={{ id, space, products, administers }} current={settingsPath.members(id)}>
+    <SettingsLayout title="Members" viewer={viewer} space={{ id, space, products, administers, deletesAt }} current={settingsPath.members(id)}>
       <h1>Members of {space}</h1>
       {notice && <Outcome notice={notice} url={settingsPath.members(id)} />}
       {notice?.link && (
@@ -78,11 +78,11 @@ export function MembersPage({ viewer, id, space, products, members, invites, adm
             ))}
             {administers && member.whole && <RolesForm spaceId={id} member={member} refused={refused?.member === member.userId && refused.product === undefined ? refused : undefined} />}
             {administers && you !== null && member.userId !== you && <RemoveForm spaceId={id} member={member} />}
-            {member.userId === you && <LeaveForm spaceId={id} space={space} />}
+            {!deletesAt && member.userId === you && <LeaveForm spaceId={id} space={space} />}
           </li>
         ))}
       </ul>
-      {!administers && administered.length === 0 && <p class="soft">Only a person with the Administers role changes roles and invites people.</p>}
+      {!deletesAt && !administers && administered.length === 0 && <p class="soft">Only a person with the Administers role changes roles and invites people.</p>}
       {(administers || administered.length > 0) && you !== null && <Invites spaceId={id} invites={invites} administers={administers} administered={administered} canEmail={canEmail} refused={refused?.member === null ? refused : undefined} />}
     </SettingsLayout>
   );

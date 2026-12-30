@@ -1,8 +1,12 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, DrizzleQueryError, eq, inArray, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { products } from "../db/space-schema";
 import { productMembers, productRoles, spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
 import { type Access, type RolesIn, rolesInProducts, seesProduct, visibleTo } from "./access";
+import type { InstanceData } from "./account";
+import { askDeletion, cancelDeletion, type Confirmed, confirmDeletion, type DeletionLink, type LinkKind, readDeletionLink } from "./deletion";
+import { eraseSpace } from "./erase-space";
+import { SpaceFrozen } from "./frozen";
 import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
 import type { MemberLimit, SpaceLimit } from "./limits";
 import { administer, type GivenRole, InvalidMember, leaveSpace, listMembers, notAMember, removeMember, setProductRoles, setRoles, type SpaceMember } from "./members";
@@ -25,7 +29,8 @@ export interface SpaceRef {
 }
 
 // Runs the work on one space, in one transaction. space: which one it is, what the person can do there, and the roles that let them.
-export type Entered = SpaceActions & { spaceId: number; name: string; rolesIn: RolesIn };
+// deletesAt is set while the deletion of the space is scheduled; it is then read-only.
+export type Entered = SpaceActions & { spaceId: number; name: string; deletesAt: Date | null; rolesIn: RolesIn };
 export type Run = <T>(work: (space: Entered) => Promise<T>) => Promise<T>;
 
 // The spaces that a person reaches.
@@ -56,6 +61,13 @@ export interface Reach {
     invite(space: number, input: { roles: Role[]; products: string[] | null; email: string | null }): Promise<{ token: string; space: string }>;
     cancelInvite(space: number, invite: number): Promise<void>;
   };
+  // Deleting a space, which each confirmation link of an administrator takes one step further.
+  deletion: {
+    ask(space: number, input: { kind: LinkKind; typedName?: string }, instance?: InstanceData): Promise<{ token: string; name: string; email: string }>;
+    read(token: string): Promise<DeletionLink>;
+    confirm(token: string, instance?: InstanceData): Promise<Confirmed>;
+    cancel(space: number): Promise<void>;
+  };
   // The space that an invite link leads to, which the person may not be in.
   invitation(token: string): { read(): Promise<Invitation>; accept(): Promise<string> };
 }
@@ -72,6 +84,11 @@ export interface MemberList {
   products: SpaceProduct[];
   // Those the person can cancel.
   invites: SeenInvite[];
+  // Set while the deletion of the space is scheduled: nothing in it can then be changed, so administers is false.
+  deletesAt: Date | null;
+  canceled: { by: string; at: Date } | null;
+  // Whether the person can ask for the deletion, or cancel it.
+  deletes: boolean;
   // The products whose people they can change, and whether they can change those of the whole space.
   administered: Product[];
   administers: boolean;
@@ -105,6 +122,7 @@ interface Space {
   access: Access;
   // Whether it was found by the prefix of a product it has or had.
   byPrefix: boolean;
+  deletesAt: Date | null;
 }
 
 // via: where the request comes from, which every action records.
@@ -136,13 +154,13 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
       return work(space);
     });
   const runAs = (via: Origin) => (wanted: Wanted): Run => async (work) => {
-    const found = await enter(wanted, async ({ id, name, access, textKey, byPrefix }) => {
+    const found = await enter(wanted, async ({ id, name, access, textKey, byPrefix, deletesAt }) => {
       const texts = await textsOf(db, id, textKey, encryption);
       return inSpace(db, id, async (plain) => {
         const tx = viewOf(plain, { texts, visible: visibleTo(access) });
         if (byPrefix && tx.visible && !(await seesProduct(tx, wanted.prefix!))) return undefined;
         const rolesIn = await rolesInProducts(tx, access);
-        return { result: await work({ spaceId: id, name, rolesIn, ...spaceActions(tx, { login: person.login, via, rolesIn }) }) };
+        return { result: await work({ spaceId: id, name, deletesAt, rolesIn, ...spaceActions(tx, { login: person.login, via, rolesIn }) }) };
       });
     });
     return found ? found.result : runAs(via)({})(work);
@@ -177,6 +195,21 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
         enter({ id }, async (space) => makeInvite(db, space.id, { ...input, products: products && productIds(await seenProducts(db, space), products), by: signedIn() })),
       cancelInvite: (space, invite) => enter({ id: space }, ({ id }) => cancelInvite(db, id, { invite, by: signedIn() })),
     },
+    deletion: {
+      ask: (space, input, instance) => enter({ id: space }, ({ id }) => askDeletion(db, id, { ...input, by: signedIn() }, instance)),
+      read: (token) => inTurn(async () => readDeletionLink(db, token, signedIn())),
+      confirm: (token, instance) =>
+        inTurn(async () => {
+          const confirmed = await confirmDeletion(db, token, signedIn(), instance);
+          if (confirmed.deletesAt) return confirmed;
+          // A failure leaves the space due, and the next run erases it.
+          return eraseSpace(db, confirmed.space).then(
+            () => confirmed,
+            (failure: unknown) => ({ ...confirmed, failure }),
+          );
+        }),
+      cancel: (space) => enter({ id: space }, ({ id }) => cancelDeletion(db, id, signedIn())),
+    },
     invitation: (token) => ({
       read: () => inTurn(async () => readInvitation(db, token, signedIn(), memberLimit)),
       accept: () => inTurn(async () => acceptInvite(db, token, signedIn(), memberLimit)),
@@ -203,9 +236,11 @@ const seesMember = (seen: SeenProduct[], person: Person) => (m: SpaceMember) => 
 
 async function memberList(db: Db, space: Space, person: Person, memberLimit?: MemberLimit): Promise<MemberList> {
   const { roles, products: included } = space.access;
-  const administers = roles.has("administers");
+  const deletes = roles.has("administers");
+  const frozen = space.deletesAt !== null;
+  const administers = deletes && !frozen;
   const seen = await seenProducts(db, space);
-  const administered = seen.filter(({ id }) => administers || included.get(id)?.has("administers"));
+  const administered = frozen ? [] : seen.filter(({ id }) => administers || included.get(id)?.has("administers"));
   const named = <T extends { id: number }>(own: T[]) => seen.flatMap(({ id, ...product }) => own.filter((o) => o.id === id).map((o) => ({ ...o, product })));
   const withoutId = (list: SeenProduct[]): SpaceProduct[] => list.map(({ name, prefix, restricted }) => ({ name, prefix, restricted }));
   const all = await listMembers(db, space.id);
@@ -219,6 +254,9 @@ async function memberList(db: Db, space: Space, person: Person, memberLimit?: Me
     invites: invites.map(({ productIds, ...invite }) => ({ ...invite, products: productIds && named(productIds.map((id) => ({ id }))).map((p) => p.product) })),
     administered: withoutId(administered),
     administers,
+    deletesAt: space.deletesAt,
+    canceled: await lastCancel(db, space.id),
+    deletes,
     people: administers && memberLimit ? { count: all.length, ...memberLimit(space.id) } : null,
   };
 }
@@ -227,7 +265,7 @@ async function memberList(db: Db, space: Space, person: Person, memberLimit?: Me
 const everything: Access = { roles: new Set(roles), whole: true, products: new Map() };
 
 async function firstSpace(db: Db): Promise<Omit<Space, "access" | "byPrefix">> {
-  const [space] = await db.select({ id: spaces.id, name: spaces.name, textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, FIRST_SPACE));
+  const [space] = await db.select({ id: spaces.id, name: spaces.name, textKey: spaces.textKey, deletesAt: spaces.deletesAt }).from(spaces).where(eq(spaces.id, FIRST_SPACE));
   return space!;
 }
 
@@ -255,7 +293,7 @@ const among = (only: readonly number[] | undefined) => only && inArray(spaceMemb
 async function spaceOf(db: Db, userId: string, { id, prefix, preferred, only }: Wanted): Promise<Space | undefined> {
   const own = db.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, spaceMembers.spaceId), eq(spaceRoles.userId, spaceMembers.userId)));
   const [space] = await db
-    .select({ id: spaceMembers.spaceId, name: spaces.name, textKey: spaces.textKey, whole: spaceMembers.whole, roles: sql<Role[]>`array(${own})`, byPrefix: sql<boolean>`${spacePrefixes.prefix} is not null` })
+    .select({ id: spaceMembers.spaceId, name: spaces.name, textKey: spaces.textKey, deletesAt: spaces.deletesAt, whole: spaceMembers.whole, roles: sql<Role[]>`array(${own})`, byPrefix: sql<boolean>`${spacePrefixes.prefix} is not null` })
     .from(spaceMembers)
     .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
     .leftJoin(spacePrefixes, and(eq(spacePrefixes.spaceId, spaceMembers.spaceId), eq(spacePrefixes.prefix, prefix?.trim().toUpperCase() ?? "")))
@@ -286,10 +324,29 @@ export async function spaceOfPrefix(db: Db, prefix: string): Promise<(<T>(work: 
 
 // The only place that knows where a space is. The role cannot read the shared tables, and the setting shows it the rows of this
 // space alone (ADR 0005). All three end with the transaction.
-export function inSpace<T>(db: Db, space: number, work: (tx: Tx) => Promise<T>): Promise<T> {
+// While the deletion of the space is scheduled, the transaction is read-only, so no action can forget to refuse (RULARK-055).
+// The lock makes a deletion wait for the writes that are running, and every later one see it.
+export async function inSpace<T>(db: Db, space: number, work: (tx: Tx) => Promise<T>): Promise<T> {
   const schema = `space_${space}`;
-  return atomically(db, async (tx) => {
-    await tx.execute(sql`select set_config('role', 'rulark_space', true), set_config('search_path', ${schema}, true), set_config('rulark.space', ${schema}, true)`);
-    return work(tx);
-  });
+  let frozen: Date | null = null;
+  try {
+    return await atomically(db, async (tx) => {
+      // Before the role, which does not reach the shared tables.
+      const [own] = await tx.select({ deletesAt: spaces.deletesAt }).from(spaces).where(eq(spaces.id, space)).for("share");
+      await tx.execute(sql`select set_config('role', 'rulark_space', true), set_config('search_path', ${schema}, true), set_config('rulark.space', ${schema}, true)`);
+      frozen = own?.deletesAt ?? null;
+      if (frozen) await tx.execute(sql`set transaction read only`);
+      return work(tx);
+    });
+  } catch (error) {
+    // 25006: a write in a read-only transaction.
+    if (frozen && error instanceof DrizzleQueryError && (error.cause as { code?: string } | undefined)?.code === "25006") throw new SpaceFrozen(frozen);
+    throw error;
+  }
+}
+
+// Who cancelled the last deletion of the space.
+async function lastCancel(db: Db, space: number): Promise<{ by: string; at: Date } | null> {
+  const [found] = await db.select({ by: spaces.deletionCanceledBy, at: spaces.deletionCanceledAt }).from(spaces).where(eq(spaces.id, space));
+  return found?.by && found.at ? { by: found.by, at: found.at } : null;
 }

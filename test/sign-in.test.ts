@@ -363,6 +363,18 @@ describe("sign-in on the Workers entry", () => {
     await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
   });
 
+  it("keeps the emailed link to delete a space through sign-in, and opens its confirmation (RULARK-054 v3)", async () => {
+    const browser = await signedIn("Beto");
+    await browser.submit(await browser.open("/spaces/1/delete", { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" } }));
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    browser.cookies.clear();
+
+    const signIn = await browser.open(link.pathname + link.search);
+    const page = await (await browser.submit(signIn)).text();
+
+    expect(page).toContain("Schedule the deletion of Rulark");
+  });
+
   it("refuses the only administrator of a space that other people are in (RULARK-218 v1)", async () => {
     const browser = await signedIn("Beto");
     await db.execute(sql`insert into users (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
@@ -417,7 +429,7 @@ describe("sign-in on the Workers entry", () => {
       return browser.url;
     };
     expect(await signInFrom(`/rules/${id}?q=pending+rules&questions=open`)).toBe(`${origin}/rules/${id}?q=pending+rules&questions=open`);
-    for (const path of [`/rules/${id}?product=SHOP`, "/products"]) expect(await signInFrom(path)).toBe(origin + path);
+    for (const path of [`/rules/${id}?product=SHOP`, "/products", "/settings/space?space=2"]) expect(await signInFrom(path)).toBe(origin + path);
     for (const q of ["a*b", "a/b: 'c'", "ação & 50%"]) {
       const path = `/?${new URLSearchParams({ q })}`;
       expect(await signInFrom(path)).toBe(origin + path);
