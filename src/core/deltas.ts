@@ -1,5 +1,5 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { deltaTakes, rules } from "../db/space-schema";
+import { and, eq, isNull } from "drizzle-orm";
+import { deltaTakes, rules } from "#space-tables";
 import { findProduct } from "./products";
 import { type Actor, type Delta, delta, InvalidRule, load, loadAll, priorities, type Priority, releasePlace, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
 import { type SpaceDb, transaction } from "./texts";
@@ -116,7 +116,7 @@ export async function releaseDelta(db: SpaceDb, id: string, input: Actor & { ver
     }
     await tx
       .update(deltaTakes)
-      .set({ releasedAt: sql`now()`, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
+      .set({ releasedAt: new Date(), releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
       .where(heldTake(row, input.version));
     return (await load(tx, rule.id)).rule;
   });

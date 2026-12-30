@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, isNull, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client";
-import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "../db/space-schema";
+import { lockRows, takeKeyTurn } from "#store";
+import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "#space-tables";
 import { type Evidence, isMerged, loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
 import { SEALED, type SpaceDb, type SpaceTx, type Texts, transaction } from "./texts";
@@ -254,7 +255,7 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
   const id = await transaction(db, async (tx) => {
     // Creations with the same key run one at a time, and so do creations and changes of sentence in the same product, so
     // the checks below see each other. The key's lock comes first in every caller.
-    if (givenKey) await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"key:" + givenKey}))`);
+    if (givenKey) await takeKeyTurn(tx, givenKey);
     const product = await findProduct(tx, input.product, { lock: true });
 
     if (givenKey) {
@@ -299,9 +300,9 @@ async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, senten
         except === undefined ? undefined : ne(rules.id, except),
         // The pending version, the one whose withdrawn approval waits again, and the latest one whose approval holds.
         sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null)
-          or exists (select from ${approvalWithdrawals} a where a.version_id = ${ruleVersions.id} and a.outcome is null)
+          or exists (select 1 from ${approvalWithdrawals} a where a.version_id = ${ruleVersions.id} and a.outcome is null)
           or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null
-            and not exists (select from ${approvalWithdrawals} a where a.version_id = w.id and a.outcome is distinct from 'approved')))`,
+            and not exists (select 1 from ${approvalWithdrawals} a where a.version_id = w.id and a.outcome is distinct from 'approved')))`,
       ),
     );
   const sentences = await Promise.all(candidates.map((c) => tx.texts.open(c.sentence, versionPlace(c, "sentence"))));
@@ -456,7 +457,7 @@ export async function load(q: SpaceDb, id: string, { lock = false } = {}): Promi
 
 // In the order the Rules were created, so two calls that share Rules wait for each other instead of deadlocking.
 async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
-  await q.select({ id: rules.id }).from(rules).innerJoin(products, eq(products.id, rules.productId)).where(and(where, q.visible)).orderBy(asc(rules.id)).for("update", { of: rules });
+  await lockRows(q.select({ id: rules.id }).from(rules).innerJoin(products, eq(products.id, rules.productId)).where(and(where, q.visible)).orderBy(asc(rules.id)), "update", { of: rules });
 }
 
 // In the order they were created. where can use the columns of rules and products.
@@ -648,7 +649,7 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     } else {
       // Before the insert: a Rule has at most one pending version.
       if (rule.pending && wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "replaced" });
-      else if (rule.pending) await updateVersion(tx, row, rule.pending, { replacedAt: sql`now()` });
+      else if (rule.pending) await updateVersion(tx, row, rule.pending, { replacedAt: new Date() });
       const latest = Math.max(...versions.map((v) => v.number));
       await tx.insert(ruleVersions).values({ ruleId: row, number: latest + 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row, number: latest + 1 }, next)) });
     }
@@ -680,7 +681,7 @@ async function settleWithdrawal(
   const id = await versionRowId(tx, row, version.number);
   await tx
     .update(approvalWithdrawals)
-    .set({ outcome, outcomeAt: sql`now()`, outcomeBy: by, outcomeVia: via, outcomeReason: reason === undefined ? undefined : await tx.texts.seal(reason, approvalOutcomePlace(id)) })
+    .set({ outcome, outcomeAt: new Date(), outcomeBy: by, outcomeVia: via, outcomeReason: reason === undefined ? undefined : await tx.texts.seal(reason, approvalOutcomePlace(id)) })
     .where(and(eq(approvalWithdrawals.versionId, id), isNull(approvalWithdrawals.outcome)));
 }
 
@@ -708,7 +709,7 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     if (!reviewed || approvalMoved(rule, reviewed) || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
     if (rule.refinement) throw new MarkedForRefinement(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
-    else await updateVersion(tx, row, rule.pending, { approvedAt: sql`now()`, approvedBy: approver });
+    else await updateVersion(tx, row, rule.pending, { approvedAt: new Date(), approvedBy: approver });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -734,7 +735,7 @@ export async function withdrawPending(db: SpaceDb, id: string, input: Actor & { 
     if (!rule.pending) throw new InvalidRule(`${rule.id} has no pending change to withdraw.`);
     if (input.reviewed && (approvalMoved(rule, input.reviewed) || !sameReviewed(rule.pending, input.reviewed))) throw new PendingChanged(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "withdrawn", by: input.by, via: input.via, reason });
-    else await updateVersion(tx, row, rule.pending, { withdrawnAt: sql`now()`, withdrawnBy: input.by, withdrawnVia: input.via, withdrawnReason: reason });
+    else await updateVersion(tx, row, rule.pending, { withdrawnAt: new Date(), withdrawnBy: input.by, withdrawnVia: input.via, withdrawnReason: reason });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -766,17 +767,20 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
     }
     const versionId = await versionRowId(tx, row, version.number);
     const waits = rule.pending === null;
+    // The withdrawal and the take it releases carry the same instant (builtBy in ./marks).
+    const at = new Date();
     await tx.insert(approvalWithdrawals).values({
       versionId,
+      withdrawnAt: at,
       withdrawnBy: input.by,
       reason: await tx.texts.seal(reason, approvalReasonPlace(versionId)),
-      ...(!waits && { outcome: "newer_waiting" as const, outcomeAt: sql`now()` }),
+      ...(!waits && { outcome: "newer_waiting" as const, outcomeAt: at }),
     });
     // Nobody builds what is not approved, so a take of this version ends with the same reason. A Merged one is already built.
     if (endsTake) {
       await tx
         .update(deltaTakes)
-        .set({ releasedAt: sql`now()`, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
+        .set({ releasedAt: at, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
         .where(and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, version.number), isNull(deltaTakes.releasedAt)));
     }
     return (await load(tx, rule.id)).rule;
@@ -811,7 +815,7 @@ export async function answerQuestion(db: SpaceDb, id: string, input: Actor & { q
     if (!question) throw new InvalidRule(`${rule.id} has no question ${input.question}.`);
     if (question.answeredBy === input.by && question.answer === answer) return rule;
     if (question.answeredAt) throw new InvalidRule(`${question.answeredBy} already answered this question on ${rule.id}: ${question.answer}`);
-    await tx.update(versionQuestions).set({ answer: await tx.texts.seal(answer, answerPlace(question.id)), answeredBy: input.by, answeredVia: input.via, answeredAt: sql`now()` }).where(eq(versionQuestions.id, question.id));
+    await tx.update(versionQuestions).set({ answer: await tx.texts.seal(answer, answerPlace(question.id)), answeredBy: input.by, answeredVia: input.via, answeredAt: new Date() }).where(eq(versionQuestions.id, question.id));
     return (await load(tx, rule.id)).rule;
   });
 }
