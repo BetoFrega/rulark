@@ -42,6 +42,9 @@ export interface Selection {
   refused: string;
 }
 
+// The connected repository of each product that has one, by prefix, and when its latest status arrived.
+export type Sources = Map<string, { repository: string; at: Date | undefined }>;
+
 // Everything a Rule page shows besides the Rule itself.
 interface Context {
   filter: Filter;
@@ -54,6 +57,7 @@ export function RulesPage(props: {
   // Every Rule, by product, then by Area and then by id.
   rules: Rule[];
   products: Product[];
+  sources: Sources;
   open: (RuleRecord & { history: HistoryEntry[] }) | undefined;
   // The person asked for the open Rule, instead of getting the first one of the list.
   reading: boolean;
@@ -65,11 +69,11 @@ export function RulesPage(props: {
   selection?: Selection;
   mcpUrl: string;
 }) {
-  const { rules, products, open, reading, home, filter, viewer, notice, selection, mcpUrl } = props;
+  const { rules, products, sources, open, reading, home, filter, viewer, notice, selection, mcpUrl } = props;
   const context = { filter, products, rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const waiting = home && rules.length > 0;
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
-  const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
+  const index = <RuleIndex rules={rules} products={products} sources={sources} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} hasRule={!waiting && open !== undefined} home={waiting}>
       {!waiting && index}
@@ -122,8 +126,8 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
   );
 }
 
-export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; home?: boolean; selection: Selection | undefined; rolesIn: RolesIn; space: number }) {
-  const { rules, products, filter, openId, reading, home, selection, rolesIn, space } = props;
+export function RuleIndex(props: { rules: Rule[]; products: Product[]; sources?: Sources; filter: Filter; openId: string | undefined; reading: boolean; home?: boolean; selection: Selection | undefined; rolesIn: RolesIn; space: number }) {
+  const { rules, products, sources, filter, openId, reading, home, selection, rolesIn, space } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
@@ -131,6 +135,9 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
   const everyProduct = { ...filter, product: "", everyProduct: products[0]?.prefix ?? "", area: "" };
   // What the list leaves out: the matches of a search, or else the Rules that wait for approval.
   const elsewhere = filter.product === "" ? 0 : rules.filter((r) => (filter.text !== "" || groups[0].holds(r)) && matches(r, everyProduct) && r.product.prefix !== filter.product).length;
+  // The product whose list this is; a list of several products has none.
+  const listed = filtered ?? (products.length === 1 ? products[0] : undefined);
+  const source = listed && sources?.get(listed.prefix);
   const narrowed = isFiltering({ ...filter, product: "" });
   return (
     <nav id="index" class="index" aria-label="Rules">
@@ -138,6 +145,17 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       {!reading && !home && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
       <p class="message" data-unpicked hidden></p>
       {rules.length > 0 && <FilterBar rules={rules} products={products} filter={filter} />}
+      {source && (
+        <p class="soft">
+          {source.at ? (
+            <>
+              Last status from {source.repository}: <Time at={source.at} />
+            </>
+          ) : (
+            `No status from ${source.repository} yet`
+          )}
+        </p>
+      )}
       {elsewhere > 0 && (
         <p class="soft" data-elsewhere>
           <a href={withQuery("/", everyProduct)}>{`${elsewhere} ${filter.text ? "found" : "waiting"} in other products`}</a>

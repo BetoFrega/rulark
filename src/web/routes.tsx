@@ -84,7 +84,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   ) {
     const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
     const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
-    const { records, products, rolesIn, spaceId, name } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn, spaceId: space.spaceId, name: space.name }));
+    const { records, products, statusReceived, rolesIn, spaceId, name } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), statusReceived: await space.lastStatusReceived(), rolesIn: space.rolesIn, spaceId: space.spaceId, name: space.name }));
     const { login, canSignOut, spaces } = await viewer(c);
     rememberSpace(c, spaceId);
     const rules = records.map((r) => r.rule);
@@ -99,6 +99,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       <RulesPage
         rules={rules}
         products={products}
+        sources={new Map(products.flatMap(({ prefix, repository }) => (repository ? [[prefix, { repository: repository.name, at: statusReceived.get(prefix) }]] : [])))}
         open={open && { ...open, history: historyOf(open) }}
         reading={id !== undefined}
         home={home}

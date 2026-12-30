@@ -176,6 +176,24 @@ describe("status evidence", () => {
     });
   });
 
+  describe("the last status on the Rule list (RULARK-235 v1)", () => {
+    const list = async () => (await createApp({ db, log: failOnLog }).fetch(new Request("http://rulark.test/?product=SHOP"))).text();
+
+    it("says that none has arrived, then when the latest one did", async () => {
+      expect(await list()).toContain("No status from acme/shop yet");
+      await send(db, {});
+      const html = await list();
+      expect(html).toContain("Last status from acme/shop: <time");
+      expect(html).not.toContain("No status from");
+    });
+
+    it("says nothing about status without a connected repository", async () => {
+      await send(db, {});
+      await disconnectRepository(db, "SHOP");
+      expect(await list()).not.toMatch(/status from/);
+    });
+  });
+
   describe("the repository of the product (RULARK-086 v1)", () => {
     const all = () => ({ pullRequests: [implementsV1()], deployment: { id: 501, pullRequests: [12] }, tests: [passed(`${id} v1`)] });
     const every = { merged: { version: 1 }, deployed: { version: 1 }, tested: { version: 1 } };

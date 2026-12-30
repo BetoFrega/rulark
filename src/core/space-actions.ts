@@ -1,3 +1,4 @@
+import { lastStatusReceived } from "./marks";
 import type { RolesIn } from "./access";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "./deltas";
 import { changeProduct, connectRepository, countRules, disconnectRepository, findProduct, limitWithdrawal, listProducts, type Product, registerProduct, restrictProduct } from "./products";
@@ -68,6 +69,7 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
     countRules: () => countRules(tx),
     getRule: (id: string) => getRule(tx, id),
     listRuleRecords: () => listRuleRecords(tx),
+    lastStatusReceived: () => lastStatusReceived(tx),
     // Only who administers the whole space, so no product is left out (RULARK-220).
     exportSpace: only("administers", "download this space", () => undefined, async () => ({
       products: await listProducts(tx),
