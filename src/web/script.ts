@@ -75,6 +75,17 @@ export const pageScript = `(() => {
     if (key === sent) for (let el = details; el; el = el.parentElement.closest("details")) el.open = true;
   }
 
+  // Every Rule's page has the same shape, so another one than the last read in this tab slides in. The narrow list
+  // hides the Rule, which then was not read.
+  const rule = $("#rule");
+  if (rule?.dataset.rule && rule.offsetParent) {
+    const last = store.get("rule");
+    if (last && last !== rule.dataset.rule) rule.classList.add("entered");
+    store.set("rule", rule.dataset.rule);
+    // Going back can show a page without running this again.
+    addEventListener("pageshow", (event) => { if (event.persisted) store.set("rule", rule.dataset.rule); });
+  }
+
   const index = $("#index");
   if (!index) return;
   index.scrollTop = Number(store.get("index-scroll"));
@@ -206,6 +217,8 @@ export const pageScript = `(() => {
           if (fields.has("q")) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "q", value: fields.get("q") }));
         }
         for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
+        const position = $(".position");
+        if (position) position.textContent = $(".position", page)?.textContent ?? "";
         // Updated in place, so it keeps the focus of who already moved on to it.
         const next = $(".next");
         const nextFound = $(".next", page);

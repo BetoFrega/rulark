@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import pg from "pg";
 import { clientConfig } from "#test-env";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -139,6 +140,13 @@ describe("the public Rules of Rulark Cloud", () => {
       expect(await visit(`/public/rules/${path}`), path).toEqual(unknown);
     }
     expect(unknown.html).toContain('href="/public/products/RULARK"');
+  });
+
+  it("RULARK-211 v1: shows nothing of a restricted product", async () => {
+    const id = await approved("Now restricted.");
+    await db.execute(sql`update space_1.products set restricted = true where prefix = 'RULARK'`);
+    expect((await visit("/public/products/RULARK")).html).not.toContain("Now restricted.");
+    expect((await visit(`/public/rules/${id}`)).status).toBe(404);
   });
 
   it("RULARK-209 v1: names whoever approved", async () => {

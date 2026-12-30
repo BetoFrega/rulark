@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { type Mark, type MarkName, markNames } from "../core/marks";
 import { loadAll } from "../core/rules";
 import { inSpace } from "../core/spaces";
-import { type Encryption, textsOf, withTexts } from "../core/texts";
+import { type Encryption, textsOf, viewOf } from "../core/texts";
 import type { Db } from "../db/client";
 import { spaces } from "../db/schema";
 import { products } from "../db/space-schema";
@@ -42,7 +42,7 @@ export interface Snapshot {
 export async function readPublicRules(db: Db, encryption: Encryption | undefined, now: Date): Promise<Snapshot> {
   const [space] = await db.select({ textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, PUBLIC.space));
   const texts = await textsOf(db, PUBLIC.space, space!.textKey, encryption);
-  const records = await inSpace(db, PUBLIC.space, (tx) => loadAll(withTexts(tx, texts), eq(products.prefix, PUBLIC.product)));
+  const records = await inSpace(db, PUBLIC.space, (tx) => loadAll(viewOf(tx, { texts, visible: eq(products.restricted, false) }), eq(products.prefix, PUBLIC.product)));
   const rules = records.flatMap(({ rule, versions }): PublicRule[] => {
     if (rule.place !== "active") return [];
     const [current, ...earlier] = versions

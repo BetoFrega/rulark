@@ -30,6 +30,7 @@ In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database acce
 
 - Never log connection strings, credentials or tokens.
 - The address of an invite link has its token. Workers Logs hides it in the invocation log, because the parameter is named `token` and the value is 64 hexadecimal digits ([what it redacts](https://developers.cloudflare.com/workers/observability/logs/workers-logs/#fetch-request-data)); keep both. Rulark's own logs have only the path.
+- A product, or a Rule of a product, that the person cannot see gets the same answer as one that does not exist, so the refusal cannot tell which it was. To tell them apart, read `products.restricted`, `space_members.whole` and `product_members`.
 - An invite email that could not be sent is logged as `invite.email_failed` with the error's code and name only, because its message can quote the person's address.
 - Rule text is the user's product content: do not log it; log the Rule id.
 - No routine per-request logs from Rulark; Workers Logs records one invocation log per request on its own.

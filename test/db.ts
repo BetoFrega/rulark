@@ -4,7 +4,7 @@ import { registerProduct } from "../src/core/products";
 import { approveRule, getRule, type Rule } from "../src/core/rules";
 import { createDb, type Db } from "../src/db/client";
 import { inSpace, type Person } from "../src/core/spaces";
-import { readableTexts, type SpaceDb, type SpaceTx, withTexts } from "../src/core/texts";
+import { readableTexts, type SpaceDb, type SpaceTx, viewOf } from "../src/core/texts";
 import { spaces, users } from "../src/db/schema";
 import { clientConfig } from "#test-env";
 
@@ -17,19 +17,19 @@ export async function withTestDb(): Promise<{ db: SpaceDb; close: () => Promise<
   for (const { id } of others) await db.execute(sql.raw(`drop schema space_${id} cascade`));
   await db.delete(spaces).where(ne(spaces.id, 1));
   await db.update(spaces).set({ textKey: null });
-  await db.execute(sql`truncate status_evidence, rule_versions, products, users, verifications, oauth_clients, space_prefixes cascade`);
+  await db.execute(sql`truncate status_evidence, rule_versions, products, users, verifications, oauth_clients, space_prefixes, space_repositories cascade`);
   await registerProduct(db, { name: "Bookshop", prefix: "SHOP" });
   return { db, close: () => client.end() };
 }
 
 // For the core, which here keeps every text readable.
 export function spaceDb(client: pg.Client): SpaceDb {
-  return withTexts(createDb(client), readableTexts);
+  return viewOf(createDb(client), { texts: readableTexts, visible: undefined });
 }
 
 // The core in any space, keeping every text readable too.
 export function inReadableSpace<T>(db: Db, space: number, work: (tx: SpaceTx) => Promise<T>): Promise<T> {
-  return inSpace(db, space, (tx) => work(withTexts(tx, readableTexts)));
+  return inSpace(db, space, (tx) => work(viewOf(tx, { texts: readableTexts, visible: undefined })));
 }
 
 // Creates a space with a new person as its only member. The database is on withTestDb's connection.
