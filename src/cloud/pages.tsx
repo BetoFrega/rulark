@@ -1,10 +1,71 @@
 import { SinglePage } from "../web/layout";
 import { LINK_HOURS } from "./email";
+import type { TermsVersion } from "./terms";
 import { COUNTS_AFTER_DAYS, type Waiting } from "./waitlist";
 
 // What every page that asks for an address says (CLOUD-031).
 function AddressUse() {
   return <p class="soft">Rulark Cloud stores this address and uses it to write to you about your access and about Rulark.</p>;
+}
+
+// The agreement a button gives. Absent when there is nothing to agree to.
+export interface Agreeing {
+  version: number;
+  // The path that signs this person out without agreeing.
+  signOut: string;
+}
+
+function AgreeFields({ agreeing }: { agreeing: Agreeing }) {
+  return (
+    <>
+      <input type="hidden" name="version" value={agreeing.version} />
+      <p class="soft">
+        By choosing it you agree to the <a href="/terms">Terms of Service</a>. The <a href="/privacy">Privacy Notice</a> says what we keep.
+      </p>
+    </>
+  );
+}
+
+function SignOut({ agreeing }: { agreeing: Agreeing }) {
+  return (
+    <form method="post" action={agreeing.signOut}>
+      <button type="submit" class="button small">
+        Sign out
+      </button>
+    </form>
+  );
+}
+
+export function AgreePage({ next, agreeing, changes, signedIn }: { next: string; agreeing: Agreeing; changes?: string; signedIn: boolean }) {
+  return (
+    <SinglePage title="Terms of Service" heading={changes === undefined ? "Before you continue" : "Our Terms of Service changed"}>
+      {changes !== undefined && <p>What changed: {changes}</p>}
+      <form method="post" action="/terms/agree">
+        <input type="hidden" name="next" value={next} />
+        <button type="submit" class="button main">
+          Agree and continue
+        </button>
+        <AgreeFields agreeing={agreeing} />
+      </form>
+      {changes !== undefined && signedIn && (
+        <p>
+          If you do not agree, you can <a href="/account">download your data or delete your account</a>.
+        </p>
+      )}
+      <SignOut agreeing={agreeing} />
+    </SinglePage>
+  );
+}
+
+export function TermsPage({ title, shown, body }: { title: string; shown: TermsVersion; body: TermsVersion["terms"] }) {
+  return (
+    <SinglePage title={title}>
+      <p class="soft">
+        Version {shown.version}, in effect from {shown.effectiveOn}.
+      </p>
+      {body}
+    </SinglePage>
+  );
 }
 
 export function JoinPage({ failed }: { failed: boolean }) {
@@ -77,9 +138,10 @@ export interface EmailState {
   problem?: string;
   // What the person typed, when it was refused.
   typed?: string;
+  agreeing?: Agreeing;
 }
 
-export function EmailPage({ next, github, confirmed, pending, canSend, problem, typed }: EmailState) {
+export function EmailPage({ next, github, confirmed, pending, canSend, problem, typed, agreeing }: EmailState) {
   return (
     <SinglePage title="Your email address" heading={pending ? "Open the link we sent you" : "Which email address should we use?"}>
       {problem && (
@@ -103,8 +165,9 @@ export function EmailPage({ next, github, confirmed, pending, canSend, problem, 
         <form method="post" action="/email/accept">
           <input type="hidden" name="next" value={next} />
           <button type="submit" class="button main">
-            Use {github}
+            {agreeing ? "Agree and use" : "Use"} {github}
           </button>
+          {agreeing && <AgreeFields agreeing={agreeing} />}
           <p class="soft">GitHub already verified it, so there is no link to open.</p>
         </form>
       )}
@@ -120,11 +183,12 @@ export function EmailPage({ next, github, confirmed, pending, canSend, problem, 
           </div>
         </form>
       )}
+      {agreeing && <SignOut agreeing={agreeing} />}
     </SinglePage>
   );
 }
 
-export function ConfirmPage({ address, token, next }: { address: string; token: string; next: string }) {
+export function ConfirmPage({ address, token, next, version }: { address: string; token: string; next: string; version?: number }) {
   return (
     <SinglePage title="Confirm your address" heading="Confirm your email address">
       <AddressUse />
@@ -132,8 +196,9 @@ export function ConfirmPage({ address, token, next }: { address: string; token: 
         <input type="hidden" name="token" value={token} />
         <input type="hidden" name="next" value={next} />
         <button type="submit" class="button main">
-          Confirm {address}
+          {version === undefined ? "Confirm" : "Agree and confirm"} {address}
         </button>
+        {version !== undefined && <AgreeFields agreeing={{ version, signOut: "" }} />}
       </form>
     </SinglePage>
   );

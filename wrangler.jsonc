@@ -12,6 +12,8 @@
   "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
   // Sends the invites from the address in EMAIL_FROM (README, "Sending invites by email").
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@rulark.frega.dev"] }],
+  // Emails people about a new version of the Terms of Service (src/cloud/worker.ts).
+  "triggers": { "crons": ["0 12 * * *"] },
   // Without workers_dev, Wrangler turns the former URL off because routes is set.
   "routes": [{ "pattern": "rulark.frega.dev", "custom_domain": true }],
   "workers_dev": true,

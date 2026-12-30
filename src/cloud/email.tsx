@@ -3,6 +3,7 @@ import { hashOf, newToken } from "../core/tokens";
 import type { Db } from "../db/client";
 import type { Email } from "../web/invite-email";
 import { emails } from "./schema";
+import type { TermsVersion } from "./terms";
 
 export const LINK_HOURS = 24;
 // Anyone with a GitHub account can have Rulark write to an address they type, so a person gets few links.
@@ -82,3 +83,11 @@ export const confirmationEmail = (to: string, url: string) =>
 
 export const letInEmail = (to: string, url: string) =>
   message(to, "You can now sign in to Rulark Cloud", ["You waited on the Rulark Cloud waitlist, and now you are in.", "Sign in with the same GitHub account."], { label: "Sign in", url });
+
+export const termsEmail = (to: string, next: TermsVersion, url: string) =>
+  message(
+    to,
+    "The Terms of Service of Rulark Cloud are changing",
+    [`A new version takes effect on ${next.effectiveOn}. From that day until you agree to it, your agents can do nothing, and you can only read it, agree to it, download your data, delete your account, leave the waitlist or sign out.`, `What changes: ${next.changes}`, "If you do not agree, you can download your data and delete your account before then."],
+    { label: "Read the new version", url },
+  );

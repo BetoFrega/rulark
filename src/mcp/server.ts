@@ -202,7 +202,8 @@ type ToolResult = { content: { type: "text"; text: string }[]; structuredContent
 
 // reachAs: the spaces of the person signed in to this MCP session, who signs what the agent does, with what the agent declared.
 // webOrigin: the origin of this Rulark's web app, which each url opens.
-export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Origin) => Reach; log: Log; webOrigin: string }): McpServer {
+// refusal: why this person's agent may do nothing right now; every tool then answers it.
+export function createMcpServer({ reachAs, log, webOrigin, refusal }: { reachAs: (via: Origin) => Reach; log: Log; webOrigin: string; refusal?: string }): McpServer {
   const server = new McpServer({ name: "rulark", version: "0.0.0" });
   // For reading, and for the products: neither records an action on a Rule, so what this passes is stored nowhere. A tool that
   // changes something about a Rule takes atRule or reachAs with the request it declared.
@@ -219,6 +220,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     ruleId: string | undefined,
     run: () => Promise<object>,
   ): Promise<ToolResult> {
+    if (refusal) return { content: [{ type: "text", text: refusal }], isError: true };
     try {
       // JSON round-trip turns dates into ISO strings, matching the declared output schemas.
       const text = JSON.stringify(await run());

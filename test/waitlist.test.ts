@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientConfig } from "#test-env";
 import { createApp } from "../src/app";
 import type { SignInConfig } from "../src/auth";
+import { sendTermsNotices } from "../src/cloud/agreements";
 import { LINKS_A_DAY } from "../src/cloud/email";
 import { cloudExtension } from "../src/cloud/extension";
-import { emails, waitlist } from "../src/cloud/schema";
+import { agreements, emails, waitlist } from "../src/cloud/schema";
+import { checkNotice, TERMS, type TermsVersion } from "../src/cloud/terms";
 import { isLetIn, join, queue } from "../src/cloud/waitlist";
 import type { SpaceDb } from "../src/core/texts";
 import { createDb } from "../src/db/client";
@@ -27,6 +29,7 @@ const OPERATOR = "1";
 let db: SpaceDb;
 let close: () => Promise<void>;
 let sent: Email[];
+let versions: TermsVersion[];
 let emailFails: boolean;
 let account: { id: number; login: string; created_at: string; public_repos: number; verified: boolean };
 
@@ -47,7 +50,7 @@ async function app(request: Request): Promise<Response> {
       if (emailFails) throw new Error("no service");
       sent.push(email);
     },
-    extension: cloudExtension(OPERATOR),
+    extension: cloudExtension(OPERATOR, versions),
   }).fetch(request);
   void own.end();
   return response;
@@ -122,6 +125,7 @@ describe("Rulark Cloud", () => {
     ({ db, close } = await withTestDb());
     sent = [];
     emailFails = false;
+    versions = [];
     github("bruno", 2);
     const realFetch = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -281,7 +285,7 @@ describe("Rulark Cloud", () => {
   });
 
   describe("the email address of a person of Rulark Cloud", () => {
-    it("is asked before any page of a signed-in person, with what it is used for (CLOUD-028 v1, CLOUD-031 v1)", async () => {
+    it("is asked before any page of a signed-in person, with what it is used for (CLOUD-028 v2, CLOUD-031 v1)", async () => {
       github("Beto", 1);
       const browser = new Browser();
       await browser.open("/sign-in");
@@ -344,16 +348,93 @@ describe("Rulark Cloud", () => {
       expect(sent).toHaveLength(1);
       expect((await send()).html).toContain("wait a minute");
     });
+  });
 
-    it("does not stop a person who allows an agent (CLOUD-028 v1)", async () => {
-      github("Beto", 1);
+  describe("the Terms of Service", () => {
+    const first: TermsVersion = { version: 1, publishedOn: "2026-01-01", effectiveOn: "2026-01-01", needsAgreement: true, changes: "", terms: "The first terms.", privacy: "What we keep." };
+    const second = (effectiveOn: string): TermsVersion => ({ ...first, version: 2, publishedOn: "2026-02-01", effectiveOn, changes: "Teams get a new limit.", terms: "The second terms." });
+    const agreed = async () => (await db.select().from(agreements)).map((a) => [a.githubId, a.version]);
+
+    it("is agreed to with the button that confirms the address, after it can be read (CLOUD-002 v2)", async () => {
+      versions = [first];
+      github("bruno", 2);
       const browser = new Browser();
-      await browser.open("/sign-in");
-      await browser.post("/sign-in/github", { next: "/products" });
-      // As a client's authorization request arrives, signed: it is answered there, known client or not.
-      const consent = `/consent?${new URLSearchParams({ client_id: "x", redirect_uri: "https://agent.example/callback", ba_param: "client_id", sig: "s" })}`;
-      await browser.open(consent);
-      expect(browser.url).toBe(consent);
+      const asked = await browser.post("/waitlist/join");
+      expect(asked.html).toContain("Agree and use bruno@example.com");
+      expect(asked.html).toContain('href="/terms"');
+      expect(asked.html).toContain('action="/waitlist/sign-out"');
+      expect((await browser.open("/terms")).html).toContain("The first terms.");
+      expect((await browser.open("/privacy")).html).toContain("What we keep.");
+      expect(await agreed()).toEqual([]);
+      await browser.post("/email/accept", { next: "/waitlist", version: "1" });
+      expect(browser.url).toBe("/waitlist");
+      expect(await agreed()).toEqual([["2", 1]]);
+    });
+
+    it("is agreed to on the page of the link of a typed address (CLOUD-002 v2)", async () => {
+      versions = [first];
+      const browser = new Browser();
+      await browser.post("/waitlist/join");
+      await browser.post("/email", { next: "/waitlist", address: "bruno@work.example" });
+      const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+      expect((await browser.open(link.pathname + link.search)).html).toContain("Agree and confirm bruno@work.example");
+      await browser.post("/email/confirm", { token: link.searchParams.get("token")!, next: "/waitlist", version: "1" });
+      expect(await agreed()).toEqual([["2", 1]]);
+    });
+
+    it("is asked of a person who confirmed before there were terms, before any page (CLOUD-002 v2)", async () => {
+      const beto = await operator();
+      versions = [first];
+      const asked = await beto.open("/operator");
+      expect(beto.url).toBe("/terms/agree?next=%2Foperator");
+      expect(asked.html).toContain("Agree and continue");
+      expect(asked.html).toContain('action="/sign-out"');
+      // Without having agreed to anything, there is no data to leave with yet.
+      await beto.open("/account");
+      expect(beto.url).toBe("/terms/agree?next=%2Faccount");
+      await beto.post("/terms/agree", { next: "/operator", version: "1" });
+      expect(beto.url).toBe("/operator");
+    });
+
+    it("is asked again once a new version takes effect, showing what changed (CLOUD-041 v1)", async () => {
+      versions = [first];
+      const beto = await operator();
+      await beto.post("/terms/agree", { next: "/operator", version: "1" });
+      versions = [first, second("2999-01-01")];
+      await beto.open("/operator");
+      expect(beto.url).toBe("/operator");
+      versions = [first, second("2026-03-01")];
+      const asked = await beto.open("/operator");
+      expect(beto.url).toBe("/terms/agree?next=%2Foperator");
+      expect(asked.html).toContain("What changed: Teams get a new limit.");
+      expect(asked.html).toContain('href="/account"');
+      await beto.open("/account");
+      expect(beto.url).toBe("/account");
+    });
+
+    it("emails who agreed to the previous version once, before the new one takes effect (CLOUD-040 v1)", async () => {
+      versions = [first];
+      await joined("bruno", 2);
+      await db.insert(agreements).values({ githubId: "2", version: 1 });
+      await joined("carla", 4);
+      const send = (day: string, all = [first, second("2026-03-01")]) =>
+        sendTermsNotices({ db, versions: all, sendEmail: async (email) => void sent.push(email), log: () => {}, baseUrl: origin, day });
+      await send("2026-01-31");
+      await send("2026-02-01", [first, { ...second("2026-03-01"), needsAgreement: false }]);
+      expect(sent).toEqual([]);
+      await send("2026-02-01");
+      await send("2026-02-02");
+      expect(sent.map((e) => e.to)).toEqual(["bruno@example.com"]);
+      expect(sent[0]!.text).toContain("2026-03-01");
+      expect(sent[0]!.text).toContain("Teams get a new limit.");
+      expect(sent[0]!.text).toContain(`${origin}/terms?version=2`);
+    });
+
+    it("cannot be published with less than 15 days of notice, or 30 when closing (CLOUD-040 v1)", () => {
+      expect(() => checkNotice(TERMS)).not.toThrow();
+      expect(() => checkNotice([first, second("2026-02-15")])).toThrow();
+      expect(() => checkNotice([first, second("2026-02-16")])).not.toThrow();
+      expect(() => checkNotice([first, { ...second("2026-02-16"), closing: true }])).toThrow();
     });
   });
 });

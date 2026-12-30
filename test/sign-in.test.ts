@@ -15,7 +15,11 @@ import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { makeInvite } from "../src/core/invites";
 import { reachOf } from "../src/core/spaces";
+import { agree } from "../src/cloud/agreements";
+import { confirm } from "../src/cloud/email";
+import { cloudExtension } from "../src/cloud/extension";
 import cloud from "../src/cloud/worker";
+import type { Extension } from "../src/extension";
 import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { INVITE_COOKIE } from "../src/web/routes";
 import { inReadableSpace, newSpace, withTestDb } from "./db";
@@ -70,19 +74,21 @@ function stubGitHub(realFetch: typeof fetch): typeof fetch {
 
 // Each request goes to a new app instance (ADR 0002, portability fitness function) with its own database connection, closed
 // as soon as there is a response, as in the Workers entry.
+let extension: Extension | undefined;
+
 async function hosted(request: Request): Promise<Response> {
   const signIn = movedTo ? atRequestedUrl(request, { ...config, baseUrl: movedTo }, origin) : config;
   if (signIn instanceof Response) return signIn;
   const own = new pg.Client(clientConfig());
   await own.connect();
-  const response = await createApp({ db: createDb(own), log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false } }).fetch(request);
+  const response = await createApp({ extension, db: createDb(own), log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false } }).fetch(request);
   void own.end();
   return response;
 }
 
 // A request to the Worker of Rulark Cloud, or to the one of a hosted Rulark, which fails with DATABASE_ASKED when it goes on to the app, since that needs a database.
 const DATABASE_ASKED = "the app needs a database";
-async function visit(path: string, init?: RequestInit, entry = cloud): Promise<Response> {
+async function visit(path: string, init?: RequestInit, entry: typeof worker = cloud): Promise<Response> {
   const env = {
     BETTER_AUTH_URL: movedTo ?? origin,
     FORMER_URL: movedTo && origin,
@@ -603,6 +609,9 @@ it("keeps the former URL as the base URL of CI evidence sent there, after Rulark
 });
 
 describe("the spaces an agent reaches", () => {
+  afterEach(() => {
+    extension = undefined;
+  });
   // Ana is in the first space, Rulark, and in Labs, which has the product Kite.
   async function anaInTwoSpaces() {
     const browser = await signedIn("Ana");
@@ -673,6 +682,34 @@ describe("the spaces an agent reaches", () => {
     const now = Math.floor(Date.now() / 1000);
     expect(await agentAllowed(db, consent!.user, consent!.client, now)).toBe(true);
     expect(await agentAllowed(db, consent!.user, consent!.client, now - 60)).toBe(false);
+  });
+
+  const TERMS = [{ version: 1, publishedOn: "2027-01-01", effectiveOn: "2027-01-01", needsAgreement: true, changes: "", terms: "", privacy: "" }];
+  const githubIdOfTheUser = async () => ((await db.execute<{ githubId: string }>(sql`select github_id as "githubId" from users`)).rows[0]!.githubId);
+  const answer = async (client: Client) => {
+    const { isError, content } = await client.callTool({ name: "list_products", arguments: {} });
+    return isError ? JSON.stringify(content) : "answered";
+  };
+
+  it("answers no tool until the person confirms an address and agrees to new Terms, without authorizing again (CLOUD-028 v2, CLOUD-041 v2)", async () => {
+    const { client } = await agentWith(await signedIn("Ana"), [1]);
+    const githubId = await githubIdOfTheUser();
+    extension = cloudExtension("", []);
+    expect(await answer(client)).toContain(`${origin}/agents`);
+    await confirm(db, githubId, "ana@example.com");
+    expect(await answer(client)).toBe("answered");
+    extension = cloudExtension("", TERMS);
+    expect(await answer(client)).toContain(`${origin}/terms/agree`);
+    await agree(db, githubId, 1);
+    expect(await answer(client)).toBe("answered");
+  });
+
+  it("asks for the address before the page that allows a new agent (CLOUD-028 v2)", async () => {
+    const ana = await signedIn("Ana");
+    extension = cloudExtension("", []);
+    const { page } = await startAuthorization(ana, new TestOAuthClient());
+    expect(ana.url).toContain("/email?next=%2Fconsent");
+    expect(await (await ana.submit(page)).text()).toContain('action="/consent"');
   });
 
   it("refuses the next call of a canceled agent, and of one authorized before spaces were ticked", async () => {

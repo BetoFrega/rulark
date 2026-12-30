@@ -1,6 +1,6 @@
 // Tables that only Rulark Cloud reads and writes (ADR 0008). They are in the shared schema's migrations, so a hosted
 // Rulark has them too, empty.
-import { boolean, index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, integer, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
 
 // One row per GitHub account that asked to be let in (CLOUD-019). githubId is GitHub's numeric account id.
 export const waitlist = pgTable("cloud_waitlist", {
@@ -30,3 +30,17 @@ export const emails = pgTable("cloud_emails", {
   sentSince: timestamp("sent_since", { withTimezone: true }),
   sentCount: integer("sent_count").default(0).notNull(),
 });
+
+// Each version of the Terms of Service a person agreed to, and when (CLOUD-002, CLOUD-041).
+export const agreements = pgTable("cloud_agreements", {
+  githubId: text("github_id").notNull(),
+  version: integer("version").notNull(),
+  agreedAt: timestamp("agreed_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [primaryKey({ columns: [table.githubId, table.version] })]);
+
+// Who was emailed about a version before it took effect (CLOUD-040).
+export const termsNotices = pgTable("cloud_terms_notices", {
+  githubId: text("github_id").notNull(),
+  version: integer("version").notNull(),
+  sentAt: timestamp("sent_at", { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [primaryKey({ columns: [table.githubId, table.version] })]);
