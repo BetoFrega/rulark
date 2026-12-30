@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerProduct, restrictProduct } from "../src/core/products";
@@ -151,7 +151,15 @@ describe("access to some products", () => {
     });
   });
 
-  it("a refusal does not name a product or a Rule that the person cannot see (RULARK-042 v1)", async () => {
+  it("who administers only one product renames it, and changes its prefix before its first Rule (RULARK-115 v1)", async () => {
+    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+    await join(ana, [], false);
+    await include(ana, "MAIL", "administers");
+    await reachOf(db, ana, "web").at("MAIL")((s) => s.changeProduct("MAIL", { name: "Post", prefix: "POST" }));
+    expect((await db.execute(sql`select name from space_1.products where prefix = 'POST'`)).rows).toHaveLength(1);
+  });
+
+  it("a refusal does not name a product or a Rule that the person cannot see (RULARK-042 v1, RULARK-138 v1)", async () => {
     await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Totals include tax.", idempotencyKey: "one" });
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await join(ana, [], false);
@@ -177,7 +185,7 @@ describe("access to some products", () => {
   });
 
   describe("the members page", () => {
-    it("shows the roles on a product only to who sees it, and nobody who is only in the others (RULARK-042 v1, RULARK-044 v1)", async () => {
+    it("shows the roles on a product only to who sees it, and nobody who is only in the others (RULARK-042 v1, RULARK-044 v1, RULARK-117 v1)", async () => {
       await join(ana, [], false);
       await include(ana, "TOYS", "builds");
       await join(bruno, [], false);

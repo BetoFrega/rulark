@@ -34,6 +34,7 @@ The Rules do not cover these cases. Each is easy to change.
 
 - The Rules that say "a signed-in person" (RULARK-002, RULARK-013, RULARK-015 to RULARK-019, RULARK-078 and RULARK-079) keep their text. The role each action needs comes from RULARK-036 to RULARK-040 and RULARK-062.
 - No two products share a prefix or the idempotency key of a Rule. When a product that the person cannot see holds the one they ask for, the refusal says that it is taken, and does not name that product (RULARK-042).
+- Questions are numbered across the space, so gaps in the numbers can show a person that there is activity they cannot see, and no name or text of it.
 - A pending Rule counts as active, as in the Rule list today.
 - A space's limit of Rules is a setting that the operator can raise.
 - A person with the Administers role on the whole space renames it, in the web app.
