@@ -302,7 +302,7 @@ npm run db:migrate
 npm start
 
 `}
-        <span class="soft"># in another terminal</span>
+        <span class="soft"># in another terminal, for Claude Code</span>
         {`
 claude mcp add --transport http rulark http://127.0.0.1:8787/mcp
 
