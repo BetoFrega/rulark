@@ -4,7 +4,6 @@ import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server"
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
-import type { MemberLimit } from "./core/limits";
 import { type Person, reachesOf, reachOf } from "./core/spaces";
 import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
@@ -15,6 +14,7 @@ import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
 import { createWebApp, errorPage, LOCAL_PERSON, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
 import { createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
+import type { Extension } from "./extension";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
 // the authorization server, register and get a token. Rulark's own pages call the others in-process.
@@ -34,13 +34,15 @@ const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/
 export type RequestLimit = (request: Request) => Promise<boolean>;
 
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
-// below needs a signed-in, allowlisted GitHub login, except the sign-in pages, Better Auth's endpoints
+// below needs a signed-in GitHub login that the instance lets in (the allowlist, or its extension), except the sign-in pages, the extension's open pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
 // encryption: how the text of each space is encrypted; without it, every text is stored readable (ADR 0006).
 // sendEmail: sends the invites; without it, an administrator can only copy the link.
+// extension: what one instance adds (ADR 0008), for a Rulark that requires sign-in.
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; memberLimit?: MemberLimit }): Hono<WebEnv> {
-  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, memberLimit } = options;
+export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension }): Hono<WebEnv> {
+  const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, extension } = options;
+  const signIn = options.signIn && extension ? { ...options.signIn, admits: (id: string) => extension.admits(db, id), refusedPath: extension.refusedPath } : options.signIn;
   // only: the spaces that the person ticked for this agent; without it, the agent is on localhost and reaches what there is.
   const serveMcp = async (request: Request, person: Person, only?: number[]) => {
     const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, undefined, only), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
@@ -61,10 +63,10 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     });
     // Before Better Auth's routes, so a refused request writes nothing.
     if (limitOpenRoutes) {
-      for (const pattern of OPEN_ROUTE_PATTERNS) {
+      for (const pattern of [...OPEN_ROUTE_PATTERNS, ...(extension?.limitedPaths ?? [])]) {
         app.use(pattern, async (c, next) => {
           if (await limitOpenRoutes(c.req.raw)) return next();
-          return ["/sign-in/github", "/join"].includes(c.req.path) ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
+          return ["/sign-in/github", "/join", ...(extension?.limitedPaths ?? [])].includes(c.req.path) ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
         });
       }
     }
@@ -73,7 +75,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       auth,
       async (request, claims) => {
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
-        const login = allowedLogin(signIn, user);
+        const login = await allowedLogin(signIn, user);
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
         const agent = String(claims.azp ?? claims.client_id ?? "");
         const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
@@ -89,9 +91,13 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       { resource: mcpResource(signIn) },
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
-    app.route("/", createSignInApp(auth, log));
+    app.route("/", createSignInApp(auth, log, signIn.refusedPath));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
+    const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
+    if (extension) app.route("/", extension.openRoutes(context));
     app.use(requireSignIn(auth, signIn));
+    if (extension) app.use(extension.signedInGate(context));
+    if (extension) app.route("/", extension.signedInRoutes(context));
     app.route("/", createSignedInApp(auth, db, log));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
@@ -101,7 +107,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, memberLimit), log, canSignOut: signIn !== undefined, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, extension?.memberLimit), log, canSignOut: signIn !== undefined, sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

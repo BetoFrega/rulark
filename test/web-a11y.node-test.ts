@@ -14,6 +14,7 @@ import { getRule, listRules } from "../src/core/rules";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
+import { confirm } from "../src/cloud/email";
 import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
@@ -113,7 +114,7 @@ async function withGitHub(
     const { pathname } = new URL(new Request(input).url);
     const email = `${github.account.login}@example.com`;
     if (pathname === "/login/oauth/access_token") return Response.json({ access_token: "gho_test", token_type: "bearer" });
-    return Response.json(pathname === "/user" ? { ...github.account, name: github.account.login, email } : [{ email, primary: true, verified: true }]);
+    return Response.json(pathname === "/user" ? { ...github.account, name: github.account.login, email, created_at: "2020-01-01T00:00:00Z", public_repos: 3 } : [{ email, primary: true, verified: true }]);
   });
   const server = serve({
     hostname: "127.0.0.1",
@@ -125,7 +126,7 @@ async function withGitHub(
       const asked = new URL(to).searchParams;
       github.askedToChoose.push(asked.get("prompt"));
       const headers = new Headers(response.headers);
-      headers.set("location", `/api/auth/callback/github?${new URLSearchParams({ code: "test", state: asked.get("state")! })}`);
+      headers.set("location", `${new URL(asked.get("redirect_uri")!).pathname}?${new URLSearchParams({ code: "test", state: asked.get("state")! })}`);
       return new Response(null, { status: 303, headers });
     },
   });
@@ -549,6 +550,108 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
+  describe("waitlist of Rulark Cloud", () => {
+    const sent: { text: string }[] = [];
+    const env = {
+      HYPERDRIVE: { connectionString: databaseUrl() },
+      RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
+      GITHUB_CLIENT_ID: "test-github-client-id",
+      GITHUB_CLIENT_SECRET: "test-github-client-secret",
+      ALLOWED_GITHUB_IDS: "1",
+      OPERATOR_GITHUB_ID: "1",
+      RULARK_MASTER_KEY: "test-master-key-not-for-production",
+      EMAIL_FROM: "rulark@rulark.test",
+      EMAIL: { send: async (email: { text: string }) => void sent.push(email) },
+    };
+    const onRularkCloud = async (run: Parameters<typeof withGitHub>[1]) =>
+      withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
+
+    // The outcome of the last action holds the focus, so that a screen reader starts from it.
+    const expectFocusedOn = async (text: string) => {
+      const outcome = page.getByText(text).first();
+      await outcome.waitFor();
+      expect(await outcome.evaluate((el) => el.closest("[tabindex]") === document.activeElement)).toBe(true);
+    };
+
+    const press = async (control: Locator) => {
+      await tabTo(control);
+      await page.keyboard.press("Enter");
+    };
+
+    // Each state is checked wide, narrow and dark.
+    const check = async () => {
+      await expectNoViolations();
+      await page.setViewportSize({ width: 320, height: 640 });
+      await expectNoViolations();
+      await expectContrastInDark();
+      await page.setViewportSize({ width: 1280, height: 720 });
+    };
+
+    it("joins and gives an address by keyboard, with no violation on any page on the way", () =>
+      onRularkCloud(async (origin, github) => {
+        page.setDefaultTimeout(3000);
+        github.account = { id: 2, login: "bruno" };
+        await page.goto(`${origin}/waitlist`);
+        await check();
+        await press(page.getByRole("button", { name: "Join with GitHub" }));
+        await page.getByRole("button", { name: "Send me the link" }).waitFor();
+        await check();
+        const field = page.getByRole("textbox", { name: /address/i });
+        await field.fill("not an address");
+        await field.evaluate((el) => el.closest("form")!.setAttribute("novalidate", ""));
+        await press(page.getByRole("button", { name: "Send me the link" }));
+        await expectFocusedOn("That is not an email address.");
+        await check();
+        await field.fill("bruno@work.example");
+        await press(page.getByRole("button", { name: "Send me the link" }));
+        await expectFocusedOn("We sent a link to");
+        await check();
+
+        await page.goto(/https?:\S+/.exec(sent.at(-1)!.text)![0]);
+        await check();
+        await press(page.getByRole("button", { name: /Confirm/ }));
+        await expectFocusedOn("We will write to bruno@work.example.");
+        await check();
+        await press(page.getByRole("link", { name: "Continue" }));
+        await page.getByRole("heading", { name: "You are on the waitlist" }).waitFor();
+        await check();
+        await page.goto(`${origin}/email/confirm?token=none`);
+        await check();
+      }));
+
+    it("lets a person in by keyboard, with no violation on any page on the way", () =>
+      onRularkCloud(async (origin, github) => {
+        page.setDefaultTimeout(3000);
+        github.account = { id: 2, login: "bruno" };
+        await page.goto(`${origin}/waitlist`);
+        await page.getByRole("button", { name: "Join with GitHub" }).click();
+        await page.getByRole("button", { name: "Use bruno@example.com" }).click();
+        const waiting = page.context();
+
+        page = await (await browser.newContext()).newPage();
+        await confirm(db, "1", "beto@example.com");
+        page.setDefaultTimeout(3000);
+        github.account = { id: 1, login: "Beto" };
+        await page.goto(`${origin}/operator`);
+        await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+        await page.getByRole("button", { name: "Let in bruno" }).waitFor();
+        await check();
+        await press(page.getByRole("button", { name: "Let in bruno" }));
+        await page.getByRole("heading", { name: "Let in 1 person?" }).waitFor();
+        await check();
+        await press(page.getByRole("button", { name: "Let in 1 person" }));
+        await expectFocusedOn("Let in 1.");
+        await check();
+        await page.context().close();
+
+        page = await waiting.newPage();
+        await page.goto(`${origin}/waitlist`);
+        await page.getByText("You are in").first().waitFor();
+        await check();
+      }));
+  });
+
   describe("home page of Rulark Cloud", () => {
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
@@ -559,8 +662,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       GITHUB_CLIENT_SECRET: "test",
       ALLOWED_GITHUB_IDS: "1",
     };
-    const onRularkCloud = (run: (origin: string) => Promise<void>) =>
-      withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
+    // The person who signs in already confirmed an address, so nothing stands before the page asked for.
+    const onRularkCloud = async (run: (origin: string) => Promise<void>) => {
+      await confirm(db, "1", "beto@example.com");
+      await withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
+    };
 
     it("keeps the picked Rules of a space to that space, and clears them on sign out (RULARK-051 v1)", () =>
       onRularkCloud(async (origin) => {
@@ -771,6 +877,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.setViewportSize({ width: 320, height: 640 });
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
 
+        page.setDefaultTimeout(3000);
         github.account = { id: 1, login: "Beto" };
         await tabTo(page.getByRole("button", { name: "Choose another GitHub account" }));
         await page.keyboard.press("Enter");

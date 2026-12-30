@@ -15,16 +15,20 @@ export interface SignInConfig {
   github: { clientId: string; clientSecret: string };
   // GitHub's numeric account ids, as strings. A login can pass to another account after a rename; an id cannot.
   allowedGithubIds: ReadonlySet<string>;
+  // Accounts off the allowlist that this instance lets in anyway, and the page it offers to those it refuses (ADR 0008).
+  admits?: (githubId: string) => Promise<boolean>;
+  refusedPath?: string;
 }
 
 export const AUTH_BASE_PATH = "/api/auth";
 export const LOGIN_NOT_ALLOWED = "LOGIN_NOT_ALLOWED";
 
-// The user's GitHub login, which approvals record, when the user's GitHub account id is on the allowlist.
-export function allowedLogin(config: SignInConfig, user: object | null | undefined): string | undefined {
+// The user's GitHub login, which approvals record, when this instance lets the user's GitHub account id in.
+export async function allowedLogin(config: SignInConfig, user: object | null | undefined): Promise<string | undefined> {
   const id = user && "githubId" in user ? user.githubId : undefined;
   const login = user && "githubLogin" in user ? user.githubLogin : undefined;
-  return typeof id === "string" && config.allowedGithubIds.has(id) && typeof login === "string" ? login : undefined;
+  if (typeof id !== "string" || typeof login !== "string") return undefined;
+  return config.allowedGithubIds.has(id) || (await config.admits?.(id)) ? login : undefined;
 }
 
 export function mcpResource(config: SignInConfig): string {
@@ -82,12 +86,13 @@ export function createAuth(db: Db, config: SignInConfig, log: Log) {
       },
     },
     // An account off the allowlist is refused before Rulark stores anything about it. Every request checks the
-    // allowlist again (src/app.ts), so taking an id off it also locks out its existing session and tokens.
+    // allowlist again (src/app.ts), so taking an id off it also locks out its existing session and tokens, unless the instance
+    // lets that account in by other means.
     databaseHooks: {
       user: {
         create: {
           before: async (user) => {
-            if (!allowedLogin(config, user)) throw new APIError("FORBIDDEN", { code: LOGIN_NOT_ALLOWED, message: "This GitHub account is not on Rulark's allowlist." });
+            if (!(await allowedLogin(config, user))) throw new APIError("FORBIDDEN", { code: LOGIN_NOT_ALLOWED, message: "This GitHub account is not on Rulark's allowlist." });
           },
         },
       },

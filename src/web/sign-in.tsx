@@ -13,7 +13,7 @@ import { errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
 // Pages anyone may open: they start GitHub sign-in (ADR 0003).
-export function createSignInApp(auth: Auth, log: Log): Hono {
+export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hono {
   const app = new Hono();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -29,7 +29,7 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
   app.get("/sign-in", (c) => {
     const error = c.req.query("error");
     const next = returnPath(c.req.query("next"));
-    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} />, 403);
+    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} waitlist={refusedPath} />, 403);
     const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : undefined;
     return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
   });
@@ -131,13 +131,13 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log): Hono<WebEnv> {
   return app;
 }
 
-// Every page behind it needs a session of an allowlisted GitHub login, whose login then signs what the person does.
+// Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
 export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
-    const login = allowedLogin(config, session.user);
-    if (!login) return c.html(<NotAllowedPage next="/" />, 403);
+    const login = await allowedLogin(config, session.user);
+    if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
     c.set("person", { login, userId: session.user.id });
     await next();
   };
@@ -177,7 +177,7 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
 // filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/agents|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/agents|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/operator|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   if (!path) return "/";
   const params = new URLSearchParams(query);
   // A page of Settings keeps the space it was of.

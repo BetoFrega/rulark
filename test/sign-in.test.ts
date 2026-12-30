@@ -16,6 +16,7 @@ import { users } from "../src/db/schema";
 import { makeInvite } from "../src/core/invites";
 import { reachOf } from "../src/core/spaces";
 import cloud from "../src/cloud/worker";
+import { confirm } from "../src/cloud/email";
 import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { INVITE_COOKIE } from "../src/web/routes";
 import { inReadableSpace, newSpace, withTestDb } from "./db";
@@ -411,6 +412,8 @@ describe("sign-in on the Workers entry", () => {
     githubId = 2;
     const browser = new Browser();
     await browser.submit(await browser.open(`/join?token=${token}`));
+    // Rulark Cloud asks for a confirmed email address before anything else (CLOUD-028).
+    await confirm(db, "2", "bruno@example.com");
     const env = {
       BETTER_AUTH_URL: origin,
       BETTER_AUTH_SECRET: config.secret,
