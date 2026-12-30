@@ -187,6 +187,10 @@ Codex runs the tools that only read without asking, and asks before one that cha
 default_tools_approval_mode = "approve"
 ```
 
+## Releases
+
+[CHANGELOG.md](CHANGELOG.md) says what each version changes and what to do to update to it. On a push to `main` whose checks pass, CI publishes a release, with its `v` tag, when the version in `package.json` has no tag yet, and takes its notes from the section of that version. The tag goes on the commit of that CI run. To release, a pull request sets the version and renames `## Unreleased` to it. Merging it publishes the release, so keep it a draft until the maintainer says to publish.
+
 ## Develop
 
 ```sh
