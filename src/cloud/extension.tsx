@@ -2,10 +2,12 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { z } from "zod";
+import type { MemberLimit } from "../core/limits";
 import type { Extension, ExtensionContext } from "../extension";
 import { describeEmailError, describeError } from "../log";
 import { errorPage, notFoundPage, type WebEnv } from "../web/routes";
 import { addressOf, addressToConfirm, confirm, confirmationEmail, letInEmail, newLink } from "./email";
+import { account } from "./account";
 import { accountFor, authorizeUrl, WAITLIST_CALLBACK } from "./github";
 import { ConfirmPage, EmailPage, InPage, JoinPage, Note, OperatorPage, ReviewPage, WaitingPage } from "./pages";
 import { entry, isLetIn, join, letIn, queue, type Waiting } from "./waitlist";
@@ -223,11 +225,13 @@ function operatorRoutes({ db, log, signIn, sendEmail, session }: ExtensionContex
 }
 
 // What Rulark Cloud adds to a Rulark: the waitlist, confirmed email addresses and the operator's page.
-export function cloudExtension(operatorId: string): Extension {
+export function cloudExtension(operatorId: string, memberLimit?: MemberLimit): Extension {
   return {
+    memberLimit,
     admits: isLetIn,
     refusedPath: "/waitlist",
     limitedPaths: ["/waitlist/join", "/email", "/email/accept", "/email/confirm"],
+    account,
     openRoutes,
     signedInGate: (context) => async (c, next) => {
       // Not the consent page: an agent can still be allowed, and at a former URL /email is at another host.

@@ -78,6 +78,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
           <p class="soft">
             {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
           </p>
+          {viewer.canSignOut && <a href="/account">Your data</a>}
           {viewer.spaces.length > 0 && <p class="soft">Space: {nameOf(space)}</p>}
           {viewer.canSignOut && (
             <>
@@ -116,13 +117,13 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
 }
 
 // The page with the list of Rules beside the open one. reading: the person opened this Rule, so on a narrow screen it
-// takes the place of the list.
-export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; home?: boolean; children: Child }) {
-  const { title, viewer, filter, reading, home, children } = props;
+// takes the place of the list. hasRule: a Rule shows in the pane beside the list.
+export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; hasRule: boolean; home?: boolean; children: Child }) {
+  const { title, viewer, filter, reading, hasRule, home, children } = props;
   return (
     <Document title={title}>
       <div class="app">
-        {reading && (
+        {hasRule && (
           <a class="skip" href="#rule">
             Skip to the Rule
           </a>

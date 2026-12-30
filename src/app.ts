@@ -98,7 +98,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     app.use(requireSignIn(auth, signIn));
     if (extension) app.use(extension.signedInGate(context));
     if (extension) app.route("/", extension.signedInRoutes(context));
-    app.route("/", createSignedInApp(auth, db, log));
+    app.route("/", createSignedInApp(auth, db, log, encryption, sendEmail, extension?.account));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
@@ -107,7 +107,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred), log, canSignOut: signIn !== undefined, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, extension?.memberLimit), log, canSignOut: signIn !== undefined, sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

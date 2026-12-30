@@ -275,7 +275,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .app { height: auto; min-height: 100dvh; }
   .split { grid-template-columns: minmax(0, 1fr); }
   /* One thing at a time: the list, or the Rule the person opened. */
-  .split.listing .pane, .split.reading .index { display: none; }
+  .split.listing .pane, .split.reading .index, .app:has(> .listing) > .skip { display: none; }
   /* Beside the list, a message about the space, such as after switching, goes above it. */
   .split.listing:has(.pane .inner > .message) { grid-template-rows: auto 1fr; }
   .split.listing .pane:has(.inner > .message) { display: block; order: -1; }
@@ -294,6 +294,8 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .group > h2 { top: calc(var(--filters, 52px) + 56px); }
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }
+  /* The Rule "All Rules" returns to. */
+  .split:is(.listing, .home) .item:target { background: var(--selected); box-shadow: inset 0 0 0 2px var(--accent); }
   .back { display: inline-flex; margin-bottom: 14px; }
   .read { overflow: visible; padding: 16px 16px 28px; }
   .bar { position: sticky; bottom: 0; padding: 10px 16px; }

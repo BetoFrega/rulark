@@ -15,6 +15,7 @@ import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
 import { confirm } from "../src/cloud/email";
+import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
@@ -139,7 +140,7 @@ async function withGitHub(
 }
 
 // Serves the web app to Ana, a member of the first space with these roles. The server of the other tests has no login.
-async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
+async function asAna(own: Role[], run: (origin: string) => Promise<void>, memberLimit?: MemberLimit) {
   await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
   await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
   for (const role of own) await giveAna(role);
@@ -148,7 +149,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -157,6 +158,48 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
     await new Promise((resolve) => server.close(resolve));
   }
 }
+
+const account = () => {
+  const sent: string[] = [];
+  return withGitHub(
+    (request, origin) => createApp({ db, log: (event, context) => void (event === "account.deleted" || failOnLog(event, context)), signIn: { baseUrl: origin, secret: "test-secret-not-for-production-0123456789abcdef", github: { clientId: "id", clientSecret: "secret" }, allowedGithubIds: new Set(["1"]) }, sendEmail: async (email) => void sent.push(email.text) }).fetch(request),
+    async (origin) => {
+      await page.goto(`${origin}/sign-in`);
+      await page.getByRole("button", { name: /GitHub/ }).click();
+      await page.waitForURL(`${origin}/`);
+      const [user] = await db.select({ id: users.id }).from(users);
+      for (const [path, control] of [["/account", "Download my data"], ["/settings/space", "Download this space"]] as const) {
+        await db.execute(sql`insert into space_members (space_id, user_id) values (1, ${user!.id}) on conflict do nothing`);
+        await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, ${user!.id}, 'administers') on conflict do nothing`);
+        await expectAccessible(path, origin);
+        await tabTo(page.getByRole("link", { name: control }));
+        const saved = page.waitForEvent("download");
+        await page.keyboard.press("Enter");
+        expect((await saved).suggestedFilename()).toMatch(/^rulark-.+\.json$/);
+      }
+      // Someone else stays, so that the first space, which every test uses, is not erased with the account.
+      await db.execute(sql`insert into users (id, name, email) values ('other', 'Ana', 'ana@example.com')`);
+      await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'other')`);
+      // Refused: only the person administers a space that other people are in. Then a link that no longer works.
+      await expectAccessible("/account/delete", origin);
+      await page.getByRole("alert").filter({ hasText: "only you administer" }).waitFor();
+      await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'other', 'administers')`);
+      await expectAccessible(`/account/delete?token=${"0".repeat(64)}`, origin);
+      await page.getByRole("alert").filter({ hasText: "no longer valid" }).waitFor();
+      await expectAccessible("/account/delete", origin);
+      await tabTo(page.getByRole("button", { name: "Email me the link to delete my account" }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("Rulark sent a link");
+      await expectNoViolations();
+      const link = new URL(/https?:\S+/.exec(sent[0]!)![0]);
+      await expectAccessible(link.pathname + link.search, origin);
+      await tabTo(page.getByRole("button", { name: "Delete my account" }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("Your account was deleted.");
+      await expectNoViolations();
+    },
+  );
+};
 
 // Opening every form at once is not possible: they close each other.
 async function openAll() {
@@ -173,6 +216,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       }
     }
+  });
+
+  it("has no axe violations on the pages of the downloads and of deleting the account, used with the keyboard alone (RULARK-218 v1, RULARK-219 v1, RULARK-220 v1)", { timeout: 30_000 }, async () => {
+    await account();
   });
 
   it("has no axe violations on the list, empty and with Rules", async () => {
@@ -358,6 +405,26 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await press(page.getByRole("button", { name: "Leave Rulark" }));
       await expectOutcome("You and your agents no longer see");
     });
+  });
+
+  it("has no axe violations where a space is full, on the members page and on the page of an invite (CLOUD-016, CLOUD-035)", async () => {
+    let most = 3;
+    await asAna(["administers"], async (origin) => {
+      await expectAccessible("/settings/members", origin);
+      await page.getByText("This space has 1 of 3 people.").waitFor();
+      const { token } = await makeInvite(db, 1, { roles: [], products: null, email: null, by: "ana" });
+      await db.execute(sql`delete from space_members where user_id = 'ana'`);
+      await page.context().addCookies([{ name: INVITE_COOKIE, value: token, url: `${origin}/join` }]);
+      await expectAccessible("/join", origin);
+      // The space fills while the page is open.
+      most = 0;
+      await tabTo(page.getByRole("button", { name: "Join Rulark" }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("This space is full");
+      await expectNoViolations();
+      await expectAccessible("/join", origin);
+      await page.getByRole("heading", { name: "You cannot join Rulark now" }).waitFor();
+    }, () => ({ most, more: "" }));
   });
 
   it("has no axe violations on adding a person to a product, reached from the list with the keyboard alone", async () => {
@@ -949,6 +1016,28 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.evaluate(() => document.activeElement?.getAttribute("name"))).toBe("q");
   });
 
+  it("takes the outcome away when the person scrolls by keyboard or by the scrollbar (RULARK-223 v1)", async () => {
+    const examples = Array.from({ length: 40 }, (_, i) => `Given case ${i}, when the PO reads it, then the page needs scrolling.`);
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples })).id);
+    const toast = page.locator(".toast");
+    const approve = async (id: string) => {
+      await page.goto(`${base}/rules/${id}`);
+      await page.getByRole("button", { name: `Approve ${id} v1` }).click();
+      await expectOutcome(`${id} v1 is approved.`);
+    };
+    await approve(ids[0]!);
+    await page.keyboard.press("PageDown");
+    await toast.waitFor({ state: "detached" });
+    // The same press scrolls the Rule.
+    await expect.poll(() => page.locator("#rule").evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+    // What a drag of the scrollbar does: the page scrolls with no other event.
+    await approve(ids[1]!);
+    await page.locator("#rule").evaluate((el) => el.scrollBy(0, 200));
+    await toast.waitFor({ state: "detached" });
+  });
+
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(`${base}/rules/${rule.id}`);
@@ -1519,6 +1608,40 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Enter");
     for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
     expect(await open.count()).toBe(0);
+  });
+
+  it("returns with All Rules to the Rule far down the list, clear of what stays in view, on a narrow screen (RULARK-168 v1)", async () => {
+    const made: string[] = [];
+    for (let i = 1; i <= 14; i++) made.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Refunds take ${i} days.` })).id);
+    const [far, after] = made.slice(-2) as [string, string];
+    await page.setViewportSize({ width: 375, height: 600 });
+    await page.goto(`${base}/rules/${far}`);
+    // The next one, so the return is to the Rule that is open and not to the one picked in the list.
+    await page.getByRole("link", { name: `Next Rule: ${after}` }).click();
+    await tabTo(page.getByRole("link", { name: "All Rules", exact: true }));
+    await page.keyboard.press("Enter");
+    const row = page.locator(`#at-${after} .row`);
+    // What is on top at the row's first line is the row itself, not the search, the filters or a heading.
+    await expect.poll(() => row.evaluate((el) => {
+      const { left, top } = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(left + 20, top + 6));
+    })).toBe(true);
+    expect(await page.locator(`#at-${after}`).evaluate((el) => getComputedStyle(el).boxShadow)).not.toBe("none");
+    await expectNoViolations();
+  });
+
+  it("skips from the top of the list page to the Rule beside it, with the keyboard (RULARK-170 v1)", async () => {
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/?q=cards`);
+    const skip = page.getByRole("link", { name: "Skip to the Rule" });
+    await page.keyboard.press("Tab");
+    expect(await skip.evaluate((el) => el === document.activeElement)).toBe(true);
+    expect(await skip.evaluate((el) => getComputedStyle(el).outlineStyle)).not.toBe("none");
+    await page.keyboard.press("Enter");
+    expect(await page.locator("#rule").evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.setViewportSize({ width: 375, height: 640 });
+    await page.goto(`${base}/?q=cards`);
+    expect(await skip.isVisible()).toBe(false);
   });
 
   it("goes to the next Rule with the keyboard, without deciding any", async () => {

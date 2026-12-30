@@ -108,6 +108,17 @@ export function SpacePage({ viewer, list, renamed, refused }: { viewer: Settings
           </form>
         </details>
       )}
+      {list.administers && (
+        <>
+          <h2>Data</h2>
+          <p>A JSON file with every product and Rule of this space, with their history.</p>
+          <p>
+            <a href={`/settings/space/data.json?space=${list.id}`}>
+              Download this space
+            </a>
+          </p>
+        </>
+      )}
     </SettingsLayout>
   );
 }

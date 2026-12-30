@@ -16,6 +16,8 @@ import "./roles.test";
 import "./encryption.test";
 import "./master-key.test";
 import "./invites.test";
+import "./account.test";
+import "./member-limit.test";
 import "./approval-withdrawal.test";
 import "./withdrawal-limit.test";
 import "./create-spaces.test";
