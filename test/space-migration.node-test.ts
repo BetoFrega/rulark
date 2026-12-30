@@ -37,16 +37,23 @@ function endBefore(migrations: string, tag: string) {
   writeFileSync(path, JSON.stringify({ ...journal, entries: journal.entries.slice(0, journal.entries.findIndex((e) => e.tag === tag)) }));
 }
 
+// One database for the whole file, emptied before each test. Dropping a database makes PostgreSQL write every change of the
+// whole test run to disk first, which takes longer than a hook may.
+const emptied = `DO $$ DECLARE name text; BEGIN
+  FOR name IN SELECT nspname FROM pg_namespace WHERE nspname !~ '^pg_' AND nspname <> 'information_schema' LOOP EXECUTE format('DROP SCHEMA %I CASCADE', name); END LOOP;
+  CREATE SCHEMA public;
+  GRANT USAGE ON SCHEMA public TO PUBLIC;
+END $$`;
+
 // The shared migrations up to the last one before spaces.
-beforeAll(() => {
+beforeAll(async () => {
+  await admin("drop database if exists rulark_test_migration with (force)");
+  await admin("create database rulark_test_migration");
   cpSync("drizzle", folder, { recursive: true });
   endBefore(folder, "0011_spaces");
   endBefore(spaceFolder, "0011_settled_versions");
 });
-afterAll(async () => {
-  rmSync(folder, { recursive: true });
-  await admin("drop database if exists rulark_test_migration with (force)");
-});
+afterAll(() => rmSync(folder, { recursive: true }));
 
 describe("moving the products to the first space", () => {
   let client: pg.Client;
@@ -57,10 +64,9 @@ describe("moving the products to the first space", () => {
   const beto = { login: "Beto", userId: "beto" };
 
   beforeEach(async () => {
-    await admin("drop database if exists rulark_test_migration with (force)");
-    await admin("create database rulark_test_migration");
     client = new pg.Client({ connectionString: url });
     await client.connect();
+    await client.query(emptied);
     db = spaceDb(client);
     await migrate(db, { migrationsFolder: folder });
     // The core writes and reads these columns, which later migrations of each space add.
