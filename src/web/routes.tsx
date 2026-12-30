@@ -1,3 +1,4 @@
+import { withdrawalLimits } from "../db/space-schema";
 import { type Context, type ErrorHandler, Hono } from "hono";
 import { deleteCookie, getCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
@@ -16,7 +17,7 @@ import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage } from "./layout";
 import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
 import { NoSpacePage } from "./sign-in-pages";
-import { NewProductPage, ProductPage, type ProductPageProps, SpacePage } from "./product-pages";
+import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
 import { type Filter, filterInQuery, firstListed, matches, nextWaiting, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 import { settingsPath } from "./settings-layout";
@@ -238,7 +239,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
 
   web.get("/settings/products/:product", async (c) => {
     const prefix = c.req.param("product");
-    const { saved, repository, restriction, people } = c.req.query();
+    const { saved, repository, restriction, withdrawal, people } = c.req.query();
     const page = await productPage(c, prefix, ({ product, label, list }) => {
       // The address reports what was saved, so it is said only of this product and of a member.
       const member = list.members.find((m) => m.userId === people);
@@ -253,7 +254,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
               ? product.restricted
                 ? `${label} is restricted: only the people included in it, and whoever administers the whole space, see it.`
                 : `Everyone in the whole space sees ${label}.`
-              : member && `The roles of ${member.login} are saved.`;
+              : withdrawal === product.prefix
+                ? withdrawalText(label, product.withdrawUntil)
+                : member && `The roles of ${member.login} are saved.`;
       return { notice: text ? { text } : undefined };
     });
     return page ? c.html(page) : noProduct(c, prefix);
@@ -303,6 +306,19 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     try {
       const { prefix } = await c.get("reach").at(c.req.param("product"))((space) => space.restrictProduct(c.req.param("product"), restricted === "yes"));
       return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ restriction: prefix })}`, 303);
+    } catch (error) {
+      if (error instanceof InvalidProduct) return productNotFound(c, error.message);
+      throw error;
+    }
+  });
+
+  web.post("/products/:product/withdrawal", async (c) => {
+    const form = await c.req.parseBody();
+    const until = withdrawalLimits.find((limit) => limit === form.until);
+    if (!until) return c.html(<MessagePage title="Nothing was changed" message="The form did not say until when an approval can be withdrawn." />, 422);
+    try {
+      const { prefix } = await c.get("reach").at(c.req.param("product"))((space) => space.limitWithdrawal(c.req.param("product"), until));
+      return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ withdrawal: prefix })}`, 303);
     } catch (error) {
       if (error instanceof InvalidProduct) return productNotFound(c, error.message);
       throw error;

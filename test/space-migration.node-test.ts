@@ -41,7 +41,7 @@ function endBefore(migrations: string, tag: string) {
 beforeAll(() => {
   cpSync("drizzle", folder, { recursive: true });
   endBefore(folder, "0011_spaces");
-  endBefore(spaceFolder, "0010_settled_versions");
+  endBefore(spaceFolder, "0011_settled_versions");
 });
 afterAll(async () => {
   rmSync(folder, { recursive: true });
@@ -67,7 +67,7 @@ describe("moving the products to the first space", () => {
     await client.query("alter table rules add column priority text not null default 'normal'");
     await client.query("alter table status_evidence add column product_id integer");
     await client.query("create table approval_withdrawals (id serial, version_id integer, withdrawn_by text, withdrawn_at timestamptz, reason text, outcome text, outcome_at timestamptz, outcome_by text, outcome_reason text, outcome_via text)");
-    await client.query("alter table products add column restricted boolean not null default false");
+    await client.query("alter table products add column restricted boolean not null default false, add column withdraw_until text not null default 'merged'");
     // And these, which record how each action came.
     const added = {
       rules: ["priority_by", "priority_via", "refinement_by", "refinement_via"],
@@ -106,7 +106,7 @@ describe("moving the products to the first space", () => {
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
     await client.query("drop table approval_withdrawals");
-    await client.query("alter table products drop column restricted");
+    await client.query("alter table products drop column restricted, drop column withdraw_until");
   });
   afterEach(() => client.end());
 
