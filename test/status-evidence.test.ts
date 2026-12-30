@@ -1,4 +1,6 @@
+import { eq } from "drizzle-orm";
 import { generateKeyPair } from "jose";
+import { statusEvidence } from "../src/db/space-schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { createApp } from "../src/app";
@@ -182,8 +184,11 @@ describe("status evidence", () => {
     it("says that none has arrived, then when the latest one did", async () => {
       expect(await list()).toContain("No status from acme/shop yet");
       await send(db, {});
+      await db.update(statusEvidence).set({ receivedAt: new Date("2026-01-01T10:00:00Z") });
+      await send(db, {}, { runId: 2 });
+      await db.update(statusEvidence).set({ receivedAt: new Date("2026-01-02T20:06:00Z") }).where(eq(statusEvidence.runId, 2));
       const html = await list();
-      expect(html).toContain("Last status from acme/shop: <time");
+      expect(html).toContain('Last status from acme/shop: <time datetime="2026-01-02T20:06:00.000Z"');
       expect(html).not.toContain("No status from");
     });
 
