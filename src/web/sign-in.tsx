@@ -220,6 +220,8 @@ async function pathToSignIn(req: HonoRequest): Promise<string> {
   const sentFrom = pageOfForm(req.path);
   if (!sentFrom) return "/sign-in";
   const form = await req.parseBody();
+  // The button that deletes keeps its link, whose token returnPath checks.
+  if (sentFrom === "/account/delete" && typeof form.token === "string") return signInPath({ next: returnPath(`${sentFrom}?${new URLSearchParams({ token: form.token })}`), unsaved: true });
   const space = sentFrom.startsWith("/settings") && typeof form.space === "string" ? `?${new URLSearchParams({ space: form.space })}` : "";
   const next = sentFrom.includes("?") || space ? sentFrom + space : withQuery(sentFrom, readFilter(form));
   return signInPath({ next: returnPath(next), unsaved: true });
@@ -228,6 +230,7 @@ async function pathToSignIn(req: HonoRequest): Promise<string> {
 // The page that has the form sent to this path.
 function pageOfForm(path: string): string | undefined {
   if (path === "/archive") return "/";
+  if (path.startsWith("/account/delete")) return "/account/delete";
   if (path === "/agents/cancel") return "/agents";
   const product = /^(?:\/members\/[^/]+)?\/products\/([A-Za-z]{2,10})(?:\/|$)/.exec(path)?.[1];
   if (product) return `/settings/products/${product}`;

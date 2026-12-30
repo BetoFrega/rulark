@@ -1,6 +1,6 @@
 // A person deletes their own account (RULARK-218). They ask, confirm with a link sent to their email, and what Rulark
 // keeps about them goes in one transaction. What they did in a space keeps their GitHub login.
-import { and, asc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { spaceInvites, spaceMembers, spaces, users, verifications } from "../db/schema";
 import { eraseSpace } from "./erase-space";
@@ -70,6 +70,8 @@ export async function deleteAccount(db: Db, token: string, userId: string): Prom
   return atomically(db, async (tx) => {
     const used = await tx.delete(verifications).where(link).returning({ id: verifications.id });
     if (used.length === 0) throw new InvalidMember(NO_LONGER_VALID);
+    // Nobody creates a space in their name meanwhile, which would be left with no members.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
     // Locked in order, as every change to a space's members locks it, so nobody joins or stops administering meanwhile.
     const mine = tx.select({ id: spaceMembers.spaceId }).from(spaceMembers).where(eq(spaceMembers.userId, userId));
     await tx.select({ id: spaces.id }).from(spaces).where(inArray(spaces.id, mine)).orderBy(asc(spaces.id)).for("update");
@@ -81,6 +83,8 @@ export async function deleteAccount(db: Db, token: string, userId: string): Prom
     }
     const [gone] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId));
     await tx.update(spaceInvites).set({ closedAt: sql`coalesce(${spaceInvites.closedAt}, now())`, email: null }).where(sql`lower(${spaceInvites.email}) = lower(${gone!.email})`);
+    // Other deletion links, and the authorization codes of agents not yet exchanged, which name the person with no foreign key.
+    await tx.delete(verifications).where(or(eq(verifications.value, userId), like(verifications.value, `%"userId":${JSON.stringify(userId)}%`)));
     // Sign-ins, sessions, agents, memberships, roles and the invites they made go with the person.
     await tx.delete(users).where(eq(users.id, userId));
     return { erasedSpaces: erasedIds.length };

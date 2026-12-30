@@ -14,7 +14,7 @@ export function SignInPage({ oauthQuery, next, notice }: { oauthQuery: string | 
   return (
     <SinglePage title="Sign in" heading="Sign in to Rulark">
       {notice && (
-        <div class={notice === "deleted" ? "message" : "message refused"} role={notice === "deleted" ? "status" : "alert"}>
+        <div class={notice === "deleted" ? "message" : "message refused"} role={notice === "deleted" ? "status" : "alert"} {...(notice === "deleted" && { tabindex: -1, autofocus: true })}>
           <Icon name={notice === "deleted" ? "done" : "refused"} />
           <p>{notices[notice]}</p>
         </div>

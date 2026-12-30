@@ -18,7 +18,7 @@ function Consequences({ erased, left }: DeletionPlan) {
       </ul>
       <h2>Stays</h2>
       <p>
-        Your GitHub login on what you did {left.length > 0 ? `in ${list(left)}` : "in a space that other people are in"}, such as the Rules you approved.
+        Your GitHub login on what you did {left.length > 0 ? `in ${list(left)}` : "in a space that other people are in"}, such as the Rules you approved. It also stays in any space you were in before.
       </p>
       <p>
         This cannot be undone. To keep a copy, <a href="/account/data.json">download your data</a>
@@ -36,7 +36,7 @@ function Consequences({ erased, left }: DeletionPlan) {
 
 function Refused({ message }: { message: string }) {
   return (
-    <div class="message refused" role="alert">
+    <div class="message refused" role="alert" tabindex={-1} autofocus>
       <Icon name="refused" />
       <p>{message}</p>
     </div>
@@ -91,7 +91,7 @@ export function ConfirmDeletionPage({ plan, token }: { plan: DeletionPlan; token
 export function DeletionLinkSentPage({ email }: { email: string }) {
   return (
     <SinglePage title="Check your email">
-      <p role="status">
+      <p role="status" tabindex={-1} autofocus>
         Rulark sent a link to {email}. Open it and press the button there. It works once, for {DELETION_LINK_HOURS} hour. Nothing is erased until then.
       </p>
       <Back />

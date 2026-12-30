@@ -344,13 +344,18 @@ describe("sign-in on the Workers entry", () => {
     const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
     expect(sent[0]!.to).toBe("beto@example.com");
 
+    await db.execute(sql`insert into verifications (id, identifier, value, expires_at) select 'code', 'code', '{"userId":"' || id || '"}', now() + interval '1 hour' from users where github_login = 'Beto'`);
     const confirm = await browser.open(link.pathname + link.search);
+    // A session that ended comes back to the same link, and is told that nothing was changed.
+    const signedOut = await hosted(new Request(`${origin}/account/delete/confirm`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: link.searchParams.get("token")! }).toString() }));
+    expect(new URL(signedOut.headers.get("location")!, origin).searchParams.get("next")).toBe(link.pathname + link.search);
     expect(await confirm.clone().text()).toContain("Everything in Globex");
     expect(await db.select().from(users)).toHaveLength(2);
     const done = await browser.submit(confirm);
 
     expect(await done.text()).toContain("Your account was deleted.");
     expect((await db.select().from(users)).map((u) => u.githubLogin)).toEqual(["Ana"]);
+    expect((await db.execute(sql`select 1 from verifications where id = 'code'`)).rows).toEqual([]);
     expect((await db.execute(sql`select 1 from spaces where id = ${own}`)).rows).toEqual([]);
     expect((await browser.open("/account")).status).toBe(200);
     expect(browser.url).toContain("/sign-in");

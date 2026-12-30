@@ -178,16 +178,23 @@ const account = () => {
       // Someone else stays, so that the first space, which every test uses, is not erased with the account.
       await db.execute(sql`insert into users (id, name, email) values ('other', 'Ana', 'ana@example.com')`);
       await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'other')`);
+      // Refused: only the person administers a space that other people are in. Then a link that no longer works.
+      await expectAccessible("/account/delete", origin);
+      await page.getByRole("alert").filter({ hasText: "only you administer" }).waitFor();
       await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'other', 'administers')`);
+      await expectAccessible(`/account/delete?token=${"0".repeat(64)}`, origin);
+      await page.getByRole("alert").filter({ hasText: "no longer valid" }).waitFor();
       await expectAccessible("/account/delete", origin);
       await tabTo(page.getByRole("button", { name: "Email me the link to delete my account" }));
       await page.keyboard.press("Enter");
-      await page.getByRole("heading", { name: "Check your email" }).waitFor();
+      await expectOutcome("Rulark sent a link");
+      await expectNoViolations();
       const link = new URL(/https?:\S+/.exec(sent[0]!)![0]);
       await expectAccessible(link.pathname + link.search, origin);
       await tabTo(page.getByRole("button", { name: "Delete my account" }));
       await page.keyboard.press("Enter");
-      await page.getByText("Your account was deleted.").waitFor();
+      await expectOutcome("Your account was deleted.");
+      await expectNoViolations();
     },
   );
 };
