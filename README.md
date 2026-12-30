@@ -125,7 +125,17 @@ The marks Merged, Deployed and Tested of a product's Rules come from the GitHub 
              ${{ runner.temp }}/test-results/playwright.json
    ```
 
-   Each report is the JSON one of Vitest or Playwright, which the job that tests uploads as an artifact. When a listed report is missing or incomplete, no test counts as passed. Keep this job apart from the tests: its token is the one Rulark trusts.
+   Each report is the JSON one of Vitest, Jest or Playwright, or a JUnit XML one, which the job that tests uploads as an artifact. A path may be a pattern, such as `TEST-*.xml`. When a listed report is missing, or shows that some tests did not load or run, no test counts as passed. Rulark sees only what a report says: `pytest -x`, or a Java test that calls `System.exit`, leaves tests out without a trace. Keep this job apart from the tests: its token is the one Rulark trusts.
+
+   | Tests in | Write the report with | Name a test of `SHOP-005 v1` |
+   | --- | --- | --- |
+   | Vitest | `vitest --reporter=json --outputFile=report.json` | `SHOP-005 v1` in its title |
+   | Jest | `jest --json --outputFile=report.json` (a `jest-junit` report is refused: it shows a `test.todo` as passed) | `SHOP-005 v1` in its title |
+   | Playwright | `--reporter=json` | `SHOP-005 v1` in its title |
+   | pytest | `pytest --junitxml=report.xml` | `def test_refunds_SHOP_005_v1` |
+   | Go | `gotestsum --junitfile report.xml` | `t.Run("SHOP-005 v1", …)` |
+   | RSpec | `rspec --format RspecJunitFormatter --out report.xml` | `SHOP-005 v1` in its description |
+   | JUnit with Maven | `target/surefire-reports/TEST-*.xml` | `void refunds_SHOP_005_v1()` |
 
    When several products share the repository, connect it to each one and run this job once for each, here and in the next step, with `strategy: { fail-fast: false, matrix: { product: [SHOP, GIFT] } }` and `product: ${{ matrix.product }}`. Put the matrix on a job that only sends, not on one that deploys. Rulark refuses a product that is not connected, which fails only the job of that product.
 3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, as a job with `environment: production` does, and run the action after it, without `test-reports`. [deployment.yml](.github/workflows/deployment.yml) does both for Workers Builds.
@@ -135,6 +145,8 @@ A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, 
 ### Deploying Rulark Cloud
 
 Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev. Its former workers.dev URL (`FORMER_URL` above, set in `wrangler.jsonc`) still answers agents and CI runs that were set up with it; write it nowhere else. Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then publishes the Worker of [src/cloud](src/cloud) with `wrangler.jsonc`. Workers Builds then runs its own deploy command, `npx wrangler deploy`, which publishes the same Worker again. Code that only Rulark Cloud runs is in that folder, and `npm run build:worker` fails when the Worker of a hosted Rulark contains any of it ([ADR 0008](docs/adr/0008-cloud-code-in-its-own-folder.md)). A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
+
+A space on Rulark Cloud takes at most 3 members ([CLOUD-035](https://rulark.frega.dev/rules/CLOUD-035)). To give a space its own limit, set the secret `SPACE_MEMBER_LIMITS` of the Worker to a list of `id:limit`, where the limit is a number or `none`, such as `12:10,15:none` (`npx wrangler secret put SPACE_MEMBER_LIMITS`). A secret stays through later deploys, and takes effect at once. An entry that cannot be read is logged as `member_limit.ignored`, and its space keeps the limit of 3.
 
 ## Claude Code plugin
 

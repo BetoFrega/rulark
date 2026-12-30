@@ -294,6 +294,8 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .group > h2 { top: calc(var(--filters, 52px) + 56px); }
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }
+  /* The Rule "All Rules" returns to. */
+  .split:is(.listing, .home) .item:target { background: var(--selected); box-shadow: inset 0 0 0 2px var(--accent); }
   .back { display: inline-flex; margin-bottom: 14px; }
   .read { overflow: visible; padding: 16px 16px 28px; }
   .bar { position: sticky; bottom: 0; padding: 10px 16px; }

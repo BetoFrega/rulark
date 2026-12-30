@@ -5,7 +5,7 @@ import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
-import { InvalidInvite } from "../core/invites";
+import { InvalidInvite, SpaceFull } from "../core/invites";
 import { InvalidMember } from "../core/members";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
 import { MissingRole, type Role, roles } from "../core/roles";
@@ -92,7 +92,8 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const ruleId = named ?? (home ? undefined : firstListed(rules.filter((r) => matches(r, shown)))?.id);
     const open = records.find((r) => r.rule.id === ruleId);
     if (!open && id !== undefined) throw new RuleNotFound(id);
-    if (open && id !== undefined) setCookie(c, LAST_PRODUCT, open.rule.product.prefix, { path: "/", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
+    // An address that names a product opens its first Rule, which counts as opened.
+    if (open && (id !== undefined || filter.product)) setCookie(c, LAST_PRODUCT, open.rule.product.prefix, { path: "/", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
     return (
       <RulesPage
         rules={rules}
@@ -601,7 +602,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       return await run();
     } catch (error) {
       if (!(error instanceof InvalidInvite || error instanceof InvalidMember)) throw error;
-      const [title, status] = error instanceof InvalidInvite ? (["Invite not valid", 404] as const) : (["Nobody to join", 422] as const);
+      const [title, status] = error instanceof InvalidInvite ? (["Invite not valid", 404] as const) : ([error instanceof SpaceFull ? "You cannot join now" : "Nobody to join", 422] as const);
       // After the form, the person hears why they did not join.
       return c.html(c.req.method === "POST" ? <OutcomePage title={title} message={error.message} refused /> : <MessagePage title={title} message={error.message} />, status);
     }

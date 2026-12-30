@@ -1,3 +1,4 @@
+import { peopleText } from "../core/limits";
 import { INVITE_DAYS } from "../core/invites";
 import type { GivenRole } from "../core/members";
 import { type Product, productLabel } from "../core/products";
@@ -42,7 +43,7 @@ export interface MembersPageProps extends MemberList {
   refused?: RefusedMembersForm;
 }
 
-export function MembersPage({ viewer, id, space, products, members, invites, administered, you, administers, canEmail, notice, refused }: MembersPageProps) {
+export function MembersPage({ viewer, id, space, products, members, invites, administered, you, administers, people, canEmail, notice, refused }: MembersPageProps) {
   return (
     <SettingsLayout title="Members" viewer={viewer} space={{ id, space, products, administers }} current={settingsPath.members(id)}>
       <h1>Members of {space}</h1>
@@ -57,6 +58,7 @@ export function MembersPage({ viewer, id, space, products, members, invites, adm
         </div>
       )}
       <p>Every member reads the Rules of the products they see and asks questions. For anything else, a role is needed. Roles on one product are given on the page of that product.</p>
+      {people && <People {...people} />}
       {members.length === 0 && <p>Nobody signs in to this Rulark, so it has no members.</p>}
       <ul class="products">
         {members.map((member) => (
@@ -83,6 +85,15 @@ export function MembersPage({ viewer, id, space, products, members, invites, adm
       {!administers && administered.length === 0 && <p class="soft">Only a person with the Administers role changes roles and invites people.</p>}
       {(administers || administered.length > 0) && you !== null && <Invites spaceId={id} invites={invites} administers={administers} administered={administered} canEmail={canEmail} refused={refused?.member === null ? refused : undefined} />}
     </SettingsLayout>
+  );
+}
+
+function People(people: NonNullable<MemberList["people"]>) {
+  const { count, most } = people;
+  return (
+    <p>
+      This space has {most === null ? peopleText(count) : `${count} of ${peopleText(most)}`}.{most !== null && count >= most && people.more && ` ${people.more}`}
+    </p>
   );
 }
 
