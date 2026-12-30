@@ -274,6 +274,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .split.listing:has(.pane .inner > .message) { grid-template-rows: auto 1fr; }
   .split.listing .pane:has(.inner > .message) { display: block; order: -1; }
   .split.listing .pane:has(.inner > .message) .read { padding-block: 12px; }
+  .scripted .split.listing .pane:has(.inner > .toast) .read { padding-block: 0; }
   .split.listing .pane .inner > .message { margin: 0; }
   .split.listing .pane:has(.inner > .message) :is(.bar, .inner > :not(.message)) { display: none; }
   .index { overflow: visible; border: 0; }

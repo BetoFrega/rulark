@@ -102,7 +102,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
 
     // The address names a space, which another tab may have left for a different one since.
     function ofShown(id: number, text: string): Notice | undefined {
-      return id === spaceId ? { text } : undefined;
+      return id === spaceId ? { text, space: true } : undefined;
     }
 
     function archivedNotice(ids: string[]): Notice | undefined {
