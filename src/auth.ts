@@ -3,9 +3,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
 import { jwt } from "better-auth/plugins";
-import type { Db } from "./db/client";
 import { describeError, type Log } from "./log";
-import * as schema from "./db/auth-schema";
 
 // Sign-in for the Workers entry (ADR 0003). The Node entries pass no SignInConfig and stay on localhost without login.
 export interface SignInConfig {
@@ -35,7 +33,30 @@ export function mcpResource(config: SignInConfig): string {
   return `${config.baseUrl}/mcp`;
 }
 
-export function createAuth(db: Db, config: SignInConfig, log: Log) {
+// Where Better Auth keeps its tables. PostgreSQL is what runs today; D1 takes its place at the switch (ADR 0010).
+type Tables = Record<"users" | "sessions" | "accounts" | "verifications" | "jwks" | "oauthClients" | "oauthResources" | "oauthClientResources" | "oauthRefreshTokens" | "oauthAccessTokens" | "oauthConsents" | "oauthClientAssertions", unknown>;
+
+export function authDatabase(db: object, provider: "pg" | "sqlite", tables: Tables) {
+  return drizzleAdapter(db as Parameters<typeof drizzleAdapter>[0], {
+    provider,
+    schema: {
+      user: tables.users,
+      session: tables.sessions,
+      account: tables.accounts,
+      verification: tables.verifications,
+      jwks: tables.jwks,
+      oauthClient: tables.oauthClients,
+      oauthResource: tables.oauthResources,
+      oauthClientResource: tables.oauthClientResources,
+      oauthRefreshToken: tables.oauthRefreshTokens,
+      oauthAccessToken: tables.oauthAccessTokens,
+      oauthConsent: tables.oauthConsents,
+      oauthClientAssertion: tables.oauthClientAssertions,
+    },
+  });
+}
+
+export function createAuth(database: ReturnType<typeof authDatabase>, config: SignInConfig, log: Log) {
   return betterAuth({
     baseURL: config.baseUrl,
     basePath: AUTH_BASE_PATH,
@@ -48,23 +69,7 @@ export function createAuth(db: Db, config: SignInConfig, log: Log) {
         log("auth.message", { level, message, ...(error && { error: describeError(error) }) });
       },
     },
-    database: drizzleAdapter(db, {
-      provider: "pg",
-      schema: {
-        user: schema.users,
-        session: schema.sessions,
-        account: schema.accounts,
-        verification: schema.verifications,
-        jwks: schema.jwks,
-        oauthClient: schema.oauthClients,
-        oauthResource: schema.oauthResources,
-        oauthClientResource: schema.oauthClientResources,
-        oauthRefreshToken: schema.oauthRefreshTokens,
-        oauthAccessToken: schema.oauthAccessTokens,
-        oauthConsent: schema.oauthConsents,
-        oauthClientAssertion: schema.oauthClientAssertions,
-      },
-    }),
+    database,
     // Rulark never calls GitHub after sign-in; the GitHub tokens Better Auth keeps are encrypted with the secret.
     account: { encryptOAuthTokens: true },
     // The JWT plugin's /token would hand out browser-session JWTs signed with the access-token key.

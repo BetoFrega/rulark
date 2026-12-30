@@ -65,6 +65,7 @@ describe("roles", () => {
     // Every action, with the roles that allow it: any of them, or everybody. An action added later has to join.
     const actions: { [A in keyof SpaceActions]: [Role[] | "everybody", (space: SpaceActions) => Promise<unknown>] } = {
       listProducts: ["everybody", (s) => s.listProducts()],
+      findProduct: ["everybody", (s) => s.findProduct("SHOP")],
       countRules: ["everybody", (s) => s.countRules()],
       getRule: ["everybody", (s) => s.getRule(pending)],
       listRuleRecords: ["everybody", (s) => s.listRuleRecords()],

@@ -170,6 +170,7 @@ describe("spaces", () => {
         release_delta: byRule({ version: 1, reason: "Why" }),
         get_rule: byRule(),
         list_areas: byProduct(),
+        get_repository_setup: (prefix) => ({ products: [prefix] }),
         list_open_questions: byProduct(),
         list_rules: byProduct(),
       };
