@@ -1,6 +1,6 @@
 # Migration: all of Rulark on Cloudflare
 
-Status: slice 1 of 5. Beto Frega decided on 2026-12-30 to run Rulark only on Cloudflare, with Durable Objects and D1 ([ADR 0010](../adr/0010-only-cloudflare.md)).
+Status: slice 2 of 5 under way. Beto Frega decided on 2026-12-30 to run Rulark only on Cloudflare, with Durable Objects and D1 ([ADR 0010](../adr/0010-only-cloudflare.md)).
 
 **Benefit:** one provider, no monthly compute quota that stops every space, and a database per space that grows without a bigger server. This holds on Workers Paid, which Rulark Cloud uses; on Workers Free, D1 refuses queries after a daily limit until midnight UTC.
 **Baseline:** 39 CU-hours from 12-12 to 12-29 on Neon Free, about 69 of the 100 a month.
@@ -41,7 +41,7 @@ Today's page costs about 6 database round trips without sign-in and more with it
 A push to `main` deploys Rulark Cloud. Until the switch, the new store has its own Worker entry and Wrangler configuration, which that deploy does not publish, and production keeps running on PostgreSQL with the same bindings.
 
 1. `atomically` in `src/db/client.ts` is the core's one interface for transactions, still on PostgreSQL. Gate: lint refuses any other `.transaction(` in `src`.
-2. SQLite schema and the space's object. Gate: the suite passes on the Workers runtime, including the rollback and the approved-version trigger.
+2. SQLite schema and the space's object. The tables of a space exist (`src/db/space-sqlite-schema.ts`); a test fails when the PostgreSQL ones gain what they lack. The core's queries are still PostgreSQL ones. Gate: the suite passes on the Workers runtime, including the rollback and the approved-version trigger.
 3. D1 for the shared data, the Worker placed next to it, and a local entry without sign-in. Gate: the Rule list measured end to end on a deployed preview, from GRU.
 4. Copy and check tool, rehearsed on a Neon branch copy. Gate: see below.
 5. Switch, only on Beto's word. After acceptance, remove PostgreSQL, the Node entries and the Docker image.
@@ -62,18 +62,9 @@ Decision records, replaced by ADR 0010: 0001 (Node server, PostgreSQL), 0002 dec
 
 Documents and code, changed by the slice that makes each one true: README (requirements, local run, hosted setup, deploying Rulark Cloud, master key, first member in SQL), CONTEXT.md (hosted Rulark), OBSERVABILITY.md (where it runs), AGENTS.md (tests on Node), ADR 0004 (a local Rulark serves no evidence route), the Hyperdrive settings of both Wrangler files, `scripts/check-bundles.ts`, `scripts/migrate*.ts`, `eslint.config.js`, `npm start`, `dev` and `db:*`, the home page's "run it on your machine" section, `npm run local`, `Dockerfile`, `docker-compose.yml`, the Docker build in CI, the Node run of the test suite, and `deploy`/`deploy:hosted`. The `*.node-test.ts` files include the accessibility gate (`test/web-a11y.node-test.ts`), which starts the Node entry: slice 3 MUST move them to the local entry before the Node entries go.
 
-## Open pull requests that change the database
+## Work in flight
 
-| Pull request | Recommendation |
-| --- | --- |
-| #71 repository in one space | Land before. |
-| #63 and #65 settings and access per product | Land before: they rewrite members, invites and spaces, which the port also rewrites. |
-| #73 withdraw an approval | Land before if its Rules are approved soon; otherwise build on the new store. |
-| Create-spaces (not opened), #85 waitlist, #81 limits and bonus | Land before, in that order after #71: #81 carries the create-spaces commits and needs the operator page of the waitlist work. All three are built on PostgreSQL. |
-| #70 database quota warning | Close at the switch: the quota it warns about goes away. |
-| #76–#80, #82–#84, #87–#91 | No schema changes: unaffected. |
-
-Every new shared migration takes number 0016 and every space migration 0007 today, so whoever merges second renumbers.
+No open pull request blocks a slice that only adds files. Whatever production has at the switch, the new store and the copy tool carry. Converting the core's queries to SQLite touches what every change to the core touches, so it needs a short stop on changes to the core and the schema. The public Rule pages of Rulark Cloud are built after the switch.
 
 ## Data copy, check and way back
 
