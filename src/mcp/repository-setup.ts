@@ -28,6 +28,6 @@ export function repositorySetup(products: Product[], mcpUrl: string): { block: s
 1. Put the block in AGENTS.md at the repository's root, creating the file if there is none. When AGENTS.md has a block between ${start} and ${end}, replace only that block: change nothing outside it and add no second one.
 2. A CLAUDE.md, at the root or in .claude/, keeps Claude Code from reading AGENTS.md unless it imports it or links to it. When none of them does, add one import to one of them: the line @AGENTS.md, or @../AGENTS.md in .claude/CLAUDE.md. Create no CLAUDE.md.
 
-To remove Rulark from the repository, delete the block from AGENTS.md and change nothing else, after the person has seen the change and said yes.`,
+To remove Rulark from the repository, do the same with this change, and change nothing else: delete the block from AGENTS.md, delete the job that sends the repository's status to Rulark from its GitHub Actions workflows (the one that uses BetoFrega/rulark/send-status), and disconnect the repository from each product in the block with disconnect_repository.`,
   };
 }

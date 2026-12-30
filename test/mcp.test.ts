@@ -103,7 +103,9 @@ describe("MCP", () => {
       expect(instructions).toContain("replace only that block");
       expect(instructions).toContain("add one import");
       expect(instructions).toMatch(/^[^]*change no file until they say yes/);
-      expect(instructions).toContain("delete the block from AGENTS.md and change nothing else");
+      expect(instructions).toContain("delete the block from AGENTS.md");
+      expect(instructions).toContain("BetoFrega/rulark/send-status");
+      expect(instructions).toContain("disconnect_repository");
     });
 
     it("tells an agent what to do with Rules while it builds (RULARK-242 v1, RULARK-243 v1, RULARK-246 v1, RULARK-247 v1, RULARK-248 v1)", async () => {
