@@ -6,7 +6,7 @@ import type { SpaceDb } from "../src/core/texts";
 import type { Db } from "../src/db/client";
 import { createPrChecks, type PrChecks } from "../src/pr-checks";
 import { connect, send, shop, signIn } from "./ci";
-import { changeRule, createRule, moveRule, recordPullRequest, takeDelta, withdrawPending } from "./core";
+import { changeRule, createRule, moveRule, recordPullRequest, releaseDelta, takeDelta, withdrawPending } from "./core";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
@@ -131,7 +131,7 @@ describe("the Rulark check of pull requests", () => {
     expect(posted).toEqual([]);
   });
 
-  it("judges the Implements lines and the Deltas recorded for the pull request (RULARK-181 v1)", async () => {
+  it("judges the Implements lines and the Deltas recorded for the pull request, until they are released (RULARK-181 v2)", async () => {
     const written = await approved();
     const recorded = await approved("Carts keep items for a day.");
     await takeDelta(db, recorded, { version: 1, by: "Dev" });
@@ -139,6 +139,8 @@ describe("the Rulark check of pull requests", () => {
     const { output } = await opened(`Implements ${written} v1`);
     expect(output.summary).toContain(`${written}](${RULARK}/rules/${written}) v1`);
     expect(output.summary).toContain(`${recorded}](${RULARK}/rules/${recorded}) v1`);
+    await releaseDelta(db, recorded, { version: 1, by: "Dev", reason: "Not this one" });
+    expect((await opened(`Implements ${written} v1`)).output.summary).not.toContain(recorded);
   });
 
   it("fails for a version no person approved (RULARK-182 v1, RULARK-188 v1)", async () => {
@@ -171,12 +173,12 @@ describe("the Rulark check of pull requests", () => {
     expect(output.summary).toContain("gives no version");
   });
 
-  it("passes with a warning for an older approved version, and without one while the newer waits (RULARK-184 v1)", async () => {
+  it("fails for an older approved version once the newer one is approved, not while it waits (RULARK-184 v2)", async () => {
     const id = await approved();
     await change(id);
     expect(await opened(`Implements ${id} v1`)).toMatchObject({ conclusion: "success", output: { title: "Every Rule version named here is approved" } });
     await approvePending(db, id);
-    expect(await opened(`Implements ${id} v1`)).toMatchObject({ conclusion: "success", output: { title: "Passed with a warning: a newer version is approved" } });
+    expect(await opened(`Implements ${id} v1`)).toMatchObject({ conclusion: "failure", output: { summary: expect.stringContaining("v2 is newer and approved too.") } });
   });
 
   it("passes and says so when the pull request names no Rule (RULARK-185 v1)", async () => {

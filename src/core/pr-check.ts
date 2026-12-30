@@ -60,7 +60,7 @@ export async function loadCheckData(tx: Tx, repository: { githubId: number; name
 const sameAddress = (a: string | null, b: string) => a?.toLowerCase() === b.toLowerCase();
 
 interface Finding {
-  outcome: "Fails" | "Warning" | "Passes";
+  outcome: "Fails" | "Passes";
   id: string;
   version: number | undefined;
   why: string;
@@ -82,7 +82,7 @@ function judgeVersion(data: CheckData, id: string, version: number | undefined):
     return finding("Fails", "No person has approved this version. A person can approve it on the page of the Rule.");
   }
   const newest = Math.max(...rule.versions.filter((v) => v.approvedAt).map((v) => v.number));
-  return newest > version ? finding("Warning", `Approved, but v${newest} is newer and approved too.`) : finding("Passes", "Approved.");
+  return newest > version ? finding("Fails", `v${newest} is newer and approved too.`) : finding("Passes", "Approved.");
 }
 
 // rulesUrl: the address that the pages of the Rules start with, such as https://rulark.example/rules/.
@@ -100,9 +100,7 @@ export function judge(data: CheckData, pr: PullRequestToCheck, rulesUrl: string)
   const failed = findings.filter((f) => f.outcome === "Fails").length;
   const title = failed
     ? `${failed} of ${findings.length} Rule ${findings.length === 1 ? "version fails" : "versions fail"}`
-    : findings.some((f) => f.outcome === "Warning")
-      ? "Passed with a warning: a newer version is approved"
-      : "Every Rule version named here is approved";
+    : "Every Rule version named here is approved";
   const summary = findings.map(({ outcome, id, version, why, known }) => `- **${outcome}:** ${known ? `[${id}](${rulesUrl}${id})` : id}${version === undefined ? "" : ` v${version}`}. ${why}`).join("\n");
   return { conclusion: failed ? "failure" : "success", title, summary };
 }
