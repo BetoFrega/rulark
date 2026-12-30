@@ -568,9 +568,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.locator(".menu summary").click();
         await page.getByRole("button", { name: "Switch to Acme" }).click();
         await expectOutcome("You are in Acme now.");
-        // The list starts right under the message, with no empty stretch between them.
+        // The message, the counts (RULARK-217) and the list follow each other, with no empty stretch between them.
         const message = (await page.getByRole("status").boundingBox())!;
-        expect((await page.locator(".filterbar").boundingBox())!.y - message.y - message.height).toBeLessThan(40);
+        const counts = (await page.locator(".queues").boundingBox())!;
+        expect(counts.y - message.y - message.height).toBeLessThan(80);
+        expect((await page.locator(".filterbar").boundingBox())!.y - counts.y - counts.height).toBeLessThan(120);
         await expectNoViolations();
         expect(new URL(page.url()).pathname).toBe("/");
         await page.locator(".menu summary").click();
