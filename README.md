@@ -36,9 +36,11 @@ One Rulark holds the Rules of several products. Register each one in **Settings*
 
 ## Sign-in on the Workers entry
 
-Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except the [home page](src/cloud/home-page.tsx) that only Rulark Cloud ([terms](CONTEXT.md)) shows at `/` to a person who is not signed in. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code and Codex find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page.
+Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except what only Rulark Cloud ([terms](CONTEXT.md)) has: the [home page](src/cloud/home-page.tsx) it shows at `/` to a person who is not signed in, the waitlist at `/waitlist`, and the pages at `/email` where a person confirms an address. It also lets in the accounts its operator let in from the waitlist, at `/operator`. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code and Codex find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page, ticking the spaces the client may reach. `/agents` lists the authorized clients and cancels one. A client authorized before spaces were ticked is refused and asks to be authorized again.
 
-To run your own on your Cloudflare account, first set `name` in `wrangler.hosted.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
+### Run your own Rulark
+
+A team runs its own Rulark, with GitHub sign-in, on its own Cloudflare account and PostgreSQL database. Then nobody outside the team operates it. First set `name` in `wrangler.hosted.jsonc` to one that no Worker of the account has: setting a secret or publishing changes the Worker of that name. Then fill in `vars` and the Hyperdrive id there, set the secrets below, and run `npm run deploy:hosted` with `DATABASE_URL` set to a direct connection string of your PostgreSQL. It applies pending migrations, then publishes the Worker. Turn the query caching of that Hyperdrive configuration off (ADR 0003).
 
 The Worker reads its sign-in settings from its environment ([src/entry/worker.ts](src/entry/worker.ts)):
 
@@ -53,7 +55,7 @@ The Worker reads its sign-in settings from its environment ([src/entry/worker.ts
 | `EMAIL_FROM` | variable, optional | The address that sends the invites ([below](#sending-invites-by-email)) |
 | `RULARK_MASTER_KEY` | secret | The master key, at least 32 characters. It encrypts the key of each space, and so the text that people write ([below](#the-master-key)) |
 
-An account that signs in for the first time is in no space, and Rulark says so. Someone who administers a space invites it in **Settings**, under **Members and invites**, with a link that works once, for 7 days. The account also has to be on the allowlist. In a new Rulark nobody can invite yet, so the maintainer adds the first person to the first space in the database, with every role. That page shows `<your login>` as who gave them:
+An account that signs in for the first time is in no space. It creates its own, or someone who administers a space invites it in **Settings**, under **Members and invites**, with a link that works once, for 7 days. The account also has to be on the allowlist. The first space of a new Rulark has no member, so to use it the maintainer adds the first person in the database, with every role. The **Members and invites** page shows `<your login>` as who gave them:
 
 ```sql
 WITH person AS (SELECT id FROM users WHERE github_login = '<login>'),
@@ -138,7 +140,7 @@ A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, 
 
 ### Deploying Rulark Cloud
 
-Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev, and at its former URL, https://rulark.frega.workers.dev (`FORMER_URL` above). Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then publishes the Worker of [src/cloud](src/cloud) with `wrangler.jsonc`. Workers Builds then runs its own deploy command, `npx wrangler deploy`, which publishes the same Worker again. Code that only Rulark Cloud runs is in that folder, and `npm run build:worker` fails when the Worker of a hosted Rulark contains any of it ([ADR 0008](docs/adr/0008-cloud-code-in-its-own-folder.md)). A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
+Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev. Its former workers.dev URL (`FORMER_URL` above, set in `wrangler.jsonc`) still answers agents and CI runs that were set up with it; write it nowhere else. Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then publishes the Worker of [src/cloud](src/cloud) with `wrangler.jsonc`. Workers Builds then runs its own deploy command, `npx wrangler deploy`, which publishes the same Worker again. Code that only Rulark Cloud runs is in that folder, and `npm run build:worker` fails when the Worker of a hosted Rulark contains any of it ([ADR 0008](docs/adr/0008-cloud-code-in-its-own-folder.md)). A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
 
 ## Claude Code plugin
 
@@ -154,24 +156,16 @@ Cloud sessions get the plugin through the claude.ai account it was added to ([Cu
 
 ## Codex
 
-Codex reads the same plugin, so it gets the same MCP server and skills:
-
-```sh
-codex plugin marketplace add BetoFrega/rulark
-codex plugin add rulark@rulark
-codex mcp login rulark
-```
-
-The last command signs in to Rulark's own Rulark. For your own Rulark, add its address under the same name, which replaces the plugin's. Codex then asks you to sign in when your Rulark requires it:
+To give Codex Rulark's MCP tools, add the address of your Rulark. Codex asks you to sign in when that Rulark requires it:
 
 ```sh
 codex mcp add rulark --url https://rulark.example.com/mcp
 ```
 
-Codex asks before it runs a tool that changes something. Where nobody can answer, as in `codex exec`, it cancels the call. To let every Rulark tool run without asking, add to `~/.codex/config.toml`:
+Codex runs the tools that only read without asking, and asks before one that changes something. Where nobody can answer, as in `codex exec`, it cancels that call. To let every Rulark tool run without asking, add to `~/.codex/config.toml`:
 
 ```toml
-[plugins."rulark@rulark".mcp_servers.rulark]   # or [mcp_servers.rulark], when you added the server by its address
+[mcp_servers.rulark]
 default_tools_approval_mode = "approve"
 ```
 
@@ -181,7 +175,7 @@ default_tools_approval_mode = "approve"
 npm run check   # lint, typecheck, tests on Node and inside the Workers runtime, both Workers builds
 ```
 
-The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). The test that installs the plugin in Codex runs in CI, and locally when `CODEX_BIN` is the path of a `codex` command. Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.hosted.jsonc`).
+The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.hosted.jsonc`).
 
 Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-4/issues](.scratch/slice-4/issues).
 

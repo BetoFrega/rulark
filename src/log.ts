@@ -15,3 +15,8 @@ export function describeError(error: unknown): { message: string; stack?: string
   if (error instanceof DrizzleQueryError && error.cause) return describeError(error.cause);
   return error instanceof Error ? { message: error.message, stack: error.stack } : { message: String(error) };
 }
+
+// An email error without its message, which can quote the address (OBSERVABILITY.md §4).
+export function describeEmailError(error: unknown) {
+  return { code: error instanceof Error && "code" in error ? error.code : undefined, name: error instanceof Error ? error.name : typeof error };
+}

@@ -1,6 +1,6 @@
 import { and, arrayContained, arrayContains, asc, eq, isNull, not, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
-import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
+import { agentSpaces, productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { missingRoleText, MissingRole, type Role } from "./roles";
 import type { Tx } from "./rules";
 
@@ -181,6 +181,8 @@ function lastAdministratorText({ login }: SpaceMember): string {
 // Their roles go with them.
 async function deleteMember(tx: Tx, space: number, member: SpaceMember): Promise<void> {
   await closeInvitesOf(tx, space, member);
+  // A person who comes back ticks the space again for each agent (RULARK-029).
+  await tx.delete(agentSpaces).where(and(eq(agentSpaces.spaceId, space), eq(agentSpaces.userId, member.userId)));
   await tx.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, space), eq(spaceMembers.userId, member.userId)));
 }
 

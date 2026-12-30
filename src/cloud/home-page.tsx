@@ -104,7 +104,7 @@ function Opening() {
         </div>
         <div class="held screen" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged and tested, and production still runs version 1.">
           <div inert>
-            <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} rolesIn={everyRole} />
+            <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} rolesIn={everyRole} space={1} />
             <div class="open-rule">
               <RuleView rule={refundRule} versions={[]} history={[]} context={{ filter: noFilter, products: [refundRule.product], rolesIn: everyRole }} />
             </div>
@@ -266,9 +266,10 @@ function Cloud({ mcpUrl }: { mcpUrl: string }) {
           </li>
           <li>
             <h3>Connect your agent</h3>
-            <p>In a terminal, run:</p>
+            <p>For Claude Code, run this in a terminal, then open Claude Code, type /mcp and sign in to Rulark:</p>
             <pre class="code">claude mcp add --transport http rulark {mcpUrl}</pre>
-            <p>Then open Claude Code, type /mcp and sign in to Rulark.</p>
+            <p>For Codex, run this one, which asks you to sign in:</p>
+            <pre class="code">codex mcp add rulark --url {mcpUrl}</pre>
           </li>
           <li>
             <h3>Ask for your first rule</h3>
@@ -303,7 +304,12 @@ npm start
 `}
         <span class="soft"># in another terminal</span>
         {`
-claude mcp add --transport http rulark http://127.0.0.1:8787/mcp`}
+claude mcp add --transport http rulark http://127.0.0.1:8787/mcp
+
+`}
+        <span class="soft"># or, for Codex</span>
+        {`
+codex mcp add rulark --url http://127.0.0.1:8787/mcp`}
       </pre>
     </section>
   );

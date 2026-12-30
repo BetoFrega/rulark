@@ -2,12 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
+import { agentAllowed, reachedSpaces } from "../src/core/agents";
+import { removeMember } from "../src/core/members";
 import type { SignInConfig } from "../src/auth";
 import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
 import { clientConfig } from "#test-env";
 import { getRule } from "../src/core/rules";
+import { registerProduct } from "../src/core/products";
 import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
 import { makeInvite } from "../src/core/invites";
@@ -15,7 +18,7 @@ import { reachOf } from "../src/core/spaces";
 import cloud from "../src/cloud/worker";
 import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { INVITE_COOKIE } from "../src/web/routes";
-import { withTestDb } from "./db";
+import { inReadableSpace, newSpace, withTestDb } from "./db";
 import { failOnLog, declare } from "./mcp-client";
 import { createRule } from "./core";
 
@@ -116,12 +119,13 @@ class Browser {
   }
 
   // Submits the first form on the page with this button, as a browser would. Sign out and the priority are on the page of every Rule.
-  async submit(page: Response, button?: { name: string; value: string }): Promise<Response> {
+  async submit(page: Response, button?: { name: string; value: string }, ticked: [string, string][] = []): Promise<Response> {
     const html = await page.text();
     const form = /<form (?:class="[^"]*" )?method="post" action="((?!\/sign-out|[^"]+\/(?:priority|refinement)")[^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
     if (!form) throw new Error(`no form on the page: ${html}`);
     const fields = new URLSearchParams([...form[2]!.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1]!, unescapeHtml(m[2]!)]));
     if (button) fields.set(button.name, button.value);
+    for (const [name, value] of ticked) fields.append(name, value);
     return this.open(form[1]!, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: fields.toString() });
   }
 
@@ -196,7 +200,9 @@ async function startAuthorization(browser: Browser, provider: TestOAuthClient): 
 
 // Allows the client on the consent page, hands the code back to the client, and connects with its token.
 async function allow(browser: Browser, consent: Response, provider: TestOAuthClient, transport: StreamableHTTPClientTransport): Promise<Client> {
-  const back = await browser.submit(consent, { name: "accept", value: "true" });
+  // Every space of the person.
+  const spaces = [...(await consent.clone().text()).matchAll(/name="space" value="(\d+)"/g)].map((m): [string, string] => ["space", m[1]!]);
+  const back = await browser.submit(consent, { name: "accept", value: "true" }, spaces);
   await transport.finishAuth(new URL(back.headers.get("location")!).searchParams);
   const client = declare(new Client({ name: "test", version: "0.0.0" }));
   await client.connect(mcpTransport(provider));
@@ -286,8 +292,9 @@ describe("sign-in on the Workers entry", () => {
     const { page: signIn, transport } = await startAuthorization(browser, provider);
     expect(new URL(browser.url).pathname).toBe("/sign-in");
 
-    const consent = await browser.submit(signIn);
+    await browser.submit(signIn);
     await joinFirstSpace();
+    const consent = await browser.open(browser.url.slice(origin.length));
     const consentPage = await consent.clone().text();
     expect(consentPage).toContain("<h1>Allow Test Agent to use Rulark?</h1>");
     expect(consentPage).toContain("An app that calls itself Test Agent asks to use Rulark as you, Beto.");
@@ -383,6 +390,13 @@ describe("sign-in on the Workers entry", () => {
     browser.cookies.clear();
     await browser.submit(await browser.open("/products", { method: "POST", headers, body: "space=1&name=Mail&prefix=MAIL" }));
     expect(browser.url).toBe(`${origin}/settings/new-product?space=1`);
+
+    // So do the forms that rename and create a space.
+    for (const [form, back] of [["/spaces/1/name", "/settings/space?space=1"], ["/spaces", "/spaces/new"]] as const) {
+      browser.cookies.clear();
+      await browser.submit(await browser.open(form, { method: "POST", headers, body: "name=Acme" }));
+      expect(browser.url).toBe(`${origin}${back}`);
+    }
   });
 
   it("keeps an invite through GitHub's sign-in, without its token in an address or in the database (RULARK-046 v2)", async () => {
@@ -444,6 +458,7 @@ describe("sign-in on the Workers entry", () => {
       const html = await response.text();
       expect(html).toContain("<title>Rulark: what does your product do today?");
       expect(html).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
+      expect(html).toContain(`codex mcp add rulark --url ${origin}/mcp`);
     }
   });
 
@@ -549,10 +564,11 @@ describe("the former URL, after Rulark moved", () => {
       const browser = new Browser();
       const provider = new TestOAuthClient();
       const { page: signIn, transport } = await startAuthorization(browser, provider);
-      return allow(browser, await browser.submit(signIn), provider, transport);
+      await browser.submit(signIn);
+      await joinFirstSpace();
+      return allow(browser, await browser.open(browser.url.slice(browser.url.indexOf("/consent"))), provider, transport);
     };
     const before = await connect();
-    await joinFirstSpace();
 
     movedTo = "https://new.test";
     const { id } = await tool(before, "create_rule", { product: "SHOP", area: "Rules", sentence: "Pending." });
@@ -585,6 +601,93 @@ describe("the former URL, after Rulark moved", () => {
 it("keeps the former URL as the base URL of CI evidence sent there, after Rulark moved", () => {
   const request = new Request(`${origin}/status-evidence`, { method: "POST" });
   expect(atRequestedUrl(request, { ...config, baseUrl: "https://new.test" }, origin)).toMatchObject({ baseUrl: origin });
+});
+
+describe("the spaces an agent reaches", () => {
+  // Ana is in the first space, Rulark, and in Labs, which has the product Kite.
+  async function anaInTwoSpaces() {
+    const browser = await signedIn("Ana");
+    const [{ id }] = (await db.execute<{ id: string }>(sql`select id from users`)).rows as [{ id: string }];
+    await registerInLabs(id);
+    return browser;
+  }
+  async function registerInLabs(userId: string) {
+    const { rows } = await db.execute<{ id: number }>(sql`select rulark_create_space('Labs', ${userId}) as id`);
+    await inReadableSpace(db, rows[0]!.id, async (tx) => {
+      await registerProduct(tx, { name: "Kite", prefix: "KITE" });
+      await createRule(tx, { product: "KITE", area: "Wind", sentence: "Kites fly." });
+    });
+  }
+  // Allows a new agent with these spaces ticked.
+  async function agentWith(browser: Browser, spaces: number[]) {
+    const provider = new TestOAuthClient();
+    const { page, transport } = await startAuthorization(browser, provider);
+    const back = await browser.submit(page, { name: "accept", value: "true" }, spaces.map((id): [string, string] => ["space", String(id)]));
+    await transport.finishAuth(new URL(back.headers.get("location")!).searchParams);
+    const client = declare(new Client({ name: "test", version: "0.0.0" }));
+    await client.connect(mcpTransport(provider));
+    return { client, provider };
+  }
+  const said = async (client: Client, id: string) => JSON.stringify((await client.callTool({ name: "get_rule", arguments: { id } })).content);
+
+  it("reaches only the ticked spaces, and answers for the others as for a Rule that does not exist (RULARK-029 v1)", async () => {
+    const ana = await anaInTwoSpaces();
+    await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." });
+    const { client } = await agentWith(ana, [1]);
+    expect(await said(client, "SHOP-001")).toContain("Refunds take 5 days.");
+    expect(await said(client, "KITE-001")).toContain("KITE-001 does not exist.");
+  });
+
+  it("does not reach a space the person joined after authorizing it (RULARK-029 v1)", async () => {
+    const ana = await signedIn("Ana");
+    const { client } = await agentWith(ana, [1]);
+    const [{ id }] = (await db.execute<{ id: string }>(sql`select id from users`)).rows as [{ id: string }];
+    await registerInLabs(id);
+    expect(await said(client, "KITE-001")).toContain("KITE-001 does not exist.");
+  });
+
+  it("does not reach again a space the person was removed from and came back to, until authorized again (RULARK-029 v1)", async () => {
+    const ana = await signedIn("Ana");
+    const [{ id }] = (await db.execute<{ id: string }>(sql`select id from users`)).rows as [{ id: string }];
+    const { id: globex, person } = await newSpace(db, "Globex", "bruno");
+    const join = () => db.execute(sql`insert into space_members (space_id, user_id) values (${globex}, ${id})`);
+    await join();
+    await agentWith(ana, [1, globex]);
+    const [{ client }] = (await db.execute<{ client: string }>(sql`select client_id as client from oauth_consents`)).rows as [{ client: string }];
+    await removeMember(db, globex, { member: id, by: person.userId! });
+    await join();
+    expect(await reachedSpaces(db, id, client)).toEqual([1]);
+  });
+
+  it("authorizes no agent with no space ticked, or with a space of someone else", async () => {
+    const ana = await signedIn("Ana");
+    const { page } = await startAuthorization(ana, new TestOAuthClient());
+    const refused = await ana.submit(page, { name: "accept", value: "true" }, [["space", "999"]]);
+    expect(refused.status).toBe(422);
+    expect(await refused.text()).toContain("Tick at least one space, or deny the access.");
+    expect((await db.execute(sql`select 1 from oauth_consents`)).rows).toEqual([]);
+  });
+
+  it("refuses a token issued before the person allowed the agent, such as one from before a cancellation", async () => {
+    await agentWith(await signedIn("Ana"), [1]);
+    const [consent] = (await db.execute<{ user: string; client: string }>(sql`select user_id as user, client_id as client from oauth_consents`)).rows;
+    const now = Math.floor(Date.now() / 1000);
+    expect(await agentAllowed(db, consent!.user, consent!.client, now)).toBe(true);
+    expect(await agentAllowed(db, consent!.user, consent!.client, now - 60)).toBe(false);
+  });
+
+  it("refuses the next call of a canceled agent, and of one authorized before spaces were ticked", async () => {
+    const ana = await signedIn("Ana");
+    const { client } = await agentWith(ana, [1]);
+    const listed = await (await ana.open("/agents")).text();
+    expect(listed).toMatch(/Test Agent[^]*Uses: Rulark[^]*Allowed on/);
+    await ana.submit(await ana.open("/agents"), undefined);
+    await expect(client.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
+    const old = await agentWith(ana, [1]);
+    await db.execute(sql`delete from agent_spaces`);
+    await expect(old.client.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
+    expect((await db.execute(sql`select 1 from oauth_consents`)).rows).toEqual([]);
+  });
 });
 
 describe("rate-limit key", () => {
