@@ -17,7 +17,7 @@ The products page and the MCP tools connect a GitHub repository to a product by 
 Core, web and MCP tests on Node and inside the Workers runtime; the migration on a database with evidence of Rulark; axe on the page. After the deploy, compare the marks of every Rule of Rulark with the ones from before it.
 
 ## References
-[Slice 6](../../../docs/slices/slice-6.md), [ADR 0004](../../../docs/adr/0004-status-evidence-from-ci.md). Rules [027](https://rulark.frega.workers.dev/rules/RULARK-027), [085](https://rulark.frega.workers.dev/rules/RULARK-085), [086](https://rulark.frega.workers.dev/rules/RULARK-086).
+[Slice 6](../../../docs/slices/slice-6.md), [ADR 0004](../../../docs/adr/0004-status-evidence-from-ci.md). Rules [027](https://rulark.frega.dev/rules/RULARK-027), [085](https://rulark.frega.dev/rules/RULARK-085), [086](https://rulark.frega.dev/rules/RULARK-086).
 
 ## Prerequisites
 RULARK-085, RULARK-086 and version 3 of RULARK-027 approved.

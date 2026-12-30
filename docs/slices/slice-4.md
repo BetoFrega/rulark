@@ -10,9 +10,9 @@ The Rules are the contract; read them in Rulark. This table says which ticket bu
 
 | Ticket | Rules |
 | --- | --- |
-| [01](../../.scratch/slice-4/issues/01-ids-with-prefix.md): the existing Rules belong to the product Rulark, with ids such as RULARK-005 | [082](https://rulark.frega.workers.dev/rules/RULARK-082) |
-| [02](../../.scratch/slice-4/issues/02-register-products.md): a person or an agent registers a product and works in it | [079](https://rulark.frega.workers.dev/rules/RULARK-079), [080](https://rulark.frega.workers.dev/rules/RULARK-080), [081](https://rulark.frega.workers.dev/rules/RULARK-081), [084](https://rulark.frega.workers.dev/rules/RULARK-084) |
-| [03](../../.scratch/slice-4/issues/03-filter-by-product.md): the Rule list can be filtered to one product | [083](https://rulark.frega.workers.dev/rules/RULARK-083) |
+| [01](../../.scratch/slice-4/issues/01-ids-with-prefix.md): the existing Rules belong to the product Rulark, with ids such as RULARK-005 | [082](https://rulark.frega.dev/rules/RULARK-082) |
+| [02](../../.scratch/slice-4/issues/02-register-products.md): a person or an agent registers a product and works in it | [079](https://rulark.frega.dev/rules/RULARK-079), [080](https://rulark.frega.dev/rules/RULARK-080), [081](https://rulark.frega.dev/rules/RULARK-081), [084](https://rulark.frega.dev/rules/RULARK-084) |
+| [03](../../.scratch/slice-4/issues/03-filter-by-product.md): the Rule list can be filtered to one product | [083](https://rulark.frega.dev/rules/RULARK-083) |
 | [04](../../.scratch/slice-4/issues/04-remove-the-trigger.md): the trigger for the previous Worker is gone | none |
 
 01 comes first, then 02, then 03. 04 waits until the new Worker is live.

@@ -17,7 +17,7 @@ A signed-in person creates a space from the web app, after reading where the dat
 Core, web and MCP tests on Node and inside the Workers runtime; axe on the new pages.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md), [ADR 0008](../../../docs/adr/0008-cloud-code-in-its-own-folder.md). Rules [049](https://rulark.frega.workers.dev/rules/RULARK-049), [050](https://rulark.frega.workers.dev/rules/RULARK-050), [051](https://rulark.frega.workers.dev/rules/RULARK-051), [052](https://rulark.frega.workers.dev/rules/RULARK-052), [053](https://rulark.frega.workers.dev/rules/RULARK-053), [059](https://rulark.frega.workers.dev/rules/RULARK-059).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md), [ADR 0008](../../../docs/adr/0008-cloud-code-in-its-own-folder.md). Rules [049](https://rulark.frega.dev/rules/RULARK-049), [050](https://rulark.frega.dev/rules/RULARK-050), [051](https://rulark.frega.dev/rules/RULARK-051), [052](https://rulark.frega.dev/rules/RULARK-052), [053](https://rulark.frega.dev/rules/RULARK-053), [059](https://rulark.frega.dev/rules/RULARK-059).
 
 ## Prerequisites
 02 and 11. The Rules above approved. RULARK-053 also needs [slice 6](../../../docs/slices/slice-6.md).
