@@ -1,8 +1,8 @@
-import { and, asc, eq, inArray, like, max, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client";
-import { deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
-import { loadEvidence, type Marks, marksOf } from "./marks";
+import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "../db/space-schema";
+import { type Evidence, isMerged, loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
 import { SEALED, type SpaceDb, type SpaceTx, type Texts, transaction } from "./texts";
 
@@ -66,6 +66,17 @@ export interface Take {
   pullRequestVia: Origin | null;
 }
 
+// A person taking back an approval of a version. The history keeps the approval it took back.
+export interface ApprovalWithdrawal {
+  approvedAt: Date;
+  approvedBy: string;
+  withdrawnAt: Date;
+  withdrawnBy: string;
+  reason: string;
+  // Null while the version waits for approval again.
+  outcome: (typeof withdrawalOutcomes)[number] | null;
+}
+
 export interface RuleVersion {
   number: number;
   sentence: string;
@@ -74,17 +85,20 @@ export interface RuleVersion {
   createdAt: Date;
   createdBy: string | null;
   createdVia: Origin | null;
+  // The approval in effect: null while it is withdrawn, and the latest one after the version is approved again.
   approvedAt: Date | null;
   approvedBy: string | null;
   // Why this version changes the approved one; the reason above says why the Rule exists.
   changeReason: string | null;
-  // A withdrawn version was pending and never took effect; it stays in the history.
+  // A withdrawn version was pending and nobody approved it, or its approval was withdrawn before. It stays in the history.
   withdrawnAt: Date | null;
   withdrawnBy: string | null;
   withdrawnVia: Origin | null;
   withdrawnReason: string | null;
-  // A replaced version was pending and questioned when the next version took its place; it stays in the history.
+  // A replaced version was pending, and questioned or approved before, when a new version took its place. It stays in the history.
   replacedAt: Date | null;
+  // Oldest first.
+  approvalWithdrawals: ApprovalWithdrawal[];
   questions: Question[];
 }
 
@@ -103,6 +117,8 @@ export interface Rule {
   refinement: { by: string; via: Origin | null } | null;
   approved: RuleVersion | null;
   pending: RuleVersion | null;
+  // True once any version was approved, also when every approval is withdrawn now.
+  wasApproved: boolean;
   // Oldest first.
   moves: Move[];
   takes: Take[];
@@ -142,7 +158,8 @@ export interface RuleChange {
 }
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
-export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason">;
+// approvalWithdrawals: only how many there are counts, so a page loaded before one is refused though the text is the same.
+export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null };
 
 // What changed from one version to another; null where a field is unchanged. Examples are an
 // ordered list (ADR 0002), so a reorder is a change too.
@@ -152,7 +169,7 @@ export interface Delta {
   reason: { from: string | null; to: string | null } | null;
 }
 
-// An approved, withdrawn or replaced version, with the Delta from the approved version it replaced or would have
+// An approved, withdrawn or replaced version, or one whose approval was withdrawn while a newer one waited, with the Delta from the approved version it replaced or would have
 // replaced; comparedWith and delta are null for the first approved version.
 export interface HistoryEntry {
   version: RuleVersion;
@@ -170,6 +187,11 @@ export class RuleNotFound extends Error {
 export class PendingChanged extends Error {
   constructor(readonly ruleId: string) {
     super(`The pending version of ${ruleId} changed after it was reviewed`);
+  }
+}
+export class MarkedForRefinement extends Error {
+  constructor(readonly ruleId: string) {
+    super(`${ruleId} is marked for refinement, so it cannot be approved. Remove the mark first.`);
   }
 }
 export class NothingToApprove extends Error {
@@ -275,7 +297,11 @@ async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, senten
         eq(rules.area, area),
         or(eq(ruleVersions.sentence, sentence), like(ruleVersions.sentence, `${SEALED}%`)),
         except === undefined ? undefined : ne(rules.id, except),
-        sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null) or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null))`,
+        // The pending version, the one whose withdrawn approval waits again, and the latest one whose approval holds.
+        sql`((${ruleVersions.approvedAt} is null and ${ruleVersions.withdrawnAt} is null and ${ruleVersions.replacedAt} is null)
+          or exists (select from ${approvalWithdrawals} a where a.version_id = ${ruleVersions.id} and a.outcome is null)
+          or ${ruleVersions.number} = (select max(w.number) from ${ruleVersions} w where w.rule_id = ${ruleVersions.ruleId} and w.approved_at is not null
+            and not exists (select from ${approvalWithdrawals} a where a.version_id = w.id and a.outcome is distinct from 'approved')))`,
       ),
     );
   const sentences = await Promise.all(candidates.map((c) => tx.texts.open(c.sentence, versionPlace(c, "sentence"))));
@@ -292,7 +318,11 @@ async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, senten
 }
 
 function isPending(version: RuleVersion): boolean {
-  return version.approvedAt === null && version.withdrawnAt === null && version.replacedAt === null;
+  return version.approvedAt === null && version.withdrawnAt === null && version.replacedAt === null && version.approvalWithdrawals.at(-1)?.outcome !== "newer_waiting";
+}
+
+export function wasApproved(version: RuleVersion): boolean {
+  return version.approvedAt !== null || version.approvalWithdrawals.length > 0;
 }
 
 // The columns of a version with text that people write.
@@ -306,6 +336,8 @@ function versionPlace(version: { row: number; number: number }, column: string):
 
 export const questionPlace = (versionId: number) => `version_questions.reason of version ${versionId}`;
 export const answerPlace = (question: number) => `version_questions.answer ${question}`;
+export const approvalReasonPlace = (versionId: number) => `approval_withdrawals.reason of version ${versionId}`;
+export const approvalOutcomePlace = (versionId: number) => `approval_withdrawals.outcome_reason of version ${versionId}`;
 export const movePlace = (row: number) => `rule_moves.reason ${row}`;
 export const releasePlace = (row: number) => `delta_takes.release_reason ${row}`;
 
@@ -323,7 +355,9 @@ export async function sealVersion<T extends Partial<VersionTexts>>(texts: Texts,
   return { ...(values as Stored<T>), ...sealed };
 }
 
-async function openVersion(texts: Texts, row: number, version: Stored<Omit<RuleVersion, "questions">>): Promise<Omit<RuleVersion, "questions">> {
+type VersionRow = Omit<RuleVersion, "questions" | "approvalWithdrawals">;
+
+async function openVersion(texts: Texts, row: number, version: Stored<VersionRow>): Promise<VersionRow> {
   const place = (column: string) => versionPlace({ row, number: version.number }, column);
   const open = async (column: "reason" | "changeReason" | "withdrawnReason") => (version[column] === null ? null : texts.open(version[column], place(column)));
   const { examples: stored } = version;
@@ -367,6 +401,20 @@ const questionColumns = {
   answeredAt: versionQuestions.answeredAt,
 };
 
+// What the version is now: its own row, with what happened after each withdrawal of its approval.
+function applyWithdrawals(version: VersionRow, records: (typeof approvalWithdrawals.$inferSelect)[]): Omit<RuleVersion, "questions"> {
+  const history: ApprovalWithdrawal[] = [];
+  let approval = { approvedAt: version.approvedAt, approvedBy: version.approvedBy };
+  let ended: Partial<VersionRow> = {};
+  for (const { withdrawnAt, withdrawnBy, reason, outcome, outcomeAt, outcomeBy, outcomeVia, outcomeReason } of records) {
+    history.push({ approvedAt: approval.approvedAt!, approvedBy: approval.approvedBy!, withdrawnAt, withdrawnBy, reason, outcome });
+    approval = outcome === "approved" ? { approvedAt: outcomeAt, approvedBy: outcomeBy } : { approvedAt: null, approvedBy: null };
+    if (outcome === "withdrawn") ended = { withdrawnAt: outcomeAt, withdrawnBy: outcomeBy, withdrawnVia: outcomeVia, withdrawnReason: outcomeReason };
+    if (outcome === "replaced") ended = { replacedAt: outcomeAt };
+  }
+  return { ...version, ...approval, ...ended, approvalWithdrawals: history };
+}
+
 const moveColumns = { to: ruleMoves.to, reason: ruleMoves.reason, movedBy: ruleMoves.movedBy, movedVia: ruleMoves.movedVia, movedAt: ruleMoves.movedAt };
 
 const takeColumns = {
@@ -388,6 +436,8 @@ export interface RuleRecord {
   // The id of the Rule's row, which the other tables refer to.
   row: number;
   rule: Rule;
+  // A merged pull request built the version in effect, so its approval stands.
+  approvedIsMerged: boolean;
   // Oldest first.
   versions: RuleVersion[];
 }
@@ -435,6 +485,18 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       question: { ...rest, reason: await texts.open(reason, questionPlace(versionId)), answer: answer === null ? null : await texts.open(answer, answerPlace(rest.id)) },
     })),
   );
+  const storedWithdrawals = await q
+    .select()
+    .from(approvalWithdrawals)
+    .where(inArray(approvalWithdrawals.versionId, versions.map((v) => v.rowId)))
+    .orderBy(asc(approvalWithdrawals.id));
+  const withdrawals = await Promise.all(
+    storedWithdrawals.map(async (w) => ({
+      ...w,
+      reason: await texts.open(w.reason, approvalReasonPlace(w.versionId)),
+      outcomeReason: w.outcomeReason === null ? null : await texts.open(w.outcomeReason, approvalOutcomePlace(w.versionId)),
+    })),
+  );
   const storedMoves = await q.select({ ruleId: ruleMoves.ruleId, move: moveColumns }).from(ruleMoves).where(inArray(ruleMoves.ruleId, ids)).orderBy(asc(ruleMoves.id));
   const moves = await Promise.all(storedMoves.map(async ({ ruleId, move }) => ({ ruleId, move: { ...move, reason: await texts.open(move.reason, movePlace(ruleId)) } })));
   const storedTakes = await q.select({ ruleId: deltaTakes.ruleId, take: takeColumns }).from(deltaTakes).where(inArray(deltaTakes.ruleId, ids)).orderBy(asc(deltaTakes.id));
@@ -445,33 +507,39 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
 
   const versionsByRule = Map.groupBy(versions, (v) => v.ruleId);
   const questionsByVersion = Map.groupBy(questions, (r) => r.versionId);
+  const withdrawalsByVersion = Map.groupBy(withdrawals, (w) => w.versionId);
   const movesByRule = Map.groupBy(moves, (m) => m.ruleId);
   const takesByRule = Map.groupBy(takes, (t) => t.ruleId);
   return rows.map((row) => {
     const own = (versionsByRule.get(row.id) ?? []).map(({ rowId, version }) => ({
-      ...version,
+      ...applyWithdrawals(version, withdrawalsByVersion.get(rowId) ?? []),
       questions: (questionsByVersion.get(rowId) ?? []).map((r) => r.question),
     }));
     const ownMoves = (movesByRule.get(row.id) ?? []).map((r) => r.move);
     const ownTakes = (takesByRule.get(row.id) ?? []).map((r) => r.take);
     const pending = own.find(isPending) ?? null;
+    const place = ownMoves.at(-1)?.to ?? "active";
     const rule: Rule = {
       id: formatRuleId(row.product.prefix, row.number),
       product: row.product,
       area: row.area,
       status: pending ? "pending" : "approved",
-      place: ownMoves.at(-1)?.to ?? "active",
+      place,
       priority: row.priority,
-      refinement: row.refinementBy === null ? null : { by: row.refinementBy, via: row.refinementVia },
+      // Only an active Rule asks for refinement. A Rule set aside may still store a mark from before moving removed it.
+      refinement: row.refinementBy === null || place !== "active" ? null : { by: row.refinementBy, via: row.refinementVia },
       priorityBy: row.priorityBy,
       priorityVia: row.priorityVia,
       approved: own.filter((v) => v.approvedAt !== null).at(-1) ?? null,
       pending,
+      wasApproved: own.some(wasApproved),
       moves: ownMoves,
       takes: ownTakes,
       marks: marksOf({ row: row.id, versions: own, takes: ownTakes }, evidence.get(row.productId)),
     };
-    return { row: row.id, rule, versions: own };
+    const proof: Evidence | undefined = evidence.get(row.productId);
+    const approvedIsMerged = rule.approved !== null && isMerged({ row: row.id, versions: own, takes: ownTakes }, proof, rule.approved);
+    return { row: row.id, rule, approvedIsMerged, versions: own };
   });
 }
 
@@ -522,13 +590,19 @@ function sameContent(a: VersionContent, b: VersionContent): boolean {
   return a.sentence === b.sentence && a.reason === b.reason && sameList(a.examples, b.examples);
 }
 
-function sameReviewed(a: ReviewedVersion, b: ReviewedVersion): boolean {
+type Written = VersionContent & Pick<RuleVersion, "changeReason">;
+
+function sameWritten(a: Written, b: Written): boolean {
   return sameContent(a, b) && a.changeReason === b.changeReason;
+}
+
+function sameReviewed(pending: RuleVersion, reviewed: ReviewedVersion): boolean {
+  return sameWritten(pending, reviewed) && pending.approvalWithdrawals.length === reviewed.approvalWithdrawals.length;
 }
 
 // See RuleChange for how fields are kept or cleared. On an approved Rule this creates a pending version and
 // readers keep the approved one. An existing pending version is overwritten, unless someone questioned it: then
-// it stays in the history and the change becomes the next version.
+// it stays in the history and the change becomes the next version, and so does one whose approval was withdrawn.
 export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { by, via }: Actor): Promise<Rule> {
   return transaction(db, async (tx) => {
     const { row, rule, versions } = await load(tx, id, { lock: true });
@@ -539,8 +613,9 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
       examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
       reason: change.reason === undefined ? current.reason : change.reason === null ? null : required(change.reason, "reason", "; pass null to remove it"),
       changeReason:
+        // A version whose approval was withdrawn keeps the reason it had.
         change.changeReason === undefined && !rule.approved
-          ? null
+          ? current.changeReason
           : required(change.changeReason ?? "", "the reason for the change", `: ${rule.id} is approved, so say why it changes`),
     };
     if (rule.approved && sameContent(rule.approved, next)) {
@@ -551,21 +626,25 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
       );
     }
 
+    // A pending version stays in the history when someone questioned it, or once approved it, so its number keeps its text.
     const questioned = rule.pending !== null && rule.pending.questions.length > 0;
-    if (questioned && sameContent(rule.pending!, next)) {
-      throw new InvalidRule(`This change matches the pending v${rule.pending!.number} of ${rule.id}. To keep its wording, answer its question instead.`);
+    const kept = rule.pending !== null && (questioned || wasApproved(rule.pending));
+    if (kept && sameContent(rule.pending!, next)) {
+      const instead = questioned ? "To keep its wording, answer its question instead." : "It already waits for approval.";
+      throw new InvalidRule(`This change matches the pending v${rule.pending!.number} of ${rule.id}. ${instead}`);
     }
 
     if (next.sentence !== current.sentence) {
       await findProduct(tx, rule.product.prefix, { lock: true });
       await refuseDuplicate(tx, rule.product.prefix, rule.area, next.sentence, row);
     }
-    if (rule.pending && !questioned) {
+    if (rule.pending && !kept) {
       // A call that leaves the version as it is, as a retry does, does not change who wrote it.
-      await updateVersion(tx, row, rule.pending, sameReviewed(rule.pending, next) ? next : { ...next, createdBy: by, createdVia: via });
+      await updateVersion(tx, row, rule.pending, sameWritten(rule.pending, next) ? next : { ...next, createdBy: by, createdVia: via });
     } else {
       // Before the insert: a Rule has at most one pending version.
-      if (rule.pending) await updateVersion(tx, row, rule.pending, { replacedAt: sql`now()` });
+      if (rule.pending && wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "replaced" });
+      else if (rule.pending) await updateVersion(tx, row, rule.pending, { replacedAt: sql`now()` });
       const latest = Math.max(...versions.map((v) => v.number));
       await tx.insert(ruleVersions).values({ ruleId: row, number: latest + 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row, number: latest + 1 }, next)) });
     }
@@ -582,12 +661,36 @@ async function updateVersion(tx: SpaceTx, row: number, version: RuleVersion, set
     .where(and(eq(ruleVersions.ruleId, row), eq(ruleVersions.number, version.number)));
 }
 
+async function versionRowId(tx: SpaceTx, row: number, number: number): Promise<number> {
+  const [version] = await tx.select({ id: ruleVersions.id }).from(ruleVersions).where(and(eq(ruleVersions.ruleId, row), eq(ruleVersions.number, number)));
+  return version!.id;
+}
+
+// Ends the wait of a version whose approval was withdrawn.
+async function settleWithdrawal(
+  tx: SpaceTx,
+  row: number,
+  version: RuleVersion,
+  { outcome, by, via, reason }: { outcome: "approved" | "withdrawn" | "replaced"; by?: string; via?: Origin; reason?: string },
+): Promise<void> {
+  const id = await versionRowId(tx, row, version.number);
+  await tx
+    .update(approvalWithdrawals)
+    .set({ outcome, outcomeAt: sql`now()`, outcomeBy: by, outcomeVia: via, outcomeReason: reason === undefined ? undefined : await tx.texts.seal(reason, approvalOutcomePlace(id)) })
+    .where(and(eq(approvalWithdrawals.versionId, id), isNull(approvalWithdrawals.outcome)));
+}
+
 export function delta(from: VersionContent, to: VersionContent): Delta {
   return {
     sentence: from.sentence === to.sentence ? null : { from: from.sentence, to: to.sentence },
     examples: sameList(from.examples, to.examples) ? null : { from: from.examples, to: to.examples },
     reason: from.reason === to.reason ? null : { from: from.reason, to: to.reason },
   };
+}
+
+// The approval in effect can be withdrawn while a change waits, so a page says which one it compared with.
+function approvalMoved({ approved }: Rule, reviewed: ReviewedVersion): boolean {
+  return reviewed.approved !== undefined && reviewed.approved !== (approved?.number ?? null);
 }
 
 // Approval happens only in the web app; no MCP tool calls this. The approver passes the content
@@ -598,9 +701,10 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
     if (!rule.pending) throw new NothingToApprove(rule.id);
-    if (!reviewed || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
-    await updateVersion(tx, row, rule.pending, { approvedAt: sql`now()`, approvedBy: approver });
-    await unmarkRefinement(tx, row);
+    if (!reviewed || approvalMoved(rule, reviewed) || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
+    if (rule.refinement) throw new MarkedForRefinement(rule.id);
+    if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
+    else await updateVersion(tx, row, rule.pending, { approvedAt: sql`now()`, approvedBy: approver });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -614,14 +718,61 @@ export async function withdrawPending(db: SpaceDb, id: string, input: Actor & { 
   return transaction(db, async (tx) => {
     const { row, rule, versions } = await load(tx, id, { lock: true });
     requireActive(rule);
+    // The last change withdrawn is not always the latest version: an earlier one waits again when its approval is withdrawn.
+    const last = versions.filter((v) => v.withdrawnAt).sort((a, b) => a.withdrawnAt!.getTime() - b.withdrawnAt!.getTime()).at(-1);
+    if (!rule.pending && last?.withdrawnBy === input.by && last.withdrawnReason === reason) return rule;
     if (!rule.approved) {
-      throw new InvalidRule(`${rule.id} was never approved, so there is no approved version to go back to. Change it, archive it or put it in the icebox instead.`);
+      const why = rule.wasApproved
+        ? "has no approved version now, so there is none to go back to. Change it or archive it instead."
+        : "was never approved, so there is no approved version to go back to. Change it, archive it or put it in the icebox instead.";
+      throw new InvalidRule(`${rule.id} ${why}`);
     }
-    const latest = versions.at(-1)!;
-    if (latest.withdrawnBy === input.by && latest.withdrawnReason === reason) return rule;
     if (!rule.pending) throw new InvalidRule(`${rule.id} has no pending change to withdraw.`);
-    if (input.reviewed && !sameReviewed(rule.pending, input.reviewed)) throw new PendingChanged(rule.id);
-    await updateVersion(tx, row, rule.pending, { withdrawnAt: sql`now()`, withdrawnBy: input.by, withdrawnVia: input.via, withdrawnReason: reason });
+    if (input.reviewed && (approvalMoved(rule, input.reviewed) || !sameReviewed(rule.pending, input.reviewed))) throw new PendingChanged(rule.id);
+    if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "withdrawn", by: input.by, via: input.via, reason });
+    else await updateVersion(tx, row, rule.pending, { withdrawnAt: sql`now()`, withdrawnBy: input.by, withdrawnVia: input.via, withdrawnReason: reason });
+    return (await load(tx, rule.id)).rule;
+  });
+}
+
+// What the form to withdraw an approval says will happen, so that a page that is stale by then is refused.
+export function approvalSeen({ approved, pending, takes }: Rule): string {
+  const waiting = pending && [pending.number, pending.sentence, pending.examples, pending.reason, pending.changeReason];
+  const take = takes.find((t) => t.releasedAt === null && t.toVersion === approved?.number);
+  return JSON.stringify([approved?.approvedAt, waiting, take?.takenAt, take?.pullRequest]);
+}
+
+// Takes back the approval of the version in effect: the one approved before it, if any, is in effect again. The version waits for
+// approval again, unless a newer one already waits. version: the one the person saw in effect.
+// seen: approvalSeen of the page they acted from.
+export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & { version: number; reason: string; seen?: string }): Promise<Rule> {
+  const reason = required(input.reason, "reason");
+  return transaction(db, async (tx) => {
+    const { row, rule, versions, approvedIsMerged } = await load(tx, id, { lock: true });
+    requireActive(rule);
+    const version = rule.approved;
+    if (version?.number !== input.version) {
+      const last = versions.find((v) => v.number === input.version)?.approvalWithdrawals.at(-1);
+      if (last?.withdrawnBy === input.by && last.reason === reason) return rule;
+      throw new InvalidRule(`v${input.version} of ${rule.id} is not in effect, so it has no approval to withdraw.`);
+    }
+    if (input.seen !== undefined && input.seen !== approvalSeen(rule)) throw new PendingChanged(rule.id);
+    if (approvedIsMerged) {
+      throw new InvalidRule(`v${version.number} of ${rule.id} is Merged, so its approval cannot be withdrawn. To change the behavior, change the Rule and approve the change.`);
+    }
+    const versionId = await versionRowId(tx, row, version.number);
+    const waits = rule.pending === null;
+    await tx.insert(approvalWithdrawals).values({
+      versionId,
+      withdrawnBy: input.by,
+      reason: await tx.texts.seal(reason, approvalReasonPlace(versionId)),
+      ...(!waits && { outcome: "newer_waiting" as const, outcomeAt: sql`now()` }),
+    });
+    // Nobody builds what is not approved, so a take of this version ends with the same reason.
+    await tx
+      .update(deltaTakes)
+      .set({ releasedAt: sql`now()`, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
+      .where(and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, version.number), isNull(deltaTakes.releasedAt)));
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -638,11 +789,8 @@ export async function askQuestion(db: SpaceDb, id: string, input: Actor & { vers
       throw new InvalidRule(`v${input.version} of ${rule.id} is neither pending nor in effect. ${rule.id} has ${current}.`);
     }
     if (version.questions.some((q) => q.answeredAt === null && q.reason === reason && q.askedBy === input.by)) return rule;
-    const [asked] = await tx
-      .select({ id: ruleVersions.id })
-      .from(ruleVersions)
-      .where(and(eq(ruleVersions.ruleId, row), eq(ruleVersions.number, version.number)));
-    await tx.insert(versionQuestions).values({ versionId: asked!.id, reason: await tx.texts.seal(reason, questionPlace(asked!.id)), askedBy: input.by, askedVia: input.via });
+    const asked = await versionRowId(tx, row, version.number);
+    await tx.insert(versionQuestions).values({ versionId: asked, reason: await tx.texts.seal(reason, questionPlace(asked)), askedBy: input.by, askedVia: input.via });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -666,7 +814,8 @@ async function unmarkRefinement(tx: SpaceTx, row: number): Promise<void> {
   await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(eq(rules.id, row));
 }
 
-// Changes no version or status. The mark stays until someone removes it, the text changes or a version is approved.
+// Changes no version or status. The mark stays until someone removes it, the text changes or the Rule is moved, and
+// no version is approved while it is there.
 export async function setRefinement(db: SpaceDb, id: string, marked: boolean, { by, via }: Actor): Promise<Rule> {
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
@@ -705,8 +854,8 @@ const placeText = { active: "among the active Rules", icebox: "in the icebox", a
 export function moveRefusal(rule: Rule, kind: MoveKind): string | null {
   const from: readonly Place[] = moveKinds[kind].from;
   if (!from.includes(rule.place)) return `${rule.id} is ${placeText[rule.place]}, not ${from.map((p) => placeText[p]).join(" or ")}.`;
-  if (kind === "put_in_icebox" && rule.approved) {
-    return `${rule.id} has an approved version, and only never-approved Rules can be put in the icebox.${rule.pending ? ` Withdraw its pending v${rule.pending.number} instead.` : ""}`;
+  if (kind === "put_in_icebox" && rule.wasApproved) {
+    return `${rule.id} ${rule.approved ? "has an approved version" : "was approved before"}, and only never-approved Rules can be put in the icebox.${rule.approved && rule.pending ? ` Withdraw its pending v${rule.pending.number} instead.` : ""}`;
   }
   if (kind === "archive") {
     // Merged comes first: a built Delta stays taken, and releasing it is not the way out.
@@ -770,6 +919,8 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   if (all.length > 0) throw new InvalidRule(all.join(" "));
   const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by, movedVia: via })));
   if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
+  // Bringing a Rule back removes a mark too, so that one stored while it was set aside does not reappear.
+  if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(inArray(rules.id, moving.map((m) => m.row)));
 }
 
 // product: the prefix of one. Left out, the call is refused with the products to choose from.

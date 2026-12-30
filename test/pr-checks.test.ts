@@ -2,6 +2,7 @@ import { createHmac, generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { chooseChecks, registerProduct, restrictProduct } from "../src/core/products";
+import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import type { Db } from "../src/db/client";
 import { createPrChecks, type PrChecks } from "../src/pr-checks";
@@ -162,6 +163,16 @@ describe("the Rulark check of pull requests", () => {
     expect(output.title).toBe("2 of 2 Rule versions fail");
     expect(output.summary).toContain("withdrawn before anyone approved it");
     expect(output.summary).toContain("The Rule is archived.");
+  });
+
+  it("fails once the approval is withdrawn, also for a version only an agent told of (RULARK-182 v1, RULARK-186 v1)", async () => {
+    const id = await approved();
+    await takeDelta(db, id, { version: 1, by: "Dev" });
+    await recordPullRequest(db, id, { version: 1, pullRequest: `https://github.com/${shop.name}/pull/12` });
+    open = [pullRequest("")];
+    await reachOf(db, { login: "local", userId: null }, "web", undefined, checks.refreshProducts).own((space) => space.withdrawApproval(id, { version: 1, reason: "Wrong" }));
+    await afterwards();
+    expect(posted).toMatchObject([{ conclusion: "failure", output: { summary: expect.stringContaining("The approval of this version was withdrawn.") } }]);
   });
 
   it("fails for a Rule or version that Rulark cannot find, without a link (RULARK-183 v1)", async () => {

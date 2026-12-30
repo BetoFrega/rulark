@@ -136,6 +136,10 @@ describe("spaces", () => {
       }
     });
 
+    it(`the list narrowed to a product of a space answers as for a product nobody has (${rule})`, async () => {
+      expect(await web(person(), "GET", "/?product=SHOP&area=Checkout")).toBe(sameName(await web(person(), "GET", "/?product=NOBODY&area=Checkout")));
+    });
+
     it(`every MCP tool answers as if it did not exist, and changes nothing in it (${rule}) (fitness function)`, async () => {
       const agent = await connectAs(db, person());
       const member = await connectAs(db, beto);
@@ -201,6 +205,8 @@ describe("spaces", () => {
     expect(await web(beto, "GET", "/rules/MAIL-001")).toContain("Mail goes out.");
     expect(await web(beto, "GET", "/rules/SHOP-001")).toContain("A secret of Acme.");
     expect(await web(beto, "GET", "/rules/SHOP-001")).not.toContain("Mail goes out.");
+    // The link of a product's list, as of an Area, opens the space that has the product.
+    for (const prefix of ["MAIL", "SHOP"]) expect(await web(beto, "GET", `/?product=${prefix}`)).toContain(`${prefix}-001`);
   });
 
   it("the CI of a repository marks the Rules of its product, in whichever space that is", async () => {

@@ -16,4 +16,5 @@ import "./spaces.test";
 import "./roles.test";
 import "./encryption.test";
 import "./invites.test";
+import "./approval-withdrawal.test";
 import "./product-access.test";

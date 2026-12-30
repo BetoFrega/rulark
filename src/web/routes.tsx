@@ -3,7 +3,7 @@ import { deleteCookie, getCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { historyOf, InvalidRule, MalformedRuleId, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
+import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
 import { InvalidInvite } from "../core/invites";
 import { InvalidMember } from "../core/members";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
@@ -33,14 +33,15 @@ export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: stri
 export const INVITE_COOKIE = "rulark_invite";
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
-const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null };
+const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null, approvalWithdrawals: [] };
 
-type FormInput = { text: string; target: number; reviewed: ReviewedVersion | undefined };
+type FormInput = { text: string; target: number; reviewed: ReviewedVersion | undefined; seen: string };
 
 // The forms that ask for a text: the reason, the question or the answer. target is the version questioned or the
-// question answered, and reviewed the pending version the page showed.
+// question answered, reviewed the pending version the page showed, and seen what it said about the approval.
 const formActions: Record<FormAction, (space: SpaceActions, id: string, input: FormInput) => Promise<Rule>> = {
   withdraw: (space, id, { text, reviewed }) => space.withdrawPending(id, { reason: text, reviewed: reviewed ?? NOTHING_REVIEWED }),
+  withdraw_approval: (space, id, { text, target, seen }) => space.withdrawApproval(id, { version: target, reason: text, seen }),
   question: (space, id, { text, target }) => space.askQuestion(id, { version: target, reason: text }),
   answer: (space, id, { text, target }) => space.answerQuestion(id, { question: target, answer: text }),
   archive: (space, id, { text }) => space.moveRule(id, "archive", text),
@@ -97,7 +98,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, checksPullRe
     function outcome(result: ActionResult, about: string): Notice | undefined {
       const record = records.find((r) => r.rule.id === about);
       const text = record && outcomeText(record, result);
-      return text ? { text, refused: result === "pending-changed" || undefined, about: about === ruleId ? undefined : about } : undefined;
+      return text ? { text, refused: result === "pending-changed" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
     }
   }
 
@@ -124,6 +125,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, checksPullRe
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
       if (error instanceof PendingChanged) return c.redirect(rulePath(error.ruleId, filter, { result: "pending-changed" }), 303);
+      if (error instanceof MarkedForRefinement) return c.redirect(rulePath(error.ruleId, filter, { result: "marked" }), 303);
       if (isRefusal(error)) return c.html(await showRules(c, filter, { id: c.req.param("id"), notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
       throw error;
     }
@@ -181,7 +183,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, checksPullRe
       const text = typeof form.text === "string" ? form.text : "";
       const target = Number(form.target);
       try {
-        const rule = await atRule(c, id)((space) => run(space, id, { text, target, reviewed: readReviewed(form.reviewed) }));
+        const rule = await atRule(c, id)((space) => run(space, id, { text, target, reviewed: readReviewed(form.reviewed), seen: typeof form.seen === "string" ? form.seen : "" }));
         return c.redirect(rulePath(rule.id, filter, { result: action }), 303);
       } catch (error) {
         const refused = { action, target, text };
@@ -586,7 +588,7 @@ function readRoles(field: string | File | (string | File)[] | undefined): Role[]
 }
 
 // The Approve and Withdraw forms carry the content the person reviewed (see approveRule).
-const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable() });
+const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable(), approvalWithdrawals: z.array(z.unknown()), approved: z.number().nullable() });
 
 function readReviewed(field: unknown): ReviewedVersion | undefined {
   return reviewedShape.safeParse(typeof field === "string" ? safeJson(field) : undefined).data;

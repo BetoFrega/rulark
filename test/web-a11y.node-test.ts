@@ -22,7 +22,7 @@ import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
-import { releaseDelta, takeDelta, answerQuestion, askQuestion, changeRule, createRule, moveRule, withdrawPending } from "./core";
+import { releaseDelta, takeDelta, answerQuestion, askQuestion, changeRule, createRule, moveRule, withdrawApproval, withdrawPending } from "./core";
 
 // ACCESSIBILITY.md §5: an axe check for each web page in each state, in a real browser so that
 // contrast and focus are checked too. Node only: the browser cannot run inside the Workers runtime.
@@ -185,8 +185,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await rules.setRefinement(db, change.id, true, { by: "Beto", via: "asked" });
     await expectAccessible("/?refinement=marked");
     await expectAccessible(`/rules/${change.id}`);
-    const setAside = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Marked, then set aside." })).id;
-    await rules.setRefinement(db, setAside, true, { by: "Beto", via: "web" });
+    await expectAccessible(`/rules/${change.id}?result=marked`);
+    const setAside = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Set aside." })).id;
     await moveRule(db, setAside, "archive", { by: "Beto", reason: "Not now." });
     await expectAccessible(`/rules/${setAside}`);
     await expectAccessible("/");
@@ -681,7 +681,35 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome(`${rule.id} is archived.`);
   });
 
-  it("marks a Rule for refinement and filters the list with the keyboard (RULARK-126 v1, RULARK-139 v1)", async () => {
+  it("withdraws an approval with the keyboard alone, with no axe violations before or after (RULARK-119 v2)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." });
+    await approvePending(db, id);
+    await changeRule(db, id, { sentence: "Refunds take 2 days.", changeReason: "Faster." });
+    await approvePending(db, id);
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.locator("summary").and(page.getByLabel(`Withdraw approval: ${id}`)));
+    await page.keyboard.press("Enter");
+    await expectNoViolations();
+    await tabTo(page.getByLabel("Why withdraw the approval of v2?"));
+    await page.keyboard.type("Approved by mistake.");
+    await tabTo(page.getByRole("button", { name: `Withdraw approval: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`The approval of ${id} v2 is withdrawn.`);
+    await expectNoViolations();
+    await expectContrastInDark();
+    for (const width of [1280, 320]) {
+      await page.setViewportSize({ width, height: 740 });
+      await expectAccessible(`/rules/${id}`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    }
+    // With a newer version waiting, the withdrawn one is a history entry of its own.
+    await approvePending(db, id);
+    await changeRule(db, id, { sentence: "Refunds take 1 day.", changeReason: "Faster." });
+    await withdrawApproval(db, id, { version: 2, by: "Beto", reason: "Wrong." });
+    await expectAccessible(`/rules/${id}`);
+  });
+
+  it("marks a Rule for refinement, filters the list, and approves once the mark is removed, with the keyboard (RULARK-126 v1, RULARK-139 v1, RULARK-140 v2)", async () => {
     const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(`${base}/rules/${id}`);
     await tabTo(page.getByRole("button", { name: `Mark for refinement: ${id}` }));
@@ -692,9 +720,12 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Enter");
     await page.getByRole("link", { name: /^To refine 1 ?, remove filter$/ }).waitFor();
     await page.goto(`${base}/rules/${id}`);
-    await tabTo(page.getByRole("button", { name: `Remove refinement mark: ${id}` }));
+    await tabTo(page.getByRole("button", { name: `Remove refinement mark: ${id}`, description: "Cannot be approved while marked for refinement" }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${id} is not marked for refinement.`);
+    await tabTo(page.getByRole("button", { name: `Approve ${id} v1` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} v1 is approved.`);
   });
 
   it("shows with the keyboard only the Rules an agent wrote without being asked, and then all again (RULARK-125 v1)", async () => {
@@ -711,6 +742,30 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("link", { name: /^Agent wrote unasked 1 ?, remove filter$/ }));
     await page.keyboard.press("Enter");
     await listed(other.id).waitFor();
+  });
+
+  it("narrows the list to an Area by its address, and shows the others again with the keyboard (RULARK-164 v1)", async () => {
+    await registerProduct(db, { name: "Mail", prefix: "MAIL" });
+    const card = await createRule(db, { product: "SHOP", area: "Gift cards", sentence: "Gift cards expire." });
+    const refund = await createRule(db, { product: "SHOP", area: "Refunds", sentence: "Refunds take 5 days." });
+    const mail = await createRule(db, { product: "MAIL", area: "Gift cards", sentence: "A gift card is sent by mail." });
+    const listed = (id: string) => page.locator(".row").filter({ hasText: id });
+    const address = `${base}/?product=SHOP&area=Gift+cards`;
+    await page.goto(address);
+    await listed(card.id).waitFor();
+    expect(await listed(refund.id).count()).toBe(0);
+    expect(await listed(mail.id).count()).toBe(0);
+    await expectNoViolations();
+    await tabTo(page.getByRole("link", { name: /^Area Gift cards ?✕? ?, remove filter$/ }));
+    await page.keyboard.press("Enter");
+    await listed(refund.id).waitFor();
+    expect(await listed(mail.id).count()).toBe(0);
+    // Another product leaves the Area behind.
+    await page.goto(address);
+    await tabTo(page.getByRole("link", { name: "Mail", exact: true }));
+    await page.keyboard.press("Enter");
+    await listed(mail.id).waitFor();
+    expect(page.url()).toBe(`${base}/?product=MAIL`);
   });
 
   it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {
@@ -874,7 +929,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.getByLabel(`Select ${other.id} to archive`).isChecked()).toBe(true);
   });
 
-  it("unpicks what a person lost the role to archive, and says so (RULARK-062 v2)", async () => {
+  it("unpicks what a person lost the role to archive, and says so (RULARK-062 v3)", async () => {
     const mine = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." });
     const theirs = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." });
     await approvePending(db, theirs.id);
@@ -919,7 +974,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     });
   });
 
-  it("still sends a picked Rule that someone approved meanwhile, so none is archived (RULARK-062 v2, RULARK-078 v1)", async () => {
+  it("still sends a picked Rule that someone approved meanwhile, so none is archived (RULARK-062 v3, RULARK-078 v1)", async () => {
     const [mine, theirs] = [await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." }), await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." })];
     await asAna(["writes"], async (origin) => {
       await page.goto(origin);

@@ -1,5 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
-import { deltaTakes, productRepositories, products, ruleMoves, rules, ruleVersions } from "../db/space-schema";
+import { approvalWithdrawals, deltaTakes, productRepositories, products, ruleMoves, rules, ruleVersions } from "../db/space-schema";
 import { connectedTo } from "./products";
 import { formatRuleId, type Tx } from "./rules";
 import { implementsLines } from "./status-report";
@@ -18,9 +18,10 @@ export interface CheckResult {
 }
 
 interface KnownRule {
-  versions: { number: number; approvedAt: Date | null; withdrawnAt: Date | null; replacedAt: Date | null }[];
+  versions: { number: number; approved: boolean; approvalWithdrawn: boolean; withdrawnAt: Date | null; replacedAt: Date | null }[];
   archived: boolean;
-  takes: { toVersion: number; releasedAt: Date | null; pullRequest: string | null }[];
+  // Those an agent holds, and those a withdrawal of the approval ended: the pull request still builds that version.
+  takes: { toVersion: number; pullRequest: string | null }[];
   passesOlder: boolean;
 }
 
@@ -45,7 +46,7 @@ export async function loadCheckData(tx: Tx, repository: { githubId: number; name
   const rows = await tx.select({ row: rules.id, number: rules.number, productId: rules.productId }).from(rules).where(inArray(rules.productId, connected.map((p) => p.id)));
   const ids = rows.map((r) => r.row);
   const versions = await tx
-    .select({ row: ruleVersions.ruleId, number: ruleVersions.number, approvedAt: ruleVersions.approvedAt, withdrawnAt: ruleVersions.withdrawnAt, replacedAt: ruleVersions.replacedAt })
+    .select({ id: ruleVersions.id, row: ruleVersions.ruleId, number: ruleVersions.number, approvedAt: ruleVersions.approvedAt, withdrawnAt: ruleVersions.withdrawnAt, replacedAt: ruleVersions.replacedAt })
     .from(ruleVersions)
     .where(inArray(ruleVersions.ruleId, ids));
   const moves = await tx.select({ row: ruleMoves.ruleId, to: ruleMoves.to }).from(ruleMoves).where(inArray(ruleMoves.ruleId, ids)).orderBy(ruleMoves.id);
@@ -53,8 +54,24 @@ export async function loadCheckData(tx: Tx, repository: { githubId: number; name
     .select({ row: deltaTakes.ruleId, toVersion: deltaTakes.toVersion, releasedAt: deltaTakes.releasedAt, pullRequest: deltaTakes.pullRequest })
     .from(deltaTakes)
     .where(inArray(deltaTakes.ruleId, ids));
-  const versionsOf = Map.groupBy(versions, (v) => v.row);
-  const takesOf = Map.groupBy(takes, (t) => t.row);
+  // A version's own row keeps its approval (ADR 0002); what withdrew it is recorded apart.
+  const withdrawals = await tx
+    .select({ version: approvalWithdrawals.versionId, at: approvalWithdrawals.withdrawnAt, outcome: approvalWithdrawals.outcome })
+    .from(approvalWithdrawals)
+    .where(inArray(approvalWithdrawals.versionId, versions.map((v) => v.id)))
+    .orderBy(approvalWithdrawals.id);
+  const withdrawalsOf = Map.groupBy(withdrawals, (w) => w.version);
+  const versionsOf = Map.groupBy(
+    versions.map(({ id, approvedAt, ...v }) => {
+      const last = withdrawalsOf.get(id)?.at(-1);
+      return { ...v, approved: last ? last.outcome === "approved" : approvedAt !== null, approvalWithdrawn: last !== undefined };
+    }),
+    (v) => v.row,
+  );
+  // A withdrawal ends the takes of its version in the same transaction, so both carry the same time.
+  const endedByWithdrawal = (take: (typeof takes)[number]) =>
+    versions.some((v) => v.row === take.row && v.number === take.toVersion && withdrawalsOf.get(v.id)?.some((w) => w.at.getTime() === take.releasedAt!.getTime()));
+  const takesOf = Map.groupBy(takes.filter((t) => t.releasedAt === null || endedByWithdrawal(t)), (t) => t.row);
   const lastMove = new Map(moves.map((m) => [m.row, m.to]));
   const productOf = new Map(connected.map((p) => [p.id, p]));
   return {
@@ -87,19 +104,20 @@ function judgeVersion(data: CheckData, id: string, version: number | undefined):
   const found = rule.versions.find((v) => v.number === version);
   if (!found) return finding("Fails", "The Rule has no such version.", false);
   if (rule.archived) return finding("Fails", "The Rule is archived.");
-  if (!found.approvedAt) {
+  if (!found.approved) {
+    if (found.approvalWithdrawn) return finding("Fails", "The approval of this version was withdrawn.");
     if (found.withdrawnAt) return finding("Fails", "This version was withdrawn before anyone approved it.");
     if (found.replacedAt) return finding("Fails", "Another version replaced this one before anyone approved it.");
     return finding("Fails", "No person has approved this version. A person can approve it on the page of the Rule.");
   }
-  const newest = Math.max(...rule.versions.filter((v) => v.approvedAt).map((v) => v.number));
+  const newest = Math.max(...rule.versions.filter((v) => v.approved).map((v) => v.number));
   if (newest === version) return finding("Passes", "Approved.");
   return finding(rule.passesOlder ? "Warning" : "Fails", `v${newest} is newer and approved too.`);
 }
 
 // rulesUrl: the address that the pages of the Rules start with, such as https://rulark.example/rules/.
 export function judge(data: CheckData, pr: PullRequestToCheck, rulesUrl: string): CheckResult {
-  const recorded = [...data.rules].flatMap(([id, rule]) => rule.takes.filter((t) => t.releasedAt === null && sameAddress(t.pullRequest, pr.url)).map((t) => ({ id, version: t.toVersion })));
+  const recorded = [...data.rules].flatMap(([id, rule]) => rule.takes.filter((t) => sameAddress(t.pullRequest, pr.url)).map((t) => ({ id, version: t.toVersion })));
   const named = new Map([...implementsLines(pr.description), ...recorded].map((n) => [`${n.id} v${n.version}`, n]));
   if (named.size === 0) {
     const names = data.requireRule.filter((name) => name !== undefined);
