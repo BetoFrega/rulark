@@ -1,16 +1,27 @@
-import { Hono, type HonoRequest, type MiddlewareHandler } from "hono";
+import { type Context, Hono, type HonoRequest, type MiddlewareHandler } from "hono";
 import { setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
+import { type InstanceData, personalData } from "../core/account";
+import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
+import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
+import { InvalidMember } from "../core/members";
+import { type Person, reachOf } from "../core/spaces";
+import type { Encryption } from "../core/texts";
+import type { Db } from "../db/client";
 import type { Log } from "../log";
+import { AccountPage } from "./account-page";
+import { ConfirmDeletionPage, DeleteAccountPage, DeletionLinkSentPage, deletionEmail } from "./account-deletion";
+import { download } from "./download";
+import type { SendEmail } from "./invite-email";
 import { MessagePage } from "./layout";
 import { filterInQuery, readFilter, withQuery } from "./rule-index";
-import { errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
-import { ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
+import { DELETION_COOKIE, errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
+import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
 // Pages anyone may open: they start GitHub sign-in (ADR 0003).
-export function createSignInApp(auth: Auth, log: Log): Hono {
+export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hono {
   const app = new Hono();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -23,11 +34,19 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
     return c.redirect("/join", 303);
   });
 
+  // The link that confirms the deletion of a space, which only the signed-in person who asked can use.
+  app.get("/delete-space", async (c, next) => {
+    const token = c.req.query("token");
+    if (token === undefined) return next();
+    setCookie(c, DELETION_COOKIE, token, { path: "/delete-space", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 });
+    return c.redirect("/delete-space", 303);
+  });
+
   app.get("/sign-in", (c) => {
     const error = c.req.query("error");
     const next = returnPath(c.req.query("next"));
-    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} />, 403);
-    const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : undefined;
+    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} waitlist={refusedPath} />, 403);
+    const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : c.req.query("deleted") ? "deleted" : undefined;
     return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
   });
 
@@ -56,17 +75,16 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
 }
 
 // The pages about the person's own sign-in: the consent an MCP client's authorization request lands on, and signing out.
-export function createSignedInApp(auth: Auth, log: Log): Hono<WebEnv> {
+export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Encryption, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   app.use(csrf());
   app.onError(errorPage(log));
 
-  app.get("/consent", async (c) => {
-    const oauthQuery = signedQuery(c.req.url);
-    const clientId = c.req.query("client_id");
-    const redirectUri = c.req.query("redirect_uri");
-    if (!oauthQuery || !clientId || !redirectUri) return c.redirect("/", 303);
-    if (!URL.canParse(redirectUri)) return notContinued(400);
+  const spacesOf = (person: Person) => reachOf(db, person, "web").spaces.list();
+
+  // The consent page of an authorization request, which names the client and where the access goes.
+  async function consentPage(c: Context<WebEnv>, { oauthQuery, clientId, redirectUri, unticked }: { oauthQuery: string; clientId: string | null; redirectUri: string | null; unticked?: boolean }) {
+    if (!clientId || !redirectUri || !URL.canParse(redirectUri)) return notContinued(400);
     let client;
     try {
       client = await auth.api.getOAuthClientPublic({ query: { client_id: clientId }, headers: c.req.raw.headers });
@@ -74,18 +92,114 @@ export function createSignedInApp(auth: Auth, log: Log): Hono<WebEnv> {
       if (!(error instanceof APIError)) throw error;
       return notContinued(error.statusCode);
     }
-    return c.html(<ConsentPage clientName={client.client_name ?? clientId} redirectHost={new URL(redirectUri).host} login={c.get("person").login} oauthQuery={oauthQuery} />);
+    const person = c.get("person");
+    const page = <ConsentPage clientName={client.client_name ?? clientId} redirectHost={new URL(redirectUri).host} login={person.login} oauthQuery={oauthQuery} spaces={await spacesOf(person)} unticked={unticked} />;
+    return c.html(page, unticked ? 422 : 200);
+  }
+
+  app.get("/consent", (c) => {
+    const oauthQuery = signedQuery(c.req.url);
+    const clientId = c.req.query("client_id");
+    const redirectUri = c.req.query("redirect_uri");
+    if (!oauthQuery || !clientId || !redirectUri) return c.redirect("/", 303);
+    return consentPage(c, { oauthQuery, clientId, redirectUri });
   });
 
   app.post("/consent", async (c) => {
-    const form = await c.req.parseBody();
-    return redirectFromJson(() =>
-      auth.api.oauth2Consent({
-        body: { accept: form.accept === "true", oauth_query: typeof form.oauth_query === "string" ? form.oauth_query : undefined },
-        headers: c.req.raw.headers,
-        asResponse: true,
-      }),
-    );
+    const form = await c.req.parseBody({ all: true });
+    const oauthQuery = typeof form.oauth_query === "string" ? form.oauth_query : undefined;
+    const person = c.get("person");
+    const accept = form.accept === "true";
+    const ticked = new Set([form.space].flat().map(Number));
+    // Only spaces of the person, whatever the form sends.
+    const chosen = accept ? (await spacesOf(person)).filter((space) => ticked.has(space.id)).map((space) => space.id) : [];
+    const request = new URLSearchParams(oauthQuery);
+    if (accept && oauthQuery && chosen.length === 0) return consentPage(c, { oauthQuery, clientId: request.get("client_id"), redirectUri: request.get("redirect_uri"), unticked: true });
+    const response = await redirectFromJson(() => auth.api.oauth2Consent({ body: { accept, oauth_query: oauthQuery }, headers: c.req.raw.headers, asResponse: true }));
+    // Better Auth refuses a request that was altered, so the client id is the signed one once it accepts.
+    const agent = request.get("client_id");
+    if (accept && response.status === 303 && person.userId && agent) await grantSpaces(db, person.userId, agent, chosen);
+    return response;
+  });
+
+  // Signed-in people only, so userId is never null here.
+  app.get("/agents", async (c) => {
+    const agents = await listAgents(db, c.get("person").userId!);
+    // The address names the agent, so only one that is no longer authorized is said to be canceled.
+    const named = c.req.query("canceled");
+    const canceled = named !== undefined && !agents.some((a) => a.clientId === named) ? await clientName(db, named) : undefined;
+    return c.html(<AgentsPage agents={agents} canceled={canceled} />);
+  });
+
+  app.post("/agents/cancel", async (c) => {
+    const { agent } = await c.req.parseBody();
+    const userId = c.get("person").userId!;
+    const found = (await listAgents(db, userId)).find((a) => a.clientId === agent);
+    if (found) await forgetAgent(db, userId, found.clientId);
+    return c.redirect(`/agents${found ? `?${new URLSearchParams({ canceled: found.clientId })}` : ""}`, 303);
+  });
+
+  // Signed-in people only, so userId is never null here.
+  app.get("/account", (c) => c.html(<AccountPage login={c.get("person").login} />));
+
+  app.get("/account/data.json", async (c) => {
+    const person = c.get("person");
+    return download(`rulark-${person.login}.json`, await personalData(db, { ...person, userId: person.userId! }, encryption, instance));
+  });
+
+  const deletionPage = async (userId: string, status: 200 | 422 | 502 = 200, refused?: string) =>
+    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, userId)} canEmail={sendEmail !== undefined} refused={refused} />), {
+      status,
+      headers: { "content-type": "text/html; charset=UTF-8" },
+    });
+
+  // Opening the link changes nothing: mail servers open links too.
+  app.get("/account/delete", async (c) => {
+    const userId = c.get("person").userId!;
+    const token = c.req.query("token");
+    if (token === undefined) return deletionPage(userId);
+    try {
+      await checkDeletionLink(db, token, userId);
+    } catch (error) {
+      if (!(error instanceof InvalidMember)) throw error;
+      return deletionPage(userId, 422, error.message);
+    }
+    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, userId)} token={token} />);
+  });
+
+  app.post("/account/delete", async (c) => {
+    const { login, userId } = c.get("person");
+    if (!sendEmail) return deletionPage(userId!, 422);
+    try {
+      const { token, email } = await askAccountDeletion(db, userId!, instance);
+      const link = `${new URL(c.req.url).origin}/account/delete?${new URLSearchParams({ token })}`;
+      try {
+        await sendEmail(deletionEmail({ to: email, login, link }));
+      } catch (error) {
+        // Without the message, which can quote the address (OBSERVABILITY.md §4).
+        log("account.deletion_email_failed", { error: { code: error instanceof Error && "code" in error ? error.code : undefined, name: error instanceof Error ? error.name : typeof error } });
+        return deletionPage(userId!, 502, "Rulark could not send the email, so nothing was changed. Try again later.");
+      }
+      return c.html(<DeletionLinkSentPage email={email} />);
+    } catch (error) {
+      if (!(error instanceof InvalidMember)) throw error;
+      return deletionPage(userId!, 422, error.message);
+    }
+  });
+
+  app.post("/account/delete/confirm", async (c) => {
+    const userId = c.get("person").userId!;
+    const { token } = await c.req.parseBody();
+    try {
+      const { erasedSpaces } = await deleteAccount(db, typeof token === "string" ? token : "", userId, instance);
+      log("account.deleted", { erasedSpaces });
+    } catch (error) {
+      if (!(error instanceof InvalidMember)) throw error;
+      return deletionPage(userId, 422, error.message);
+    }
+    // The session went with the account; this clears its cookie.
+    const response = await auth.api.signOut({ headers: c.req.raw.headers, asResponse: true });
+    return redirect("/sign-in?deleted=true", response);
   });
 
   app.post("/sign-out", async (c) => {
@@ -96,24 +210,46 @@ export function createSignedInApp(auth: Auth, log: Log): Hono<WebEnv> {
   return app;
 }
 
-// Every page behind it needs a session of an allowlisted GitHub login, whose login then signs what the person does.
+// Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
 export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
-    const login = allowedLogin(config, session.user);
-    if (!login) return c.html(<NotAllowedPage next="/" />, 403);
+    const login = await allowedLogin(config, session.user);
+    if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
     c.set("person", { login, userId: session.user.id });
     await next();
   };
 }
 
-// Signing in brings the person back to the page they asked for, or to the Rule, the list, the products or the members whose form they sent.
+// Signing in brings the person back to the page they asked for, or to the Rule, the list or the Settings page whose form they sent.
 async function pathToSignIn(req: HonoRequest): Promise<string> {
   if (req.method === "GET") return signInPath({ next: returnPath(req.path + new URL(req.url).search) });
-  const sentFrom = req.path === "/archive" ? "/" : req.path.startsWith("/invites") ? "/members" : /^\/(products|members|join)\b|^\/rules\/[^/]+(?=\/)/.exec(req.path)?.[0];
+  const sentFrom = pageOfForm(req.path);
   if (!sentFrom) return "/sign-in";
-  return signInPath({ next: returnPath(withQuery(sentFrom, readFilter(await req.parseBody()))), unsaved: true });
+  const form = await req.parseBody();
+  // The button that deletes keeps its link, whose token returnPath checks.
+  if (sentFrom === "/account/delete" && typeof form.token === "string") return signInPath({ next: returnPath(`${sentFrom}?${new URLSearchParams({ token: form.token })}`), unsaved: true });
+  const space = sentFrom.startsWith("/settings") && typeof form.space === "string" ? `?${new URLSearchParams({ space: form.space })}` : "";
+  const next = sentFrom.includes("?") || space ? sentFrom + space : withQuery(sentFrom, readFilter(form));
+  return signInPath({ next: returnPath(next), unsaved: true });
+}
+
+// The page that has the form sent to this path.
+function pageOfForm(path: string): string | undefined {
+  if (path === "/archive") return "/";
+  if (path.startsWith("/account/delete")) return "/account/delete";
+  if (path === "/agents/cancel") return "/agents";
+  const product = /^(?:\/members\/[^/]+)?\/products\/([A-Za-z]{2,10})(?:\/|$)/.exec(path)?.[1];
+  if (product) return `/settings/products/${product}`;
+  if (path === "/products") return "/settings/new-product";
+  if (path === "/spaces") return "/spaces/new";
+  if (path === "/delete-space") return path;
+  // The forms that rename or delete a space name it in their address.
+  const named = /^\/spaces\/(\d{1,9})\/(?:name|delete|delete-now|keep)$/.exec(path)?.[1];
+  if (named) return `/settings/space?space=${named}`;
+  if (/^\/(invites|members)\b/.test(path)) return "/settings/members";
+  return /^\/join\b|^\/rules\/[^/]+(?=\/)/.exec(path)?.[0];
 }
 
 function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): string {
@@ -122,10 +258,17 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 }
 
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
-// filter, the products, the members or an invite: sign-in must not send the person to another site.
+// filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
-  return path ? withQuery(path, filterInQuery(new URLSearchParams(query))) : "/";
+  const [, path, query] = (typeof next === "string" && /^(\/|\/account(?:\/delete)?|\/agents|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/delete-space|\/operator|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  if (!path) return "/";
+  const params = new URLSearchParams(query);
+  // The link that confirms the deletion of an account keeps its token.
+  const token = path === "/account/delete" && /^[0-9a-f]{64}$/.exec(params.get("token") ?? "")?.[0];
+  if (token) return `${path}?token=${token}`;
+  // A page of Settings keeps the space it was of.
+  const space = path.startsWith("/settings") && /^\d{1,9}$/.exec(params.get("space") ?? "")?.[0];
+  return space ? `${path}?space=${space}` : withQuery(path, filterInQuery(params));
 }
 
 // The signed authorization request Better Auth adds to the sign-in and consent URLs, read as its client plugin

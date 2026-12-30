@@ -32,12 +32,60 @@ export const pageScript = `(() => {
       $("summary", menu).focus();
     });
     // What someone typed stays in this browser tab only until they sign out.
-    $("form", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
+    $("form[action='/sign-out']", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
   }
+
+  // A menu of the filters closes like the settings menu. The list's contents are replaced while the person searches.
+  const openMenus = () => all(".picker[open]");
+  document.addEventListener("click", (event) => { for (const picker of openMenus()) if (!picker.contains(event.target)) picker.open = false; });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    for (const picker of openMenus()) {
+      if (picker.contains(event.target)) $("summary", picker).focus();
+      picker.open = false;
+    }
+  });
+  // Tabbing out closes it too. A click on one of its links can leave focus nowhere, so that does not count.
+  document.addEventListener("focusout", (event) => { for (const picker of openMenus()) if (picker.contains(event.target) && event.relatedTarget && !picker.contains(event.relatedTarget)) picker.open = false; });
+
+  const filterSize = new ResizeObserver(([bar]) => document.documentElement.style.setProperty("--filters", bar.target.offsetHeight + "px"));
+  const watchFilters = () => {
+    filterSize.disconnect();
+    const bar = $(".filterbar");
+    if (!bar) return;
+    // Set at once, so a link to a Rule in the list scrolls it clear of a bar that takes two lines.
+    document.documentElement.style.setProperty("--filters", bar.offsetHeight + "px");
+    filterSize.observe(bar);
+  };
+  watchFilters();
 
   // The outcome was shown; reloading the page or sharing its address must not show it again.
   const message = $(".message[data-url]");
   if (message) history.replaceState(null, "", message.dataset.url);
+
+  // An outcome stays until the person does something else. No time limit, so there is as long as they need to read it.
+  const toast = $(".toast");
+  if (toast) {
+    const dismiss = $(".dismiss", toast);
+    const listening = new AbortController();
+    const close = () => {
+      listening.abort();
+      // Removing what has the focus would send the keyboard back to the top of the page.
+      if (toast.contains(document.activeElement)) $("#rule")?.focus({ preventScroll: true });
+      toast.remove();
+    };
+    const elsewhere = (event) => { if (!toast.contains(event.target)) close(); };
+    // A wheel or swipe counts even on a page with nothing to scroll.
+    for (const type of ["pointerdown", "focusin", "wheel", "touchmove"]) document.addEventListener(type, elsewhere, { signal: listening.signal, passive: true });
+    // The other ways of scrolling, keys and the scrollbar, end here. Two frames on, past the scrolls of the page's own arrival.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.addEventListener("scroll", elsewhere, { signal: listening.signal, capture: true, passive: true })));
+    dismiss.hidden = false;
+    dismiss.addEventListener("click", close);
+    // A scroll key moves nothing while the outcome, which is over the page, has the focus. Closing hands the focus to
+    // the Rule, which that same press then scrolls.
+    const closing = ["Escape", "PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"];
+    toast.addEventListener("keydown", (event) => { if (closing.includes(event.key) || (event.key === " " && !dismiss.contains(event.target))) close(); });
+  }
 
   // What was typed in a Rule's form stays until it is saved, so an expired session or a closed form does not lose it.
   const draftKey = (form) => "draft:" + new URL(form.action).pathname + ":" + (form.dataset.question || "");
@@ -75,10 +123,44 @@ export const pageScript = `(() => {
     if (key === sent) for (let el = details; el; el = el.parentElement.closest("details")) el.open = true;
   }
 
+  // Every Rule's page has the same shape, so another one than the last read in this tab slides in. The narrow list
+  // hides the Rule, which then was not read.
+  const rule = $("#rule");
+  if (rule?.dataset.rule && rule.offsetParent) {
+    const last = store.get("rule");
+    if (last && last !== rule.dataset.rule) rule.classList.add("entered");
+    store.set("rule", rule.dataset.rule);
+    // Going back can show a page without running this again.
+    addEventListener("pageshow", (event) => { if (event.persisted) store.set("rule", rule.dataset.rule); });
+  }
+
+  const search = $(".find");
+  const box = search && $("[name=q]", search);
+  if (box) {
+    // A placeholder cut off mid-word says nothing, so a narrow box gets a short one; the aria-label keeps the full name.
+    const longHint = box.placeholder;
+    const ruler = document.createElement("canvas").getContext("2d");
+    const fitHint = () => {
+      const style = getComputedStyle(box);
+      ruler.font = style.font;
+      const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      box.placeholder = ruler.measureText(longHint).width > room ? "Find" : longHint;
+    };
+    new ResizeObserver(fitHint).observe(box);
+    // The web font can arrive after the first measure, and it does not resize the box.
+    document.fonts.ready.then(fitHint);
+  }
+
   const index = $("#index");
   if (!index) return;
-  index.scrollTop = Number(store.get("index-scroll"));
-  addEventListener("pagehide", () => store.set("index-scroll", String(index.scrollTop)));
+  // The place in the list is kept for the same filters only; a list narrowed differently starts at its top.
+  const listed = () => {
+    const query = new URLSearchParams(location.search);
+    for (const name of ["result", "about", "archived"]) query.delete(name);
+    return "index-scroll?" + query;
+  };
+  index.scrollTop = Number(store.get(listed()));
+  addEventListener("pagehide", () => store.set(listed(), String(index.scrollTop)));
   const current = all("[aria-current=page]", index);
   const inView = (row) => {
     const { top, bottom } = row.getBoundingClientRect();
@@ -95,7 +177,7 @@ export const pageScript = `(() => {
     $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
   const keepPicks = () => {
-    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen }));
+    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen, space: several().dataset.space }));
     showCount();
   };
   const rolesNow = () => several().dataset.roles.split(" ");
@@ -142,7 +224,8 @@ export const pageScript = `(() => {
     keepPicks();
   };
   const keptPicks = () => JSON.parse(store.get("picks"));
-  const stored = keptPicks();
+  // Picks of another space stay out: this list has none of those Rules, and they would be archived from here.
+  const stored = keptPicks()?.space === several().dataset.space ? keptPicks() : null;
   // A Rule just archived with the form on its own page is no longer picked.
   if (stored && saved) stored.ids = stored.ids.filter((id) => sent !== "draft:/rules/" + id + "/archive:");
   if (stored) {
@@ -164,8 +247,6 @@ export const pageScript = `(() => {
     else if (event.persisted) restorePicks({ ids: [], text: "" });
   });
 
-  const search = $(".find");
-  const box = $("[name=q]", search);
   addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
@@ -195,17 +276,22 @@ export const pageScript = `(() => {
         const picked = { ids: picks(), text: $("textarea", several()).value };
         const said = $("[data-unpicked]", index).textContent;
         index.replaceChildren(...found.childNodes);
+        watchFilters();
         sayUnpicked(said);
         restorePicks(picked);
         // The list came from a Rule's page; Cancel stays on the page the person is on.
         $("[data-clear]", index).href = location.pathname + url.search;
         index.scrollTop = 0;
+        // On a narrow screen the page is what scrolls the list.
+        scrollTo(0, 0);
         // The open Rule's forms and links carry the filter too.
         for (const form of all(".pane form")) {
           for (const old of all("[name=q]", form)) old.remove();
           if (fields.has("q")) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "q", value: fields.get("q") }));
         }
         for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
+        const position = $(".position");
+        if (position) position.textContent = $(".position", page)?.textContent ?? "";
         // Updated in place, so it keeps the focus of who already moved on to it.
         const next = $(".next");
         const nextFound = $(".next", page);
@@ -219,7 +305,8 @@ export const pageScript = `(() => {
         history.replaceState(null, "", url);
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
         const unpicked = $("[data-unpicked]", index).textContent;
-        $("#found").textContent = (rules === 1 ? "1 Rule found" : rules + " Rules found") + (unpicked && ". " + unpicked);
+        const heard = [rules === 1 ? "1 Rule found" : rules + " Rules found", $("[data-elsewhere]", index)?.textContent, unpicked];
+        $("#found").textContent = heard.filter(Boolean).join(". ");
       } catch (error) {
         if (error.name !== "AbortError") search.requestSubmit();
       }

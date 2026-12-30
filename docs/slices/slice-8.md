@@ -1,20 +1,16 @@
-# Slice 8: The first released version
+# Slice 8: each person manages their own data
 
-Status: proposed · Version 0.1.0, still alpha · Comes after the move of the database to Cloudflare (decided by Beto Frega, 2026-12-30)
+A person exercises their rights over their data in the web app, with no step by the operator.
 
-## Usable result
-A team that runs its own Rulark knows what it can count on: updating keeps its Rules and approvals, each version says what changed and what to do, and its CI can stay on one version of the status action.
+| Rule | Behavior | State |
+|---|---|---|
+| [RULARK-219](https://rulark.frega.dev/rules/RULARK-219) | Download my personal data | built, `/account` |
+| [RULARK-220](https://rulark.frega.dev/rules/RULARK-220) | Administrator downloads the whole space | built, `/settings/space` |
+| [RULARK-221](https://rulark.frega.dev/rules/RULARK-221) | See and disconnect agents | built in slice 5, `/agents` ([PR 103](https://github.com/BetoFrega/rulark/pull/103)) |
+| [RULARK-218](https://rulark.frega.dev/rules/RULARK-218) | Delete my account | built, `/account/delete` |
+| [RULARK-222](https://rulark.frega.dev/rules/RULARK-222) | Expired records erase themselves | not built |
+| [CLOUD-039](https://rulark.frega.dev/rules/CLOUD-039), [CLOUD-042](https://rulark.frega.dev/rules/CLOUD-042) | Leave the waitlist; unconfirmed entries erase themselves | after the waitlist merges |
 
-## Scope
-The Rules are the contract; read them in Rulark.
+On Rulark Cloud, the personal file and the deletion also cover the confirmed email address and the waitlist entry (`src/cloud/account.ts`). Both downloads are JSON; `format` names the version of the shape (`rulark.personal-data/1`, `rulark.space/1`). Actions on Rules are recorded under the GitHub login of the time, so the personal file lists those under the current one. Importing a file is not part of this slice.
 
-| Ticket | Rules | Starts |
-| --- | --- | --- |
-| [01](../../.scratch/slice-8/issues/01-release-notes.md): CI publishes a version with its notes | [199](https://rulark.frega.dev/rules/RULARK-199) | Now |
-| [02](../../.scratch/slice-8/issues/02-update-keeps-rules.md): updating keeps every Rule | [198](https://rulark.frega.dev/rules/RULARK-198) | After the database move |
-| [03](../../.scratch/slice-8/issues/03-release-0.1.0.md): release 0.1.0 with an action to pin | [200](https://rulark.frega.dev/rules/RULARK-200) | After 01 and 02 |
-
-## Out of this slice
-- A stability promise for the MCP tools or the web app: the version stays below 1.0 and alpha.
-- A package in a registry.
-- Hosting anywhere but a Cloudflare account, which the database move ends.
+Deleting an account is confirmed by a link sent to the person's email, good once for an hour. A Rulark that cannot send email does not delete accounts. Spaces where the person is the only member are erased with `rulark_erase_space`, which space deletion also uses. Until a space can be deleted in the web app, the page that refuses the only administrator asks them to give the role to someone else.

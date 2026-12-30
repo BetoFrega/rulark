@@ -44,8 +44,10 @@ function visibleText(html: string, { origins = false } = {}): string {
 
 // The list of Rules and the open Rule, apart.
 function parts(html: string): { list: string; rule: string } {
-  const at = html.indexOf('<section id="rule"');
-  return { list: visibleText(html.slice(0, at) + "</main>"), rule: visibleText("<main>" + html.slice(at)) };
+  // The list comes first in the page, except at the app's own address.
+  const nav = /<nav id="index"[^]*?<\/nav>/.exec(html)?.[0] ?? "";
+  const pane = html.slice(html.indexOf('<section id="rule"')).replace(nav, "");
+  return { list: visibleText(`<main>${nav}</main>`), rule: visibleText(`<main>${pane}</main>`) };
 }
 
 async function read(path: string) {
@@ -152,7 +154,7 @@ describe("web app", () => {
     const first = await create("A area", "First.");
     const third = await create("B area", "Third.");
 
-    const home = await read("/");
+    const home = await read(`/rules/${first}`);
     expect(home.list).toContain("Waiting for approval 3");
     expect(home.list).toMatch(/A area .* First\. .*B area .* Second\. .* Third\./);
     expect(home.rule).toContain(`Approve ${first} v1`);
@@ -161,7 +163,7 @@ describe("web app", () => {
     expect(approved.headers.get("location")).toBe(`/rules/${third}?result=approved&about=${second}`);
     const after = await read(approved.headers.get("location")!);
     expect(after.rule).toContain(`${second} v1 is approved.`);
-    expect(after.html).toContain(`<a href="/rules/${second}">Open ${second}</a>`);
+    expect(after.html).toContain(`<a href="/rules/${second}">${second}</a> v1 is approved.`);
     expect(after.rule).toContain(`Approve ${third} v1`);
     expect(after.list).toContain("Waiting for approval 2");
     expect(after.list).toMatch(new RegExp(`In effect 1 B area ${second} Not taken to build`));
@@ -177,13 +179,13 @@ describe("web app", () => {
     const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence })).id as string;
     const next = async (path: string) => /<a class="button next" href="([^"]*)"/.exec((await read(path)).html)?.[1];
     const first = await create("First.");
-    expect(await next("/")).toBeUndefined();
+    expect(await next(`/rules/${first}`)).toBeUndefined();
     const second = await create("Second.");
     const approved = await create("Third.");
     await approve(approved);
     const fourth = await create("Fourth.");
 
-    expect(await next("/")).toBe(`/rules/${second}`);
+    expect(await next(`/rules/${first}`)).toBe(`/rules/${second}`);
     expect(await next(`/rules/${second}`)).toBe(`/rules/${fourth}`);
     expect(await next(`/rules/${fourth}`)).toBe(`/rules/${first}`);
     expect(await next(`/rules/${approved}`)).toBe(`/rules/${fourth}`);
@@ -211,8 +213,86 @@ describe("web app", () => {
     expect(asked.list).not.toContain(login);
   });
 
-  it("shows how to connect an agent while there are no Rules", async () => {
-    expect((await read("/")).rule).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
+  it("opens the address of an Area with only its Rules, set aside ones too, and a way to show the others (RULARK-164 v1)", async () => {
+    const agent = await mcp();
+    const create = async (area: string, sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area, sentence })).id as string;
+    const card = await create("Gift cards & refunds", "Gift cards expire.");
+    const old = await create("Gift cards & refunds", "Refunds are free.");
+    const login = await create("Gift cards", "Login is required.");
+    await callTool(agent, "archive_rule", { id: old, reason: "Unwanted." });
+    const areas = (await callTool(agent, "list_areas", { product: "SHOP" })).areas as { name: string; url: string }[];
+    const address = areas.find((a) => a.name === "Gift cards & refunds")!.url.slice(origin.length);
+
+    const { list, html } = await read(address);
+    for (const id of [card, old]) expect(list).toContain(id);
+    expect(list).not.toContain(login);
+    expect(html).toContain('Area Gift cards &amp; refunds</span><span aria-hidden="true">✕</span><span class="hidden-text">, remove filter</span>');
+    expect((await read("/?product=SHOP&area=Nowhere")).list).toContain("No Rule in Area Nowhere in Bookshop.");
+
+    // Acting on a Rule keeps the list narrowed.
+    const asked = await act(`/rules/${card}${address.slice(1)}`, card, "question", "Always?");
+    expect(asked.list).not.toContain(login);
+  });
+
+  it("shows each filter that is on with an X that turns off that one only (RULARK-176 v1)", async () => {
+    await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." });
+    const { html } = await read("/?q=refunds&refinement=marked&questions=open");
+    expect(html).toContain('<a class="chip on" href="/?q=refunds&amp;refinement=marked">');
+    expect(html).toContain('<a class="chip on" href="/?q=refunds&amp;questions=open">');
+    expect((await read("/?q=refunds")).html).not.toContain('class="chip on');
+  });
+
+  it("counts on each filter the Rules it shows together with the search and the other filters (RULARK-167 v1)", async () => {
+    const agent = await mcp();
+    const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string;
+    const refunds = await create("Refunds.");
+    const cards = await create("Gift cards.");
+    for (const id of [refunds, cards]) await postForm(id, "refinement", { marked: "yes" });
+    await postForm(refunds, "question", { text: "Always?", target: "1" });
+    await postForm(refunds, "question", { text: "Sure?", target: "1" });
+
+    expect((await read("/")).list).toContain("Open questions 1 Agent wrote unasked 0 To refine 2");
+    expect((await read("/?q=gift")).list).toContain("Open questions 0 Agent wrote unasked 0 To refine 1");
+    expect((await read("/?questions=open")).list).toContain("To refine 1");
+  });
+
+  it("opens no Rule at its own address and says how many wait in each product (RULARK-214 v1, RULARK-216 v1)", async () => {
+    const agent = await mcp();
+    await callTool(agent, "register_product", { name: "Mail", prefix: "MAIL", request: "asked" });
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds are free.", request: "asked" })).id as string;
+
+    const home = await read("/");
+    expect(home.rule).toContain("1 Rule waits for you");
+    expect(home.rule).toMatch(/Bookshop 1 waiting for you Review 1 .*Mail Nothing waiting/);
+    expect(home.html).not.toContain("name=\"reviewed\"");
+    expect(home.html).toContain(`href="/rules/${id}?product=SHOP"`);
+    expect((await read("/?product=SHOP")).rule).toContain(`Approve ${id} v1`);
+  });
+
+  it("lists at its own address the product of the last Rule the person had open (RULARK-217 v1)", async () => {
+    const agent = await mcp();
+    await callTool(agent, "register_product", { name: "Mail", prefix: "MAIL", request: "asked" });
+    const create = async (product: string, sentence: string) => (await callTool(agent, "create_rule", { product, area: "Any", sentence, request: "asked" })).id as string;
+    await create("SHOP", "Refunds are free.");
+    const mail = await create("MAIL", "Mail is free.");
+
+    const opened = await request(`/rules/${mail}`);
+    const cookie = opened.headers.get("set-cookie")!.split(";")[0]!;
+    const home = parts(await (await request("/", { headers: { cookie } })).text());
+    expect(home.list).toContain("Mail is free.");
+    expect(home.list).not.toContain("Refunds are free.");
+
+    // A Rule that opens in an address naming a product counts; in one naming none, it does not.
+    expect((await request("/?q=refunds")).headers.get("set-cookie")).toBeNull();
+    expect((await request("/?product=SHOP")).headers.get("set-cookie")).toContain("last_product=SHOP;");
+    const gone = parts(await (await request("/", { headers: { cookie: "last_product=NOPE" } })).text());
+    expect(gone.list).toContain("Refunds are free.");
+  });
+
+  it("RULARK-203 v1: gives the command that connects Claude Code and the one that connects Codex, each named", async () => {
+    const { rule } = await read("/");
+    expect(rule).toContain(`Claude Code: claude mcp add --transport http rulark ${origin}/mcp`);
+    expect(rule).toContain(`Codex: codex mcp add rulark --url ${origin}/mcp`);
   });
 
   it("shows a withdrawn change in the history, compared with the approved version it would have replaced", async () => {
@@ -234,7 +314,7 @@ describe("web app", () => {
 
     const again = await approve(id.toLowerCase());
     expect(again.headers.get("location")).toBe(`/rules/${id}?result=nothing-to-approve`);
-    expect((await read(`/rules/${id}?result=nothing-to-approve`)).rule).toContain(`${id} v1 was already approved, so there was nothing left to approve.`);
+    expect((await read(`/rules/${id}?result=nothing-to-approve`)).rule).toContain(`Nothing was approved now: ${id} has no version waiting for approval, and v1 is in effect.`);
   });
 
   it("shows the changed examples in their new order, and says when the order changed", async () => {
@@ -265,7 +345,7 @@ describe("web app", () => {
     expect((await approve(id)).headers.get("location")).toBe(`/rules/${id}?result=approved`);
   });
 
-  it("refuses to approve a pending change replaced after the page was opened", async () => {
+  it("refuses to approve a pending change replaced after the page was opened (RULARK-148 v1)", async () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Seen by the PO." })).id as string;
     const page = await (await request(`/rules/${id}`)).text();
@@ -274,7 +354,7 @@ describe("web app", () => {
     const stale = await postApprove(id, reviewedOn(page));
     expect(stale.headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
     expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending", pending: { sentence: "Replaced after." } });
-    expect((await read(stale.headers.get("location")!)).rule).toContain(`Nothing was approved or withdrawn: ${id} v1 changed after you opened it.`);
+    expect((await read(stale.headers.get("location")!)).rule).toContain(`Nothing was approved or withdrawn: ${id} changed after you opened it.`);
 
     expect((await postApprove(id, "not json")).headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
   });
@@ -369,18 +449,73 @@ describe("web app", () => {
     expect(set.headers.get("location")).toBe(`/rules/${id}?result=refinement`);
     const { rule, list } = await read(set.headers.get("location")!);
     expect(rule).toContain(`${id} is marked for refinement.`);
-    expect(rule).toContain("Remove refinement mark Marked for refinement by local user");
+    expect(rule).toContain("Marked for refinement by local user");
+    expect(rule).toContain("Remove refinement mark");
     expect(list).toContain("To refine 1");
     expect(list).toContain(`${id} New To refine Refunds.`);
 
     const only = (await read("/?refinement=marked")).list;
-    expect(only).toContain("To refine 1 · Remove filter");
+    expect(only).toContain("To refine 1 ✕");
     expect(only).toContain("Refunds.");
     expect(only).not.toContain("Gift cards.");
 
     await postForm(id, "refinement", { marked: "no" });
     expect((await read(`/rules/${id}`)).list).toContain("To refine 0");
     expect((await postForm(id, "refinement", {})).status).toBe(422);
+  });
+
+  it.each([
+    { away: "put_in_icebox", back: "take_out_of_icebox", place: "Icebox" },
+    { away: "archive", back: "unarchive", place: "Archived" },
+  ])("$away removes the mark for refinement, and $back does not bring it back (RULARK-157 v3)", async ({ away, back, place }) => {
+    const id = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
+    const path = `/rules/${id}`;
+    await postForm(id, "refinement", { marked: "yes" });
+
+    const aside = await act(path, id, away, "Not now");
+    expect(aside.rule).not.toContain("Marked for refinement");
+    expect(aside.list).toMatch(new RegExp(`${place} 1 .*Refunds\\.`));
+    expect(aside.list).not.toContain("To refine Refunds.");
+    expect(aside.list).toContain("To refine 0");
+
+    const returned = await act(path, id, back, "Wanted");
+    expect(returned.rule).toContain("Mark for refinement");
+    expect(returned.list).toContain("To refine 0");
+  });
+
+  it("keeps a Rule marked when its pending change is withdrawn (RULARK-158 v1)", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
+    await approve(id);
+    await callTool(agent, "change_rule", { id, sentence: "Faster refunds.", changeReason: "Why" });
+    await postForm(id, "refinement", { marked: "yes" });
+
+    const { rule, list } = await act(`/rules/${id}`, id, "withdraw", "Not this quarter");
+    expect(rule).toContain("v1 in effect");
+    expect(rule).toContain("Marked for refinement by local user");
+    expect(list).toContain("To refine 1");
+  });
+
+  it("refuses to approve a marked Rule, also from a page opened before the mark, and offers to remove it (RULARK-140 v2)", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
+    const reviewed = reviewedOn(await (await request(`/rules/${id}`)).text());
+    await postForm(id, "refinement", { marked: "yes" });
+
+    const late = await postApprove(id, reviewed, { origin });
+    expect(late.headers.get("location")).toBe(`/rules/${id}?result=marked`);
+    const blocked = await read(late.headers.get("location")!);
+    expect(blocked.rule).toContain(`Nothing was approved: ${id} is marked for refinement.`);
+    expect(blocked.rule).toContain("Cannot be approved while marked for refinement");
+    expect(blocked.rule.match(/Remove refinement mark/g)).toHaveLength(1);
+    expect(blocked.rule).not.toContain(`Approve ${id}`);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending" });
+
+    await postForm(id, "refinement", { marked: "no" });
+    expect((await read(`/rules/${id}`)).rule).toContain(`Approve ${id} v1`);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending" });
+    await approve(id);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "approved" });
   });
 
   it("sets the priority of a Rule in effect, with nothing left to approve, and shows it in the list (RULARK-096 v1)", async () => {
@@ -484,15 +619,15 @@ describe("web app", () => {
 
     const rows = async (path: string) => {
       const html = await (await request(path)).text();
-      return [...html.slice(0, html.indexOf('<section id="rule"')).matchAll(/<a class="row"[^]*?<\/a>/g)].map(([row]) => [/SHOP-\d+/.exec(row)![0], row.includes('class="wrote"')]);
+      return [...html.matchAll(/<a class="row"[^]*?<\/a>/g)].map(([row]) => [/SHOP-\d+/.exec(row)![0], row.includes('class="wrote"')]);
     };
     // The changed Rule is listed where its change waits, marked, and where it is in effect, showing the text without the mark.
     expect(await rows("/")).toEqual([[changed, true], [asked, false], [old, false], [own, true], [changed, false]]);
     expect(await rows("/?written=agent")).toEqual([[changed, true], [own, true], [changed, false]]);
-    expect(await (await request("/")).text()).toContain("Agent wrote unasked 2");
+    expect((await read("/")).list).toContain("Agent wrote unasked 2");
   });
 
-  it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {
+  it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v3, RULARK-078 v1)", async () => {
     const agent = await mcp();
     const ids: string[] = [];
     for (const sentence of ["Refunds.", "Gift cards.", "Taxes."]) ids.push((await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string);
@@ -549,15 +684,15 @@ describe("web app", () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
     await approve(id);
-    expect((await read("/")).rule).toContain("Nobody took v1 to build yet.");
+    expect((await read(`/rules/${id}`)).rule).toContain("Nobody took v1 to build yet.");
 
     await callTool(agent, "take_delta", { id, version: 1 });
-    const taken = await read("/");
+    const taken = await read(`/rules/${id}`);
     expect(taken.rule).toContain("local user took v1 to build on");
     expect(taken.list).toContain(`${id} Taken by local user`);
     expect(taken.html).not.toContain("Ticketed");
     await callTool(agent, "change_rule", { id, sentence: "Faster refunds.", changeReason: "Asked" });
-    expect((await read("/")).rule).toContain("local user took v1 to build on");
+    expect((await read(`/rules/${id}`)).rule).toContain("local user took v1 to build on");
 
     await callTool(agent, "release_delta", { id, version: 1, reason: "Not starting this week" });
     const { rule } = await read(`/rules/${id}`);
@@ -600,5 +735,91 @@ describe("web app", () => {
     const form = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin }, body: "id=SHOP-001&id=SHOP-002&text=Why" };
     await request("/archive", form, { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) });
     expect(logs[1]).toMatchObject({ event: "web.request_failed", fields: { path: "/archive", ruleId: "SHOP-001, SHOP-002" } });
+  });
+});
+
+describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
+  async function twice(): Promise<string> {
+    const agent = await mcp();
+    const { id } = (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." })) as { id: string };
+    await approve(id);
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 2 days.", changeReason: "Faster." });
+    await approve(id);
+    return id;
+  }
+  const withdraw = async (id: string, target: string, text: string, headers?: Record<string, string>) => {
+    const seen = /name="seen" value="([^"]*)"/.exec(await (await request(`/rules/${id}`)).text())?.[1] ?? "";
+    return postForm(id, "withdraw_approval", { target, text, seen: unescapeHtml(seen) }, headers);
+  };
+
+  it("says what will happen, then shows the version waiting again with who approved and who withdrew", async () => {
+    const id = await twice();
+    expect((await read(`/rules/${id}`)).rule).toContain("Why withdraw the approval of v2? v2 waits for approval again.");
+
+    const response = await withdraw(id, "2", "Approved by mistake.");
+    expect(response.headers.get("location")).toBe(`/rules/${id}?result=withdraw_approval`);
+    const { rule, list } = await read(response.headers.get("location")!);
+    expect(rule).toContain(`The approval of ${id} v2 is withdrawn. Agents get v1. v2 waits for approval.`);
+    expect(rule).toContain("v2 waits for approval since local user withdrew its approval on");
+    expect(rule).toMatch(/local user approved v2 on .*/);
+    const origins = visibleText(await (await request(`/rules/${id}`)).text(), { origins: true });
+    expect(origins).toContain("since local user In the web app withdrew its approval on");
+    expect(origins).toContain("local user In the web app withdrew the approval of v2 on");
+    expect(rule).toMatch(/local user withdrew the approval of v2 on [^:]+:\d\d[^:]*: Approved by mistake\./);
+    expect(list).toContain("Approval withdrawn");
+    expect(await callTool(await mcp(), "get_rule", { id })).toMatchObject({ approved: { number: 1 }, pending: { number: 2, approvedBy: null, approvalWithdrawals: [{ reason: "Approved by mistake." }] } });
+
+    await approve(id);
+    expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect approved by local user");
+  });
+
+  it("names the version just withdrawn, and the one that replaced a version in the history", async () => {
+    const id = await twice();
+    await withdraw(id, "2", "Approved by mistake.");
+    await withdraw(id, "1", "Also wrong.");
+    expect((await read(`/rules/${id}?result=withdraw_approval`)).rule).toContain(`The approval of ${id} v1 is withdrawn.`);
+    const agent = await mcp();
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 3 days.", changeReason: "Faster." });
+    expect((await read(`/rules/${id}`)).rule).toContain("Replaced by v3 on");
+  });
+
+  it("refuses a form from a page that did not show the change now waiting (RULARK-148 v1)", async () => {
+    const id = await twice();
+    const page = await (await request(`/rules/${id}`)).text();
+    const seen = unescapeHtml(/name="seen" value="([^"]*)"/.exec(page)![1]!);
+    await callTool(await mcp(), "change_rule", { id, sentence: "Refunds take 1 day.", changeReason: "Faster." });
+    const response = await postForm(id, "withdraw_approval", { target: "2", text: "Wrong.", seen });
+    expect(response.status).toBe(409);
+    expect(parts(await response.text()).rule).toContain(`Nothing was withdrawn: ${id} changed after you opened it.`);
+  });
+
+  it("refuses to withdraw a change or an approval from a page whose approval or take changed (RULARK-148 v1)", async () => {
+    const id = await twice();
+    const agent = await mcp();
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 1 day.", changeReason: "Faster." });
+    const page = await (await request(`/rules/${id}`)).text();
+    const reviewed = unescapeHtml(/action="\/rules\/[^"]*\/withdraw"[^>]*>.*?name="reviewed" value="([^"]*)"/.exec(page)![1]!);
+    const seen = unescapeHtml(/name="seen" value="([^"]*)"/.exec(page)![1]!);
+
+    // Someone takes the version in effect to build.
+    await callTool(agent, "take_delta", { id, version: 2, request: "step" });
+    const taken = await postForm(id, "withdraw_approval", { target: "2", text: "Wrong.", seen });
+    expect(taken.status).toBe(409);
+    expect(parts(await taken.text()).rule).toContain(`Nothing was withdrawn: ${id} changed after you opened it.`);
+
+    await withdraw(id, "2", "Wrong.");
+    const moved = await postForm(id, "withdraw", { text: "Not now.", reviewed });
+    expect(moved.status).toBe(409);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ approved: { number: 1 }, pending: { number: 3 } });
+  });
+
+  it("keeps the text of a refused form, and refuses a form sent from another site", async () => {
+    const id = await twice();
+    expect((await withdraw(id, "2", "Wrong.", { origin: "http://evil.test" })).status).toBe(403);
+    const stale = await withdraw(id, "1", "Wrong.");
+    expect(stale.status).toBe(422);
+    const { rule } = parts(await stale.text());
+    expect(rule).toContain(`Nothing was changed: v1 of ${id} is not in effect, so it has no approval to withdraw.`);
+    expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect");
   });
 });

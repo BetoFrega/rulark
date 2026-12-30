@@ -37,6 +37,9 @@ jobs:
         run: |
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_node;"
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_workers;"
+      # GitHub reads this file only when a job uses the action, which no run of a pull request does.
+      - name: The send-status action loads
+        run: python3 -c "import yaml; yaml.safe_load(open('send-status/action.yml'))"
       - run: npm run lint
       - run: npm run typecheck
       - name: Tests on Node and inside the Workers runtime
@@ -82,8 +85,7 @@ jobs:
       - name: Send the evidence to Rulark
         uses: ./send-status
         with:
-          # Not rulark.frega.dev: the bot protection of the frega.dev zone answers GitHub's runners with a challenge.
-          rulark-url: https://rulark.frega.workers.dev
+          rulark-url: https://rulark.frega.dev
           product: ${{ matrix.product }}
           test-reports: ${{ runner.temp }}/test-results/test-results.json
 

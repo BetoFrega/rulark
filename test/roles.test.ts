@@ -1,8 +1,6 @@
 import { sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type SpaceDb, transaction } from "../src/core/texts";
-import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
-import { createMcpHandler } from "@modelcontextprotocol/server";
 import { Hono } from "hono";
 import type pg from "pg";
 import { InvalidMember, setRoles } from "../src/core/members";
@@ -12,11 +10,10 @@ import { type Membership, type SpaceActions, spaceActions } from "../src/core/sp
 import { type Person, reachOf } from "../src/core/spaces";
 import { createDb } from "../src/db/client";
 import { spaceMembers, spaceRoles, users } from "../src/db/schema";
-import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { connect } from "./ci";
 import { approvePending, connectInFirstSpace, withTestDb } from "./db";
-import { failOnLog, declare } from "./mcp-client";
+import { connectAs, failOnLog } from "./mcp-client";
 import { takeDelta, changeRule, createRule } from "./core";
 
 const origin = "http://rulark.test";
@@ -56,13 +53,6 @@ describe("roles", () => {
     const response = await app.fetch(new Request(origin + path, method === "GET" ? {} : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'"), location: response.headers.get("location") };
   };
-  const agentOf = async (person: Person): Promise<Client> => {
-    const fetch = async (input: string | URL | Request, init?: RequestInit) =>
-      createMcpHandler(() => createMcpServer({ reachAs: (via) => reachOf(db, person, via), log: failOnLog, webOrigin: origin })).fetch(new Request(input, init));
-    const client = declare(new Client({ name: "test", version: "0.0.0" }));
-    await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { fetch }));
-    return client;
-  };
 
   it("each action of the core asks for its role, whatever the others are (RULARK-036 v2, RULARK-037 v1, RULARK-038 v3, RULARK-039 v2, RULARK-040 v1) (fitness function)", async () => {
     const pending = await draft();
@@ -90,18 +80,22 @@ describe("roles", () => {
       withdrawPending: [["writes"], (s) => s.withdrawPending(free, { reason: why })],
       answerQuestion: [["writes"], async (s) => s.answerQuestion(pending, { question: (await s.askQuestion(pending, { version: 1, reason: why })).pending!.questions[0]!.id, answer: "So" })],
       approveRule: [["approves"], (s) => s.approveRule(free, change!)],
+      withdrawApproval: [["approves"], (s) => s.withdrawApproval(built, { version: 1, reason: why })],
       setPriority: [["approves"], (s) => s.setPriority(pending, "high")],
       moveRule: [["writes", "approves"], (s) => s.moveRule(pending, "archive", why)],
       archiveRules: [["writes", "approves"], (s) => s.archiveRules([pending], why)],
       takeDelta: [["builds"], (s) => s.takeDelta(free, 1)],
       recordPullRequest: [["builds"], (s) => s.recordPullRequest(built, { version: 1, pullRequest: "https://github.com/acme/shop/pull/1" })],
       releaseDelta: [["builds"], (s) => s.releaseDelta(built, { version: 1, reason: why })],
+      exportSpace: [["administers"], (s) => s.exportSpace(undefined)],
       registerProduct: [["administers"], (s) => s.registerProduct({ name: "Mail", prefix: "MAIL" })],
       changeProduct: [["administers"], (s) => s.changeProduct("SHOP", { name: "Books" })],
+      restrictProduct: [["administers"], (s) => s.restrictProduct("SHOP", true)],
+      limitWithdrawal: [["administers"], (s) => s.limitWithdrawal("SHOP", "always")],
       connectRepository: [["administers"], (s) => s.connectRepository("SHOP", "acme/shop")],
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };
-    const membership = (own: Role[]): Membership => ({ login: "Ana", via: "web", roles: new Set(own) });
+    const membership = (own: Role[]): Membership => ({ login: "Ana", via: "web", rolesIn: () => new Set(own) });
     expect(await transaction(db, async (tx) => Object.keys(spaceActions(tx, membership([]))).sort())).toEqual(Object.keys(actions).sort());
 
     const undo = new Error("undo");
@@ -125,15 +119,32 @@ describe("roles", () => {
     }
   });
 
-  describe("moving a Rule", () => {
-    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", roles: new Set(own) })));
+  it("offers to review what waits only to who approves (RULARK-216 v1)", async () => {
+    const id = await draft();
+    await give(ana, "writes");
+    const without = (await web(ana, "GET", "/")).html;
+    expect(without).toContain("1 Rule waits for approval");
+    expect(without).not.toContain(`href="/rules/${id}?product=SHOP"`);
+    await give(ana, "approves");
+    expect((await web(ana, "GET", "/")).html).toContain(`href="/rules/${id}?product=SHOP"`);
+  });
 
-    it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v2)", async () => {
+  describe("moving a Rule", () => {
+    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", rolesIn: () => new Set(own) })));
+
+    it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v3)", async () => {
       const id = await approved();
       await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow("You need the Approves role");
       await as(["approves"], (s) => s.moveRule(id, "archive", "Why"));
       await expect(as(["writes"], (s) => s.moveRule(id, "unarchive", "Why"))).rejects.toThrow("You need the Approves role");
       expect(await as(["approves"], (s) => s.moveRule(id, "unarchive", "Why"))).toMatchObject({ place: "active", moves: [{ movedBy: "Ana" }, { movedBy: "Ana" }] });
+    });
+
+    it("out of the active ones belongs to who approves after the approval was withdrawn too (RULARK-062 v3)", async () => {
+      const id = await approved();
+      await as(["approves"], (s) => s.withdrawApproval(id, { version: 1, reason: "Not wanted." }));
+      await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow(`${id} was approved before. You need the Approves role`);
+      expect(await as(["approves"], (s) => s.moveRule(id, "archive", "Why"))).toMatchObject({ place: "archived" });
     });
 
     it("to the icebox and back belongs to who approves (RULARK-038 v3)", async () => {
@@ -145,7 +156,7 @@ describe("roles", () => {
       await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow(`${id} is in the icebox. You need the Approves role`);
     });
 
-    it("together with others archives none when one of them needs another role, and names it (RULARK-062 v2)", async () => {
+    it("together with others archives none when one of them needs another role, and names it (RULARK-062 v3)", async () => {
       const [mine, decided] = [await draft(), await approved("Totals include tax.")];
       await expect(as(["writes"], (s) => s.archiveRules([mine, decided], "Why"))).rejects.toThrow(new RegExp(`^${decided} has an approved version. You need the Approves role`));
       expect((await getRule(db, mine)).place).toBe("active");
@@ -155,7 +166,7 @@ describe("roles", () => {
   it("an agent can do what the person can, and loses a role with them (RULARK-030 v1, RULARK-011 v2)", async () => {
     const id = await approved();
     await give(ana, "builds");
-    const agent = await agentOf(ana);
+    const agent = await connectAs(db, ana);
     expect(await agent.callTool({ name: "change_rule", arguments: { id, sentence: "New.", changeReason: "Why" } })).toMatchObject({
       isError: true,
       content: [{ text: "You need the Writes role in this space to change a Rule. Someone who administers the space can give it to you. You can ask a question on a Rule without any role." }],
@@ -169,7 +180,7 @@ describe("roles", () => {
   it("an agent of a person who only builds cannot set a priority (RULARK-038 v3)", async () => {
     const id = await approved();
     await give(ana, "builds");
-    const refused = await (await agentOf(ana)).callTool({ name: "set_priority", arguments: { id, priority: "high" } });
+    const refused = await (await connectAs(db, ana)).callTool({ name: "set_priority", arguments: { id, priority: "high" } });
     expect(refused).toMatchObject({ isError: true, content: [{ text: expect.stringContaining("the Approves role") }] });
     expect((await getRule(db, id)).priority).toBe("normal");
   });
@@ -189,7 +200,7 @@ describe("roles", () => {
       await give(ana, "writes");
       expect(await both()).toEqual([["Ask", "Withdraw"], ["Archive", "Ask"]]);
       await give(ana, "approves");
-      expect(await both()).toEqual([["Approve", "Archive", "Ask"], ["Approve", "Archive", "Ask", "Icebox"]]);
+      expect(await both()).toEqual([["Approve", "Archive", "Ask", "Withdraw approval"], ["Approve", "Archive", "Ask", "Icebox"]]);
     });
 
     it("refuses what it does not offer, keeps what the person wrote, and changes nothing (RULARK-038 v3)", async () => {
@@ -205,11 +216,11 @@ describe("roles", () => {
 
     it("shows the products without a way to change them (RULARK-040 v1)", async () => {
       await connect(db);
-      const { html } = await web(ana, "GET", "/products");
-      expect(html).toMatch(/<h2>Bookshop<\/h2>[^]*acme\/shop/);
-      expect(html).not.toContain("<form");
+      const { html } = await web(ana, "GET", "/settings/products/SHOP");
+      expect(html).toMatch(/<h1>Bookshop<\/h1>[^]*acme\/shop/);
+      expect(html).not.toMatch(/method="post" action="\/(products|members)/);
       expect(await web(ana, "POST", "/products/SHOP/repository/disconnect")).toMatchObject({ status: 403, html: expect.stringContaining("You need the Administers role in this space to disconnect a repository.") });
-      expect((await web(beto, "GET", "/products")).html).toContain("acme/shop");
+      expect((await web(beto, "GET", "/settings/products/SHOP")).html).toContain("acme/shop");
     });
   });
 
@@ -220,15 +231,15 @@ describe("roles", () => {
     const save = async (by: Person, member: Person, ...own: Role[]) =>
       submit(by, member, (await db.select().from(spaceRoles).where(sql`user_id = ${member.userId}`)).map((r) => r.role), own);
 
-    it("lets an administrator change roles, and shows everybody who gave each one and when (RULARK-044 v1)", async () => {
-      expect((await save(beto, ana, "writes", "administers")).location).toBe("/members?space=1&saved=ana");
-      expect((await web(beto, "GET", "/members?space=1&saved=ana")).html).toContain("The roles of Ana are saved.");
+    it("lets an administrator change roles, and shows everybody who gave each one and when (RULARK-044 v2)", async () => {
+      expect((await save(beto, ana, "writes", "administers")).location).toBe("/settings/members?space=1&saved=ana");
+      expect((await web(beto, "GET", "/settings/members?space=1&saved=ana")).html).toContain("The roles of Ana are saved.");
       await db.update(spaceRoles).set({ givenAt: new Date("2026-12-01T10:00:00Z") });
       // A role that stays keeps who gave it.
       await save(ana, ana, "writes", "administers", "approves");
       await give(beto, "administers");
       await save(ana, beto);
-      const { html } = await web(beto, "GET", "/members");
+      const { html } = await web(beto, "GET", "/settings/members");
       expect(html).toMatch(/<h2>Ana<\/h2><ul class="roles"><li>Writes <span class="soft">given by Beto on <time datetime="2026-12-01T10:00:00.000Z">/);
       expect(html).toMatch(/<li>Approves <span class="soft">given by Ana on /);
       expect(html).toMatch(/<h2>Beto \(you\)<\/h2><p class="soft">No role<\/p>/);
@@ -251,7 +262,7 @@ describe("roles", () => {
     });
 
     it("keeps the last administrator (RULARK-043 v1)", async () => {
-      expect(await save(beto, beto, "writes")).toMatchObject({ status: 422, html: expect.stringContaining("Beto is the only person with the Administers role. Give it to someone else first.") });
+      expect(await save(beto, beto, "writes")).toMatchObject({ status: 422, html: expect.stringContaining("Beto is the only person with the Administers role. Give it to someone else first, or delete the space.") });
       await save(beto, ana, "administers");
       expect((await save(beto, beto, "writes")).status).toBe(303);
     });

@@ -1,0 +1,2 @@
+ALTER TABLE "products" ADD COLUMN "withdraw_until" text DEFAULT 'merged' NOT NULL;--> statement-breakpoint
+ALTER TABLE "products" ADD CONSTRAINT "products_withdraw_until_known" CHECK ("products"."withdraw_until" in ('taken', 'merged', 'always'));

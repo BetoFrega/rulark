@@ -12,10 +12,10 @@ Set the version to `0.1.0`, rename `## Unreleased` to it, show `BetoFrega/rulark
 The release page on GitHub; CI.
 
 ## References
-[Slice 8](../../../docs/slices/slice-8.md)
+[Slice 9](../../../docs/slices/slice-9.md)
 
 ## Prerequisites
-Tickets 01 and 02, RULARK-200 and a new version of CLOUD-013 approved, and Beto's word to publish: keep the pull request a draft until then, because merging it publishes the release.
+Tickets 01 and 02, a new version of CLOUD-013 approved, and Beto's word to publish: keep the pull request a draft until then, because merging it publishes the release.
 
 ## Readiness
 Blocked by 01, 02.

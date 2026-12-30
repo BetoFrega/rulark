@@ -11,10 +11,10 @@ A test updates a database that holds Rules, versions, approvals and questions fr
 The test itself, in CI.
 
 ## References
-[Slice 8](../../../docs/slices/slice-8.md)
+[Slice 9](../../../docs/slices/slice-9.md)
 
 ## Prerequisites
-The database move to Cloudflare, after which a Rulark is hosted only on a Cloudflare account, and RULARK-198 approved.
+The database move to Cloudflare, after which a Rulark is hosted only on a Cloudflare account, and RULARK-198, which is approved.
 
 ## Readiness
-Needs info. From Beto: the approval of RULARK-198. The test also waits for the database move.
+Needs info. From the database move ([plan](../../../docs/slices/cloudflare-migration.md)): the switch of production to Cloudflare.

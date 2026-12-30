@@ -11,10 +11,10 @@
 `test/release-notes.node-test.ts`. The publication itself runs for the first time in ticket 03.
 
 ## References
-[Slice 8](../../../docs/slices/slice-8.md)
+[Slice 9](../../../docs/slices/slice-9.md)
 
 ## Prerequisites
 RULARK-199 approved.
 
 ## Readiness
-Needs info. From Beto: the approval of RULARK-199.
+Done.

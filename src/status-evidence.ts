@@ -1,7 +1,8 @@
 import { Hono } from "hono";
 import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from "jose";
 import { z } from "zod";
-import { acceptEvidence } from "./core/products";
+import { SpaceFrozen } from "./core/frozen";
+import { acceptEvidence, InvalidProduct } from "./core/products";
 import { saveStatusReport } from "./core/status-report";
 import { spaceOfPrefix } from "./core/spaces";
 import type { Db } from "./db/client";
@@ -35,14 +36,21 @@ export function createStatusEvidenceApp({ db, audience, keys }: { db: Db; audien
     if (!report.success) return c.text(`This is not a status report: ${z.prettifyError(report.error)}`, 400);
     const repositoryId = Number(claims.repository_id);
     const inSpace = await spaceOfPrefix(db, report.data.product);
-    const ignored = await inSpace?.(async (tx) => {
-      const product = await acceptEvidence(tx, report.data.product, { githubId: repositoryId, name: claims.repository });
-      return product && saveStatusReport(tx, { product, repositoryId, repository: claims.repository, runId: claims.run_id }, report.data);
-    });
+    let ignored;
+    try {
+      ignored = await inSpace?.(async (tx) => {
+        const product = await acceptEvidence(tx, report.data.product, { githubId: repositoryId, name: claims.repository });
+        return product && saveStatusReport(tx, { product, repositoryId, repository: claims.repository, runId: claims.run_id }, report.data);
+      });
+    } catch (error) {
+      if (error instanceof InvalidProduct && error.field === "repository") return c.text(error.message, 403);
+      if (error instanceof SpaceFrozen) return c.text(error.message, 409);
+      throw error;
+    }
     if (!ignored) {
-      // The connection holds GitHub's id, while the products page shows a name. So the page can show this name under the product when
+      // The connection holds GitHub's id, while the page of the product shows a name. So the page can show this name when
       // the id is of a deleted repository.
-      return c.text(`${claims.repository} is not connected to a product with the prefix ${report.data.product} in this Rulark. If the products page shows it under ${report.data.product}, disconnect it there and connect it again.`, 403);
+      return c.text(`${claims.repository} is not connected to a product with the prefix ${report.data.product} in this Rulark. If the Settings page of ${report.data.product} shows it, disconnect it there and connect it again.`, 403);
     }
     return c.json({ ignored });
   });
