@@ -57,8 +57,8 @@ async function seed(db: Awaited<ReturnType<typeof withTestDb>>["db"]) {
   await connectRepository(db, "SHOP", { repository: shop.name, by: "Beto" });
   await approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Paid once.", examples: ["a"] })).id);
   await inSpace(db, 1, async (tx) => {
-    const [{ id: productId }] = (await tx.select({ id: space.products.id }).from(space.products)) as [{ id: number }];
-    const [{ id: versionId, ruleId }] = (await tx.select().from(space.ruleVersions)) as [{ id: number; ruleId: number }];
+    const productId = (await tx.select().from(space.products))[0]!.id;
+    const { id: versionId, ruleId } = (await tx.select().from(space.ruleVersions))[0]!;
     await tx.insert(space.formerPrefixes).values({ prefix: "OLD", productId });
     // Encrypted examples are one string.
     await tx.insert(space.ruleVersions).values({ ruleId, number: 2, sentence: "Two.", examples: "sealed" });
