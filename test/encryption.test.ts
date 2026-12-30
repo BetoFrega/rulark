@@ -78,7 +78,7 @@ describe("the text of a space", () => {
     }
   };
 
-  it("is not readable in the database, and reads as it was written (RULARK-073 v1) (fitness function)", async () => {
+  it("is not readable in the database, and reads as it was written (RULARK-073 v2) (fitness function)", async () => {
     await writeEverywhere(sealing);
     await expectAllEncrypted();
     const text = JSON.stringify(await read(sealing));
@@ -86,7 +86,7 @@ describe("the text of a space", () => {
     expect(text).toContain("ação ✅");
   });
 
-  it("does not open with the key of another space, nor in another place (RULARK-073 v1)", async () => {
+  it("does not open with the key of another space, nor in another place (RULARK-073 v2)", async () => {
     await writeEverywhere(sealing);
     await db.execute(sql`update ${sql.identifier(`space_${globex}`)}.rule_moves set reason = (select reason from ${sql.identifier(`space_${globex}`)}.version_questions limit 1)`);
     await expect(read(sealing)).rejects.toThrow(/The encrypted text at \S.* does not open/);
@@ -102,7 +102,7 @@ describe("the text of a space", () => {
     await expect(read(sealing)).rejects.toThrow("does not open the key of space");
   });
 
-  it("does not open with the valid key of another space, in the same place (RULARK-073 v1)", async () => {
+  it("does not open with the valid key of another space, in the same place (RULARK-073 v2)", async () => {
     const { id: initech } = await newSpace(db, "Initech", "bob");
     const [own, other] = [await textsOf(db, globex, null, sealing), await textsOf(db, initech, null, sealing)];
     const sealed = await own.seal(secret, "here");

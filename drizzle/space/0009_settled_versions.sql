@@ -9,7 +9,7 @@ BEGIN
     OR EXISTS (SELECT FROM rule_moves WHERE reason NOT LIKE ' enc:1:%')
     OR EXISTS (SELECT FROM delta_takes WHERE release_reason NOT LIKE ' enc:1:%')
   ) THEN
-    RAISE EXCEPTION '% has text that is not encrypted. Deploy commit 844828a of Rulark first and open it until its log shows neither texts.encrypted nor texts.encryption_failed, then deploy this version', current_schema();
+    RAISE EXCEPTION '% has text that is not encrypted. Deploy commit d972987 of Rulark first and open it until its log shows neither texts.encrypted nor texts.encryption_failed, then deploy this version', current_schema();
   END IF;
 END;
 $$;
