@@ -12,7 +12,7 @@ import { MissingRole, type Role, roles } from "../core/roles";
 import type { SpaceActions } from "../core/space-actions";
 import { InvalidSpaceName } from "../core/space-name";
 import { type MemberList, NoSpace, type Person, type Reach } from "../core/spaces";
-import { describeError, type Log } from "../log";
+import { describeEmailError, describeError, type Log } from "../log";
 import { inviteEmail, type SendEmail } from "./invite-email";
 import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage } from "./layout";
@@ -553,8 +553,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       try {
         await sendEmail(inviteEmail({ to, invitedBy: c.get("person").login, space: name, partial: !whole, roles: ticked, link }));
       } catch (error) {
-        // Without the message, which can quote the address (OBSERVABILITY.md §4).
-        log("invite.email_failed", { error: { code: error instanceof Error && "code" in error ? error.code : undefined, name: error instanceof Error ? error.name : typeof error } });
+        log("invite.email_failed", { error: describeEmailError(error) });
         return changedMembers(c, space, { text: `Rulark could not send the email to ${to}. The invite is open: send this link yourself.`, link, refused: true });
       }
       return changedMembers(c, space, { text: `The invite is on its way to ${to}. You can also send this link yourself.`, link });
