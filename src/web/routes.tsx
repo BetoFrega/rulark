@@ -92,7 +92,8 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const ruleId = named ?? (home ? undefined : firstListed(rules.filter((r) => matches(r, shown)))?.id);
     const open = records.find((r) => r.rule.id === ruleId);
     if (!open && id !== undefined) throw new RuleNotFound(id);
-    if (open && id !== undefined) setCookie(c, LAST_PRODUCT, open.rule.product.prefix, { path: "/", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
+    // Choosing a product opens its first Rule, which counts as opened.
+    if (open && (id !== undefined || filter.product)) setCookie(c, LAST_PRODUCT, open.rule.product.prefix, { path: "/", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
     return (
       <RulesPage
         rules={rules}
