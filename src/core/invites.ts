@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
-import { type MemberLimit, spaceFullText } from "./limits";
+import { type MemberLimit, type SpaceLimit, spaceFullText } from "./limits";
 import { administer, includeInProducts, InvalidMember, loginOf } from "./members";
 import type { Role } from "./roles";
 import type { Tx } from "./rules";
@@ -31,6 +31,7 @@ export interface Invitation {
 }
 
 export class InvalidInvite extends Error {}
+export class SpaceFull extends InvalidMember {}
 
 const NO_LONGER_VALID = "This invite is no longer valid. Ask the person who sent it for a new one.";
 export const INVITE_DAYS = 7;
@@ -83,7 +84,7 @@ export async function cancelInvite(db: Db, space: number, input: { invite: numbe
 
 export async function readInvitation(db: Db, token: string, userId: string, memberLimit?: MemberLimit): Promise<Invitation> {
   const found = await findInvite(db, token, userId);
-  const full = found.complete ? null : await whyFull(db, found.spaceId, userId, memberLimit?.(found.spaceId) ?? null);
+  const full = found.complete ? null : await whyFull(db, found.spaceId, userId, memberLimit?.(found.spaceId));
   return { space: found.space, partial: found.productIds !== null, roles: found.roles, invitedBy: found.invitedBy, member: found.member, complete: found.complete, full };
 }
 
@@ -95,10 +96,10 @@ export async function acceptInvite(db: Db, token: string, userId: string, member
     if (complete) return space;
     // The space first and then the invite, as every change to its members does, or the two could wait for each other.
     // With a limit, those who join the space take turns, so that two cannot both take the last place.
-    const most = memberLimit?.(spaceId) ?? null;
-    await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for(most === null ? "key share" : "no key update");
-    const full = await whyFull(tx, spaceId, userId, most);
-    if (full) throw new InvalidMember(full);
+    const limit = memberLimit?.(spaceId);
+    await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for(limit === undefined || limit.most === null ? "key share" : "no key update");
+    const full = await whyFull(tx, spaceId, userId, limit);
+    if (full) throw new SpaceFull(full);
     // Of two who join with it at the same moment, the second one waits here and then finds it closed: refused, unless it is the same person.
     if (!(await close(tx, eq(spaceInvites.id, id)))) return (await findInvite(tx, token, userId)).space;
     const joining = tx.insert(spaceMembers).values({ spaceId, userId, whole: productIds === null });
@@ -114,10 +115,10 @@ export async function acceptInvite(db: Db, token: string, userId: string, member
 }
 
 // Someone who is in the space already takes no new place.
-async function whyFull(q: Db | Tx, space: number, userId: string, most: number | null): Promise<string | null> {
-  if (most === null) return null;
+async function whyFull(q: Db | Tx, space: number, userId: string, limit: SpaceLimit | undefined): Promise<string | null> {
+  if (limit === undefined || limit.most === null) return null;
   const members = await q.select({ userId: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, space));
-  return members.length >= most && !members.some((m) => m.userId === userId) ? spaceFullText(most) : null;
+  return members.length >= limit.most && !members.some((m) => m.userId === userId) ? spaceFullText(limit) : null;
 }
 
 // A closed invite still answers to who has all that it gave, so that sending the form twice does not look like a failure.

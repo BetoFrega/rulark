@@ -9,7 +9,7 @@ export function JoinPage({ invitation, login, token }: { invitation: Invitation;
     return (
       <SinglePage title={`Join ${space}`} heading={`You cannot join ${space} now`}>
         <p>{full}</p>
-        <p>Ask {invitedBy}, who invited you, to make room. This invite is not used up.</p>
+        <p>Ask {invitedBy}, who invited you, or whoever administers the space to make room. This invite is not used up.</p>
       </SinglePage>
     );
   }

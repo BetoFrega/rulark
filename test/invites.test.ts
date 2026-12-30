@@ -355,13 +355,14 @@ describe("invites", () => {
   });
 
   describe("with a limit of members", () => {
+    const limitOf = (most: number): MemberLimit => () => ({ most, more: "More people need the paid plan." });
     const dora: Person = { login: "Dora", userId: "dora" };
     const members = async () => (await web(ana, "GET", "/settings/members")).html;
     const newInvite = async () => tokenIn((await invite(ana, [])).html);
 
     beforeEach(async () => {
       await db.insert(users).values({ id: "dora", name: "Dora", email: "dora@example.com", githubLogin: "Dora" });
-      memberLimit = () => 3;
+      memberLimit = limitOf(3);
     });
 
     it("takes a third person and refuses a fourth, who is told why (CLOUD-035, CLOUD-036)", async () => {
@@ -376,10 +377,11 @@ describe("invites", () => {
       expect(page.html).not.toContain('action="/join"');
       const refused = await join(dora, token);
       expect(refused.status).toBe(422);
+      expect(refused.html).toContain("<h1>You cannot join now</h1>");
       expect(refused.html).toContain(why);
       expect(await membersOf()).toEqual(["ana", "bruno", "carla"]);
       // The invite was not used up, so it works once there is room.
-      memberLimit = () => 4;
+      memberLimit = limitOf(4);
       expect((await join(dora, token)).html).toContain("You joined Acme");
     });
 
@@ -409,7 +411,7 @@ describe("invites", () => {
       expect((await web(bruno, "GET", "/settings/members")).html).not.toMatch(/of 3 people|\d people/);
       await join(carla, await newInvite());
       expect(await members()).toMatch(/3 of 3 people[^<]*More people need the paid plan/);
-      memberLimit = () => null;
+      memberLimit = () => ({ most: null });
       expect(await members()).toContain("3 people");
       expect(await members()).not.toContain(" of 3 people");
       memberLimit = undefined;

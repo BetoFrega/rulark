@@ -1,3 +1,4 @@
+import { peopleText } from "../core/limits";
 import { INVITE_DAYS } from "../core/invites";
 import type { GivenRole } from "../core/members";
 import { type Product, productLabel } from "../core/products";
@@ -87,11 +88,11 @@ export function MembersPage({ viewer, id, space, products, members, invites, adm
   );
 }
 
-function People({ count, most }: { count: number; most: number | null }) {
-  const noun = (most ?? count) === 1 ? "person" : "people";
+function People(people: NonNullable<MemberList["people"]>) {
+  const { count, most } = people;
   return (
     <p>
-      This space has {most === null ? count : `${count} of ${most}`} {noun}.{most !== null && count >= most && " More people need the paid plan, which is not for sale yet."}
+      This space has {most === null ? peopleText(count) : `${count} of ${peopleText(most)}`}.{most !== null && count >= most && people.more && ` ${people.more}`}
     </p>
   );
 }

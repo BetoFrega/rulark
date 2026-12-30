@@ -4,7 +4,7 @@ import { products } from "../db/space-schema";
 import { productMembers, productRoles, spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
 import { type Access, type RolesIn, rolesInProducts, seesProduct, visibleTo } from "./access";
 import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
-import type { MemberLimit } from "./limits";
+import type { MemberLimit, SpaceLimit } from "./limits";
 import { administer, type GivenRole, InvalidMember, leaveSpace, listMembers, notAMember, removeMember, setProductRoles, setRoles, type SpaceMember } from "./members";
 import type { Product } from "./products";
 import { type Role, roles } from "./roles";
@@ -76,8 +76,8 @@ export interface MemberList {
   administered: Product[];
   administers: boolean;
   // How many people the space has and may have, which only who administers the whole space is told. null for anyone else,
-  // and on a Rulark that limits nothing. most: null when this space has no limit.
-  people: { count: number; most: number | null } | null;
+  // and on a Rulark that limits nothing.
+  people: ({ count: number } & SpaceLimit) | null;
 }
 
 export type SpaceProduct = Product & { restricted: boolean };
@@ -219,7 +219,7 @@ async function memberList(db: Db, space: Space, person: Person, memberLimit?: Me
     invites: invites.map(({ productIds, ...invite }) => ({ ...invite, products: productIds && named(productIds.map((id) => ({ id }))).map((p) => p.product) })),
     administered: withoutId(administered),
     administers,
-    people: administers && memberLimit ? { count: all.length, most: memberLimit(space.id) } : null,
+    people: administers && memberLimit ? { count: all.length, ...memberLimit(space.id) } : null,
   };
 }
 
