@@ -1,7 +1,8 @@
 // The GitHub Action that sends a Rulark the evidence for the marks of a product's Rules (ADR 0004, ADR 0007). It has no
 // dependency, so nothing installed can read the job's token.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
+import { junitOutcomes } from "./junit.ts";
 
 interface PullRequest {
   number: number;
@@ -53,29 +54,40 @@ function playwrightOutcomes({ suites, errors }: PlaywrightReport): { complete: b
 
 const NAMED_RULE = /\b[A-Z]{2,10}-\d/i;
 
-// The outcome of each test that names a version of a Rule, as in SHOP-005 v1. A report that is missing or incomplete
-// could name any of them, so then none passed.
+// The outcome of each test that names a version of a Rule, as in SHOP-005 v1 or SHOP_005_v1. A report that is missing or
+// incomplete could name any of them, so then none passed.
 function namedTests(paths: string[]): Outcome[] {
-  const reports = paths.map(readReport);
+  // A pattern such as TEST-*.xml stands for every file it matches. One that matches none is read as it is, and is missing.
+  const files = paths.flatMap((path) => {
+    const matched = /[*?]/.test(path) ? globSync(path).sort() : [];
+    return matched.length > 0 ? matched : [path];
+  });
+  const reports = files.map((file) => {
+    const report = readReport(file);
+    if (report && !report.complete) console.log(`::warning::${file} shows tests that did not load or run, so no test counts as passed.`);
+    return report;
+  });
   const complete = reports.every((report) => report?.complete);
   return reports
     .flatMap((report) => report?.tests ?? [])
-    .filter(({ name }) => /\b[A-Z]{2,10}-\d+ v\d/i.test(name))
+    .filter(({ name }) => /(?<![A-Z0-9])[A-Z]{2,10}[-_]\d+[ _]v\d/i.test(name))
     .map(({ name, passed }) => ({ name, passed: complete && passed }));
 }
 
 function readReport(path: string): ReturnType<typeof vitestOutcomes> | undefined {
-  let report: VitestReport | PlaywrightReport;
+  let text: string;
   try {
-    report = JSON.parse(readFileSync(path, "utf8")) as VitestReport | PlaywrightReport;
+    text = readFileSync(path, "utf8").replace(/^\uFEFF/, "");
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     console.log(`::warning::${path} does not exist, so no test counts as passed.`);
     return undefined;
   }
+  if (text.trimStart().startsWith("<")) return junitOutcomes(text, path);
+  const report = JSON.parse(text) as VitestReport | PlaywrightReport;
   if ("testResults" in report) return vitestOutcomes(report);
   if ("suites" in report) return playwrightOutcomes(report);
-  throw new Error(`${path} is not a JSON report of Vitest or Playwright`);
+  throw new Error(`${path} is not a JSON report of Vitest, Jest or Playwright`);
 }
 
 function setting(name: string): string {

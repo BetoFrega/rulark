@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } 
 import { csrf } from "hono/csrf";
 import { z } from "zod";
 import type { Db } from "../db/client";
+import type { MemberLimit } from "../core/limits";
 import type { Extension, ExtensionContext } from "../extension";
 import { describeEmailError, describeError } from "../log";
 import { errorPage, notFoundPage, type WebEnv } from "../web/routes";
@@ -285,8 +286,9 @@ function operatorRoutes({ db, log, signIn, sendEmail, session }: ExtensionContex
 }
 
 // What Rulark Cloud adds to a Rulark: the waitlist, confirmed email addresses and the operator's page.
-export function cloudExtension(operatorId: string, versions: TermsVersion[] = TERMS): Extension {
+export function cloudExtension(operatorId: string, memberLimit?: MemberLimit, versions: TermsVersion[] = TERMS): Extension {
   return {
+    memberLimit,
     admits: isLetIn,
     refusedPath: "/waitlist",
     // An agent can do nothing while its person has to confirm an address (CLOUD-028) or agree to new Terms (CLOUD-041).

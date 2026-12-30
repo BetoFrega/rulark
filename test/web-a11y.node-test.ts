@@ -16,6 +16,7 @@ import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
 import { confirm } from "../src/cloud/email";
 import { TERMS } from "../src/cloud/terms";
+import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
@@ -140,7 +141,7 @@ async function withGitHub(
 }
 
 // Serves the web app to Ana, a member of the first space with these roles. The server of the other tests has no login.
-async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
+async function asAna(own: Role[], run: (origin: string) => Promise<void>, memberLimit?: MemberLimit) {
   await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
   await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
   for (const role of own) await giveAna(role);
@@ -149,7 +150,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -359,6 +360,26 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await press(page.getByRole("button", { name: "Leave Rulark" }));
       await expectOutcome("You and your agents no longer see");
     });
+  });
+
+  it("has no axe violations where a space is full, on the members page and on the page of an invite (CLOUD-016, CLOUD-035)", async () => {
+    let most = 3;
+    await asAna(["administers"], async (origin) => {
+      await expectAccessible("/settings/members", origin);
+      await page.getByText("This space has 1 of 3 people.").waitFor();
+      const { token } = await makeInvite(db, 1, { roles: [], products: null, email: null, by: "ana" });
+      await db.execute(sql`delete from space_members where user_id = 'ana'`);
+      await page.context().addCookies([{ name: INVITE_COOKIE, value: token, url: `${origin}/join` }]);
+      await expectAccessible("/join", origin);
+      // The space fills while the page is open.
+      most = 0;
+      await tabTo(page.getByRole("button", { name: "Join Rulark" }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("This space is full");
+      await expectNoViolations();
+      await expectAccessible("/join", origin);
+      await page.getByRole("heading", { name: "You cannot join Rulark now" }).waitFor();
+    }, () => ({ most, more: "" }));
   });
 
   it("has no axe violations on adding a person to a product, reached from the list with the keyboard alone", async () => {

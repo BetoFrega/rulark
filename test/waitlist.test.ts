@@ -50,7 +50,7 @@ async function app(request: Request): Promise<Response> {
       if (emailFails) throw new Error("no service");
       sent.push(email);
     },
-    extension: cloudExtension(OPERATOR, versions),
+    extension: cloudExtension(OPERATOR, undefined, versions),
   }).fetch(request);
   void own.end();
   return response;
