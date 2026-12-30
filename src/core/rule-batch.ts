@@ -1,6 +1,6 @@
 import { pullRequestAddress } from "./deltas";
 import { takesOf } from "./marks";
-import { InvalidRule, normalizeRuleId, prefixOf, type RuleRecord } from "./rules";
+import { InvalidRule, normalizeRuleId, prefixOf, RuleNotFound, type RuleRecord } from "./rules";
 import type { Reach } from "./spaces";
 import { implementsLines } from "./status-report";
 
@@ -27,12 +27,13 @@ export interface RuleBatch {
   notFound: string[];
 }
 
-// The id as Rulark writes it, or the text as given when it is not one, which no Rule has.
-function written(id: string): string {
+// The id as Rulark writes it, or undefined when the text is not one that a Rule can have.
+function ruleId(text: string): string | undefined {
   try {
-    return normalizeRuleId(id);
-  } catch {
-    return id.trim();
+    return normalizeRuleId(text);
+  } catch (error) {
+    if (error instanceof InvalidRule || error instanceof RuleNotFound) return undefined;
+    throw error;
   }
 }
 
@@ -50,16 +51,18 @@ export async function readRuleBatch(reach: Reach, { ids = [], pullRequest, descr
   const lines = implementsLines(description ?? "");
   const recorded = address === undefined ? [] : await recordedBy(reach, address);
 
-  const wanted = [...new Set([...ids.map(written), ...lines.map((l) => l.id), ...recorded.map((r) => r.rule.id)])];
+  // A Rule whose take was released by hand is no longer what the pull request builds.
+  const built = recorded.flatMap(({ rule, versions }) =>
+    versions.filter((v) => takesOf(rule.takes, v).some((t) => t.pullRequest?.toLowerCase() === address!.toLowerCase())).map((v) => ({ id: rule.id, version: v.number })),
+  );
+  const wanted = [...new Set([...ids.map((id) => ruleId(id) ?? id.trim()), ...lines.map((l) => l.id), ...built.map((b) => b.id)])];
   const found = new Map(recorded.map((r) => [r.rule.id, r]));
-  const missing = wanted.filter((id) => !found.has(id) && prefixOf(id) !== undefined);
+  // Only texts that a Rule can have are looked up; the others are not found.
+  const missing = wanted.filter((id) => !found.has(id) && ruleId(id) !== undefined);
   for (const [prefix, own] of Map.groupBy(missing, (id) => prefixOf(id)!)) {
     for (const record of await reach.at(prefix)((space) => space.getRuleRecords(own))) found.set(record.rule.id, record);
   }
 
-  const built = recorded.flatMap(({ rule, versions }) =>
-    versions.filter((v) => takesOf(rule.takes, v).some((t) => t.pullRequest?.toLowerCase() === address!.toLowerCase())).map((v) => ({ id: rule.id, version: v.number })),
-  );
   const named = [...new Map([...lines, ...built].map((n) => [`${n.id} ${n.version}`, n])).values()].map(({ id, version }) => ({
     id,
     version: version ?? null,

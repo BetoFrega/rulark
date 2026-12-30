@@ -267,12 +267,12 @@ describe("MCP", () => {
     await approvePending(db, changed);
     await call("change_rule", { id: changed, sentence: "Partial refunds.", changeReason: "Asked for" });
 
-    expect(await call("get_rules", { ids: [added, "shop-999", changed.toLowerCase()] })).toEqual({
+    expect(await call("get_rules", { ids: [added, "shop-999", "SHOP-1x", "SHOP-99999999999", changed.toLowerCase()] })).toEqual({
       rules: [
         expect.objectContaining({ id: added, approved: null, pending: expect.objectContaining({ number: 1, sentence: "Returns.", examples: ["Given Returns."], reason: null }) }),
         expect.objectContaining({ id: changed, approved: expect.objectContaining({ number: 1, sentence: "Refunds." }), pending: expect.objectContaining({ number: 2, sentence: "Partial refunds.", changeReason: "Asked for" }) }),
       ],
-      notFound: ["SHOP-999"],
+      notFound: ["SHOP-999", "SHOP-1x", "SHOP-99999999999"],
       leftOut: [],
     });
     expect((await client.callTool({ name: "get_rules", arguments: { ids: [] } })).isError).toBe(true);
@@ -310,6 +310,8 @@ describe("MCP", () => {
       rules: [{ id: named }, { id: recorded }],
     });
     expect(await call("get_rules", { pullRequest: "https://github.com/acme/shop/pull/13" })).toMatchObject({ named: [], rules: [] });
+    await call("release_delta", { id: recorded, version: 1, reason: "Later" });
+    expect(await call("get_rules", { pullRequest })).toMatchObject({ named: [], rules: [] });
   });
 
   it("marks Rules for refinement, lists only those, and removes the mark when the text changes (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1)", async () => {

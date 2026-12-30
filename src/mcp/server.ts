@@ -596,7 +596,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
       }),
     },
     (input) =>
-      respond("get_rules", undefined, async () => {
+      respond("get_rules", input.ids?.join(", ") ?? input.pullRequest, async () => {
         const { records, named, notFound } = await readRuleBatch(reach, input);
         const all = records.map(({ rule }) => {
           const { id, area, status, place, approved, pending, note } = withNote(rule);
