@@ -17,4 +17,4 @@ Core, web and MCP tests; axe on the list and the Rule page with Outdated marks.
 01. RULARK-026 approved.
 
 ## Readiness
-Done. The marks of RULARK-001 to RULARK-027 read back on https://rulark.frega.workers.dev on 2026-12-23, after pull request 30.
+Done. The marks of RULARK-001 to RULARK-027 read back on Rulark Cloud on 2026-12-23, after pull request 30.

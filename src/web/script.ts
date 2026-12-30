@@ -107,6 +107,23 @@ export const pageScript = `(() => {
     addEventListener("pageshow", (event) => { if (event.persisted) store.set("rule", rule.dataset.rule); });
   }
 
+  const search = $(".find");
+  const box = search && $("[name=q]", search);
+  if (box) {
+    // A placeholder cut off mid-word says nothing, so a narrow box gets a short one; the aria-label keeps the full name.
+    const longHint = box.placeholder;
+    const ruler = document.createElement("canvas").getContext("2d");
+    const fitHint = () => {
+      const style = getComputedStyle(box);
+      ruler.font = style.font;
+      const room = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+      box.placeholder = ruler.measureText(longHint).width > room ? "Find" : longHint;
+    };
+    new ResizeObserver(fitHint).observe(box);
+    // The web font can arrive after the first measure, and it does not resize the box.
+    document.fonts.ready.then(fitHint);
+  }
+
   const index = $("#index");
   if (!index) return;
   // The place in the list is kept for the same filters only; a list narrowed differently starts at its top.
@@ -202,8 +219,6 @@ export const pageScript = `(() => {
     else if (event.persisted) restorePicks({ ids: [], text: "" });
   });
 
-  const search = $(".find");
-  const box = $("[name=q]", search);
   addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
@@ -262,7 +277,8 @@ export const pageScript = `(() => {
         history.replaceState(null, "", url);
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
         const unpicked = $("[data-unpicked]", index).textContent;
-        $("#found").textContent = (rules === 1 ? "1 Rule found" : rules + " Rules found") + (unpicked && ". " + unpicked);
+        const heard = [rules === 1 ? "1 Rule found" : rules + " Rules found", $("[data-elsewhere]", index)?.textContent, unpicked];
+        $("#found").textContent = heard.filter(Boolean).join(". ");
       } catch (error) {
         if (error.name !== "AbortError") search.requestSubmit();
       }

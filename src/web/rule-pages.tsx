@@ -133,7 +133,7 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       <p class="message" data-unpicked hidden></p>
       {rules.length > 0 && <FilterBar rules={rules} products={products} filter={filter} />}
       {elsewhere > 0 && (
-        <p class="soft">
+        <p class="soft" data-elsewhere>
           <a href={withQuery("/", everyProduct)}>{`${elsewhere} ${filter.text ? "found" : "waiting"} in other products`}</a>
         </p>
       )}

@@ -82,7 +82,6 @@ jobs:
       - name: Send the evidence to Rulark
         uses: ./send-status
         with:
-          # Not rulark.frega.dev: the bot protection of the frega.dev zone answers GitHub's runners with a challenge.
-          rulark-url: https://rulark.frega.workers.dev
+          rulark-url: https://rulark.frega.dev
           product: ${{ matrix.product }}
           test-reports: ${{ runner.temp }}/test-results/test-results.json

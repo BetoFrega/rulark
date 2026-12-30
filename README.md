@@ -67,6 +67,17 @@ The master key encrypts the text of each space in the database ([ADR 0006](docs/
 - **Create it** without showing it, and keep the copy before you use it. With 1Password: `op item create --category password --title "Rulark master key" --generate-password=64,letters,digits > /dev/null`, then `op read "op://<vault>/Rulark master key/password" | npx wrangler secret put RULARK_MASTER_KEY` (with `--config wrangler.hosted.jsonc` for your own Rulark).
 - **Restore** by setting `RULARK_MASTER_KEY` to the kept copy again, also for a restored database backup. With another key, Rulark answers with an error and its log says that the key does not open the space.
 
+#### Replacing the master key
+
+Every space stays open meanwhile, and the text is not encrypted again. Create the new key as above, as a second item such as `Rulark master key 2`, so that you keep both. For your own Rulark, first deploy a version that has these steps (`npm run deploy:hosted`): older code ignores the two other secrets. Then change one secret at a time, in this order, each with `op read "op://<vault>/<item>/password" | npx wrangler secret put <name>` (with `--config wrangler.hosted.jsonc` for your own Rulark), and wait until the new version is live:
+
+1. `RULARK_MASTER_KEY_NEXT`: the new key.
+2. `RULARK_MASTER_KEY_FORMER`: the current key.
+3. `RULARK_MASTER_KEY`: the new key. From now on, after a request, Rulark stores the key of every space under the new master key and logs `master_key.moved` with `left`, the number of spaces still to move. Before this step, check with `npx wrangler secret list` that the two other secrets are there. If pages fail or no `master_key.moved` is logged afterwards, one of the three secrets is wrong and nothing is lost: set `RULARK_MASTER_KEY_FORMER` from the current item again, then `RULARK_MASTER_KEY_NEXT` and `RULARK_MASTER_KEY` from the new one.
+4. Only when the latest `master_key.moved`, a few minutes after step 3, has `left` 0 and there is no `master_key.move_failed`, delete `RULARK_MASTER_KEY_FORMER` and then `RULARK_MASTER_KEY_NEXT` (`npx wrangler secret delete`).
+
+Keep the former key: a database backup from before step 3 opens with it, as `RULARK_MASTER_KEY`. A backup taken later, while the keys moved, needs the new key as `RULARK_MASTER_KEY` and `RULARK_MASTER_KEY_NEXT`, and the former one as `RULARK_MASTER_KEY_FORMER`, followed by step 4.
+
 ### Sending invites by email
 
 Without this, an administrator copies the link of each invite and sends it. To have Rulark email it, with [Cloudflare Email Service](https://developers.cloudflare.com/email-service/):
@@ -121,7 +132,7 @@ A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, 
 
 ### Deploying Rulark Cloud
 
-Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev, and at its former URL, https://rulark.frega.workers.dev (`FORMER_URL` above). Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then publishes the Worker of [src/cloud](src/cloud) with `wrangler.jsonc`. Workers Builds then runs its own deploy command, `npx wrangler deploy`, which publishes the same Worker again. Code that only Rulark Cloud runs is in that folder, and `npm run build:worker` fails when the Worker of a hosted Rulark contains any of it ([ADR 0008](docs/adr/0008-cloud-code-in-its-own-folder.md)). A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
+Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev. Its former workers.dev URL (`FORMER_URL` above, set in `wrangler.jsonc`) still answers agents and CI runs that were set up with it; write it nowhere else. Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then publishes the Worker of [src/cloud](src/cloud) with `wrangler.jsonc`. Workers Builds then runs its own deploy command, `npx wrangler deploy`, which publishes the same Worker again. Code that only Rulark Cloud runs is in that folder, and `npm run build:worker` fails when the Worker of a hosted Rulark contains any of it ([ADR 0008](docs/adr/0008-cloud-code-in-its-own-folder.md)). A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.
 
 ## Claude Code plugin
 

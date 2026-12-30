@@ -42,6 +42,7 @@ summary::-webkit-details-marker { display: none; }
 .brand svg { width: 24px; height: 24px; }
 .stage { margin-left: -2px; border: 1px solid var(--edge); border-radius: 4px; padding: 3px 5px; font: 500 11px/1 var(--mono); letter-spacing: 0; color: var(--soft); }
 .find { flex: 0 1 420px; margin-inline: auto; }
+.find input:placeholder-shown::-webkit-search-cancel-button { display: none; }
 .find input { width: 100%; height: 36px; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 12px; }
 ::placeholder { color: var(--soft); opacity: 1; }
 .settings { flex: none; font-size: 14px; color: var(--soft); text-decoration: none; padding: 6px 8px; border-radius: 6px; }

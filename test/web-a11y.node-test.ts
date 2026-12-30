@@ -1141,7 +1141,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.locator(".picker summary", { hasText: "Product:" }).click();
     await page.getByRole("link", { name: "Mail 2" }).click();
     await page.getByRole("searchbox").fill("refund");
-    await page.getByText("1 Rule found").waitFor({ state: "attached" });
+    // A screen reader hears of the matches elsewhere too.
+    await page.getByText("1 Rule found. 1 found in other products").waitFor({ state: "attached" });
     expect(await page.locator(".row .id").allInnerTexts()).toEqual(["MAIL-001"]);
     await page.locator(".picker summary", { hasText: "Product:" }).click();
     await page.getByRole("link", { name: /^All products/ }).click();
@@ -1164,6 +1165,16 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   it("shows the list, then the open Rule in its place, on a narrow screen", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.setViewportSize({ width: 375, height: 740 });
+    await page.goto(base);
+    // The long hint does not fit beside the header on a phone.
+    const hint = () => page.getByRole("searchbox", { name: "Find by id, text or Area" }).getAttribute("placeholder");
+    await expect.poll(hint).toBe("Find");
+    await page.setViewportSize({ width: 1280, height: 740 });
+    await expect.poll(hint).toBe("Find by id, text or Area");
+    await page.setViewportSize({ width: 375, height: 740 });
+    // A page without the Rule list has the same box.
+    await page.goto(`${base}/settings`);
+    await expect.poll(hint).toBe("Find");
     await page.goto(base);
     const approve = page.getByRole("button", { name: `Approve ${rule.id} v1` });
     expect(await approve.isVisible()).toBe(false);
