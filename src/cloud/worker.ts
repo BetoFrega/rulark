@@ -1,8 +1,23 @@
 // The Worker of Rulark Cloud: the Worker of a hosted Rulark, plus what only Rulark Cloud has (ADR 0008).
 import { getSessionCookie } from "better-auth/cookies";
 import { mcpResource } from "../auth";
-import { createWorker } from "../entry/worker";
+import { createWorker, type Env } from "../entry/worker";
+import { cloudExtension } from "./extension";
+import type { MemberLimit } from "../core/limits";
+import { logToStderr } from "../log";
 import { asksForHome, homeResponse } from "./home-page";
+import { cloudMemberLimit } from "./member-limit";
+
+// What Rulark Cloud has besides the variables of every Rulark: whose account opens /operator, and the spaces with a
+// limit of members of their own.
+type CloudEnv = Env & { OPERATOR_GITHUB_ID?: string; SPACE_MEMBER_LIMITS?: string };
+
+// Read once in each instance, so that an entry that cannot be read is logged once and not on every request.
+let read: { setting: string | undefined; limit: MemberLimit } | undefined;
+function memberLimit(setting: string | undefined): MemberLimit {
+  if (!read || read.setting !== setting) read = { setting, limit: cloudMemberLimit(setting, (entry) => logToStderr("member_limit.ignored", { entry })) };
+  return read.limit;
+}
 
 export default createWorker(async (request, signIn, answer) => {
   if (!asksForHome(request)) return answer();
@@ -11,4 +26,4 @@ export default createWorker(async (request, signIn, answer) => {
   const response = await answer();
   // The cookie outlives its session: the app asks this person to sign in, so they see the home page too.
   return response.headers.get("location")?.startsWith("/sign-in") ? homeResponse(mcpResource(signIn)) : response;
-});
+}, (env) => cloudExtension((env as CloudEnv).OPERATOR_GITHUB_ID?.trim() ?? "", memberLimit((env as CloudEnv).SPACE_MEMBER_LIMITS)));

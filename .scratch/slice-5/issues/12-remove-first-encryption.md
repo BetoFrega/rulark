@@ -4,10 +4,10 @@
 [Ticket 11](11-encrypt-text.md) encrypts the text from before encryption after responses, and lets the transaction that does it replace the readable text of a settled version. Both are needed only until no readable text is left.
 
 ## Expected output and done criteria
-- [ ] Before the change, a query on the deployed database finds no readable text in any space. The Worker's log does not show it: `texts.encrypted` reports progress, also when another space failed in the same batch.
-- [ ] `src/core/encrypt-texts.ts`, its call in `src/entry/worker.ts` and their tests are gone.
-- [ ] A space migration refuses to run while a space has readable text, and then puts back the trigger that refuses every change to an approved, withdrawn or replaced version.
-- [ ] Point 7 of [ADR 0006](../../../docs/adr/0006-encrypted-text-per-space.md) says that the exception ended.
+- [x] Before the change, a query on the deployed database finds no readable text in any space. The Worker's log does not show it: `texts.encrypted` reports progress, also when another space failed in the same batch.
+- [x] `src/core/encrypt-texts.ts`, its call in `src/entry/worker.ts` and their tests are gone.
+- [x] A space migration refuses to run while a space has readable text, except in a Rulark without accounts, which keeps its text readable (ADR 0006, point 6), and then puts back the trigger that refuses every change to an approved, withdrawn or replaced version.
+- [x] Point 7 of [ADR 0006](../../../docs/adr/0006-encrypted-text-per-space.md) says that the exception ended.
 
 ## Validation
 A test migrates a database with encrypted text, and another shows the migration refusing one with readable text.
@@ -19,4 +19,4 @@ A test migrates a database with encrypted text, and another shows the migration 
 Ticket 11 deployed, and its text encrypted in production.
 
 ## Readiness
-Blocked by 11.
+Built. The query of 2026-12-25 found no readable text in production.
