@@ -1,6 +1,6 @@
 import { withdrawalLimits } from "../db/space-schema";
 import { type Context, type ErrorHandler, Hono } from "hono";
-import { deleteCookie, getCookie } from "hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
@@ -18,7 +18,7 @@ import { MessagePage, OutcomePage } from "./layout";
 import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
 import { NoSpacePage } from "./sign-in-pages";
 import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
-import { type Filter, filterInQuery, firstListed, matches, nextWaiting, oneProduct, readFilter, rulePath } from "./rule-index";
+import { type Filter, filterInQuery, firstListed, isFiltering, matches, nextWaiting, oneProduct, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 import { settingsPath } from "./settings-layout";
 
@@ -51,6 +51,9 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
   take_out_of_icebox: (space, id, { text }) => space.moveRule(id, "take_out_of_icebox", text),
 };
 
+// The product of the last Rule the person had open in this browser.
+const LAST_PRODUCT = "last_product";
+
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
 export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf: (person: Person) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
@@ -75,16 +78,21 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const { records, products, rolesIn, spaceId } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn, spaceId: space.spaceId }));
     const rules = records.map((r) => r.rule);
     const named = id === undefined ? undefined : normalizeRuleId(id);
-    const shown = oneProduct(rules, filter, rules.find((r) => r.id === named));
-    const ruleId = named ?? firstListed(rules.filter((r) => matches(r, shown)))?.id;
+    // At its own address the app opens no Rule (RULARK-214), and lists the product the person last had open (RULARK-217).
+    const home = id === undefined && !selection && !notice && !isFiltering(filter) && !filter.everyProduct;
+    const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
+    const shown = oneProduct(rules, filter, rules.find((r) => (home ? r.product.prefix === last : r.id === named)));
+    const ruleId = named ?? (home ? undefined : firstListed(rules.filter((r) => matches(r, shown)))?.id);
     const open = records.find((r) => r.rule.id === ruleId);
     if (!open && id !== undefined) throw new RuleNotFound(id);
+    if (open) setCookie(c, LAST_PRODUCT, open.rule.product.prefix, { path: "/", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
     return (
       <RulesPage
         rules={rules}
         products={products}
         open={open && { ...open, history: historyOf(open) }}
         reading={id !== undefined}
+        home={home}
         filter={shown}
         viewer={{ ...viewer(c), rolesIn, spaceId }}
         selection={selection}

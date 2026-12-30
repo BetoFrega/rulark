@@ -152,7 +152,7 @@ describe("web app", () => {
     const first = await create("A area", "First.");
     const third = await create("B area", "Third.");
 
-    const home = await read("/");
+    const home = await read(`/rules/${first}`);
     expect(home.list).toContain("Waiting for approval 3");
     expect(home.list).toMatch(/A area .* First\. .*B area .* Second\. .* Third\./);
     expect(home.rule).toContain(`Approve ${first} v1`);
@@ -177,13 +177,13 @@ describe("web app", () => {
     const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence })).id as string;
     const next = async (path: string) => /<a class="button next" href="([^"]*)"/.exec((await read(path)).html)?.[1];
     const first = await create("First.");
-    expect(await next("/")).toBeUndefined();
+    expect(await next(`/rules/${first}`)).toBeUndefined();
     const second = await create("Second.");
     const approved = await create("Third.");
     await approve(approved);
     const fourth = await create("Fourth.");
 
-    expect(await next("/")).toBe(`/rules/${second}`);
+    expect(await next(`/rules/${first}`)).toBe(`/rules/${second}`);
     expect(await next(`/rules/${second}`)).toBe(`/rules/${fourth}`);
     expect(await next(`/rules/${fourth}`)).toBe(`/rules/${first}`);
     expect(await next(`/rules/${approved}`)).toBe(`/rules/${fourth}`);
@@ -252,6 +252,33 @@ describe("web app", () => {
     expect((await read("/")).list).toContain("Open questions 1 Agent wrote unasked 0 To refine 2");
     expect((await read("/?q=gift")).list).toContain("Open questions 0 Agent wrote unasked 0 To refine 1");
     expect((await read("/?questions=open")).list).toContain("To refine 1");
+  });
+
+  it("opens no Rule at its own address and says how many wait in each product (RULARK-214 v1, RULARK-216 v1)", async () => {
+    const agent = await mcp();
+    await callTool(agent, "register_product", { name: "Mail", prefix: "MAIL", request: "asked" });
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds are free.", request: "asked" })).id as string;
+
+    const home = await read("/");
+    expect(home.rule).toContain("1 Rule waits for you");
+    expect(home.rule).toMatch(/Bookshop 1 waiting for you Review 1 .*Mail Nothing waiting/);
+    expect(home.html).not.toContain("name=\"reviewed\"");
+    expect(home.html).toContain(`href="/rules/${id}?product=SHOP"`);
+    expect((await read("/?product=SHOP")).rule).toContain(`Approve ${id} v1`);
+  });
+
+  it("lists at its own address the product of the last Rule the person had open (RULARK-217 v1)", async () => {
+    const agent = await mcp();
+    await callTool(agent, "register_product", { name: "Mail", prefix: "MAIL", request: "asked" });
+    const create = async (product: string, sentence: string) => (await callTool(agent, "create_rule", { product, area: "Any", sentence, request: "asked" })).id as string;
+    await create("SHOP", "Refunds are free.");
+    const mail = await create("MAIL", "Mail is free.");
+
+    const opened = await request(`/rules/${mail}`);
+    const cookie = opened.headers.get("set-cookie")!.split(";")[0]!;
+    const home = parts(await (await request("/", { headers: { cookie } })).text());
+    expect(home.list).toContain("Mail is free.");
+    expect(home.list).not.toContain("Refunds are free.");
   });
 
   it("shows how to connect an agent while there are no Rules", async () => {
@@ -647,15 +674,15 @@ describe("web app", () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })).id as string;
     await approve(id);
-    expect((await read("/")).rule).toContain("Nobody took v1 to build yet.");
+    expect((await read(`/rules/${id}`)).rule).toContain("Nobody took v1 to build yet.");
 
     await callTool(agent, "take_delta", { id, version: 1 });
-    const taken = await read("/");
+    const taken = await read(`/rules/${id}`);
     expect(taken.rule).toContain("local user took v1 to build on");
     expect(taken.list).toContain(`${id} Taken by local user`);
     expect(taken.html).not.toContain("Ticketed");
     await callTool(agent, "change_rule", { id, sentence: "Faster refunds.", changeReason: "Asked" });
-    expect((await read("/")).rule).toContain("local user took v1 to build on");
+    expect((await read(`/rules/${id}`)).rule).toContain("local user took v1 to build on");
 
     await callTool(agent, "release_delta", { id, version: 1, reason: "Not starting this week" });
     const { rule } = await read(`/rules/${id}`);
