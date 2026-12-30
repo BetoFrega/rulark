@@ -1,5 +1,5 @@
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { deltaTakes, rules } from "../db/space-schema";
+import { deltaTakes, productRepositories, rules } from "../db/space-schema";
 import { findProduct } from "./products";
 import { type Actor, type Delta, delta, InvalidRule, load, loadAll, priorities, type Priority, releasePlace, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
 import { type SpaceDb, transaction } from "./texts";
@@ -16,6 +16,8 @@ export interface UntakenDelta {
   changes: Delta | null;
   // Why the Rule changed, for each approved version the Delta covers that recorded a reason, oldest first.
   changeReasons: { version: number; reason: string }[];
+  // Who holds fromVersion while it may still be under way; null otherwise.
+  holder: Pick<Take, "takenBy" | "takenVia" | "takenAt" | "pullRequest"> | null;
 }
 
 function held(rule: Rule): Take[] {
@@ -35,7 +37,15 @@ export function untakenRange(rule: Rule): { from: number | null; to: number } | 
   return rule.approved && rule.approved.number > (from ?? 0) ? { from, to: rule.approved.number } : null;
 }
 
-function untakenDelta({ rule, versions }: RuleRecord): UntakenDelta | null {
+// Only a connected repository can say that a version is Merged, and a later one Merged replaced the work on an earlier one.
+function holderUnderWay(rule: Rule, from: number | null, connected: boolean): UntakenDelta["holder"] {
+  const take = lastHeld(rule);
+  if (!connected || !take || take.toVersion !== from || (rule.marks.merged?.version ?? 0) >= from) return null;
+  const { takenBy, takenVia, takenAt, pullRequest } = take;
+  return { takenBy, takenVia, takenAt, pullRequest };
+}
+
+function untakenDelta({ rule, versions }: RuleRecord, connected: boolean): UntakenDelta | null {
   const range = untakenRange(rule);
   if (!range) return null;
   const { from, to } = range;
@@ -50,13 +60,15 @@ function untakenDelta({ rule, versions }: RuleRecord): UntakenDelta | null {
     target: rule.approved!,
     changes: before ? delta(before, rule.approved!) : null,
     changeReasons: covered.flatMap((v) => (v.changeReason === null ? [] : [{ version: v.number, reason: v.changeReason }])),
+    holder: holderUnderWay(rule, from, connected),
   };
 }
 
 // Most urgent first, and within a priority in the order the Rules were created.
 export async function listUntakenDeltas(db: SpaceDb, product: string | undefined): Promise<UntakenDelta[]> {
   const { id } = await findProduct(db, product);
-  const deltas = (await loadAll(db, eq(rules.productId, id))).flatMap((record) => untakenDelta(record) ?? []);
+  const connected = (await db.select().from(productRepositories).where(eq(productRepositories.productId, id))).length > 0;
+  const deltas = (await loadAll(db, eq(rules.productId, id))).flatMap((record) => untakenDelta(record, connected) ?? []);
   return deltas.sort((a, b) => priorities.indexOf(a.priority) - priorities.indexOf(b.priority));
 }
 
