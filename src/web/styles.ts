@@ -217,6 +217,9 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .split { grid-template-columns: minmax(0, 1fr); }
   /* One thing at a time: the list, or the Rule the person opened. */
   .split.listing .pane, .split.reading .index { display: none; }
+  /* Beside the list, a message about the space, such as after switching, goes above it. */
+  .split.listing .pane:has(.inner > .message) { display: block; order: -1; }
+  .split.listing .pane:has(.inner > .message) :is(.bar, .inner > :not(.message)) { display: none; }
   .index { overflow: visible; border: 0; }
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }

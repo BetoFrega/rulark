@@ -73,7 +73,7 @@ export function RulesPage(props: {
                 All Rules
               </a>
             )}
-            {notice && <NoticeView notice={notice} context={context} open={open} />}
+            {notice && <NoticeView notice={notice} context={context} open={reading ? open : undefined} />}
             {open ? <RuleView {...open} position={waitingPosition(rules, open.rule.id, filter)} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.roles} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
           </div>
         </section>

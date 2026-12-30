@@ -470,6 +470,13 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.getByRole("checkbox", { name: /MAIL-001/ }).check();
         await create("Globex");
         expect(await page.locator("#archive [name=id]").count()).toBe(0);
+        // On a narrow screen too, where the list takes the place of the open Rule.
+        await page.setViewportSize({ width: 320, height: 740 });
+        await page.locator(".menu summary").click();
+        await page.getByRole("button", { name: "Switch to Acme" }).click();
+        await expectOutcome("You are in Acme now.");
+        await expectNoViolations();
+        expect(new URL(page.url()).pathname).toBe("/");
         await page.locator(".menu summary").click();
         await page.getByRole("button", { name: "Sign out" }).click();
         await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
