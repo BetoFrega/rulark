@@ -1622,6 +1622,31 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await background()).toBe(dark);
   });
 
+  it("shows a pending change in the way the person last chose, with no axe violations (RULARK-250 v1)", { timeout: 30_000 }, async () => {
+    const rules = [];
+    for (const what of ["Refunds", "Returns"]) {
+      const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `${what} take five days.` });
+      await approvePending(db, id, "Beto");
+      await changeRule(db, id, { changeReason: "Because.", sentence: `${what} take two days.` });
+      rules.push(id);
+    }
+    const read = () => page.locator(".change").innerText();
+    await page.goto(`${base}/rules/${rules[0]}`);
+    expect(await read()).not.toContain("in effect");
+    // The radios are one group for the keyboard: Tab reaches it and the arrows choose.
+    await tabTo(page.getByRole("radio", { name: "Differences" }));
+    await page.keyboard.press("ArrowRight");
+    expect(await read()).toMatch(/v1, in effect\s+Refunds take five days\.\s+v2, waits for approval\s+Refunds take two days\./);
+    await expectNoViolations();
+    await page.keyboard.press("ArrowRight");
+    await page.goto(`${base}/rules/${rules[1]}`);
+    expect(await page.getByRole("radio", { name: "New only" }).isChecked()).toBe(true);
+    expect(await read()).toContain("Returns take two days.");
+    expect(await read()).not.toContain("five");
+    await expectNoViolations();
+    await expectContrastInDark();
+  });
+
   it("shows the list, then the open Rule in its place, on a narrow screen", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.setViewportSize({ width: 375, height: 740 });

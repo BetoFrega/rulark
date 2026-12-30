@@ -1,7 +1,7 @@
 // Runs in the browser, on every page. Every journey also works without it.
 
 // In the head, before the first paint: the theme the person chose, and that the page can count on the script.
-export const headScript = `document.documentElement.classList.add("scripted"); try { document.documentElement.dataset.theme = localStorage.theme || ""; } catch {}`;
+export const headScript = `document.documentElement.classList.add("scripted"); try { document.documentElement.dataset.theme = localStorage.theme || ""; document.documentElement.dataset.changeView = localStorage.changeView || ""; } catch {}`;
 
 export const pageScript = `(() => {
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -15,6 +15,16 @@ export const pageScript = `(() => {
 
   const format = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
   for (const time of all("time[datetime]")) time.textContent = format.format(new Date(time.dateTime));
+
+  // How this person reads a pending change: the last way they chose in this browser.
+  const chosen = document.documentElement.dataset.changeView;
+  const choice = all(".views input").find((input) => input.value === chosen);
+  if (choice) choice.checked = true;
+  document.addEventListener("change", (event) => {
+    if (event.target.name !== "change-view") return;
+    document.documentElement.dataset.changeView = event.target.value;
+    try { localStorage.changeView = event.target.value; } catch {}
+  });
 
   const menu = $(".menu");
   if (menu) {

@@ -149,8 +149,25 @@ summary::-webkit-details-marker { display: none; }
 .opened .position { color: var(--soft); font-size: 14px; }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; color: var(--soft); font-size: 14px; }
 .meta b { color: var(--ink); font-weight: 500; }
-h1.rule { font: 500 23px/1.42 var(--sans); letter-spacing: -.011em; margin-top: 14px; max-width: 46ch; text-wrap: pretty; }
+h1.rule, p.rule { font: 500 23px/1.42 var(--sans); letter-spacing: -.011em; margin-top: 14px; max-width: 46ch; text-wrap: pretty; }
 .why { margin-top: 14px; max-width: 68ch; }
+.views { display: none; flex-wrap: wrap; border: 0; padding: 0; margin: 16px 0 0; }
+.scripted .views { display: flex; }
+.views label { position: relative; display: flex; align-items: center; min-height: 36px; padding: 4px 12px; border: 1px solid var(--edge); margin-left: -1px; font-size: 14px; cursor: pointer; }
+.views label:first-of-type { margin-left: 0; border-radius: 6px 0 0 6px; }
+.views label:last-of-type { border-radius: 0 6px 6px 0; }
+.views input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.views label:has(:checked) { background: var(--tint); font-weight: 600; }
+.views label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 1; }
+.as-before, .as-after { display: none; }
+.as-before > .label, .as-after > .label { margin: 16px 0 0; }
+.as-before > .label + .rule, .as-after > .label + .rule { margin-top: 4px; }
+.only-both { display: none; }
+.label.details { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 28px; }
+.label.details + .columns { margin-top: 12px; }
+html[data-change-view="both"] .as-diff, html[data-change-view="new"] .as-diff { display: none; }
+html[data-change-view="both"] .as-before, html[data-change-view="both"] .as-after, html[data-change-view="new"] .as-after { display: block; }
+html[data-change-view="both"] .only-both { display: block; }
 .label { font: 500 14px/1.4 var(--sans); color: var(--soft); margin-bottom: 6px; }
 .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px 40px; margin-top: 28px; }
 .examples { list-style: none; padding: 0; display: grid; gap: 12px; }
@@ -302,7 +319,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .button { padding: 0 13px; }
   .hint { flex: none; width: 100%; order: -1; text-align: left; }
   .hint.optional { display: none; }
-  h1.rule { font-size: 20px; }
+  h1.rule, p.rule { font-size: 20px; }
   .page { padding-top: 32px; }
   .columns { grid-template-columns: minmax(0, 1fr); }
 }
