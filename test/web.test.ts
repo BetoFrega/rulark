@@ -277,7 +277,7 @@ describe("web app", () => {
 
     const again = await approve(id.toLowerCase());
     expect(again.headers.get("location")).toBe(`/rules/${id}?result=nothing-to-approve`);
-    expect((await read(`/rules/${id}?result=nothing-to-approve`)).rule).toContain(`${id} v1 was already approved, so there was nothing left to approve.`);
+    expect((await read(`/rules/${id}?result=nothing-to-approve`)).rule).toContain(`Nothing was approved now: ${id} has no version waiting for approval, and v1 is in effect.`);
   });
 
   it("shows the changed examples in their new order, and says when the order changed", async () => {
@@ -308,7 +308,7 @@ describe("web app", () => {
     expect((await approve(id)).headers.get("location")).toBe(`/rules/${id}?result=approved`);
   });
 
-  it("refuses to approve a pending change replaced after the page was opened", async () => {
+  it("refuses to approve a pending change replaced after the page was opened (RULARK-148 v1)", async () => {
     const agent = await mcp();
     const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Seen by the PO." })).id as string;
     const page = await (await request(`/rules/${id}`)).text();
@@ -317,7 +317,7 @@ describe("web app", () => {
     const stale = await postApprove(id, reviewedOn(page));
     expect(stale.headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
     expect(await callTool(agent, "get_rule", { id })).toMatchObject({ status: "pending", pending: { sentence: "Replaced after." } });
-    expect((await read(stale.headers.get("location")!)).rule).toContain(`Nothing was approved or withdrawn: ${id} v1 changed after you opened it.`);
+    expect((await read(stale.headers.get("location")!)).rule).toContain(`Nothing was approved or withdrawn: ${id} changed after you opened it.`);
 
     expect((await postApprove(id, "not json")).headers.get("location")).toBe(`/rules/${id}?result=pending-changed`);
   });
@@ -698,5 +698,91 @@ describe("web app", () => {
     const form = { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin }, body: "id=SHOP-001&id=SHOP-002&text=Why" };
     await request("/archive", form, { db: createDb(closed), log: (event, fields) => logs.push({ event, fields }) });
     expect(logs[1]).toMatchObject({ event: "web.request_failed", fields: { path: "/archive", ruleId: "SHOP-001, SHOP-002" } });
+  });
+});
+
+describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
+  async function twice(): Promise<string> {
+    const agent = await mcp();
+    const { id } = (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." })) as { id: string };
+    await approve(id);
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 2 days.", changeReason: "Faster." });
+    await approve(id);
+    return id;
+  }
+  const withdraw = async (id: string, target: string, text: string, headers?: Record<string, string>) => {
+    const seen = /name="seen" value="([^"]*)"/.exec(await (await request(`/rules/${id}`)).text())?.[1] ?? "";
+    return postForm(id, "withdraw_approval", { target, text, seen: unescapeHtml(seen) }, headers);
+  };
+
+  it("says what will happen, then shows the version waiting again with who approved and who withdrew", async () => {
+    const id = await twice();
+    expect((await read(`/rules/${id}`)).rule).toContain("Why withdraw the approval of v2? v2 waits for approval again.");
+
+    const response = await withdraw(id, "2", "Approved by mistake.");
+    expect(response.headers.get("location")).toBe(`/rules/${id}?result=withdraw_approval`);
+    const { rule, list } = await read(response.headers.get("location")!);
+    expect(rule).toContain(`The approval of ${id} v2 is withdrawn. Agents get v1. v2 waits for approval.`);
+    expect(rule).toContain("v2 waits for approval since local user withdrew its approval on");
+    expect(rule).toMatch(/local user approved v2 on .*/);
+    const origins = visibleText(await (await request(`/rules/${id}`)).text(), { origins: true });
+    expect(origins).toContain("since local user In the web app withdrew its approval on");
+    expect(origins).toContain("local user In the web app withdrew the approval of v2 on");
+    expect(rule).toMatch(/local user withdrew the approval of v2 on [^:]+:\d\d[^:]*: Approved by mistake\./);
+    expect(list).toContain("Approval withdrawn");
+    expect(await callTool(await mcp(), "get_rule", { id })).toMatchObject({ approved: { number: 1 }, pending: { number: 2, approvedBy: null, approvalWithdrawals: [{ reason: "Approved by mistake." }] } });
+
+    await approve(id);
+    expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect approved by local user");
+  });
+
+  it("names the version just withdrawn, and the one that replaced a version in the history", async () => {
+    const id = await twice();
+    await withdraw(id, "2", "Approved by mistake.");
+    await withdraw(id, "1", "Also wrong.");
+    expect((await read(`/rules/${id}?result=withdraw_approval`)).rule).toContain(`The approval of ${id} v1 is withdrawn.`);
+    const agent = await mcp();
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 3 days.", changeReason: "Faster." });
+    expect((await read(`/rules/${id}`)).rule).toContain("Replaced by v3 on");
+  });
+
+  it("refuses a form from a page that did not show the change now waiting (RULARK-148 v1)", async () => {
+    const id = await twice();
+    const page = await (await request(`/rules/${id}`)).text();
+    const seen = unescapeHtml(/name="seen" value="([^"]*)"/.exec(page)![1]!);
+    await callTool(await mcp(), "change_rule", { id, sentence: "Refunds take 1 day.", changeReason: "Faster." });
+    const response = await postForm(id, "withdraw_approval", { target: "2", text: "Wrong.", seen });
+    expect(response.status).toBe(409);
+    expect(parts(await response.text()).rule).toContain(`Nothing was withdrawn: ${id} changed after you opened it.`);
+  });
+
+  it("refuses to withdraw a change or an approval from a page whose approval or take changed (RULARK-148 v1)", async () => {
+    const id = await twice();
+    const agent = await mcp();
+    await callTool(agent, "change_rule", { id, sentence: "Refunds take 1 day.", changeReason: "Faster." });
+    const page = await (await request(`/rules/${id}`)).text();
+    const reviewed = unescapeHtml(/action="\/rules\/[^"]*\/withdraw"[^>]*>.*?name="reviewed" value="([^"]*)"/.exec(page)![1]!);
+    const seen = unescapeHtml(/name="seen" value="([^"]*)"/.exec(page)![1]!);
+
+    // Someone takes the version in effect to build.
+    await callTool(agent, "take_delta", { id, version: 2, request: "step" });
+    const taken = await postForm(id, "withdraw_approval", { target: "2", text: "Wrong.", seen });
+    expect(taken.status).toBe(409);
+    expect(parts(await taken.text()).rule).toContain(`Nothing was withdrawn: ${id} changed after you opened it.`);
+
+    await withdraw(id, "2", "Wrong.");
+    const moved = await postForm(id, "withdraw", { text: "Not now.", reviewed });
+    expect(moved.status).toBe(409);
+    expect(await callTool(agent, "get_rule", { id })).toMatchObject({ approved: { number: 1 }, pending: { number: 3 } });
+  });
+
+  it("keeps the text of a refused form, and refuses a form sent from another site", async () => {
+    const id = await twice();
+    expect((await withdraw(id, "2", "Wrong.", { origin: "http://evil.test" })).status).toBe(403);
+    const stale = await withdraw(id, "1", "Wrong.");
+    expect(stale.status).toBe(422);
+    const { rule } = parts(await stale.text());
+    expect(rule).toContain(`Nothing was changed: v1 of ${id} is not in effect, so it has no approval to withdraw.`);
+    expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect");
   });
 });

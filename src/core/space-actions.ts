@@ -24,6 +24,7 @@ import {
   type Rule,
   type RuleChange,
   setPriority,
+  withdrawApproval,
   setRefinement,
   withdrawPending,
 } from "./rules";
@@ -59,7 +60,7 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
   // Which role a move needs depends on the Rule, so the move asks this once it holds the Rule.
   const refuse = (rule: Rule, kind: MoveKind) => {
     const needed = rolesToMove(rule, kind);
-    return hasAny(rolesIn(rule.product.prefix), needed) ? null : `${rule.id} ${rule.approved ? "has an approved version" : rule.place === "icebox" ? "is in the icebox" : "was never approved"}. ${missingRoleText(needed, "move it")}`;
+    return hasAny(rolesIn(rule.product.prefix), needed) ? null : `${rule.id} ${rule.approved ? "has an approved version" : rule.wasApproved ? "was approved before" : rule.place === "icebox" ? "is in the icebox" : "was never approved"}. ${missingRoleText(needed, "move it")}`;
   };
   return {
     listProducts: () => listProducts(tx),
@@ -78,6 +79,7 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
     answerQuestion: only("writes", "answer a question", ofRule, (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, ...actor })),
 
     approveRule: only("approves", "approve a version", ofRule, (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
+    withdrawApproval: only("approves", "withdraw an approval", ofRule, (id: string, input: { version: number; reason: string; seen?: string }) => withdrawApproval(tx, id, { ...input, ...actor })),
     // Everybody, as a question: marking says that a Rule needs another look.
     setRefinement: (id: string, marked: boolean) => setRefinement(tx, id, marked, actor),
     setPriority: only("approves", "set the priority of a Rule", ofRule, (id: string, priority: Priority) => setPriority(tx, id, priority, actor)),

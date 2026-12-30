@@ -2,8 +2,8 @@ import { and, asc, eq, exists, inArray, notLike, or, type SQL, sql } from "drizz
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db } from "../db/client";
 import { spaces } from "../db/schema";
-import { deltaTakes, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
-import { answerPlace, movePlace, questionPlace, releasePlace, sealVersion, type Tx } from "./rules";
+import { approvalWithdrawals, deltaTakes, ruleMoves, rules, ruleVersions, versionQuestions } from "../db/space-schema";
+import { answerPlace, approvalOutcomePlace, approvalReasonPlace, movePlace, questionPlace, releasePlace, sealVersion, type Tx } from "./rules";
 import { inSpace } from "./spaces";
 import { type Encryption, isSealed, SEALED, type Texts, textsOf } from "./texts";
 
@@ -44,6 +44,11 @@ async function encryptSpace(tx: Tx, texts: Texts, limit: number): Promise<number
     .from(versionQuestions)
     .innerJoin(ruleVersions, eq(ruleVersions.id, versionQuestions.versionId))
     .where(and(eq(ruleVersions.ruleId, rules.id), readable(versionQuestions.reason, versionQuestions.answer)));
+  const readableWithdrawal = tx
+    .select({ one: sql`1` })
+    .from(approvalWithdrawals)
+    .innerJoin(ruleVersions, eq(ruleVersions.id, approvalWithdrawals.versionId))
+    .where(and(eq(ruleVersions.ruleId, rules.id), readable(approvalWithdrawals.reason, approvalWithdrawals.outcomeReason)));
   // Every write to a Rule locks its row first, so this does too, or the two could wait for each other.
   const found = await tx
     .select({ id: rules.id, idempotencyKey: rules.idempotencyKey })
@@ -53,6 +58,7 @@ async function encryptSpace(tx: Tx, texts: Texts, limit: number): Promise<number
         readable(rules.idempotencyKey),
         ofRule(ruleVersions, or(readable(ruleVersions.sentence, ruleVersions.reason, ruleVersions.changeReason, ruleVersions.withdrawnReason), sql`jsonb_typeof(${ruleVersions.examples}) = 'array'`)!),
         exists(readableQuestion),
+        exists(readableWithdrawal),
         ofRule(ruleMoves, readable(ruleMoves.reason)),
         ofRule(deltaTakes, readable(deltaTakes.releaseReason)),
       ),
@@ -81,6 +87,13 @@ async function encryptSpace(tx: Tx, texts: Texts, limit: number): Promise<number
       ...(isReadable(answer) && { answer: await texts.seal(answer, answerPlace(id)) }),
     };
     if (Object.keys(left).length > 0) await tx.update(versionQuestions).set(left).where(eq(versionQuestions.id, id));
+  }
+  for (const { id, versionId, reason, outcomeReason } of await tx.select().from(approvalWithdrawals).where(inArray(approvalWithdrawals.versionId, versions.map((version) => version.id)))) {
+    const left = {
+      ...(isReadable(reason) && { reason: await texts.seal(reason, approvalReasonPlace(versionId)) }),
+      ...(isReadable(outcomeReason) && { outcomeReason: await texts.seal(outcomeReason, approvalOutcomePlace(versionId)) }),
+    };
+    if (Object.keys(left).length > 0) await tx.update(approvalWithdrawals).set(left).where(eq(approvalWithdrawals.id, id));
   }
   for (const { id, ruleId, reason } of await tx.select().from(ruleMoves).where(inArray(ruleMoves.ruleId, ids))) {
     if (isReadable(reason)) await tx.update(ruleMoves).set({ reason: await texts.seal(reason, movePlace(ruleId)) }).where(eq(ruleMoves.id, id));
