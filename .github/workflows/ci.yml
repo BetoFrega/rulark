@@ -87,7 +87,7 @@ jobs:
           product: ${{ matrix.product }}
           test-reports: ${{ runner.temp }}/test-results/test-results.json
 
-  # Publishes the version of package.json when main has one that has no release yet; 0.0.0 means none.
+  # Publishes the version of package.json when it has no v tag yet; 0.0.0 means none.
   # A job of its own, because it is the only one that may write to the repository.
   release:
     needs: check
@@ -111,7 +111,7 @@ jobs:
           fi
           released=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq "map(select(.ref == \"refs/tags/v$version\")) | length")
           if [ "$released" != "0" ]; then
-            echo "v$version is already released."
+            echo "v$version already has a tag."
             exit 0
           fi
           node scripts/release-notes.ts "$version" > "$RUNNER_TEMP/notes.md"

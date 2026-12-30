@@ -137,7 +137,7 @@ Cloud sessions get the plugin through the claude.ai account it was added to ([Cu
 
 ## Releases
 
-[CHANGELOG.md](CHANGELOG.md) says what each version changes and what to do to update to it. CI publishes a release, with its `v` tag, when `main` has a version in `package.json` that has none yet, and takes its notes from the section of that version. To release, a pull request sets the version and renames `## Unreleased` to it.
+[CHANGELOG.md](CHANGELOG.md) says what each version changes and what to do to update to it. On a push to `main` whose checks pass, CI publishes a release, with its `v` tag, when the version in `package.json` has no tag yet, and takes its notes from the section of that version. The tag goes on the commit of that CI run. To release, a pull request sets the version and renames `## Unreleased` to it. Merging it publishes the release, so keep it a draft until the maintainer says to publish.
 
 ## Develop
 

@@ -1,7 +1,7 @@
 # 03: Release 0.1.0 with an action to pin
 
 ## Action and scope
-Set the version to `0.1.0`, date the notes, show `BetoFrega/rulark/send-status@v0.1.0` in the README, and change the home page of Rulark Cloud, which says that no version has been released (CLOUD-013).
+Set the version to `0.1.0`, rename `## Unreleased` to it, show `BetoFrega/rulark/send-status@v0.1.0` in the README, and change the home page of Rulark Cloud, which says that no version has been released (CLOUD-013).
 
 ## Expected output and done criteria
 - [ ] The release `v0.1.0` exists with its notes.
