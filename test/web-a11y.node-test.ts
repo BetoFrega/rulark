@@ -595,7 +595,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
           await page.getByRole("button", { name: "Sign in with GitHub" }).click();
         };
         const noSpace = page.getByRole("heading", { name: "You are not in any space" });
-        const list = page.getByRole("searchbox", { name: "Find a Rule by id, text or Area" });
+        const list = page.getByRole("searchbox", { name: "Find by id, text or Area" });
         await signInAs(1, "Beto");
         await noSpace.waitFor();
         await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users`);
@@ -690,7 +690,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.goto(base);
     await tabTo(page.getByRole("link", { name: "To refine 1" }));
     await page.keyboard.press("Enter");
-    await page.getByRole("link", { name: "To refine 1 · Remove filter" }).waitFor();
+    await page.getByRole("link", { name: /^To refine 1 ?, remove filter$/ }).waitFor();
     await page.goto(`${base}/rules/${id}`);
     await tabTo(page.getByRole("button", { name: `Remove refinement mark: ${id}` }));
     await page.keyboard.press("Enter");
@@ -708,7 +708,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await listed(own.id).waitFor();
     await expectNoViolations();
     await page.goto(`${base}/?written=agent`);
-    await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1 · Remove filter" }));
+    await tabTo(page.getByRole("link", { name: /^Agent wrote unasked 1 ?, remove filter$/ }));
     await page.keyboard.press("Enter");
     await listed(other.id).waitFor();
   });

@@ -211,6 +211,20 @@ describe("web app", () => {
     expect(asked.list).not.toContain(login);
   });
 
+  it("counts on each filter the Rules it shows together with the search and the other filters (RULARK-167 v1)", async () => {
+    const agent = await mcp();
+    const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string;
+    const refunds = await create("Refunds.");
+    const cards = await create("Gift cards.");
+    for (const id of [refunds, cards]) await postForm(id, "refinement", { marked: "yes" });
+    await postForm(refunds, "question", { text: "Always?", target: "1" });
+    await postForm(refunds, "question", { text: "Sure?", target: "1" });
+
+    expect((await read("/")).list).toContain("Open questions 1 Agent wrote unasked 0 To refine 2");
+    expect((await read("/?q=gift")).list).toContain("Open questions 0 Agent wrote unasked 0 To refine 1");
+    expect((await read("/?questions=open")).list).toContain("To refine 1");
+  });
+
   it("shows how to connect an agent while there are no Rules", async () => {
     expect((await read("/")).rule).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
   });
@@ -374,7 +388,7 @@ describe("web app", () => {
     expect(list).toContain(`${id} New To refine Refunds.`);
 
     const only = (await read("/?refinement=marked")).list;
-    expect(only).toContain("To refine 1 · Remove filter");
+    expect(only).toContain("To refine 1 ✕");
     expect(only).toContain("Refunds.");
     expect(only).not.toContain("Gift cards.");
 
