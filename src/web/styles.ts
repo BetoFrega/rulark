@@ -263,7 +263,10 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   /* One thing at a time: the list, or the Rule the person opened. */
   .split.listing .pane, .split.reading .index { display: none; }
   /* Beside the list, a message about the space, such as after switching, goes above it. */
+  .split.listing:has(.pane .inner > .message) { grid-template-rows: auto 1fr; }
   .split.listing .pane:has(.inner > .message) { display: block; order: -1; }
+  .split.listing .pane:has(.inner > .message) .read { padding-block: 12px; }
+  .split.listing .pane .inner > .message { margin: 0; }
   .split.listing .pane:has(.inner > .message) :is(.bar, .inner > :not(.message)) { display: none; }
   .index { overflow: visible; border: 0; }
   /* The search and the filters stay in view while the page scrolls the list. */

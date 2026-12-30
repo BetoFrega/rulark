@@ -560,10 +560,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await create("Globex");
         expect(await page.locator("#archive [name=id]").count()).toBe(0);
         // On a narrow screen too, where the list takes the place of the open Rule.
-        await page.setViewportSize({ width: 320, height: 740 });
+        // Tall, so that a stretched row would show.
+        await page.setViewportSize({ width: 320, height: 1200 });
         await page.locator(".menu summary").click();
         await page.getByRole("button", { name: "Switch to Acme" }).click();
         await expectOutcome("You are in Acme now.");
+        // The list starts right under the message, with no empty stretch between them.
+        const message = (await page.getByRole("status").boundingBox())!;
+        expect((await page.locator(".filterbar").boundingBox())!.y - message.y - message.height).toBeLessThan(40);
         await expectNoViolations();
         expect(new URL(page.url()).pathname).toBe("/");
         await page.locator(".menu summary").click();
