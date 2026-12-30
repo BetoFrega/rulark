@@ -11,8 +11,6 @@ function AddressUse() {
 // The agreement a button gives. Absent when there is nothing to agree to.
 export interface Agreeing {
   version: number;
-  // The path that signs this person out without agreeing.
-  signOut: string;
 }
 
 // The button of its form names it with aria-describedby, so a screen reader says what the button agrees to.
@@ -27,17 +25,26 @@ function AgreeFields({ version }: { version: number }) {
   );
 }
 
-function SignOut({ agreeing }: { agreeing: Agreeing }) {
+// What a person can do without confirming or agreeing. signOut: the path that ends their visit; one who is signed in
+// has an account too.
+function Leave({ signOut }: { signOut: string }) {
   return (
-    <form method="post" action={agreeing.signOut}>
-      <button type="submit" class="button small">
-        Sign out
-      </button>
-    </form>
+    <>
+      {signOut === "/sign-out" && (
+        <p>
+          You can also <a href="/account">download your data or delete your account</a>.
+        </p>
+      )}
+      <form method="post" action={signOut}>
+        <button type="submit" class="button small">
+          Sign out
+        </button>
+      </form>
+    </>
   );
 }
 
-export function AgreePage({ next, agreeing, changes, signedIn }: { next: string; agreeing: Agreeing; changes?: string; signedIn: boolean }) {
+export function AgreePage({ next, agreeing, changes, signOut }: { next: string; agreeing: Agreeing; changes?: string; signOut: string }) {
   return (
     <SinglePage title="Terms of Service" heading={changes === undefined ? "Before you continue" : "Our Terms of Service changed"}>
       {changes !== undefined && <p>What changed: {changes}</p>}
@@ -48,12 +55,7 @@ export function AgreePage({ next, agreeing, changes, signedIn }: { next: string;
         </button>
         <AgreeFields version={agreeing.version} />
       </form>
-      {changes !== undefined && signedIn && (
-        <p>
-          If you do not agree, you can <a href="/account">download your data or delete your account</a>.
-        </p>
-      )}
-      <SignOut agreeing={agreeing} />
+      <Leave signOut={signOut} />
     </SinglePage>
   );
 }
@@ -140,9 +142,10 @@ export interface EmailState {
   // What the person typed, when it was refused.
   typed?: string;
   agreeing?: Agreeing;
+  signOut: string;
 }
 
-export function EmailPage({ next, github, confirmed, pending, canSend, problem, typed, agreeing }: EmailState) {
+export function EmailPage({ next, github, confirmed, pending, canSend, problem, typed, agreeing, signOut }: EmailState) {
   return (
     <SinglePage title="Your email address" heading={pending ? "Open the link we sent you" : "Which email address should we use?"}>
       {problem && (
@@ -184,7 +187,7 @@ export function EmailPage({ next, github, confirmed, pending, canSend, problem, 
           </div>
         </form>
       )}
-      {agreeing && <SignOut agreeing={agreeing} />}
+      <Leave signOut={signOut} />
     </SinglePage>
   );
 }

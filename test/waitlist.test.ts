@@ -355,7 +355,7 @@ describe("Rulark Cloud", () => {
     const second = (effectiveOn: string): TermsVersion => ({ ...first, version: 2, publishedOn: "2026-02-01", effectiveOn, changes: "Teams get a new limit.", terms: "The second terms." });
     const agreed = async () => (await db.select().from(agreements)).map((a) => [a.githubId, a.version]);
 
-    it("is agreed to with the button that confirms the address, after it can be read (CLOUD-002 v2)", async () => {
+    it("is agreed to with the button that confirms the address, after it can be read (CLOUD-002 v3)", async () => {
       versions = [first];
       github("bruno", 2);
       const browser = new Browser();
@@ -371,7 +371,7 @@ describe("Rulark Cloud", () => {
       expect(await agreed()).toEqual([["2", 1]]);
     });
 
-    it("is agreed to on the page of the link of a typed address (CLOUD-002 v2)", async () => {
+    it("is agreed to on the page of the link of a typed address (CLOUD-002 v3)", async () => {
       versions = [first];
       const browser = new Browser();
       await browser.post("/waitlist/join");
@@ -382,16 +382,16 @@ describe("Rulark Cloud", () => {
       expect(await agreed()).toEqual([["2", 1]]);
     });
 
-    it("is asked of a person who confirmed before there were terms, before any page (CLOUD-002 v2)", async () => {
+    it("is asked of a person who confirmed before there were terms, before any page (CLOUD-002 v3)", async () => {
       const beto = await operator();
       versions = [first];
       const asked = await beto.open("/operator");
       expect(beto.url).toBe("/terms/agree?next=%2Foperator");
       expect(asked.html).toContain("Agree and continue");
       expect(asked.html).toContain('action="/sign-out"');
-      // Without having agreed to anything, there is no data to leave with yet.
+      expect(asked.html).toContain('href="/account"');
       await beto.open("/account");
-      expect(beto.url).toBe("/terms/agree?next=%2Faccount");
+      expect(beto.url).toBe("/account");
       await beto.post("/terms/agree", { next: "/operator", version: "1" });
       expect(beto.url).toBe("/operator");
     });

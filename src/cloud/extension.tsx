@@ -101,7 +101,7 @@ function openRoutes(context: ExtensionContext, versions: TermsVersion[]): Hono {
     if (!due) return c.redirect(next, 303);
     const signOut = await signOutPath(c);
     const changes = due.earlier === undefined ? undefined : versions.filter((v) => v.version > due.earlier! && v.version <= due.version).map((v) => v.changes).join(" ");
-    return c.html(<AgreePage next={next} agreeing={{ version: due.version, signOut }} changes={changes} signedIn={signOut === "/sign-out"} />);
+    return c.html(<AgreePage next={next} agreeing={{ version: due.version }} changes={changes} signOut={signOut} />);
   });
 
   app.post("/terms/agree", async (c) => {
@@ -164,9 +164,8 @@ function openRoutes(context: ExtensionContext, versions: TermsVersion[]): Hono {
   async function emailPage(c: Context, person: Person, next: string, refused?: { problem: string; status: 400 | 429 | 502; typed?: string }) {
     const row = await addressOf(db, person.githubId);
     const due = await toAgree(db, versions, person.githubId);
-    const agreeing = due && { version: due.version, signOut: await signOutPath(c) };
     return c.html(
-      <EmailPage agreeing={agreeing} next={next} github={person.github} confirmed={row?.confirmed ?? null} pending={refused ? null : (row?.pending ?? null)} canSend={sendEmail !== undefined} problem={refused?.problem} typed={refused?.typed} />,
+      <EmailPage agreeing={due} signOut={await signOutPath(c)} next={next} github={person.github} confirmed={row?.confirmed ?? null} pending={refused ? null : (row?.pending ?? null)} canSend={sendEmail !== undefined} problem={refused?.problem} typed={refused?.typed} />,
       refused?.status ?? 200,
     );
   }
@@ -312,8 +311,7 @@ export function cloudExtension(operatorId: string, versions: TermsVersion[] = TE
           if (!leaving) return c.redirect(`/email?next=${back}`, 303);
         } else {
           const due = await toAgree(context.db, versions, person.githubId);
-          // For the first agreement nothing else opens (CLOUD-002); after a change, leaving does (CLOUD-041).
-          if (due && !(leaving && due.earlier !== undefined)) return c.redirect(`/terms/agree?next=${back}`, 303);
+          if (due && !leaving) return c.redirect(`/terms/agree?next=${back}`, 303);
         }
       }
       await next();
