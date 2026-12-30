@@ -25,13 +25,18 @@ export interface DeletionPlan {
 
 export async function deletionPlan(db: Db | Tx, userId: string): Promise<DeletionPlan & { erasedIds: number[] }> {
   const own = await db
-    .select({ id: spaces.id, name: spaces.name })
+    .select({ id: spaces.id, name: spaces.name, blockedAt: spaces.blockedAt })
     .from(spaceMembers)
     .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
     .where(eq(spaceMembers.userId, userId))
     .orderBy(asc(spaces.id));
   const plan = { erased: [] as string[], erasedIds: [] as number[], blocking: [] as string[], left: [] as string[] };
-  for (const { id, name } of own) {
+  for (const { id, name, blockedAt } of own) {
+    // A blocked space is never erased with a person, and does not hold their account: nobody can change it for them.
+    if (blockedAt) {
+      plan.left.push(name);
+      continue;
+    }
     const members = await listMembers(db, id);
     const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers"));
     if (members.length === 1) {

@@ -725,16 +725,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
 
   const otherErrors = errorPage(log);
   web.onError((error, c) => {
-    if (error instanceof SpaceBlocked) {
-      return c.html(
-        <RefusalPage title="Space blocked" message={error.message} sent={c.req.method === "POST"}>
-          <p>
-            <a href="/">All Rules</a>
-          </p>
-        </RefusalPage>,
-        403,
-      );
-    }
+    if (error instanceof SpaceBlocked) return c.html(<RefusalPage title="Space blocked" message={error.message} sent={c.req.method === "POST"} />, 403);
     return error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c);
   });
 

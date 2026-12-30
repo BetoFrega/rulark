@@ -23,6 +23,7 @@ import { reachOf } from "../src/core/spaces";
 import type { SendEmail } from "../src/web/invite-email";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
 import { RefusalPage } from "../src/web/layout";
+import { setSpaceBlocked } from "../src/core/blocks";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
@@ -661,6 +662,26 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await new Promise((resolve) => broken.server.once("listening", resolve));
     await expectAccessible("/", `http://127.0.0.1:${(broken.server.address() as AddressInfo).port}`);
     await broken.stop();
+  });
+
+  it("announces that the space is blocked after a form, with a way out by keyboard (RULARK-035 v3)", async () => {
+    await asAna(["administers"], async (origin) => {
+      await expectAccessible("/settings/space", origin);
+      await setSpaceBlocked(db, "1", true);
+      try {
+        await tabTo(page.getByText("Rename the space", { exact: true }));
+        await page.keyboard.press("Enter");
+        await page.getByLabel("Name of the space").fill("Other");
+        await page.keyboard.press("Enter");
+        await expectOutcome("blocked the space");
+        await expectNoViolations();
+        await tabTo(page.getByRole("link", { name: "Rulark alpha: all Rules" }));
+        await page.keyboard.press("Enter");
+        await page.getByRole("heading", { name: "Space blocked" }).waitFor();
+      } finally {
+        await setSpaceBlocked(db, "1", false);
+      }
+    });
   });
 
   it("has no axe violations on the sign-in pages of the Workers entry", async () => {

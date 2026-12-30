@@ -211,6 +211,8 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
   return app;
 }
 
+export const blockedAccount = (c: Context) => c.html(<RefusalPage title="Account blocked" message={PERSON_BLOCKED} sent={c.req.method === "POST"} />, 403);
+
 // Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
 export function requireSignIn(auth: Auth, db: Db, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
@@ -219,7 +221,7 @@ export function requireSignIn(auth: Auth, db: Db, config: SignInConfig): Middlew
     const login = await allowedLogin(config, session.user);
     if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
     // Signing out stays open to a blocked person, who may be on a shared browser.
-    if (c.req.path !== "/sign-out" && (await isPersonBlocked(db, session.user.id))) return c.html(<RefusalPage title="Account blocked" message={PERSON_BLOCKED} sent={c.req.method === "POST"} />, 403);
+    if (c.req.path !== "/sign-out" && (await isPersonBlocked(db, session.user.id))) return blockedAccount(c);
     c.set("person", { login, userId: session.user.id });
     await next();
   };

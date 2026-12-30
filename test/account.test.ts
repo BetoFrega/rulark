@@ -1,3 +1,5 @@
+import { deletionPlan } from "../src/core/account-deletion";
+import { setSpaceBlocked } from "../src/core/blocks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { personalData } from "../src/core/account";
 import type { SpaceDb } from "../src/core/texts";
@@ -52,6 +54,14 @@ describe("the person's own account", () => {
 
     expect(response.headers.get("content-disposition")).toBe('attachment; filename="rulark-space-1.json"');
     expect(await response.json()).toMatchObject({ format: "rulark.space/1", rules: [{ id, versions: [{ number: 1, sentence: "Kept in the file." }] }] });
+  });
+});
+
+describe("an account deleted while the operator blocks a space", () => {
+  it("leaves the space, whose data stays (RULARK-035 v3, RULARK-218 v1)", async () => {
+    await person("Ana");
+    await setSpaceBlocked(db, "1", true);
+    expect(await deletionPlan(db, "Ana")).toMatchObject({ erased: [], blocking: [], left: ["Rulark"] });
   });
 });
 

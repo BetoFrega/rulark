@@ -20,14 +20,14 @@ export async function isPersonBlocked(db: Db, userId: string): Promise<boolean> 
   return person?.blockedAt != null;
 }
 
-// Blocks the space that has the product with this prefix, since names of spaces can repeat. Returns its name, or undefined
-// when no space has the prefix.
-export async function setSpaceBlocked(db: Db, prefix: string, blocked: boolean): Promise<string | undefined> {
-  const holder = db.select({ id: spacePrefixes.spaceId }).from(spacePrefixes).where(eq(spacePrefixes.prefix, prefix.trim().toUpperCase()));
+// Blocks one space: by its id, or by the prefix of one of its products, since names of spaces can repeat. Returns its name, or
+// undefined when there is no such space.
+export async function setSpaceBlocked(db: Db, named: string, blocked: boolean): Promise<string | undefined> {
+  const holder = db.select({ id: spacePrefixes.spaceId }).from(spacePrefixes).where(eq(spacePrefixes.prefix, named.trim().toUpperCase()));
   const [space] = await db
     .update(spaces)
     .set({ blockedAt: blocked ? sql`now()` : null })
-    .where(inArray(spaces.id, holder))
+    .where(/^\d{1,9}$/.test(named) ? eq(spaces.id, Number(named)) : inArray(spaces.id, holder))
     .returning({ name: spaces.name });
   return space?.name;
 }

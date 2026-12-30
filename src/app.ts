@@ -14,7 +14,7 @@ import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence
 import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
 import { createWebApp, errorPage, LOCAL_PERSON, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
-import { createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
+import { blockedAccount, createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
 import type { Extension } from "./extension";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
@@ -96,7 +96,17 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     app.route("/", createSignInApp(auth, log, signIn.refusedPath));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
     const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
-    if (extension) app.route("/", extension.openRoutes(context));
+    if (extension) {
+      // The extension's open pages act for whoever is signed in, such as sending them email.
+      for (const path of extension.limitedPaths) {
+        app.use(path, async (c, next) => {
+          const user = await context.session(c.req.raw.headers);
+          if (user && (await isPersonBlocked(db, user.id))) return blockedAccount(c);
+          await next();
+        });
+      }
+      app.route("/", extension.openRoutes(context));
+    }
     app.use(requireSignIn(auth, db, signIn));
     if (extension) app.use(extension.signedInGate(context));
     if (extension) app.route("/", extension.signedInRoutes(context));
