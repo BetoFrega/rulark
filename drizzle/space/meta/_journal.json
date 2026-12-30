@@ -68,8 +68,15 @@
     {
       "idx": 9,
       "version": "7",
-      "when": 1798599307311,
-      "tag": "0009_settled_versions",
+      "when": 1798599475739,
+      "tag": "0009_approval_withdrawals",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798603345247,
+      "tag": "0010_settled_versions",
       "breakpoints": true
     }
   ]

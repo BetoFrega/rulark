@@ -1,9 +1,138 @@
 {
-  "id": "316416c7-bde6-48d2-b8e1-6b047e94447e",
+  "id": "50e2f479-a516-4d84-a323-29eb9ddb3877",
   "prevId": "70b05ca3-d09a-4e9b-89b9-eb1d9a76fe81",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.approval_withdrawals": {
+      "name": "approval_withdrawals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "serial",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "version_id": {
+          "name": "version_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "withdrawn_by": {
+          "name": "withdrawn_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "withdrawn_at": {
+          "name": "withdrawn_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome_at": {
+          "name": "outcome_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome_by": {
+          "name": "outcome_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome_via": {
+          "name": "outcome_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "outcome_reason": {
+          "name": "outcome_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "approval_withdrawals_version": {
+          "name": "approval_withdrawals_version",
+          "columns": [
+            {
+              "expression": "version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "approval_withdrawals_one_waiting": {
+          "name": "approval_withdrawals_one_waiting",
+          "columns": [
+            {
+              "expression": "version_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"approval_withdrawals\".\"outcome\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "approval_withdrawals_version_id_rule_versions_id_fk": {
+          "name": "approval_withdrawals_version_id_rule_versions_id_fk",
+          "tableFrom": "approval_withdrawals",
+          "tableTo": "rule_versions",
+          "columnsFrom": [
+            "version_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "approval_withdrawals_outcome_known": {
+          "name": "approval_withdrawals_outcome_known",
+          "value": "\"approval_withdrawals\".\"outcome\" in ('approved', 'withdrawn', 'replaced', 'newer_waiting')"
+        },
+        "approval_withdrawals_outcome_dated": {
+          "name": "approval_withdrawals_outcome_dated",
+          "value": "(\"approval_withdrawals\".\"outcome\" is null) = (\"approval_withdrawals\".\"outcome_at\" is null)"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.delta_takes": {
       "name": "delta_takes",
       "schema": "",
@@ -106,9 +235,9 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "delta_takes_one_holder": {
           "name": "delta_takes_one_holder",
@@ -127,25 +256,25 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"delta_takes\".\"released_at\" is null",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "delta_takes_rule_id_rules_id_fk": {
           "name": "delta_takes_rule_id_rules_id_fk",
           "tableFrom": "delta_takes",
+          "tableTo": "rules",
           "columnsFrom": [
             "rule_id"
           ],
-          "tableTo": "rules",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -181,15 +310,15 @@
         "former_prefixes_product_id_products_id_fk": {
           "name": "former_prefixes_product_id_products_id_fk",
           "tableFrom": "former_prefixes",
+          "tableTo": "products",
           "columnsFrom": [
             "product_id"
           ],
-          "tableTo": "products",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -239,15 +368,15 @@
         "product_repositories_product_id_products_id_fk": {
           "name": "product_repositories_product_id_products_id_fk",
           "tableFrom": "product_repositories",
+          "tableTo": "products",
           "columnsFrom": [
             "product_id"
           ],
-          "tableTo": "products",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -299,10 +428,10 @@
       "uniqueConstraints": {
         "products_prefix_unique": {
           "name": "products_prefix_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "prefix"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -378,24 +507,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "rule_moves_rule_id_rules_id_fk": {
           "name": "rule_moves_rule_id_rules_id_fk",
           "tableFrom": "rule_moves",
+          "tableTo": "rules",
           "columnsFrom": [
             "rule_id"
           ],
-          "tableTo": "rules",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -531,9 +660,9 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         },
         "rule_versions_one_pending": {
           "name": "rule_versions_one_pending",
@@ -546,25 +675,25 @@
             }
           ],
           "isUnique": true,
-          "with": {},
-          "method": "btree",
           "where": "\"rule_versions\".\"approved_at\" is null and \"rule_versions\".\"withdrawn_at\" is null and \"rule_versions\".\"replaced_at\" is null",
-          "concurrently": false
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
         "rule_versions_rule_id_rules_id_fk": {
           "name": "rule_versions_rule_id_rules_id_fk",
           "tableFrom": "rule_versions",
+          "tableTo": "rules",
           "columnsFrom": [
             "rule_id"
           ],
-          "tableTo": "rules",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -681,34 +810,34 @@
             }
           ],
           "isUnique": true,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "rules_product_id_products_id_fk": {
           "name": "rules_product_id_products_id_fk",
           "tableFrom": "rules",
+          "tableTo": "products",
           "columnsFrom": [
             "product_id"
           ],
-          "tableTo": "products",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "rules_idempotency_key_unique": {
           "name": "rules_idempotency_key_unique",
+          "nullsNotDistinct": false,
           "columns": [
             "idempotency_key"
-          ],
-          "nullsNotDistinct": false
+          ]
         }
       },
       "policies": {},
@@ -810,24 +939,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "status_evidence_product_id_products_id_fk": {
           "name": "status_evidence_product_id_products_id_fk",
           "tableFrom": "status_evidence",
+          "tableTo": "products",
           "columnsFrom": [
             "product_id"
           ],
-          "tableTo": "products",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -914,24 +1043,24 @@
             }
           ],
           "isUnique": false,
-          "with": {},
+          "concurrently": false,
           "method": "btree",
-          "concurrently": false
+          "with": {}
         }
       },
       "foreignKeys": {
         "version_questions_version_id_rule_versions_id_fk": {
           "name": "version_questions_version_id_rule_versions_id_fk",
           "tableFrom": "version_questions",
+          "tableTo": "rule_versions",
           "columnsFrom": [
             "version_id"
           ],
-          "tableTo": "rule_versions",
           "columnsTo": [
             "id"
           ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -948,10 +1077,10 @@
   },
   "enums": {},
   "schemas": {},
-  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
+  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

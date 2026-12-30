@@ -8,6 +8,7 @@ BEGIN
     OR EXISTS (SELECT FROM version_questions WHERE reason NOT LIKE ' enc:1:%' OR answer NOT LIKE ' enc:1:%')
     OR EXISTS (SELECT FROM rule_moves WHERE reason NOT LIKE ' enc:1:%')
     OR EXISTS (SELECT FROM delta_takes WHERE release_reason NOT LIKE ' enc:1:%')
+    OR EXISTS (SELECT FROM approval_withdrawals WHERE reason NOT LIKE ' enc:1:%' OR outcome_reason NOT LIKE ' enc:1:%')
   ) THEN
     RAISE EXCEPTION '% has text that is not encrypted. Deploy commit d972987 of Rulark first and open it until its log shows neither texts.encrypted nor texts.encryption_failed, then deploy this version', current_schema();
   END IF;
@@ -24,5 +25,18 @@ BEGIN
     RETURN OLD;
   END IF;
   RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+--> statement-breakpoint
+-- The exception of 0009_approval_withdrawals ends with it.
+CREATE OR REPLACE FUNCTION rulark_forbid_rewriting_withdrawal() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' THEN
+    IF OLD.outcome IS NULL AND (OLD.id, OLD.version_id, OLD.withdrawn_by, OLD.withdrawn_at, OLD.reason) = (NEW.id, NEW.version_id, NEW.withdrawn_by, NEW.withdrawn_at, NEW.reason) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'the withdrawal of an approval % cannot be changed or deleted', OLD.id
+    USING ERRCODE = 'integrity_constraint_violation';
 END;
 $$ LANGUAGE plpgsql;

@@ -41,7 +41,7 @@ function endBefore(migrations: string, tag: string) {
 beforeAll(() => {
   cpSync("drizzle", folder, { recursive: true });
   endBefore(folder, "0011_spaces");
-  endBefore(spaceFolder, "0009_settled_versions");
+  endBefore(spaceFolder, "0010_settled_versions");
 });
 afterAll(async () => {
   rmSync(folder, { recursive: true });
@@ -66,6 +66,7 @@ describe("moving the products to the first space", () => {
     // The core writes and reads these columns, which later migrations of each space add.
     await client.query("alter table rules add column priority text not null default 'normal'");
     await client.query("alter table status_evidence add column product_id integer");
+    await client.query("create table approval_withdrawals (id serial, version_id integer, withdrawn_by text, withdrawn_at timestamptz, reason text, outcome text, outcome_at timestamptz, outcome_by text, outcome_reason text, outcome_via text)");
     await client.query("alter table products add column restricted boolean not null default false");
     // And these, which record how each action came.
     const added = {
@@ -104,6 +105,7 @@ describe("moving the products to the first space", () => {
     await alter("drop");
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
+    await client.query("drop table approval_withdrawals");
     await client.query("alter table products drop column restricted");
   });
   afterEach(() => client.end());
@@ -116,7 +118,8 @@ describe("moving the products to the first space", () => {
     expect(before.rules.find((r) => r.rule.id === "SHOP-001")!.rule.marks).toMatchObject({ merged: every, deployed: every, tested: every });
     await migrateDatabase(url, spaceFolder);
     const { rows } = await client.query<{ name: string }>("select relname as name from pg_class where relnamespace = 'space_1'::regnamespace and relkind = 'r'");
-    for (const { name } of rows) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });
+    // approval_withdrawals is newer than the spaces, so the move has nothing to bring to it.
+    for (const { name } of rows.filter((r) => r.name !== "approval_withdrawals")) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });
     expect(await inFirstSpace()).toEqual(before);
     // The connections from before count against the other spaces.
     expect((await client.query("select space_id, name from public.space_repositories")).rows).toEqual([{ space_id: 1, name: shop.name }]);
@@ -141,6 +144,7 @@ describe("moving the products to the first space", () => {
   const oneOfEach = [
     ["rules", "idempotency_key"], ["rule_versions", "sentence"], ["rule_versions", "examples"], ["rule_versions", "reason"], ["rule_versions", "change_reason"], ["rule_versions", "withdrawn_reason"],
     ["version_questions", "reason"], ["version_questions", "answer"], ["rule_moves", "reason"], ["delta_takes", "release_reason"],
+    ["approval_withdrawals", "reason"], ["approval_withdrawals", "outcome_reason"],
   ] as const;
 
   it("ends the encryption of existing text only when none is readable, and settled versions never change again", async () => {
@@ -148,6 +152,8 @@ describe("moving the products to the first space", () => {
     const write = (table: string, column: string, value: string) =>
       client.query(`update space_1.${table} set ${column} = ${column === "examples" ? "to_jsonb($1::text)" : "$1 || id"} where ${column} is not null`, [value]);
     await client.query("alter table space_1.rule_versions disable trigger user");
+    await client.query("insert into space_1.approval_withdrawals (version_id, withdrawn_by, reason, outcome, outcome_at, outcome_reason) select id, 'Beto', 'Wrong.', 'replaced', now(), 'Changed.' from space_1.rule_versions where approved_at is not null");
+    await client.query("alter table space_1.approval_withdrawals disable trigger user");
     await client.query("update space_1.rules set idempotency_key = id");
     await client.query("update space_1.rule_versions set reason = 'Because.'");
     await client.query("update space_1.version_questions set answer = 'Yes.', answered_by = 'Beto', answered_at = now()");
@@ -159,11 +165,13 @@ describe("moving the products to the first space", () => {
       await write(table, column, " enc:1:x");
     }
     await client.query("alter table space_1.rule_versions enable trigger user");
+    await client.query("alter table space_1.approval_withdrawals enable trigger user");
     await migrateDatabase(url);
     await client.query("set rulark.encrypting = 'on'");
     for (const change of ["update space_1.rule_versions set sentence = ' enc:1:y'", "delete from space_1.rule_versions"]) {
       await expect(client.query(`${change} where approved_at is not null`)).rejects.toMatchObject({ code: "23000" });
     }
+    await expect(client.query("update space_1.approval_withdrawals set reason = ' enc:1:y'")).rejects.toMatchObject({ code: "23000" });
   });
 
   it("keeps the readable text of a Rulark without accounts", async () => {
