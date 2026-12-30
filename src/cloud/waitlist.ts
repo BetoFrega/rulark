@@ -1,11 +1,13 @@
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, notInArray, type SQL, sql } from "drizzle-orm";
 import { newToken } from "../core/tokens";
-import type { Db } from "../db/client";
-import { emails, waitlist } from "./schema";
+import { atomically, type Db } from "../db/client";
+import { eraseSpentCounts, forgetAddresses } from "./email";
+import { agreements, emails, termsNotices, waitlist } from "./schema";
 
 // What an account needs for its joining to count as a point (CLOUD-022).
 export const COUNTS_AFTER_DAYS = 90;
 export const COUNTS_WITH_REPOSITORIES = 1;
+export const DAYS_TO_CONFIRM = 30;
 
 export interface Account {
   githubId: string;
@@ -77,4 +79,35 @@ export async function letIn(db: Db, githubId: string, now = new Date()): Promise
     .where(and(eq(waitlist.githubId, githubId), isNull(waitlist.letInAt)))
     .returning({ githubId: waitlist.githubId });
   return rows.length > 0;
+}
+
+// Erases the matching people who are still waiting: their row, their addresses and their id on the rows of the people
+// they brought, whose points are theirs alone. Answers how many it erased.
+async function erase(db: Db, which: SQL, now: Date): Promise<number> {
+  return atomically(db, async (tx) => {
+    const gone = await tx.delete(waitlist).where(and(which, isNull(waitlist.letInAt))).returning({ githubId: waitlist.githubId });
+    if (!gone.length) return 0;
+    const ids = gone.map((row) => row.githubId);
+    await tx.update(waitlist).set({ broughtBy: null, counted: false }).where(inArray(waitlist.broughtBy, ids));
+    await forgetAddresses(tx, ids, now);
+    await tx.delete(agreements).where(inArray(agreements.githubId, ids));
+    await tx.delete(termsNotices).where(inArray(termsNotices.githubId, ids));
+    return ids.length;
+  });
+}
+
+// CLOUD-039.
+export async function leave(db: Db, githubId: string, now = new Date()): Promise<void> {
+  await erase(db, eq(waitlist.githubId, githubId), now);
+}
+
+// CLOUD-042, and the counts that leaving kept.
+export async function eraseStale(db: Db, now = new Date()): Promise<number> {
+  const confirmed = db.select({ githubId: emails.githubId }).from(emails).where(isNotNull(emails.confirmed));
+  const old = lte(waitlist.joinedAt, new Date(now.getTime() - DAYS_TO_CONFIRM * 24 * 60 * 60 * 1000));
+  const erased = await erase(db, and(old, notInArray(waitlist.githubId, confirmed))!, now);
+  await eraseSpentCounts(db, now);
+  // Whoever joined through a link while its owner was leaving can still name them.
+  await db.update(waitlist).set({ broughtBy: null, counted: false }).where(sql`${waitlist.broughtBy} is not null and ${waitlist.broughtBy} not in (select github_id from cloud_waitlist)`);
+  return erased;
 }

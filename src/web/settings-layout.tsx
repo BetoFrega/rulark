@@ -1,13 +1,14 @@
 import type { Child } from "hono/jsx";
 import { productLabel } from "../core/products";
 import type { MemberList } from "../core/spaces";
+import { FrozenNotice } from "./deletion-pages";
 import { Document, Icon, TopBar, type Viewer } from "./layout";
 import { noFilter } from "./rule-index";
 
 export type SettingsViewer = Pick<Viewer, "login" | "canSignOut" | "spaces">;
 
 // The space of a Settings page, as the person who reads it sees it.
-export type SettingsSpace = Pick<MemberList, "id" | "space" | "products" | "administers">;
+export type SettingsSpace = Pick<MemberList, "id" | "space" | "products" | "administers" | "deletesAt">;
 
 // The outcome of what the person just did, on the page where they did it.
 export interface SettingsNotice {
@@ -55,7 +56,10 @@ export function SettingsLayout({ title, viewer, space, current, children }: { ti
             {space.administers && link(settingsPath.register(space.id), "Register a product", "register-link")}
           </nav>
           <main class="content" id="content" tabindex={-1}>
-            <div class="page">{children}</div>
+            <div class="page">
+              {space.deletesAt && <FrozenNotice space={space.id} deletesAt={space.deletesAt} />}
+              {children}
+            </div>
           </main>
         </div>
       </div>

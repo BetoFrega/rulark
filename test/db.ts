@@ -16,7 +16,7 @@ export async function withTestDb(): Promise<{ db: SpaceDb; close: () => Promise<
   const others = await db.select({ id: spaces.id }).from(spaces).where(ne(spaces.id, 1));
   for (const { id } of others) await db.execute(sql.raw(`drop schema space_${id} cascade`));
   await db.delete(spaces).where(ne(spaces.id, 1));
-  await db.update(spaces).set({ name: "Rulark", textKey: null });
+  await db.update(spaces).set({ name: "Rulark", textKey: null, deletesAt: null, deletionCanceledBy: null, deletionCanceledAt: null });
   await db.execute(sql`truncate status_evidence, rule_versions, products, users, verifications, oauth_clients, space_prefixes, space_repositories, cloud_waitlist, cloud_emails, cloud_agreements, cloud_terms_notices cascade`);
   await registerProduct(db, { name: "Bookshop", prefix: "SHOP" });
   return { db, close: () => client.end() };

@@ -6,13 +6,17 @@ import { clientConfig } from "#test-env";
 import { createApp } from "../src/app";
 import type { SignInConfig } from "../src/auth";
 import { sendTermsNotices } from "../src/cloud/agreements";
+import { account as cloudData } from "../src/cloud/account";
 import { LINKS_A_DAY } from "../src/cloud/email";
 import { cloudExtension } from "../src/cloud/extension";
 import { agreements, emails, waitlist } from "../src/cloud/schema";
 import { checkNotice, TERMS, type TermsVersion } from "../src/cloud/terms";
-import { isLetIn, join, queue } from "../src/cloud/waitlist";
+import { eraseStale, isLetIn, join, queue } from "../src/cloud/waitlist";
 import type { SpaceDb } from "../src/core/texts";
+import { personalData } from "../src/core/account";
+import { askAccountDeletion, deleteAccount } from "../src/core/account-deletion";
 import { createDb } from "../src/db/client";
+import { users } from "../src/db/schema";
 import type { Email } from "../src/web/invite-email";
 import { withTestDb } from "./db";
 
@@ -143,6 +147,23 @@ describe("Rulark Cloud", () => {
     await close();
   });
 
+  it("gives a person what the Cloud keeps about them and erases it with their account (RULARK-218 v1, RULARK-219 v1)", async () => {
+    await joined("ana", 2);
+    await joined("bruno", 3, await codeOf("2"));
+    await db.insert(users).values({ id: "ana", name: "ana", email: "ana@github.test", githubId: "2", githubLogin: "ana" });
+
+    const data = await personalData(db, { login: "ana", userId: "ana" }, undefined, cloudData);
+    expect(data).toMatchObject({ email: { confirmed: "ana@example.com" }, waitlist: { githubLogin: "ana" } });
+    expect(JSON.stringify(data)).not.toContain("bruno");
+
+    const { token, email } = await askAccountDeletion(db, "ana", cloudData);
+    expect(email).toBe("ana@example.com");
+    await deleteAccount(db, token, "ana", cloudData);
+
+    expect((await db.select().from(waitlist)).map((w) => [w.githubLogin, w.broughtBy])).toEqual([["bruno", null]]);
+    expect((await db.select().from(emails)).map((e) => e.githubId)).toEqual(["3"]);
+  });
+
   describe("joining the waitlist (CLOUD-019 v1)", () => {
     it("stores nothing until the person asks to join, and then signs them in to nothing", async () => {
       const browser = new Browser();
@@ -236,6 +257,53 @@ describe("Rulark Cloud", () => {
       await joined("ana", 2);
       await join(db, { githubId: "2", githubLogin: "ana", githubEmail: null, createdAt: new Date(0), publicRepositories: 1 }, await codeOf("2"));
       expect((await queue(db))[0]!.points).toBe(0);
+    });
+  });
+
+  describe("leaving the waitlist", () => {
+    it("erases the person once they confirm, with the point they gave and the points they had (CLOUD-039 v2)", async () => {
+      await joined("ana", 2);
+      const bruno = await joined("bruno", 3, await codeOf("2"));
+      await joined("carla", 4, await codeOf("3"));
+      expect((await bruno.open("/waitlist/leave")).html).toContain("Leave and erase");
+      expect(await queue(db)).toHaveLength(3);
+
+      expect((await bruno.post("/waitlist/leave")).html).toContain("You left the waitlist");
+      expect((await bruno.open("/waitlist")).html).toContain("Join with GitHub");
+      expect((await queue(db)).map((w) => [w.githubLogin, w.points, w.broughtBy])).toEqual([["ana", 0, null], ["carla", 0, null]]);
+      // Bruno accepted the address GitHub verified, so no link was sent and nothing of him stays.
+      expect((await db.select().from(emails)).map((e) => e.githubId).sort()).toEqual(["2", "4"]);
+    });
+
+    it("keeps only the count of links, for a day, so that leaving does not lift the limit (CLOUD-039 v2, CLOUD-034 v2)", async () => {
+      const bruno = await joined("bruno", 3);
+      await bruno.post("/email", { next: "/waitlist", address: "someone@work.example" });
+      await bruno.post("/waitlist/leave");
+      const [kept] = await db.select().from(emails);
+      expect(kept).toMatchObject({ githubId: "3", confirmed: null, pending: null, tokenHash: null, sentCount: 1 });
+
+      await bruno.post("/waitlist/join");
+      expect((await bruno.post("/email", { next: "/waitlist", address: "someone@work.example" })).html).toContain("wait a minute");
+      await bruno.post("/email/accept", { next: "/waitlist" });
+      await bruno.post("/waitlist/leave");
+      await eraseStale(db, new Date(Date.now() + 25 * 60 * 60 * 1000));
+      expect(await db.select().from(emails)).toEqual([]);
+    });
+
+    it("offers leaving before any address is confirmed (CLOUD-039 v2, CLOUD-028 v2)", async () => {
+      const bruno = new Browser();
+      expect((await bruno.post("/waitlist/join")).html).toContain('href="/waitlist/leave"');
+      await bruno.post("/waitlist/leave");
+      expect(await db.select().from(waitlist)).toEqual([]);
+    });
+
+    it("erases by itself who did not confirm an address within 30 days (CLOUD-042 v1)", async () => {
+      await joined("ana", 2);
+      github("bruno", 3);
+      await new Browser().post("/waitlist/join");
+      expect(await eraseStale(db, new Date(Date.now() + 29 * 24 * 60 * 60 * 1000))).toBe(0);
+      expect(await eraseStale(db, new Date(Date.now() + 31 * 24 * 60 * 60 * 1000))).toBe(1);
+      expect((await db.select().from(waitlist)).map((w) => w.githubLogin)).toEqual(["ana"]);
     });
   });
 
@@ -369,6 +437,10 @@ describe("Rulark Cloud", () => {
       await browser.post("/email/accept", { next: "/waitlist", version: "1" });
       expect(browser.url).toBe("/waitlist");
       expect(await agreed()).toEqual([["2", 1]]);
+      // It goes in their download, and leaving erases it (RULARK-219, CLOUD-039).
+      expect(await cloudData.data(db, "2")).toMatchObject({ termsAgreed: [{ version: 1 }] });
+      await browser.post("/waitlist/leave");
+      expect(await agreed()).toEqual([]);
     });
 
     it("is agreed to on the page of the link of a typed address (CLOUD-002 v3)", async () => {
@@ -432,10 +504,10 @@ describe("Rulark Cloud", () => {
 
     it("cannot be published with less than 15 days of notice, or 30 when closing (CLOUD-040 v2)", () => {
       expect(() => checkNotice(TERMS)).not.toThrow();
-      expect(() => checkNotice([first, second("2026-02-15")])).toThrow();
-      expect(() => checkNotice([first, second("2026-02-16")])).not.toThrow();
+      expect(() => checkNotice([first, second("2026-02-16")])).toThrow();
+      expect(() => checkNotice([first, second("2026-02-17")])).not.toThrow();
       expect(() => checkNotice([first, second("2026-03-01"), { ...first, version: 3, publishedOn: "2026-02-02", effectiveOn: "2026-02-02", needsAgreement: false }])).toThrow();
-      expect(() => checkNotice([first, { ...second("2026-02-16"), closing: true }])).toThrow();
+      expect(() => checkNotice([first, { ...second("2026-02-17"), closing: true }])).toThrow();
     });
   });
 });

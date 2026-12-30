@@ -21,6 +21,8 @@ export const TERMS: TermsVersion[] = [];
 
 export const NOTICE_DAYS = 15;
 export const CLOSING_DAYS = 30;
+// The emails go out once a day, so a version published after that run has its email sent the next day.
+const RUN_DAYS = 1;
 
 export const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / (24 * 60 * 60 * 1000);
 
@@ -29,7 +31,7 @@ export function checkNotice(versions: TermsVersion[]): void {
   for (const [before, v] of versions.slice(1).entries()) {
     // Versions take effect in order, or agreeing to a later one would count for one not yet in effect.
     if (v.effectiveOn < versions[before]!.effectiveOn) throw new Error(`Version ${v.version} of the Terms cannot take effect before the one it follows`);
-    const least = v.closing ? CLOSING_DAYS : v.needsAgreement ? NOTICE_DAYS : 0;
+    const least = v.closing ? CLOSING_DAYS : v.needsAgreement ? NOTICE_DAYS + RUN_DAYS : 0;
     if (!(daysBetween(v.publishedOn, v.effectiveOn) >= least)) throw new Error(`Version ${v.version} of the Terms has to take effect at least ${least} days after it is published`);
   }
 }

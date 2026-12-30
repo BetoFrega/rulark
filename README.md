@@ -22,6 +22,12 @@ Connect Claude Code:
 claude mcp add --transport http rulark http://127.0.0.1:8787/mcp
 ```
 
+Or Codex:
+
+```sh
+codex mcp add rulark --url http://127.0.0.1:8787/mcp
+```
+
 The server listens on 127.0.0.1 only, because the Node entries have no login.
 
 ## Products
@@ -30,7 +36,7 @@ One Rulark holds the Rules of several products. Register each one in **Settings*
 
 ## Sign-in on the Workers entry
 
-Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except what only Rulark Cloud ([terms](CONTEXT.md)) has: the [home page](src/cloud/home-page.tsx) it shows at `/` to a person who is not signed in, the waitlist at `/waitlist`, the pages at `/email` where a person confirms an address, and the Terms of Service and Privacy Notice at `/terms` and `/privacy`, with the hourly email about a new version of them. It also lets in the accounts its operator let in from the waitlist, at `/operator`. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page, ticking the spaces the client may reach. `/agents` lists the authorized clients and cancels one. A client authorized before spaces were ticked is refused and asks to be authorized again.
+Rulark's own Rulark runs on Cloudflare Workers ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)). On Workers, every page and the MCP endpoint need a GitHub account on an allowlist, except what only Rulark Cloud ([terms](CONTEXT.md)) has: the [home page](src/cloud/home-page.tsx) it shows at `/` to a person who is not signed in, the waitlist at `/waitlist`, the pages at `/email` where a person confirms an address, and the Terms of Service and Privacy Notice at `/terms` and `/privacy`, with the daily email about a new version of them. It also lets in the accounts its operator let in from the waitlist, at `/operator`. A person waiting can leave and have their data erased, and a daily cron trigger erases who never confirmed an address within 30 days. The Node entries above have no login. People sign in with GitHub at `/sign-in`. MCP clients such as Claude Code and Codex find the authorization server from the 401 that `/mcp` answers, register themselves, and get a token after the person signs in and allows them on Rulark's consent page, ticking the spaces the client may reach. `/agents` lists the authorized clients and cancels one. A client authorized before spaces were ticked is refused and asks to be authorized again.
 
 ### Run your own Rulark
 
@@ -89,6 +95,12 @@ Without this, an administrator copies the link of each invite and sends it. To h
 3. Set the variable `EMAIL_FROM` in the same file to that address, and deploy.
 
 When an email cannot be sent, the page shows the link to copy, and the log has `invite.email_failed` with the [error code](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/#error-codes).
+
+### Deleting a space
+
+On a Rulark that sends email, who administers a space deletes it on its Settings, Space page. The space is frozen for 7 days, and a [cron trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) of the Worker erases it once a day after that (`triggers` in the Wrangler configuration).
+
+Without email, or to delete a space yourself, run `DATABASE_URL=<direct connection string> npm run delete-space -- <id> "<name>"`. It erases the space at once, and nothing brings it back. The id and name are in the table `spaces`. Do not delete space 1 on a Rulark started with `npm start`, which works only in that space.
 
 ### Connecting a repository
 
@@ -159,6 +171,21 @@ The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark
 The first time, sign in through `/mcp` in Claude Code: Rulark asks for GitHub sign-in and consent, and only allowlisted GitHub accounts get in (see "Sign-in on the Workers entry"). A cloud session also needs `rulark.frega.dev` among its environment's allowed hosts.
 
 Cloud sessions get the plugin through the claude.ai account it was added to ([Customize > Plugins](https://claude.ai/customize/plugins)), as a copy taken when the account last pulled this repository. After a change to `plugin/`, bump `version` in [plugin/.claude-plugin/plugin.json](plugin/.claude-plugin/plugin.json); Claude Code uses the version to detect an update ([plugin versions](https://code.claude.com/docs/en/plugins/loading#versions-and-updates)). Then pull it on claude.ai with **Check for updates** on the marketplace, or turn on **Sync automatically** there ([managing plugins](https://claude.com/docs/plugins/overview#manage-installed-plugins)). MCP servers load at session start, so the new copy reaches the next new session.
+
+## Codex
+
+To give Codex Rulark's MCP tools, add the address of your Rulark. Codex asks you to sign in when that Rulark requires it:
+
+```sh
+codex mcp add rulark --url https://rulark.example.com/mcp
+```
+
+Codex runs the tools that only read without asking, and asks before one that changes something. Where nobody can answer, as in `codex exec`, it cancels that call. To let every Rulark tool run without asking, add to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.rulark]
+default_tools_approval_mode = "approve"
+```
 
 ## Develop
 

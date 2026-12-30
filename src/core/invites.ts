@@ -2,6 +2,7 @@ import { hashOf, newToken } from "./tokens";
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
+import { SpaceFrozen } from "./frozen";
 import { type MemberLimit, type SpaceLimit, spaceFullText } from "./limits";
 import { administer, includeInProducts, InvalidMember, loginOf } from "./members";
 import type { Role } from "./roles";
@@ -94,10 +95,12 @@ export async function acceptInvite(db: Db, token: string, userId: string, member
     const { id, space, spaceId, roles, productIds, invitedBy, complete } = await findInvite(tx, token, userId);
     // An invite with nothing new for the person stays open.
     if (complete) return space;
-    // The space first and then the invite, as every change to its members does, or the two could wait for each other.
-    // With a limit, those who join the space take turns, so that two cannot both take the last place.
+    // The space first and then the invite, as every change to its members does, or the two could wait for each other. The lock
+    // also waits for a deletion being scheduled. With a limit, those who join the space take turns, so that two cannot both
+    // take the last place.
     const limit = memberLimit?.(spaceId);
-    await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for(limit === undefined || limit.most === null ? "key share" : "no key update");
+    const [locked] = await tx.select({ deletesAt: spaces.deletesAt }).from(spaces).where(eq(spaces.id, spaceId)).for(limit === undefined || limit.most === null ? "share" : "no key update");
+    if (locked?.deletesAt) throw new SpaceFrozen(locked.deletesAt);
     const full = await whyFull(tx, spaceId, userId, limit);
     if (full) throw new SpaceFull(full);
     // Of two who join with it at the same moment, the second one waits here and then finds it closed: refused, unless it is the same person.

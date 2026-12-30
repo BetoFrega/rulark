@@ -30,7 +30,7 @@ export async function sendTermsNotices({ db, versions, sendEmail, log, baseUrl, 
       .where(isNull(termsNotices.githubId))
       .groupBy(emails.githubId, emails.confirmed)
       .having(sql`max(${agreements.version}) < ${next.version}`)
-      // A Worker's run has a limit of requests, so the rest go in the next hour.
+      // A Worker's run has a limit of requests, so the rest go in the next one.
       .limit(NOTICES_A_RUN);
     if (due.length && daysBetween(day, next.effectiveOn) < NOTICE_DAYS) log("terms.notice_late", { version: next.version, effectiveOn: next.effectiveOn });
     for (const { githubId, address } of due) {

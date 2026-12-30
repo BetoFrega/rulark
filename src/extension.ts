@@ -1,5 +1,6 @@
 import type { Hono, MiddlewareHandler } from "hono";
 import type { SignInConfig } from "./auth";
+import type { InstanceData } from "./core/account";
 import type { MemberLimit } from "./core/limits";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
@@ -26,6 +27,8 @@ export interface Extension {
   memberLimit?: MemberLimit;
   // Paths anyone can call that write, so they get the rate limit of the open routes.
   limitedPaths: string[];
+  // What this instance keeps about a person, for their download and the deletion of their account.
+  account: InstanceData;
   openRoutes(context: ExtensionContext): Hono;
   // Why this GitHub account's agents may do nothing right now, when they may not. It is told to the agent as the answer
   // of a tool, so the agent stays authorized and works again once the reason is gone.

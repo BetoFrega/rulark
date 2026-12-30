@@ -87,6 +87,7 @@ describe("roles", () => {
       takeDelta: [["builds"], (s) => s.takeDelta(free, 1)],
       recordPullRequest: [["builds"], (s) => s.recordPullRequest(built, { version: 1, pullRequest: "https://github.com/acme/shop/pull/1" })],
       releaseDelta: [["builds"], (s) => s.releaseDelta(built, { version: 1, reason: why })],
+      exportSpace: [["administers"], (s) => s.exportSpace(undefined)],
       registerProduct: [["administers"], (s) => s.registerProduct({ name: "Mail", prefix: "MAIL" })],
       changeProduct: [["administers"], (s) => s.changeProduct("SHOP", { name: "Books" })],
       restrictProduct: [["administers"], (s) => s.restrictProduct("SHOP", true)],
@@ -230,7 +231,7 @@ describe("roles", () => {
     const save = async (by: Person, member: Person, ...own: Role[]) =>
       submit(by, member, (await db.select().from(spaceRoles).where(sql`user_id = ${member.userId}`)).map((r) => r.role), own);
 
-    it("lets an administrator change roles, and shows everybody who gave each one and when (RULARK-044 v1)", async () => {
+    it("lets an administrator change roles, and shows everybody who gave each one and when (RULARK-044 v2)", async () => {
       expect((await save(beto, ana, "writes", "administers")).location).toBe("/settings/members?space=1&saved=ana");
       expect((await web(beto, "GET", "/settings/members?space=1&saved=ana")).html).toContain("The roles of Ana are saved.");
       await db.update(spaceRoles).set({ givenAt: new Date("2026-12-01T10:00:00Z") });
@@ -261,7 +262,7 @@ describe("roles", () => {
     });
 
     it("keeps the last administrator (RULARK-043 v1)", async () => {
-      expect(await save(beto, beto, "writes")).toMatchObject({ status: 422, html: expect.stringContaining("Beto is the only person with the Administers role. Give it to someone else first.") });
+      expect(await save(beto, beto, "writes")).toMatchObject({ status: 422, html: expect.stringContaining("Beto is the only person with the Administers role. Give it to someone else first, or delete the space.") });
       await save(beto, ana, "administers");
       expect((await save(beto, beto, "writes")).status).toBe(303);
     });

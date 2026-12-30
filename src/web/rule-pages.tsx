@@ -71,14 +71,14 @@ export function RulesPage(props: {
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
   return (
-    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} home={waiting}>
+    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} hasRule={!waiting && open !== undefined} home={waiting}>
       {!waiting && index}
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : waiting ? "Waiting for approval" : "Rule"} tabindex={0} data-rule={open?.rule.id}>
           <div class="inner">
             {reading && (
-              <a class="button small back" href={withQuery("/", filter)}>
+              <a class="button small back" href={`${withQuery("/", filter)}${open ? `#at-${open.rule.id}` : ""}`}>
                 All Rules
               </a>
             )}
@@ -112,8 +112,11 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
           {roles.has("administers") ? <a href="/settings/new-product">Register your product</a> : "Someone with the Administers role registers the product"}, with a name and the prefix of its Rules.
         </p>
       )}
-      <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect Claude Code:</p>
+      <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect your agent with one of these commands.</p>
+      <p>Claude Code:</p>
       <pre>claude mcp add --transport http rulark {mcpUrl}</pre>
+      <p>Codex:</p>
+      <pre>codex mcp add rulark --url {mcpUrl}</pre>
       <p>Then ask it, for example: "Write a Rule that a refund never exceeds what the customer paid."</p>
     </div>
   );
@@ -161,19 +164,22 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
               <>
                 <h3>{areaName(inArea[0]!, filter.product ? [] : products)}</h3>
                 <ul>
-                  {inArea.map((r) => (
-                    <li class="item">
-                      <Row rule={r} group={group} filter={filter} open={r.id === openId} />
-                      {/* A Rule with a change waiting is listed twice, and can be picked where it waits. */}
-                      {canMove(r, "archive", rolesIn) && !(group.id === "in-effect" && r.pending) && (
-                        <label class="pick">
-                          <input type="checkbox" name="id" value={r.id} form="archive" checked={selection?.ids.includes(r.id)} />
-                          <span class="hidden-text">Select {r.id} to archive</span>
-                        </label>
-                      )}
-                      {group.id === "in-effect" && <MarksView rule={r} />}
-                    </li>
-                  ))}
+                  {inArea.map((r) => {
+                    // A Rule with a change waiting is listed twice. "All Rules" returns to it, and it is picked, where it waits.
+                    const again = group.id === "in-effect" && r.pending !== null;
+                    return (
+                      <li class="item" id={again ? undefined : `at-${r.id}`}>
+                        <Row rule={r} group={group} filter={filter} open={r.id === openId} />
+                        {canMove(r, "archive", rolesIn) && !again && (
+                          <label class="pick">
+                            <input type="checkbox" name="id" value={r.id} form="archive" checked={selection?.ids.includes(r.id)} />
+                            <span class="hidden-text">Select {r.id} to archive</span>
+                          </label>
+                        )}
+                        {group.id === "in-effect" && <MarksView rule={r} />}
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             ))}
@@ -191,7 +197,7 @@ function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, c
   const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
   const archivable = ids(rules.filter((r) => canMove(r, "archive", rolesIn)));
   // With these two, the script unpicks what the person can no longer archive because they lost a role.
-  const own = products.flatMap(({ prefix }) => [...rolesIn(prefix)].map((role) => `${prefix}:${role}`)).join(" ");
+  const own = products.flatMap(({ prefix }) => [...rolesIn(prefix)].map((role) => `${prefix}:${role}`)).sort().join(" ");
   const barred = ids(rules.filter((r) => !hasAny(rolesIn(r.product.prefix), rolesToMove(r, "archive"))));
   return (
     <>
