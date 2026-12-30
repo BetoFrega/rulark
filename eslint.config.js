@@ -5,7 +5,7 @@ import tseslint from "typescript-eslint";
 const notCloud = { group: ["**/cloud/**"], message: "Only Rulark Cloud runs src/cloud: a hosted Rulark is built without it (ADR 0008)." };
 const notCloudDynamic = { selector: "ImportExpression[source.value=/(^|\\u002F)cloud\\u002F/]", message: notCloud.message };
 
-const onlyAtomically = { selector: "CallExpression[callee.property.name='transaction']", message: "Open a transaction with atomically (src/db/client.ts)." };
+const onlyAtomically = { selector: ":matches(CallExpression[callee.property.name='transaction'], CallExpression[callee.property.value='transaction'])", message: "Open a transaction with atomically (src/db/client.ts)." };
 
 const nodeOnly = {
   paths: [

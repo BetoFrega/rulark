@@ -40,7 +40,7 @@ Today's page costs about 6 database round trips without sign-in and more with it
 
 A push to `main` deploys Rulark Cloud. Until the switch, the new store has its own Worker entry and Wrangler configuration, which that deploy does not publish, and production keeps running on PostgreSQL with the same bindings.
 
-1. One interface for the core's transactions, still on PostgreSQL. `atomically` in `src/db/client.ts` is that interface for transactions, and lint refuses any other `.transaction(` in `src`.
+1. `atomically` in `src/db/client.ts` is the core's one interface for transactions, still on PostgreSQL. Gate: lint refuses any other `.transaction(` in `src`.
 2. SQLite schema and the space's object. Gate: the suite passes on the Workers runtime, including the rollback and the approved-version trigger.
 3. D1 for the shared data, the Worker placed next to it, and a local entry without sign-in. Gate: the Rule list measured end to end on a deployed preview, from GRU.
 4. Copy and check tool, rehearsed on a Neon branch copy. Gate: see below.
