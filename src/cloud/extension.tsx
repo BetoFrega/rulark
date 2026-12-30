@@ -2,14 +2,17 @@ import { type Context, Hono } from "hono";
 import { deleteCookie, getCookie, getSignedCookie, setCookie, setSignedCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { z } from "zod";
+import type { Db } from "../db/client";
 import type { MemberLimit } from "../core/limits";
 import type { Extension, ExtensionContext } from "../extension";
 import { describeEmailError, describeError } from "../log";
 import { errorPage, notFoundPage, type WebEnv } from "../web/routes";
-import { addressOf, addressToConfirm, confirm, confirmationEmail, confirmLink, letInEmail, newLink } from "./email";
+import { agree, agreedTo } from "./agreements";
 import { account } from "./account";
+import { addressOf, addressToConfirm, confirm, confirmationEmail, confirmLink, letInEmail, newLink } from "./email";
 import { accountFor, authorizeUrl, WAITLIST_CALLBACK } from "./github";
-import { ConfirmPage, EmailPage, InPage, JoinPage, LeavePage, Note, OperatorPage, ReviewPage, WaitingPage } from "./pages";
+import { AgreePage, ConfirmPage, EmailPage, InPage, JoinPage, LeavePage, Note, OperatorPage, ReviewPage, TermsPage, WaitingPage } from "./pages";
+import { agreementNeeded, inEffect, TERMS, type TermsVersion } from "./terms";
 import { entry, isLetIn, join, leave, letIn, queue, type Waiting } from "./waitlist";
 
 // Who is waiting, which is not a session of Rulark; the link they came through; and the GitHub request under way.
@@ -53,12 +56,64 @@ async function whoIs(context: ExtensionContext, c: Context, next: string): Promi
   return (await signedInPerson(context, c.req.raw.headers)) ?? waiting;
 }
 
-function openRoutes(context: ExtensionContext): Hono {
+// What this person still has to agree to: the version to show, and whether they agreed to an earlier one.
+async function toAgree(db: Db, versions: TermsVersion[], githubId: string) {
+  const needed = agreementNeeded(versions);
+  if (needed === undefined) return undefined;
+  const agreed = await agreedTo(db, githubId);
+  return agreed !== undefined && agreed >= needed ? undefined : { version: inEffect(versions)!.version, earlier: agreed };
+}
+
+const refusal = (why: string, until: string, url: string) => `${why}, so agents cannot use Rulark until you ${until}. Ask the person to open ${url}, then call the tool again.`;
+
+// Records the version the form showed, when it is one that was published.
+async function agreeFrom(db: Db, versions: TermsVersion[], githubId: string, shown: unknown): Promise<void> {
+  const current = inEffect(versions)?.version ?? 0;
+  const version = versions.find((v) => String(v.version) === shown && v.version <= current);
+  if (version) await agree(db, githubId, version.version);
+}
+
+function openRoutes(context: ExtensionContext, versions: TermsVersion[]): Hono {
   const { db, log, signIn, sendEmail } = context;
   const app = new Hono();
   app.onError(errorPage(log));
   app.use("/waitlist/*", csrf());
   app.use("/email/*", csrf());
+  app.use("/terms/*", csrf());
+
+  // Anyone reads them, before agreeing too.
+  for (const [path, title, key] of [["/terms", "Terms of Service", "terms"], ["/privacy", "Privacy Notice", "privacy"]] as const) {
+    app.get(path, (c) => {
+      const asked = c.req.query("version");
+      const shown = asked === undefined ? inEffect(versions) : versions.find((v) => String(v.version) === asked);
+      return shown ? c.html(<TermsPage title={title} shown={shown} body={shown[key]} />) : c.notFound();
+    });
+  }
+
+  const signOutPath = async (c: Context) => ((await signedInPerson(context, c.req.raw.headers)) ? "/sign-out" : "/waitlist/sign-out");
+
+  app.get("/terms/agree", async (c) => {
+    const next = localPath(c.req.query("next"));
+    const person = await whoIs(context, c, next);
+    // An agent sends people here, who may not be signed in on this browser.
+    if (!person) return c.redirect("/sign-in", 303);
+    // The address comes first: its button gives the agreement too.
+    if (!(await addressOf(db, person.githubId))?.confirmed) return c.redirect(`/email?next=${encodeURIComponent(next)}`, 303);
+    const due = await toAgree(db, versions, person.githubId);
+    if (!due) return c.redirect(next, 303);
+    const signOut = await signOutPath(c);
+    const changes = due.earlier === undefined ? undefined : versions.filter((v) => v.version > due.earlier! && v.version <= due.version).map((v) => v.changes).join(" ");
+    return c.html(<AgreePage next={next} agreeing={{ version: due.version }} changes={changes} signOut={signOut} leave={(await waitingPerson(context, c))?.githubId === person.githubId} />);
+  });
+
+  app.post("/terms/agree", async (c) => {
+    const form = await c.req.parseBody();
+    const next = localPath(form.next);
+    const person = await whoIs(context, c, next);
+    if (!person) return c.redirect("/waitlist", 303);
+    await agreeFrom(db, versions, person.githubId, form.version);
+    return c.redirect(next, 303);
+  });
 
   app.get("/waitlist", async (c) => {
     const ref = c.req.query("ref");
@@ -73,6 +128,7 @@ function openRoutes(context: ExtensionContext): Hono {
     if (mine.letInAt) return c.html(<InPage />);
     const address = (await addressOf(db, mine.githubId))?.confirmed;
     if (!address) return c.redirect("/email?next=/waitlist", 303);
+    if (await toAgree(db, versions, mine.githubId)) return c.redirect("/terms/agree?next=/waitlist", 303);
     const { points } = (await queue(db)).find((w) => w.githubId === mine.githubId)!;
     return c.html(<WaitingPage login={mine.githubLogin} points={points} address={address} link={`${signIn.baseUrl}/waitlist?ref=${mine.linkCode}`} />);
   });
@@ -125,8 +181,9 @@ function openRoutes(context: ExtensionContext): Hono {
   // typed: an address that was refused, which stays in the field.
   async function emailPage(c: Context, person: Person, next: string, refused?: { problem: string; status: 400 | 429 | 502; typed?: string }) {
     const row = await addressOf(db, person.githubId);
+    const due = await toAgree(db, versions, person.githubId);
     return c.html(
-      <EmailPage next={next} leave={(await waitingPerson(context, c))?.githubId === person.githubId} github={person.github} confirmed={row?.confirmed ?? null} pending={refused ? null : (row?.pending ?? null)} canSend={sendEmail !== undefined} problem={refused?.problem} typed={refused?.typed} />,
+      <EmailPage agreeing={due} signOut={await signOutPath(c)} leave={(await waitingPerson(context, c))?.githubId === person.githubId} next={next} github={person.github} confirmed={row?.confirmed ?? null} pending={refused ? null : (row?.pending ?? null)} canSend={sendEmail !== undefined} problem={refused?.problem} typed={refused?.typed} />,
       refused?.status ?? 200,
     );
   }
@@ -138,11 +195,13 @@ function openRoutes(context: ExtensionContext): Hono {
   });
 
   app.post("/email/accept", async (c) => {
-    const next = localPath((await c.req.parseBody()).next);
+    const form = await c.req.parseBody();
+    const next = localPath(form.next);
     const person = await whoIs(context, c, next);
     if (!person) return c.redirect("/waitlist", 303);
     if (!person.github) return emailPage(c, person, next, { problem: "GitHub has no verified address for you. Type one.", status: 400 });
     await confirm(db, person.githubId, person.github);
+    await agreeFrom(db, versions, person.githubId, form.version);
     return c.redirect(next, 303);
   });
 
@@ -174,13 +233,16 @@ function openRoutes(context: ExtensionContext): Hono {
   app.get("/email/confirm", async (c) => {
     const token = c.req.query("token") ?? "";
     const found = await addressToConfirm(db, token);
-    return found ? c.html(<ConfirmPage address={found.address} token={token} next={localPath(c.req.query("next"))} />) : c.html(expired, 410);
+    if (!found) return c.html(expired, 410);
+    const due = await toAgree(db, versions, found.githubId);
+    return c.html(<ConfirmPage address={found.address} token={token} next={localPath(c.req.query("next"))} version={due?.version} />);
   });
 
   app.post("/email/confirm", async (c) => {
-    const { token, next } = await c.req.parseBody();
+    const { token, next, version } = await c.req.parseBody();
     const found = typeof token === "string" ? await addressToConfirm(db, token) : undefined;
     if (!found || !(await confirmLink(db, token as string, found.address))) return c.html(expired, 410);
+    await agreeFrom(db, versions, found.githubId, version);
     return c.html(<Note title="Address confirmed" message={`We will write to ${found.address}.`} href={localPath(next)} label="Continue" />);
   });
 
@@ -240,22 +302,36 @@ function operatorRoutes({ db, log, signIn, sendEmail, session }: ExtensionContex
 }
 
 // What Rulark Cloud adds to a Rulark: the waitlist, confirmed email addresses and the operator's page.
-export function cloudExtension(operatorId: string, memberLimit?: MemberLimit): Extension {
+export function cloudExtension(operatorId: string, memberLimit?: MemberLimit, versions: TermsVersion[] = TERMS): Extension {
   return {
     memberLimit,
     admits: isLetIn,
     refusedPath: "/waitlist",
-    limitedPaths: ["/waitlist/join", "/waitlist/leave", "/email", "/email/accept", "/email/confirm"],
+    // An agent can do nothing while its person has to confirm an address (CLOUD-028) or agree to new Terms (CLOUD-041).
+    agentRefusal: async ({ db, signIn }, githubId) => {
+      // Any page behind sign-in asks for the address first.
+      if (!(await addressOf(db, githubId))?.confirmed) return refusal("You have not confirmed an email address for Rulark Cloud", "confirm one", `${signIn.baseUrl}/agents`);
+      const due = await toAgree(db, versions, githubId);
+      if (!due) return undefined;
+      const why = due.earlier === undefined ? "You have not agreed to the Terms of Service of Rulark Cloud" : "The Terms of Service of Rulark Cloud changed";
+      return refusal(why, "agree", `${signIn.baseUrl}/terms/agree`);
+    },
+    limitedPaths: ["/waitlist/join", "/waitlist/leave", "/email", "/email/accept", "/email/confirm", "/terms/agree"],
     account,
-    openRoutes,
+    openRoutes: (context) => openRoutes(context, versions),
     signedInGate: (context) => async (c, next) => {
-      // Not the consent page: an agent can still be allowed, and at a former URL /email is at another host.
-      if (["/sign-out", "/consent"].includes(c.req.path)) return next();
+      if (c.req.path === "/sign-out") return next();
       const person = await signedInPerson(context, c.req.raw.headers);
-      // CLOUD-028. The agent's way in (/mcp) is not behind this.
-      if (person && !(await addressOf(context.db, person.githubId))?.confirmed) {
-        const back = c.req.method === "GET" ? c.req.path + new URL(c.req.url).search : "/";
-        return c.redirect(`/email?next=${encodeURIComponent(back)}`, 303);
+      if (person) {
+        const back = encodeURIComponent(c.req.method === "GET" ? c.req.path + new URL(c.req.url).search : "/");
+        // Downloading their data and deleting their account stay open.
+        const leaving = /^\/account(\/|$)/.test(c.req.path);
+        if (!(await addressOf(context.db, person.githubId))?.confirmed) {
+          if (!leaving) return c.redirect(`/email?next=${back}`, 303);
+        } else {
+          const due = await toAgree(context.db, versions, person.githubId);
+          if (due && !leaving) return c.redirect(`/terms/agree?next=${back}`, 303);
+        }
       }
       await next();
     },

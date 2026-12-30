@@ -1,10 +1,79 @@
 import { SinglePage } from "../web/layout";
 import { LINK_HOURS } from "./email";
+import type { TermsVersion } from "./terms";
 import { COUNTS_AFTER_DAYS, type Waiting } from "./waitlist";
 
 // What every page that asks for an address says (CLOUD-031).
 function AddressUse() {
   return <p class="soft">Rulark Cloud stores this address and uses it to write to you about your access and about Rulark.</p>;
+}
+
+// The agreement a button gives. Absent when there is nothing to agree to.
+export interface Agreeing {
+  version: number;
+}
+
+// The button of its form names it with aria-describedby, so a screen reader says what the button agrees to.
+function AgreeFields({ version }: { version: number }) {
+  return (
+    <>
+      <input type="hidden" name="version" value={version} />
+      <p class="soft" id="agreement">
+        By choosing it you agree to the <a href="/terms">Terms of Service</a>. The <a href="/privacy">Privacy Notice</a> says what we keep.
+      </p>
+    </>
+  );
+}
+
+// What a person can do without confirming or agreeing. signOut: the path that ends their visit; one who is signed in
+// has an account too.
+function WayOut({ signOut, leave }: { signOut: string; leave?: boolean }) {
+  return (
+    <>
+      {leave && (
+        <p>
+          <a href="/waitlist/leave">Leave the waitlist</a>
+        </p>
+      )}
+      {signOut === "/sign-out" && (
+        <p>
+          You can also <a href="/account">download your data or delete your account</a>.
+        </p>
+      )}
+      <form method="post" action={signOut}>
+        <button type="submit" class="button small">
+          Sign out
+        </button>
+      </form>
+    </>
+  );
+}
+
+export function AgreePage({ next, agreeing, changes, signOut, leave }: { next: string; agreeing: Agreeing; changes?: string; signOut: string; leave?: boolean }) {
+  return (
+    <SinglePage title="Terms of Service" heading={changes === undefined ? "Before you continue" : "Our Terms of Service changed"}>
+      {changes !== undefined && <p>What changed: {changes}</p>}
+      <form method="post" action="/terms/agree">
+        <input type="hidden" name="next" value={next} />
+        <button type="submit" class="button main" aria-describedby="agreement">
+          Agree and continue
+        </button>
+        <AgreeFields version={agreeing.version} />
+      </form>
+      <WayOut signOut={signOut} leave={leave} />
+    </SinglePage>
+  );
+}
+
+export function TermsPage({ title, shown, body }: { title: string; shown: TermsVersion; body: TermsVersion["terms"] }) {
+  return (
+    <SinglePage title={title}>
+      <p class="soft">
+        Version {shown.version}, in effect from {shown.effectiveOn}.
+      </p>
+      {body}
+    </SinglePage>
+  );
 }
 
 export function JoinPage({ failed }: { failed: boolean }) {
@@ -99,9 +168,11 @@ export interface EmailState {
   problem?: string;
   // What the person typed, when it was refused.
   typed?: string;
+  agreeing?: Agreeing;
+  signOut: string;
 }
 
-export function EmailPage({ next, github, confirmed, pending, canSend, leave, problem, typed }: EmailState) {
+export function EmailPage({ next, github, confirmed, pending, canSend, leave, problem, typed, agreeing, signOut }: EmailState) {
   return (
     <SinglePage title="Your email address" heading={pending ? "Open the link we sent you" : "Which email address should we use?"}>
       {problem && (
@@ -124,9 +195,10 @@ export function EmailPage({ next, github, confirmed, pending, canSend, leave, pr
       {github && github !== confirmed && (
         <form method="post" action="/email/accept">
           <input type="hidden" name="next" value={next} />
-          <button type="submit" class="button main">
-            Use {github}
+          <button type="submit" class="button main" aria-describedby={agreeing ? "agreement" : undefined}>
+            {agreeing ? "Agree and use" : "Use"} {github}
           </button>
+          {agreeing && <AgreeFields version={agreeing.version} />}
           <p class="soft">GitHub already verified it, so there is no link to open.</p>
         </form>
       )}
@@ -142,25 +214,22 @@ export function EmailPage({ next, github, confirmed, pending, canSend, leave, pr
           </div>
         </form>
       )}
-      {leave && (
-        <p>
-          <a href="/waitlist/leave">Leave the waitlist</a>
-        </p>
-      )}
+      <WayOut signOut={signOut} leave={leave} />
     </SinglePage>
   );
 }
 
-export function ConfirmPage({ address, token, next }: { address: string; token: string; next: string }) {
+export function ConfirmPage({ address, token, next, version }: { address: string; token: string; next: string; version?: number }) {
   return (
     <SinglePage title="Confirm your address" heading="Confirm your email address">
       <AddressUse />
       <form method="post" action="/email/confirm">
         <input type="hidden" name="token" value={token} />
         <input type="hidden" name="next" value={next} />
-        <button type="submit" class="button main">
-          Confirm {address}
+        <button type="submit" class="button main" aria-describedby={version === undefined ? undefined : "agreement"}>
+          {version === undefined ? "Confirm" : "Agree and confirm"} {address}
         </button>
+        {version !== undefined && <AgreeFields version={version} />}
       </form>
     </SinglePage>
   );

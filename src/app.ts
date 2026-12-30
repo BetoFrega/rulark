@@ -44,8 +44,8 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
   const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, extension } = options;
   const signIn = options.signIn && extension ? { ...options.signIn, admits: (id: string) => extension.admits(db, id), refusedPath: extension.refusedPath } : options.signIn;
   // only: the spaces that the person ticked for this agent; without it, the agent is on localhost and reaches what there is.
-  const serveMcp = async (request: Request, person: Person, only?: number[]) => {
-    const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, undefined, only), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
+  const serveMcp = async (request: Request, person: Person, only?: number[], refusal?: string) => {
+    const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, undefined, only), log, webOrigin: webOrigin ?? new URL(request.url).origin, refusal }));
     const isLegacy = await isLegacyRequest(request);
     const response = await handler.fetch(request);
     // To a client of a protocol before 2026-07-28, the SDK answers with a stream before the tool runs, and the Workers entry
@@ -71,6 +71,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       }
     }
     for (const [method, path] of AUTH_ROUTES) app.on(method, path, (c) => auth.handler(c.req.raw));
+    const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
     const protectedMcp = requireMcpAuth(
       auth,
       async (request, claims) => {
@@ -86,14 +87,15 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
           await forgetAgent(db, user.id, agent);
           return refused("This agent reaches no space. Authorize it again and tick the spaces it may use.");
         }
-        return serveMcp(request, { login, userId: user.id }, only);
+        const { githubId } = user as { githubId?: string };
+        const refusal = githubId ? await extension?.agentRefusal?.(context, githubId) : undefined;
+        return serveMcp(request, { login, userId: user.id }, only, refusal);
       },
       { resource: mcpResource(signIn) },
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
     app.route("/", createSignInApp(auth, log, signIn.refusedPath));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
-    const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
     if (extension) app.route("/", extension.openRoutes(context));
     app.use(requireSignIn(auth, signIn));
     if (extension) app.use(extension.signedInGate(context));

@@ -30,6 +30,9 @@ export interface Extension {
   // What this instance keeps about a person, for their download and the deletion of their account.
   account: InstanceData;
   openRoutes(context: ExtensionContext): Hono;
+  // Why this GitHub account's agents may do nothing right now, when they may not. It is told to the agent as the answer
+  // of a tool, so the agent stays authorized and works again once the reason is gone.
+  agentRefusal?(context: ExtensionContext, githubId: string): Promise<string | undefined>;
   // Runs for every page behind sign-in, before it.
   signedInGate(context: ExtensionContext): MiddlewareHandler<WebEnv>;
   signedInRoutes(context: ExtensionContext): Hono<WebEnv>;

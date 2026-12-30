@@ -1,5 +1,5 @@
 // The tables of schema.ts in D1. Like them, they are in the shared migrations, so a hosted Rulark has them too, empty.
-import { index, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import { now, time } from "../db/sqlite-columns";
 
 export const waitlist = sqliteTable("cloud_waitlist", {
@@ -22,3 +22,15 @@ export const emails = sqliteTable("cloud_emails", {
   sentSince: time("sent_since"),
   sentCount: integer("sent_count").default(0).notNull(),
 });
+
+export const agreements = sqliteTable("cloud_agreements", {
+  githubId: text("github_id").notNull(),
+  version: integer("version").notNull(),
+  agreedAt: now("agreed_at"),
+}, (table) => [primaryKey({ columns: [table.githubId, table.version] })]);
+
+export const termsNotices = sqliteTable("cloud_terms_notices", {
+  githubId: text("github_id").notNull(),
+  version: integer("version").notNull(),
+  sentAt: now("sent_at"),
+}, (table) => [primaryKey({ columns: [table.githubId, table.version] })]);

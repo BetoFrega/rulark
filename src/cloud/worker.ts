@@ -2,12 +2,14 @@
 import { getSessionCookie } from "better-auth/cookies";
 import pg from "pg";
 import { mcpResource } from "../auth";
-import { createWorker, type Env, type Worker } from "../entry/worker";
 import { createDb } from "../db/client";
+import { createWorker, emailSender, type Env, signInConfig, type Worker } from "../entry/worker";
+import { describeError, logToStderr } from "../log";
+import { sendTermsNotices } from "./agreements";
 import { cloudExtension } from "./extension";
 import type { MemberLimit } from "../core/limits";
-import { describeError, logToStderr } from "../log";
 import { asksForHome, homeResponse } from "./home-page";
+import { TERMS, today } from "./terms";
 import { cloudMemberLimit } from "./member-limit";
 import { eraseStale } from "./waitlist";
 
@@ -31,6 +33,24 @@ const worker = createWorker(async (request, signIn, answer) => {
   return response.headers.get("location")?.startsWith("/sign-in") ? homeResponse(mcpResource(signIn)) : response;
 }, (env) => cloudExtension((env as CloudEnv).OPERATOR_GITHUB_ID?.trim() ?? "", memberLimit((env as CloudEnv).SPACE_MEMBER_LIMITS)));
 
+// Emails people about a version of the Terms that is published and not yet in effect (CLOUD-040).
+async function noticeDaily(env: Env): Promise<void> {
+  // Without a version waiting to take effect there is nothing to send, and the database can stay asleep.
+  if (!TERMS.some((v) => v.effectiveOn > today())) return;
+  const sendEmail = emailSender(env);
+  if (!sendEmail) return logToStderr("terms.notice_run_failed", { reason: "no email service" });
+  const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
+  try {
+    await client.connect();
+    await sendTermsNotices({ db: createDb(client), versions: TERMS, sendEmail, log: logToStderr, baseUrl: signInConfig(env).baseUrl });
+  } catch (error) {
+    logToStderr("terms.notice_run_failed", { error: describeError(error) });
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
 // What the cron trigger of wrangler.jsonc runs once a day: Rulark Cloud erases by itself (CLOUD-042).
 async function eraseDaily(env: Env): Promise<void> {
   const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
@@ -46,11 +66,11 @@ async function eraseDaily(env: Env): Promise<void> {
   }
 }
 
-// Each run goes on when the other fails.
+// Each run goes on when another fails.
 const rularkCloud: Worker = {
   ...worker,
   async scheduled(event, env) {
-    const runs = await Promise.allSettled([worker.scheduled(event, env), eraseDaily(env)]);
+    const runs = await Promise.allSettled([worker.scheduled(event, env), eraseDaily(env), noticeDaily(env)]);
     const failed = runs.find((run) => run.status === "rejected");
     if (failed) throw failed.reason;
   },

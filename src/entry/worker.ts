@@ -106,8 +106,9 @@ export function atRequestedUrl(request: Request, signIn: SignInConfig, formerUrl
 }
 
 // What MCP clients call, and the consent page an authorization request leads to; /sign-in is on that way
-// only with a signed request.
-const AGENT_PATHS = /^\/(mcp|consent|api\/auth\/.*|\.well-known\/.*)$/;
+// only with a signed request. An instance may ask for an email address or an agreement before the consent page, on the
+// pages at /email and /terms, so they answer here too.
+const AGENT_PATHS = /^\/(mcp|consent|privacy|(email|terms)(\/.*)?|api\/auth\/.*|\.well-known\/.*)$/;
 
 function idSet(list: string): Set<string> {
   return new Set(

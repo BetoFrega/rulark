@@ -17,6 +17,7 @@ import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
 import { waitlist } from "../src/cloud/schema";
 import { confirm } from "../src/cloud/email";
+import { TERMS } from "../src/cloud/terms";
 import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
@@ -752,6 +753,28 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await check();
         await page.goto(`${origin}/email/confirm?token=none`);
         await check();
+      }));
+
+    it("asks for the agreement by keyboard, with no violation on its pages", () =>
+      onRularkCloud(async (origin, github) => {
+        page.setDefaultTimeout(3000);
+        github.account = { id: 2, login: "bruno" };
+        TERMS.push({ version: 1, publishedOn: "2026-01-01", effectiveOn: "2026-01-01", needsAgreement: true, changes: "", terms: "The terms.", privacy: "What we keep." });
+        try {
+          await page.goto(`${origin}/waitlist`);
+          await press(page.getByRole("button", { name: "Join with GitHub" }));
+          await page.getByRole("button", { name: "Agree and use bruno@example.com" }).waitFor();
+          await check();
+          await page.goto(`${origin}/terms`);
+          await check();
+          await confirm(db, "2", "bruno@example.com");
+          await page.goto(`${origin}/terms/agree?next=/waitlist`);
+          await check();
+          await press(page.getByRole("button", { name: "Agree and continue" }));
+          await page.getByRole("heading", { name: "You are on the waitlist" }).waitFor();
+        } finally {
+          TERMS.length = 0;
+        }
       }));
 
     it("erases once a day, with the database the Worker is given, what is due of the waitlist and of the spaces (CLOUD-042 v1, RULARK-055 v1)", async () => {

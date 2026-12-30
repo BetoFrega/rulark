@@ -6,4 +6,6 @@ import * as lite from "./sqlite-schema";
 export const cloudTables: Pair[] = [
   [pg.waitlist, lite.waitlist],
   [pg.emails, lite.emails],
+  [pg.agreements, lite.agreements],
+  [pg.termsNotices, lite.termsNotices],
 ];

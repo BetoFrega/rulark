@@ -15,6 +15,13 @@
       "when": 1798666904939,
       "tag": "0001_space_deletion",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798668965822,
+      "tag": "0002_terms",
+      "breakpoints": true
     }
   ]
 }

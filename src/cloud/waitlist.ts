@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, notInArray, type S
 import { newToken } from "../core/tokens";
 import { atomically, type Db } from "../db/client";
 import { eraseSpentCounts, forgetAddresses } from "./email";
-import { emails, waitlist } from "./schema";
+import { agreements, emails, termsNotices, waitlist } from "./schema";
 
 // What an account needs for its joining to count as a point (CLOUD-022).
 export const COUNTS_AFTER_DAYS = 90;
@@ -90,6 +90,8 @@ async function erase(db: Db, which: SQL, now: Date): Promise<number> {
     const ids = gone.map((row) => row.githubId);
     await tx.update(waitlist).set({ broughtBy: null, counted: false }).where(inArray(waitlist.broughtBy, ids));
     await forgetAddresses(tx, ids, now);
+    await tx.delete(agreements).where(inArray(agreements.githubId, ids));
+    await tx.delete(termsNotices).where(inArray(termsNotices.githubId, ids));
     return ids.length;
   });
 }
