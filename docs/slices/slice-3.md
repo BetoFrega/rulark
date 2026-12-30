@@ -10,11 +10,11 @@ The approved Rules are the contract; read them in Rulark. This table says which 
 
 | Ticket | Rules |
 | --- | --- |
-| [01](../../.scratch/slice-3/issues/01-merged-from-pull-requests.md): Merged, from pull requests | [020](https://rulark.frega.workers.dev/rules/RULARK-020), [024](https://rulark.frega.workers.dev/rules/RULARK-024), [025](https://rulark.frega.workers.dev/rules/RULARK-025), [027](https://rulark.frega.workers.dev/rules/RULARK-027) |
-| [02](../../.scratch/slice-3/issues/02-deployed-from-github-deployments.md): Deployed, from GitHub deployments | [022](https://rulark.frega.workers.dev/rules/RULARK-022) |
-| [03](../../.scratch/slice-3/issues/03-tested-from-ci.md): Tested, from the CI on `main` | [023](https://rulark.frega.workers.dev/rules/RULARK-023) |
-| [04](../../.scratch/slice-3/issues/04-outdated-marks.md): Outdated marks | [026](https://rulark.frega.workers.dev/rules/RULARK-026) |
-| [05](../../.scratch/slice-3/issues/05-agents-record-the-pull-request.md): agents record the pull request over MCP | [021](https://rulark.frega.workers.dev/rules/RULARK-021) |
+| [01](../../.scratch/slice-3/issues/01-merged-from-pull-requests.md): Merged, from pull requests | [020](https://rulark.frega.dev/rules/RULARK-020), [024](https://rulark.frega.dev/rules/RULARK-024), [025](https://rulark.frega.dev/rules/RULARK-025), [027](https://rulark.frega.dev/rules/RULARK-027) |
+| [02](../../.scratch/slice-3/issues/02-deployed-from-github-deployments.md): Deployed, from GitHub deployments | [022](https://rulark.frega.dev/rules/RULARK-022) |
+| [03](../../.scratch/slice-3/issues/03-tested-from-ci.md): Tested, from the CI on `main` | [023](https://rulark.frega.dev/rules/RULARK-023) |
+| [04](../../.scratch/slice-3/issues/04-outdated-marks.md): Outdated marks | [026](https://rulark.frega.dev/rules/RULARK-026) |
+| [05](../../.scratch/slice-3/issues/05-agents-record-the-pull-request.md): agents record the pull request over MCP | [021](https://rulark.frega.dev/rules/RULARK-021) |
 
 02, 03, 04 and 05 each need only 01, so they can be built in any order after it. 02 and 03 extend RULARK-024 and RULARK-025 to their own mark.
 

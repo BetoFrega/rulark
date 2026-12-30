@@ -89,7 +89,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person) => reachOf(db, person, "web", encryption), log, canSignOut: signIn !== undefined, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred), log, canSignOut: signIn !== undefined, sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

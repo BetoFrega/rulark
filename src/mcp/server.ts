@@ -1,10 +1,13 @@
+import { withdrawalLimits } from "../db/space-schema";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
 import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import { NoSpace, type Reach } from "../core/spaces";
+import { withdrawalOutcomes } from "../db/space-schema";
 import { describeError, type Log } from "../log";
+import { readFilter, withQuery } from "../web/rule-index";
 
 const viaField = z
   .enum(origins)
@@ -43,6 +46,18 @@ const versionShape = z.object({
   withdrawnVia: viaField,
   withdrawnReason: z.string().nullable(),
   replacedAt: z.string().nullable(),
+  approvalWithdrawals: z
+    .array(
+      z.object({
+        approvedAt: z.string(),
+        approvedBy: z.string(),
+        withdrawnAt: z.string(),
+        withdrawnBy: z.string(),
+        reason: z.string(),
+        outcome: z.enum(withdrawalOutcomes).nullable(),
+      }),
+    )
+    .describe("Each time a person took back an approval of this version, oldest first. approvedAt and approvedBy above are null while it is not approved."),
   questions: z
     .array(
       askedShape.extend({
@@ -68,6 +83,7 @@ const markShape = z
     version: z.number(),
     url: z.string().describe("The page on GitHub that proves it."),
     outdated: z.boolean().describe("True when a newer version is approved."),
+    approvalWithdrawn: z.boolean().describe("True when a person withdrew the approval of this version."),
   })
   .nullable();
 
@@ -82,6 +98,8 @@ const marksField = z
 const productShape = z.object({ name: z.string(), prefix: z.string().describe("Starts the id of each Rule of the product, as SHOP in SHOP-001.") });
 
 const productWithRepositoryShape = productShape.extend({
+  restricted: z.boolean().describe("Only the people included in the product, and whoever administers the whole space, see it."),
+  withdrawUntil: z.enum(withdrawalLimits).describe("Until when an approval of a version of the product can be withdrawn: until someone takes it to build, until it is Merged, or always."),
   repository: z
     .object({ name: z.string().describe("owner/name on GitHub."), connectedBy: z.string(), connectedAt: z.string() })
     .nullable()
@@ -101,6 +119,7 @@ const ruleShape = z.object({
   place: placeField,
   approved: versionShape.nullable(),
   pending: versionShape.nullable(),
+  wasApproved: z.boolean().describe("True once any version was approved, also when every approval is withdrawn now."),
   marks: marksField,
   moves: z.array(moveShape).describe("Every time the Rule was set aside or brought back, oldest first."),
   takes: z
@@ -146,7 +165,7 @@ const deltaShape = z.object({
 // Agents must not mistake a pending version, or a Rule set aside, for the rule in effect.
 function withNote(rule: Rule): Rule & { note?: string } {
   if (rule.place !== "active") {
-    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : " and was never approved"}. Do not build it.` };
+    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : rule.wasApproved ? " and has no approved version" : " and was never approved"}. Do not build it.` };
   }
   if (!rule.approved || !rule.pending) return rule;
   return {
@@ -229,7 +248,11 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
       description:
         "Register a product, so that people and agents can write its Rules. Do it only when the person asked, with the prefix they chose: " +
         "once the product has a Rule, the prefix cannot change.",
-      inputSchema: z.object({ name: nameField, prefix: prefixField }),
+      inputSchema: z.object({
+        name: nameField,
+        prefix: prefixField,
+        restricted: z.boolean().optional().describe("true to show the product only to the people included in it and to whoever administers the whole space. Only the web app can change it later."),
+      }),
       outputSchema: productShape,
     },
     (input) => respond("register_product", undefined, () => reach.own((space) => space.registerProduct(input))),
@@ -305,7 +328,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
         "Change a Rule's sentence, examples or reason. Fields left out keep their current value. " +
         "On an approved Rule this creates a pending version; readers keep the approved version until a person " +
         "approves the change in the Rulark web app. Changing a Rule that already has a pending version replaces it; " +
-        "a pending version someone questioned stays in the history. A Rule in the icebox or archived cannot be changed.",
+        "a pending version someone questioned or once approved stays in the history. A Rule in the icebox or archived cannot be changed.",
       inputSchema: z.object({
         id: idField,
         request: requestField,
@@ -386,7 +409,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     {
       description:
         "Mark a Rule for refinement, when it needs another look and the question is not yet known, or remove the mark. The Rule's versions and status stay as they are. " +
-        "Changing the Rule's text or approving a version removes the mark by itself. A Rule in the icebox or archived is refused.",
+        "A marked Rule cannot be approved. Changing the Rule's text, archiving it or putting it in the icebox removes the mark by itself. A Rule in the icebox or archived is refused.",
       inputSchema: z.object({ id: idField, request: requestField, marked: z.boolean().describe("true marks the Rule; false removes the mark.") }),
       outputSchema: ruleShape,
     },
@@ -394,14 +417,23 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   );
 
   const moveTools: [name: string, kind: MoveKind, description: string][] = [
-    ["archive_rule", "archive", "Archive a Rule nobody wants, from the active Rules or the icebox. An approved Rule leaves the Deltas to build; it is refused when a version is Merged or someone holds its Delta. It can be unarchived."],
-    ["unarchive_rule", "unarchive", "Bring an archived Rule back to the active Rules as it was, pending or approved, with the same versions and questions. An approved one is in effect again."],
+    [
+      "archive_rule",
+      "archive",
+      "Archive a Rule the person has given up on, because the product will not do it or does not need it, from the active Rules or the icebox. It can be unarchived, so a Rule given up on does not need the icebox to be recoverable. " +
+        "Not for later: never archive a Rule they are only postponing, even when they say \"archive\" and also that they may come back to it; one never approved goes to put_in_icebox. " +
+        "Being told just to archive it is enough to archive it. When you cannot tell whether they are giving it up or postponing it, ask before moving it. " +
+        "An approved Rule leaves the Deltas to build; it is refused when a version is Merged or someone holds its Delta.",
+    ],
+    ["unarchive_rule", "unarchive", "Bring an archived Rule back to the active Rules as it was, pending or approved, with the same versions and questions and no mark for refinement. An approved one is in effect again."],
     [
       "put_in_icebox",
       "put_in_icebox",
-      "Put a Rule that was never approved in the icebox: nobody knows yet if it is worth it, and it is not a priority now. A Rule nobody wants goes to archive_rule.",
+      "Put a Rule that was never approved in the icebox, to come back to it later: the person may still want it, only not now. " +
+        "It is not a milder archive: a Rule they have given up on goes to archive_rule. When you cannot tell whether they are postponing it or giving it up, ask before moving it. " +
+        "An approved Rule cannot go there, and postponing it is no reason to archive it.",
     ],
-    ["take_out_of_icebox", "take_out_of_icebox", "Bring a Rule in the icebox back to the active Rules, pending, with the same version and questions."],
+    ["take_out_of_icebox", "take_out_of_icebox", "Bring a Rule in the icebox back to the active Rules, pending, with the same version and questions and no mark for refinement."],
   ];
   for (const [name, kind, description] of moveTools) {
     server.registerTool(
@@ -416,7 +448,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     {
       description:
         "Archive several Rules at once with one reason, for example when the person gives up on a feature. " +
-        "If any of them cannot be archived, none is, and the error names each one that cannot and why. See archive_rule for which Rules can be archived.",
+        "If any of them cannot be archived, none is, and the error names each one that cannot and why. See archive_rule for which Rules can be archived: never one the person is only postponing.",
       inputSchema: z.object({
         ids: z.array(z.string()).describe("The Rule ids, e.g. SHOP-042."),
         request: requestField,
@@ -513,17 +545,21 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_areas",
     {
-      description: "List the Areas of a product that have Rules.",
+      description: "List the Areas of a product that have Rules, each with the address of its Rules in the web app.",
       inputSchema: z.object({ product: productField }),
-      outputSchema: z.object({ areas: z.array(z.string()) }),
+      outputSchema: z.object({ areas: z.array(z.object({ name: z.string(), url: z.string().describe("The list of the Area's Rules in the Rulark web app.") })) }),
     },
-    ({ product }) => respond("list_areas", undefined, async () => ({ areas: await reach.at(product)((space) => space.listAreas(product)) })),
+    ({ product }) =>
+      respond("list_areas", undefined, async () => {
+        const names = await reach.at(product)((space) => space.listAreas(product));
+        return { areas: names.map((name) => ({ name, url: webOrigin + withQuery("/", readFilter({ product, area: name })) })) };
+      }),
   );
 
   server.registerTool(
     "list_rules",
     {
-      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule never approved) and their status, with whether each is merged, deployed and tested, optionally only one Area, only the Rules that mention a text, or only the ones marked for refinement. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule with no approved version) and their status, with whether each is merged, deployed and tested, optionally only one Area, only the Rules that mention a text, or only the ones marked for refinement. Lists the active Rules unless place asks for the icebox or the archived ones.",
       inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app."), markedForRefinement: z.boolean().optional().describe("true: only the Rules marked for refinement.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },

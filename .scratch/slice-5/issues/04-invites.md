@@ -19,10 +19,10 @@ Core and web tests on Node and inside the Workers runtime, with a fake email ser
 Not done yet: the real email from the deployed Rulark, which needs the deploy.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [031](https://rulark.frega.workers.dev/rules/RULARK-031), [032](https://rulark.frega.workers.dev/rules/RULARK-032), [036](https://rulark.frega.workers.dev/rules/RULARK-036), [043](https://rulark.frega.workers.dev/rules/RULARK-043), [044](https://rulark.frega.workers.dev/rules/RULARK-044), [045](https://rulark.frega.workers.dev/rules/RULARK-045), [046](https://rulark.frega.workers.dev/rules/RULARK-046), [047](https://rulark.frega.workers.dev/rules/RULARK-047), [048](https://rulark.frega.workers.dev/rules/RULARK-048).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [031](https://rulark.frega.dev/rules/RULARK-031), [032](https://rulark.frega.dev/rules/RULARK-032), [036](https://rulark.frega.dev/rules/RULARK-036), [043](https://rulark.frega.dev/rules/RULARK-043), [044](https://rulark.frega.dev/rules/RULARK-044), [045](https://rulark.frega.dev/rules/RULARK-045), [046](https://rulark.frega.dev/rules/RULARK-046), [047](https://rulark.frega.dev/rules/RULARK-047), [048](https://rulark.frega.dev/rules/RULARK-048).
 
 ## Prerequisites
 02. The Rules above and RULARK-059, the limits of a space's name, approved. The operator chooses the address that sends the emails.
 
 ## Readiness
-Built. RULARK-045 and RULARK-048 are complete only with ticket 05, which adds the invites to single products.
+Built. Ticket 05 completes RULARK-045 and RULARK-048 with the invites to single products.
