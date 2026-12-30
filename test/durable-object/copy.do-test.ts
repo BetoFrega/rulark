@@ -6,7 +6,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { SQLiteTable } from "drizzle-orm/sqlite-core";
 import { expect, test } from "vitest";
 import { cloudTables } from "../../src/cloud/copy";
-import { emails, waitlist } from "../../src/cloud/schema";
+import { agreements, emails, termsNotices, waitlist } from "../../src/cloud/schema";
 import * as cloudLite from "../../src/cloud/sqlite-schema";
 import { makeInvite } from "../../src/core/invites";
 import { connectRepository } from "../../src/core/products";
@@ -55,6 +55,8 @@ async function seed(db: Awaited<ReturnType<typeof withTestDb>>["db"]) {
   await db.insert(pg.spaceDeletionLinks).values({ tokenHash: "h", spaceId: 1, userId: "beto", kind: "schedule" });
   await db.insert(emails).values({ githubId: "1", confirmed: "beto@example.com" });
   await db.insert(waitlist).values({ githubId: "2", githubLogin: "new", linkCode: "code" });
+  await db.insert(agreements).values({ githubId: "1", version: 1 });
+  await db.insert(termsNotices).values({ githubId: "1", version: 2 });
   await connectRepository(db, "SHOP", { repository: shop.name, by: "Beto" });
   await approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Paid once.", examples: ["a"] })).id);
   await inSpace(db, 1, async (tx) => {
