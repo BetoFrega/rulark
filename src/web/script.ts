@@ -63,6 +63,24 @@ export const pageScript = `(() => {
   const message = $(".message[data-url]");
   if (message) history.replaceState(null, "", message.dataset.url);
 
+  // An outcome stays until the person does something else. No time limit, so there is as long as they need to read it.
+  const toast = $(".toast");
+  if (toast) {
+    const dismiss = $(".dismiss", toast);
+    const listening = new AbortController();
+    const close = () => {
+      listening.abort();
+      // Removing what has the focus would send the keyboard back to the top of the page.
+      if (toast.contains(document.activeElement)) $("#rule")?.focus({ preventScroll: true });
+      toast.remove();
+    };
+    const elsewhere = (event) => { if (!toast.contains(event.target)) close(); };
+    for (const type of ["pointerdown", "focusin", "wheel", "touchmove"]) document.addEventListener(type, elsewhere, { signal: listening.signal, passive: true });
+    dismiss.hidden = false;
+    dismiss.addEventListener("click", close);
+    toast.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+  }
+
   // What was typed in a Rule's form stays until it is saved, so an expired session or a closed form does not lose it.
   const draftKey = (form) => "draft:" + new URL(form.action).pathname + ":" + (form.dataset.question || "");
   const sent = $("#index") && store.get("sent");

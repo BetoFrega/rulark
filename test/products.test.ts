@@ -284,7 +284,7 @@ describe("products", () => {
 
   it("offers no filter with a single product", async () => {
     await newRule("SHOP", "One.");
-    const html = await page("/");
+    const html = await page("/rules/SHOP-001");
     expect(html).not.toContain("product=");
     expect(headings(html)).toEqual(["Checkout"]);
   });
