@@ -135,6 +135,10 @@ The first time, sign in through `/mcp` in Claude Code: Rulark asks for GitHub si
 
 Cloud sessions get the plugin through the claude.ai account it was added to ([Customize > Plugins](https://claude.ai/customize/plugins)), as a copy taken when the account last pulled this repository. After a change to `plugin/`, bump `version` in [plugin/.claude-plugin/plugin.json](plugin/.claude-plugin/plugin.json); Claude Code uses the version to detect an update ([plugin versions](https://code.claude.com/docs/en/plugins/loading#versions-and-updates)). Then pull it on claude.ai with **Check for updates** on the marketplace, or turn on **Sync automatically** there ([managing plugins](https://claude.com/docs/plugins/overview#manage-installed-plugins)). MCP servers load at session start, so the new copy reaches the next new session.
 
+## Releases
+
+[CHANGELOG.md](CHANGELOG.md) says what each version changes and what to do to update to it. CI publishes a release, with its `v` tag, when `main` has a version in `package.json` that has none yet, and takes its notes from the section of that version. To release, a pull request sets the version and renames `## Unreleased` to it.
+
 ## Develop
 
 ```sh
