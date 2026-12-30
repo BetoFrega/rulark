@@ -37,6 +37,7 @@ jobs:
         run: |
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_node;"
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_workers;"
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_copy;"
       # GitHub reads this file only when a job uses the action, which no run of a pull request does.
       - name: The send-status action loads
         run: python3 -c "import yaml; yaml.safe_load(open('send-status/action.yml'))"
