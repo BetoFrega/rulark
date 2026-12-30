@@ -17,4 +17,5 @@ import "./roles.test";
 import "./encryption.test";
 import "./invites.test";
 import "./approval-withdrawal.test";
+import "./withdrawal-limit.test";
 import "./product-access.test";

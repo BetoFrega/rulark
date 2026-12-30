@@ -1,5 +1,5 @@
 {
-  "id": "153ed88b-9cd5-40f3-9761-20b2898ca204",
+  "id": "44bf7e63-12e8-4634-ba9d-80a709b5b029",
   "prevId": "50e2f479-a516-4d84-a323-29eb9ddb3877",
   "version": "7",
   "dialect": "postgresql",
@@ -414,19 +414,12 @@
           "notNull": true,
           "default": false
         },
-        "check_passes_older_versions": {
-          "name": "check_passes_older_versions",
-          "type": "boolean",
+        "withdraw_until": {
+          "name": "withdraw_until",
+          "type": "text",
           "primaryKey": false,
           "notNull": true,
-          "default": false
-        },
-        "check_fails_without_rule": {
-          "name": "check_fails_without_rule",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
+          "default": "'merged'"
         },
         "created_at": {
           "name": "created_at",
@@ -457,6 +450,10 @@
         "products_prefix_letters": {
           "name": "products_prefix_letters",
           "value": "\"products\".\"prefix\" ~ '^[A-Z]{2,10}$'"
+        },
+        "products_withdraw_until_known": {
+          "name": "products_withdraw_until_known",
+          "value": "\"products\".\"withdraw_until\" in ('taken', 'merged', 'always')"
         }
       },
       "isRLSEnabled": false

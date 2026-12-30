@@ -1,6 +1,6 @@
 import { and, asc, count, DrizzleQueryError, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { formerPrefixes, productRepositories, products, rules } from "../db/space-schema";
+import { formerPrefixes, productRepositories, products, rules, type WithdrawalLimit } from "../db/space-schema";
 import type { Tx } from "./rules";
 import { type SpaceDb, type SpaceTx, transaction } from "./texts";
 
@@ -25,7 +25,7 @@ export interface CheckChoices {
 }
 
 // A restricted product is seen only by the people included in it and by whoever administers the whole space.
-export type ProductWithRepository = Product & { restricted: boolean; repository: ConnectedRepository | null };
+export type ProductWithRepository = Product & { restricted: boolean; withdrawUntil: WithdrawalLimit; repository: ConnectedRepository | null };
 
 export class InvalidProduct extends Error {
   // field: what to correct; undefined when the call names no product or one that does not exist.
@@ -43,7 +43,7 @@ const checkColumns = { checkPassesOlderVersions: products.checkPassesOlderVersio
 
 export async function listProducts(q: SpaceDb): Promise<ProductWithRepository[]> {
   return q
-    .select({ ...productColumns, restricted: products.restricted, repository: repositoryColumns })
+    .select({ ...productColumns, restricted: products.restricted, withdrawUntil: products.withdrawUntil, repository: repositoryColumns })
     .from(products)
     .leftJoin(productRepositories, eq(productRepositories.productId, products.id))
     .where(q.visible)
@@ -62,9 +62,9 @@ export function productLabel(product: Product, all: Product[]): string {
 
 // The product a call names by its prefix. With lock, creating Rules in it, changing their sentences and changing its
 // prefix run one at a time until the transaction ends.
-export async function findProduct(q: SpaceDb, prefix: string | undefined, { lock = false } = {}): Promise<Product & { id: number; restricted: boolean }> {
+export async function findProduct(q: SpaceDb, prefix: string | undefined, { lock = false } = {}): Promise<Product & { id: number; restricted: boolean; withdrawUntil: WithdrawalLimit }> {
   if (prefix?.trim()) {
-    const query = q.select({ id: products.id, ...productColumns, restricted: products.restricted }).from(products).where(and(eq(products.prefix, prefix.trim().toUpperCase()), q.visible));
+    const query = q.select({ id: products.id, ...productColumns, restricted: products.restricted, withdrawUntil: products.withdrawUntil }).from(products).where(and(eq(products.prefix, prefix.trim().toUpperCase()), q.visible));
     const [found] = await (lock ? query.for("update") : query);
     if (found) return found;
   }
@@ -120,6 +120,12 @@ export async function getCheckChoices(db: SpaceDb, prefix: string): Promise<Chec
 export async function chooseChecks(db: SpaceDb, prefix: string | undefined, choices: CheckChoices): Promise<Product> {
   const { id, name, prefix: own } = await findProduct(db, prefix);
   await db.update(products).set(choices).where(eq(products.id, id));
+  return { name, prefix: own };
+}
+
+export async function limitWithdrawal(db: SpaceDb, prefix: string | undefined, withdrawUntil: WithdrawalLimit): Promise<Product> {
+  const { id, name, prefix: own } = await findProduct(db, prefix);
+  await db.update(products).set({ withdrawUntil }).where(eq(products.id, id));
   return { name, prefix: own };
 }
 

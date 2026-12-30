@@ -61,6 +61,7 @@ describe("moving the products to the first space", () => {
     await client.query("alter table status_evidence add column product_id integer");
     await client.query("create table approval_withdrawals (id serial, version_id integer, withdrawn_by text, withdrawn_at timestamptz, reason text, outcome text, outcome_at timestamptz, outcome_by text, outcome_reason text, outcome_via text)");
     for (const column of ["restricted", "check_passes_older_versions", "check_fails_without_rule"]) await client.query(`alter table products add column ${column} boolean not null default false`);
+    await client.query("alter table products add column withdraw_until text not null default 'merged'");
     // And these, which record how each action came.
     const added = {
       rules: ["priority_by", "priority_via", "refinement_by", "refinement_via"],
@@ -99,7 +100,7 @@ describe("moving the products to the first space", () => {
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
     await client.query("drop table approval_withdrawals");
-    for (const column of ["restricted", "check_passes_older_versions", "check_fails_without_rule"]) await client.query(`alter table products drop column ${column}`);
+    for (const column of ["restricted", "check_passes_older_versions", "check_fails_without_rule", "withdraw_until"]) await client.query(`alter table products drop column ${column}`);
   });
   afterEach(() => client.end());
 

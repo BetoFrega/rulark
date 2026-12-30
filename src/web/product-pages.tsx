@@ -1,3 +1,4 @@
+import { type WithdrawalLimit, withdrawalLimits } from "../db/space-schema";
 import type { Child } from "hono/jsx";
 import { type CheckChoices, type Product, productLabel, type ProductWithRepository } from "../core/products";
 import { memberSees } from "../core/access";
@@ -80,6 +81,11 @@ export function ProductPage(props: ProductPageProps) {
         <h2 id="visibility">Who sees it</h2>
         <p>{restricted ? "Restricted: only the people included in it, and whoever administers the whole space, see it." : "Everyone in the whole space sees it."}</p>
         {administers && <RestrictionForm product={product} label={label} />}
+      </section>
+      <section class="part" aria-labelledby="withdrawal">
+        <h2 id="withdrawal">Withdrawing an approval</h2>
+        <p>{withdrawalText(label, product.withdrawUntil)}</p>
+        {administers && <WithdrawalForm product={product} label={label} />}
       </section>
       <People {...props} label={label} />
     </SettingsLayout>
@@ -308,6 +314,38 @@ function RestrictionForm({ product, label }: { product: ProductPageProps["produc
         <button type="submit" class="button main">
           {restricted ? `Show ${label} to everyone` : `Restrict ${label}`}
         </button>
+      </form>
+    </details>
+  );
+}
+
+const withdrawalChoices: Record<WithdrawalLimit, string> = { taken: "Until someone takes it to build", merged: "Until it is Merged", always: "At any time" };
+
+export function withdrawalText(label: string, until: WithdrawalLimit): string {
+  return `The approval of a version of ${label} can be withdrawn ${withdrawalChoices[until].replace(/^./, (first) => first.toLowerCase())}.`;
+}
+
+function WithdrawalForm({ product, label }: { product: ProductPageProps["product"]; label: string }) {
+  const { prefix, withdrawUntil } = product;
+  return (
+    <details>
+      <summary class="button small" aria-label={`Change until when an approval of ${label} can be withdrawn`}>
+        Change
+      </summary>
+      <form class="fields" method="post" action={`/products/${prefix}/withdrawal`}>
+        <fieldset class="ticks">
+          <legend>An approval can be withdrawn</legend>
+          {withdrawalLimits.map((until) => (
+            <label>
+              <input type="radio" name="until" value={until} checked={until === withdrawUntil} required /> {withdrawalChoices[until]}
+            </label>
+          ))}
+        </fieldset>
+        <div class="send">
+          <button type="submit" class="button main">
+            Save
+          </button>
+        </div>
       </form>
     </details>
   );

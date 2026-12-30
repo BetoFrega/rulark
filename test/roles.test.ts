@@ -92,6 +92,7 @@ describe("roles", () => {
       changeProduct: [["administers"], (s) => s.changeProduct("SHOP", { name: "Books" })],
       restrictProduct: [["administers"], (s) => s.restrictProduct("SHOP", true)],
       chooseChecks: [["administers"], (s) => s.chooseChecks("SHOP", { checkPassesOlderVersions: true, checkFailsWithoutRule: true })],
+      limitWithdrawal: [["administers"], (s) => s.limitWithdrawal("SHOP", "always")],
       connectRepository: [["administers"], (s) => s.connectRepository("SHOP", "acme/shop")],
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };

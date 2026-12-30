@@ -794,6 +794,18 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome("Bookshop has no repository now.");
   });
 
+  it("changes until when an approval can be withdrawn with the keyboard, and moves focus to the announced outcome", async () => {
+    await page.goto(`${base}/settings/products/SHOP`);
+    await tabTo(page.getByLabel("Change until when an approval of Bookshop can be withdrawn"));
+    await page.keyboard.press("Enter");
+    await expectNoViolations();
+    await tabTo(page.getByRole("radio", { name: "Until it is Merged" }));
+    await page.keyboard.press("ArrowDown");
+    await tabTo(page.getByRole("button", { name: "Save" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("The approval of a version of Bookshop can be withdrawn at any time.");
+  });
+
   it("restricts a product and opens it again with the keyboard, and moves focus to each announced outcome", async () => {
     await page.goto(`${base}/settings/products/SHOP`);
     await tabTo(page.getByLabel("Restrict Bookshop"));

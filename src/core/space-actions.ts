@@ -1,6 +1,6 @@
 import type { RolesIn } from "./access";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "./deltas";
-import { changeProduct, type CheckChoices, chooseChecks, getCheckChoices, connectRepository, countRules, disconnectRepository, findProduct, listProducts, type Product, registerProduct, restrictProduct } from "./products";
+import { changeProduct, type CheckChoices, chooseChecks, getCheckChoices, connectRepository, countRules, disconnectRepository, findProduct, limitWithdrawal, listProducts, type Product, registerProduct, restrictProduct } from "./products";
 import { hasAny, missingRoleText, MissingRole, type Role, rolesToMove } from "./roles";
 import {
   type Actor,
@@ -28,6 +28,7 @@ import {
   setRefinement,
   withdrawPending,
 } from "./rules";
+import type { WithdrawalLimit } from "../db/space-schema";
 import type { SpaceTx } from "./texts";
 
 // Who acts in one space, and with which roles in each product.
@@ -112,6 +113,8 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
       changed([product.prefix]);
       return product;
     }),
+    // Only the web app offers it (RULARK-123).
+    limitWithdrawal: inProduct("administers", "change until when an approval can be withdrawn", named, (prefix: string | undefined, until: WithdrawalLimit) => limitWithdrawal(tx, prefix, until)),
     connectRepository: inProduct("administers", "connect a repository", named, (prefix: string | undefined, repository: string) => connectRepository(tx, prefix, { repository, by })),
     disconnectRepository: inProduct("administers", "disconnect a repository", named, (prefix: string | undefined) => disconnectRepository(tx, prefix)),
   };

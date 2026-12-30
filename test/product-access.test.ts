@@ -121,6 +121,18 @@ describe("access to some products", () => {
     expect((await web(ana, "POST", "/products", [["name", "Mail"], ["prefix", "MAIL"]])).status).toBe(403);
   });
 
+  it("lets only who administers a product choose on its Settings page until when its approvals can be withdrawn (RULARK-123 v1)", async () => {
+    await join(ana, []);
+    await include(ana, "SHOP", "administers");
+    await join(bruno, ["writes"]);
+    const set = (who: typeof ana, until: string) => web(who, "POST", "/products/SHOP/withdrawal", [["until", until]]);
+    expect((await set(bruno, "always")).status).toBe(403);
+    expect((await set(ana, "whenever")).status).toBe(422);
+    expect((await web(ana, "GET", "/settings/products/SHOP")).html).toContain("The approval of a version of Bookshop can be withdrawn until it is Merged.");
+    expect((await set(ana, "taken")).location).toBe("/settings/products/SHOP?withdrawal=SHOP");
+    expect((await web(ana, "GET", "/settings/products/SHOP?withdrawal=SHOP")).html).toContain("can be withdrawn until someone takes it to build.");
+  });
+
   describe("a restricted product", () => {
     it("disappears at once for who was not included, and not for who administers the space (RULARK-061 v2)", async () => {
       await join(ana, []);
