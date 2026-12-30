@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { spaceDeletionLinks, spaces, users } from "../db/schema";
+import { eraseSpace } from "./erase-space";
 import { hashOf, newToken } from "./invites";
 import { administer, InvalidMember, loginOf } from "./members";
 
@@ -80,11 +81,6 @@ export async function cancelDeletion(db: Db, space: number, by: string): Promise
     await tx.delete(spaceDeletionLinks).where(eq(spaceDeletionLinks.spaceId, space));
     await tx.update(spaces).set({ deletesAt: null, deletionCanceledBy: who!.login, deletionCanceledAt: sql`now()` }).where(eq(spaces.id, space));
   });
-}
-
-// The database function refuses a space whose deletion is not due, and erases all of it in one transaction.
-export async function eraseSpace(db: Db, space: number): Promise<void> {
-  await db.execute(sql`select rulark_erase_space(${space})`);
 }
 
 // Erases every space whose deletion is due. One that fails stays frozen and due, so the next run tries it again.

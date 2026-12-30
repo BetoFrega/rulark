@@ -158,6 +158,48 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>, sendEm
   }
 }
 
+const account = () => {
+  const sent: string[] = [];
+  return withGitHub(
+    (request, origin) => createApp({ db, log: (event, context) => void (event === "account.deleted" || failOnLog(event, context)), signIn: { baseUrl: origin, secret: "test-secret-not-for-production-0123456789abcdef", github: { clientId: "id", clientSecret: "secret" }, allowedGithubIds: new Set(["1"]) }, sendEmail: async (email) => void sent.push(email.text) }).fetch(request),
+    async (origin) => {
+      await page.goto(`${origin}/sign-in`);
+      await page.getByRole("button", { name: /GitHub/ }).click();
+      await page.waitForURL(`${origin}/`);
+      const [user] = await db.select({ id: users.id }).from(users);
+      for (const [path, control] of [["/account", "Download my data"], ["/settings/space", "Download this space"]] as const) {
+        await db.execute(sql`insert into space_members (space_id, user_id) values (1, ${user!.id}) on conflict do nothing`);
+        await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, ${user!.id}, 'administers') on conflict do nothing`);
+        await expectAccessible(path, origin);
+        await tabTo(page.getByRole("link", { name: control }));
+        const saved = page.waitForEvent("download");
+        await page.keyboard.press("Enter");
+        expect((await saved).suggestedFilename()).toMatch(/^rulark-.+\.json$/);
+      }
+      // Someone else stays, so that the first space, which every test uses, is not erased with the account.
+      await db.execute(sql`insert into users (id, name, email) values ('other', 'Ana', 'ana@example.com')`);
+      await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'other')`);
+      // Refused: only the person administers a space that other people are in. Then a link that no longer works.
+      await expectAccessible("/account/delete", origin);
+      await page.getByRole("alert").filter({ hasText: "only you administer" }).waitFor();
+      await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'other', 'administers')`);
+      await expectAccessible(`/account/delete?token=${"0".repeat(64)}`, origin);
+      await page.getByRole("alert").filter({ hasText: "no longer valid" }).waitFor();
+      await expectAccessible("/account/delete", origin);
+      await tabTo(page.getByRole("button", { name: "Email me the link to delete my account" }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("Rulark sent a link");
+      await expectNoViolations();
+      const link = new URL(/https?:\S+/.exec(sent[0]!)![0]);
+      await expectAccessible(link.pathname + link.search, origin);
+      await tabTo(page.getByRole("button", { name: "Delete my account" }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("Your account was deleted.");
+      await expectNoViolations();
+    },
+  );
+};
+
 // Opening every form at once is not possible: they close each other.
 async function openAll() {
   await page.locator("details").evaluateAll((all) => all.forEach((d) => { d.removeAttribute("name"); d.setAttribute("open", ""); }));
@@ -173,6 +215,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       }
     }
+  });
+
+  it("has no axe violations on the pages of the downloads and of deleting the account, used with the keyboard alone (RULARK-218 v1, RULARK-219 v1, RULARK-220 v1)", { timeout: 30_000 }, async () => {
+    await account();
   });
 
   it("has no axe violations on the list, empty and with Rules", async () => {

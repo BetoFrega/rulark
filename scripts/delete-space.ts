@@ -1,7 +1,7 @@
 // The operator's way to delete a space (README, "Deleting a space"). The name has to match, so a wrong id erases nothing.
 import pg from "pg";
 import { and, eq, sql } from "drizzle-orm";
-import { eraseSpace } from "../src/core/deletion";
+import { eraseSpace } from "../src/core/erase-space";
 import { createDb } from "../src/db/client";
 import { spaces } from "../src/db/schema";
 

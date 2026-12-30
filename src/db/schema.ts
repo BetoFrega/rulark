@@ -13,9 +13,10 @@ export const spaces = pgTable("spaces", {
   migrations: integer("migrations").notNull().default(0),
   // The key that encrypts the text of the space, itself encrypted by the master key; null until a Rulark with the master key opens the space (ADR 0006).
   textKey: text("text_key"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  // Set while the deletion of the space is scheduled (src/core/deletion.ts), and the last cancellation of one.
+  // When the space is due to be erased: rulark_erase_space refuses any other.
   deletesAt: timestamp("deletes_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // The last cancellation of a scheduled deletion (src/core/deletion.ts).
   deletionCanceledBy: text("deletion_canceled_by"),
   deletionCanceledAt: timestamp("deletion_canceled_at", { withTimezone: true }),
 });

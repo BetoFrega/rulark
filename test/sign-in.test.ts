@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
+import type { Email } from "../src/web/invite-email";
 import { agentAllowed, reachedSpaces } from "../src/core/agents";
 import { removeMember } from "../src/core/members";
 import type { SignInConfig } from "../src/auth";
@@ -41,12 +42,15 @@ let githubLogin: string;
 let githubId: number;
 // Rulark's current URL in the tests where it moved there from origin.
 let movedTo: string | undefined;
+// The emails Rulark sent.
+let sent: Email[];
 
 beforeEach(async () => {
   ({ db, close } = await withTestDb());
   githubLogin = "Beto";
   githubId = 1;
   movedTo = undefined;
+  sent = [];
   config.allowedGithubIds = new Set(["1"]);
   vi.stubGlobal("fetch", stubGitHub(globalThis.fetch));
 });
@@ -75,7 +79,7 @@ async function hosted(request: Request): Promise<Response> {
   if (signIn instanceof Response) return signIn;
   const own = new pg.Client(clientConfig());
   await own.connect();
-  const response = await createApp({ db: createDb(own), log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false } }).fetch(request);
+  const response = await createApp({ db: createDb(own), log: (event, context) => void (event === "account.deleted" || failOnLog(event, context)), signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false }, sendEmail: async (email) => void sent.push(email) }).fetch(request);
   void own.end();
   return response;
 }
@@ -311,6 +315,65 @@ describe("sign-in on the Workers entry", () => {
     const stored = await reachOf(db, { login: "Beto", userId: null }, "web", { masterKey, sealing: true }).own((space) => space.createRule({ product: "SHOP", area: "Rules", sentence: "Stored encrypted." }));
     expect(await tool(agent, "get_rule", { id: stored.id })).toMatchObject({ pending: { sentence: "Stored encrypted." } });
     expect(await (await browser.open(`/rules/${stored.id}`)).text()).toContain("Stored encrypted.");
+  });
+
+  it("lets the person download their data, with the agents they allowed (RULARK-219)", async () => {
+    const browser = await signedIn("Beto");
+    const provider = new TestOAuthClient();
+    const { page: consent, transport } = await startAuthorization(browser, provider);
+    const agent = await allow(browser, consent, provider, transport);
+    await agent.callTool({ name: "list_products", arguments: {} });
+
+    const data = await browser.open("/account/data.json");
+    expect(data.headers.get("content-disposition")).toBe('attachment; filename="rulark-Beto.json"');
+    expect(await data.json()).toMatchObject({ profile: { githubLogin: "Beto" }, agents: [{ name: "Test Agent" }] });
+  });
+
+  it("deletes the account only from the emailed link, and refuses the agent afterwards (RULARK-218 v1)", async () => {
+    const browser = await signedIn("Beto");
+    const provider = new TestOAuthClient();
+    const { page: consent, transport } = await startAuthorization(browser, provider);
+    const agent = await allow(browser, consent, provider, transport);
+    expect((await agent.listTools()).tools.filter((t) => /account/i.test(t.name))).toEqual([]);
+    // Someone else stays in the first space and administers it, and Beto is alone in a second one.
+    await db.execute(sql`insert into users (id, name, email, github_login) values ('ana', 'Ana', 'ana@example.com', 'Ana')`);
+    await joinFirstSpace();
+    const [{ id: own }] = (await db.execute<{ id: number }>(sql`select rulark_create_space('Globex', (select id from users where github_login = 'Beto')) as id`)).rows as [{ id: number }];
+
+    expect(await (await browser.submit(await browser.open("/account/delete"))).text()).toContain("Check your email");
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    expect(sent[0]!.to).toBe("beto@example.com");
+
+    await db.execute(sql`insert into verifications (id, identifier, value, expires_at) select 'code', 'code', '{"userId":"' || id || '"}', now() + interval '1 hour' from users where github_login = 'Beto'`);
+    const confirm = await browser.open(link.pathname + link.search);
+    // A session that ended comes back to the same link, and is told that nothing was changed.
+    const signedOut = await hosted(new Request(`${origin}/account/delete/confirm`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: link.searchParams.get("token")! }).toString() }));
+    expect(new URL(signedOut.headers.get("location")!, origin).searchParams.get("next")).toBe(link.pathname + link.search);
+    expect(await confirm.clone().text()).toContain("Everything in Globex");
+    expect(await db.select().from(users)).toHaveLength(2);
+    const done = await browser.submit(confirm);
+
+    expect(await done.text()).toContain("Your account was deleted.");
+    expect((await db.select().from(users)).map((u) => u.githubLogin)).toEqual(["Ana"]);
+    expect((await db.execute(sql`select 1 from verifications where id = 'code'`)).rows).toEqual([]);
+    expect((await db.execute(sql`select 1 from spaces where id = ${own}`)).rows).toEqual([]);
+    expect((await browser.open("/account")).status).toBe(200);
+    expect(browser.url).toContain("/sign-in");
+    await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
+  });
+
+  it("refuses the only administrator of a space that other people are in (RULARK-218 v1)", async () => {
+    const browser = await signedIn("Beto");
+    await db.execute(sql`insert into users (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
+    await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
+
+    const page = await (await browser.open("/account/delete")).text();
+
+    expect(page).toContain("only you administer");
+    expect(page).not.toContain('action="/account/delete"');
+    const post = await browser.open("/account/delete", { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" } });
+    expect(post.status).toBe(422);
+    expect(sent).toEqual([]);
   });
 
   it("sends the MCP client back with access_denied when the PO denies it", async () => {

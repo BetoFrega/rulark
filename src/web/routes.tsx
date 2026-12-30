@@ -21,6 +21,7 @@ import { MessagePage, OutcomePage } from "./layout";
 import { confirmDeletionEmail, scheduledDeletionEmail } from "./deletion-email";
 import { ConfirmDeletionPage } from "./deletion-pages";
 import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
+import { download } from "./download";
 import { NoSpacePage } from "./sign-in-pages";
 import { NewSpacePage } from "./space-pages";
 import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
@@ -262,6 +263,19 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   web.get("/settings/space", async (c) => {
     const list = await spaceList(c, spaceInQuery(c));
     return c.html(await spacePage(c, list, { renamed: c.req.query("renamed") !== undefined }));
+  });
+
+  web.get("/settings/space/data.json", async (c) => {
+    try {
+      const asked = spaceInQuery(c);
+      const data = await c.get("reach").in(asked)(async (space) => ({ format: "rulark.space/1", space: space.spaceId, ...(await space.exportSpace(undefined)) }));
+      const { space: name } = await c.get("reach").members.list(data.space);
+      return download(`rulark-space-${data.space}.json`, { ...data, name });
+    } catch (error) {
+      if (error instanceof InvalidMember) return c.html(<MessagePage title="Nothing was downloaded" message={error.message} />, 422);
+      if (isRefusal(error)) return c.html(<MessagePage title="Nothing was downloaded" message={refusalText(error)} />, refusalStatus(error));
+      throw error;
+    }
   });
 
   web.get("/settings/new-product", async (c) => {

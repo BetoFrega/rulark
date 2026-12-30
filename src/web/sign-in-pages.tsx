@@ -4,6 +4,7 @@ import { HiddenFields, Icon, SinglePage, Time } from "./layout";
 
 const notices = {
   failed: "GitHub did not complete the sign-in, so you are not signed in. Try again.",
+  deleted: "Your account was deleted.",
   unsaved: "Your session ended before Rulark could save. Nothing was changed. Sign in, then send it again.",
 };
 
@@ -13,8 +14,8 @@ export function SignInPage({ oauthQuery, next, notice }: { oauthQuery: string | 
   return (
     <SinglePage title="Sign in" heading="Sign in to Rulark">
       {notice && (
-        <div class="message refused" role="alert">
-          <Icon name="refused" />
+        <div class={notice === "deleted" ? "message" : "message refused"} role={notice === "deleted" ? "status" : "alert"} {...(notice === "deleted" && { tabindex: -1, autofocus: true })}>
+          <Icon name={notice === "deleted" ? "done" : "refused"} />
           <p>{notices[notice]}</p>
         </div>
       )}
@@ -89,6 +90,9 @@ export function NoSpacePage({ login, message }: { login: string; message: string
       <p>You are signed in as {login}. If another GitHub account of yours is in a space, sign in with that one. Otherwise, ask someone who administers a space for an invite.</p>
       <p>
         You can also <a href="/spaces/new">create a space</a> of your own.
+      </p>
+      <p>
+        <a href="/account">Your data</a>
       </p>
       <div class="actions">
         <form method="post" action="/sign-in/github">

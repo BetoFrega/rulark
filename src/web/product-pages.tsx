@@ -119,6 +119,17 @@ export function SpacePage({ viewer, list, canEmail, renamed, refused, notice }: 
           </form>
         </details>
       )}
+      {list.deletes && (
+        <>
+          <h2>Data</h2>
+          <p>A JSON file with every product and Rule of this space, with their history.</p>
+          <p>
+            <a href={`/settings/space/data.json?space=${list.id}`}>
+              Download this space
+            </a>
+          </p>
+        </>
+      )}
       {list.deletes && signedIn && (deletesAt ? <FrozenActions spaceId={id} space={space} canEmail={canEmail} /> : <DeleteForm spaceId={id} space={space} canEmail={canEmail} />)}
     </SettingsLayout>
   );
