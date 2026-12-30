@@ -79,7 +79,7 @@ When an email cannot be sent, the page shows the link to copy, and the log has `
 
 ### Connecting a repository
 
-The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it:
+The marks Merged, Deployed and Tested of a product's Rules come from the GitHub Actions of the repository connected to it ([ADR 0004](docs/adr/0004-status-evidence-from-ci.md)); no secret is shared. Each side names the other, so nobody receives the data of a repository by connecting it. Once a run of a repository's CI has reached a space, the repository connects in that space alone, where several products can have it; a space that only typed its name loses the connection then:
 
 1. In a Rulark that requires sign-in, open **Products** and connect the repository to the product, which needs the Administers role, or ask your agent, which uses `connect_repository`.
 2. In the repository, add a job that names the product. It runs on pushes to `main`, after the job that tests, and also when that one fails:
