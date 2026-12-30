@@ -16,7 +16,7 @@ import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
-import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
+import { createWebApp, INVITE_COOKIE, LOCAL_PERSON, type WebEnv } from "../src/web/routes";
 import { ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
@@ -1147,6 +1147,25 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await next(first.id).click();
     await page.waitForURL(`${base}/rules/${first.id}`);
     expect(await moving()).toBe(false);
+  });
+
+  it("has no axe violations on the choices of the pull request check, open (RULARK-204 v1, RULARK-212 v1)", async () => {
+    const app = new Hono<WebEnv>();
+    app.use(async (c, next) => {
+      c.set("person", LOCAL_PERSON);
+      await next();
+    });
+    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: false, checksPullRequests: true }));
+    const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
+    await new Promise((resolve) => server.once("listening", resolve));
+    try {
+      await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/settings/products/SHOP`);
+      await page.getByLabel("Change the pull request check of").click();
+      await expectNoViolations();
+      await expectContrastInDark();
+    } finally {
+      server.close();
+    }
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {

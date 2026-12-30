@@ -202,6 +202,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .page details > form, .products form { margin-top: 12px; }
 .page .roles { list-style: none; padding: 0; }
 .fields fieldset.ticks { display: grid; gap: 8px; }
+.fields legend { padding: 0; }
 .ticks label, .fields label.tick { display: flex; gap: 10px; align-items: baseline; }
 .ticks label .soft, .tick .soft { display: block; }
 .ticks label.under { margin-left: 28px; }
