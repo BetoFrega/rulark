@@ -1,6 +1,6 @@
 # Migration: all of Rulark on Cloudflare
 
-Status: plan, not started. Beto Frega decided on 2026-12-30 to run Rulark only on Cloudflare, with Durable Objects and D1 ([ADR 0010](../adr/0010-only-cloudflare.md)).
+Status: slice 1 of 5. Beto Frega decided on 2026-12-30 to run Rulark only on Cloudflare, with Durable Objects and D1 ([ADR 0010](../adr/0010-only-cloudflare.md)).
 
 **Benefit:** one provider, no monthly compute quota that stops every space, and a database per space that grows without a bigger server. This holds on Workers Paid, which Rulark Cloud uses; on Workers Free, D1 refuses queries after a daily limit until midnight UTC.
 **Baseline:** 39 CU-hours from 12-12 to 12-29 on Neon Free, about 69 of the 100 a month.
@@ -40,7 +40,7 @@ Today's page costs about 6 database round trips without sign-in and more with it
 
 A push to `main` deploys Rulark Cloud. Until the switch, the new store has its own Worker entry and Wrangler configuration, which that deploy does not publish, and production keeps running on PostgreSQL with the same bindings.
 
-1. One interface for the core's transaction and queries, still on PostgreSQL. Gate: no `db.transaction` outside it.
+1. `atomically` in `src/db/client.ts` is the core's one interface for transactions, still on PostgreSQL. Gate: lint refuses any other `.transaction(` in `src`.
 2. SQLite schema and the space's object. Gate: the suite passes on the Workers runtime, including the rollback and the approved-version trigger.
 3. D1 for the shared data, the Worker placed next to it, and a local entry without sign-in. Gate: the Rule list measured end to end on a deployed preview, from GRU.
 4. Copy and check tool, rehearsed on a Neon branch copy. Gate: see below.
