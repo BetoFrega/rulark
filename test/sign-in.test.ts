@@ -353,7 +353,7 @@ describe("sign-in on the Workers entry", () => {
       return browser.url;
     };
     expect(await signInFrom(`/rules/${id}?q=pending+rules&questions=open`)).toBe(`${origin}/rules/${id}?q=pending+rules&questions=open`);
-    for (const path of [`/rules/${id}?product=SHOP`, "/products", "/members?space=2"]) expect(await signInFrom(path)).toBe(origin + path);
+    for (const path of [`/rules/${id}?product=SHOP`, "/products", "/settings/space?space=2"]) expect(await signInFrom(path)).toBe(origin + path);
     for (const q of ["a*b", "a/b: 'c'", "ação & 50%"]) {
       const path = `/?${new URLSearchParams({ q })}`;
       expect(await signInFrom(path)).toBe(origin + path);

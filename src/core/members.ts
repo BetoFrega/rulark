@@ -3,7 +3,6 @@ import { atomically, type Db } from "../db/client";
 import { SpaceFrozen } from "./frozen";
 import { agentSpaces, productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { missingRoleText, MissingRole, type Role } from "./roles";
-import { SpaceFrozen } from "./frozen";
 import type { Tx } from "./rules";
 
 export interface GivenRole {

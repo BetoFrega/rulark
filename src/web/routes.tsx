@@ -436,6 +436,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   async function membersPage(c: Context<WebEnv>, list: MemberList, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
     rememberSpace(c, list.id);
     return <MembersPage {...list} viewer={await viewer(c)} you={c.get("person").userId} canEmail={sendEmail !== undefined} {...outcome} />;
+  }
 
   async function spacePage(c: Context<WebEnv>, list: MemberList, outcome: { renamed?: boolean; refused?: { typed: string; text: string }; notice?: SettingsNotice } = {}) {
     rememberSpace(c, list.id);
@@ -528,11 +529,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     try {
       return await answer();
     } catch (error) {
-      if (!(error instanceof InvalidMember || error instanceof MissingRole)) throw error;
+      if (!(error instanceof InvalidMember)) throw error;
       return c.html(await spacePage(c, await spaceList(c, space), { notice: { text: error.message, refused: true } }), 422);
     }
-  }
-
   }
 
   // Answers what the person asked for, or the page with the reason Rulark refused it: that of the product whose roles the form

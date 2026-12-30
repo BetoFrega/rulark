@@ -16,7 +16,7 @@ export function confirmDeletionEmail({ to, space, kind, link }: { to: string; sp
 export function scheduledDeletionEmail({ to, space, by, deletesAt, link }: { to: string; space: string; by: string; deletesAt: Date; link: string }): Email {
   const date = deletesAt.toISOString().slice(0, 16).replace("T", " ");
   const what = `${by} scheduled the deletion of the space ${space} on Rulark, which you administer. It takes no changes now, and everything in it will be erased after ${date} UTC.`;
-  const can = "Until then you can cancel the deletion on the page of the space's members.";
+  const can = "Until then you can cancel the deletion on the space's page in Settings.";
   return email(to, `The space ${space} will be deleted`, [what, can], { text: "Open the space", href: link });
 }
 

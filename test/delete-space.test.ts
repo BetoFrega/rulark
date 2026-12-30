@@ -7,7 +7,7 @@ import { eraseDueSpaces, eraseSpace } from "../src/core/deletion";
 import { SpaceFrozen } from "../src/core/frozen";
 import { makeInvite } from "../src/core/invites";
 import { type Role, roles } from "../src/core/roles";
-import { type Person, reachOf } from "../src/core/spaces";
+import { type Person, reachesOf, reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { spaceDeletionLinks, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import type { Log } from "../src/log";
@@ -50,7 +50,7 @@ describe("deleting a space", () => {
     await add(acme, carla, ["writes", "approves"]);
     await add(globex, ana, roles);
     for (const [space, name, prefix] of [[acme, "Checkout", "CHECKOUT"], [globex, "Maps", "MAPS"]] as const) {
-      await reachOf(db, ana).in(space)(async (s) => {
+      await reachOf(db, ana, "web").in(space)(async (s) => {
         await s.registerProduct({ name, prefix });
         await s.createRule({ product: prefix, area: "A", sentence: `A Rule of ${name}.` });
         await s.askQuestion(`${prefix}-001`, { version: 1, reason: "Really?" });
@@ -68,14 +68,14 @@ describe("deleting a space", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, undefined, { preferred }), log, canSignOut: true, sendEmail }));
+    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, "web", undefined, preferred), log, canSignOut: true, sendEmail }));
     const headers = { origin, cookie, "content-type": "application/x-www-form-urlencoded" };
     const response = await app.fetch(new Request(origin + path, method === "POST" ? { method, headers, body: new URLSearchParams(fields).toString() } : { headers: { cookie } }));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&") };
   };
   const agent = async (person: Person) => {
     const transport = new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), {
-      fetch: async (input, init) => createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log, webOrigin: origin })).fetch(new Request(input, init)),
+      fetch: async (input, init) => createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person), log, webOrigin: origin })).fetch(new Request(input, init)),
     });
     const client = new Client({ name: "test", version: "0.0.0" });
     await client.connect(transport);
@@ -93,7 +93,7 @@ describe("deleting a space", () => {
     await confirm(ana, await ask());
     sent = [];
   };
-  const members = async (person: Person = ana) => (await web(person, "GET", `/members?space=${acme}`)).html;
+  const members = async (person: Person = ana) => (await web(person, "GET", `/settings/space?space=${acme}`)).html;
   const deletionDate = async () => (await db.select({ at: spaces.deletesAt }).from(spaces).where(eq(spaces.id, acme)))[0]?.at;
   const passed = () => db.update(spaces).set({ deletesAt: sql`now() - interval '1 second'` }).where(eq(spaces.id, acme));
   // Every row anywhere in the shared tables that says it belongs to the space.
@@ -151,43 +151,43 @@ describe("deleting a space", () => {
   });
 
   it("keeps a frozen space readable, says when it goes, and refuses every change (RULARK-055 v1)", async () => {
-    const { token: invite } = await makeInvite(db, acme, { roles: [], email: null, by: "ana" });
+    const { token: invite } = await makeInvite(db, acme, { roles: [], products: null, email: null, by: "ana" });
     await schedule();
     const day = (await deletionDate())!.toISOString().slice(0, 10);
     const rule = await web(carla, "GET", "/rules/CHECKOUT-001");
     expect(rule.html).toContain("A Rule of Checkout.");
     expect(rule.html).toContain("This space is being deleted");
     expect(rule.html).toContain(day);
-    expect((await web(carla, "GET", "/products?saved=CHECKOUT")).html).toContain("This space is being deleted");
+    expect((await web(carla, "GET", "/settings/products/CHECKOUT")).html).toContain("This space is being deleted");
 
-    const reach = reachOf(db, ana).in(acme);
+    const reach = reachOf(db, ana, "web").in(acme);
     for (const change of [
       () => reach((s) => s.createRule({ product: "CHECKOUT", area: "A", sentence: "Another." })),
       () => reach((s) => s.askQuestion("CHECKOUT-001", { version: 1, reason: "Why?" })),
       () => reach((s) => s.moveRule("CHECKOUT-001", "archive", "no")),
       () => reach((s) => s.changeProduct("CHECKOUT", { name: "Till" })),
       () => reach((s) => s.connectRepository("CHECKOUT", "acme/shop")),
-      () => reachOf(db, ana).spaces.rename(acme, "Other"),
-      () => reachOf(db, ana).members.remove(acme, "carla"),
-      () => reachOf(db, carla).members.leave(acme),
-      () => reachOf(db, ana).members.invite(acme, { roles: [], email: null }),
-      () => reachOf(db, { login: "globex-founder", userId: "globex-founder" }).invitation(invite).accept(),
+      () => reachOf(db, ana, "web").spaces.rename(acme, "Other"),
+      () => reachOf(db, ana, "web").members.remove(acme, "carla"),
+      () => reachOf(db, carla, "web").members.leave(acme),
+      () => reachOf(db, ana, "web").members.invite(acme, { roles: [], products: null, email: null }),
+      () => reachOf(db, { login: "globex-founder", userId: "globex-founder" }, "web").invitation(invite).accept(),
     ]) {
       await expect(change()).rejects.toThrow(SpaceFrozen);
     }
     const approve = await web(carla, "POST", "/rules/CHECKOUT-001/approve", { reviewed: JSON.stringify({ sentence: "A Rule of Checkout.", examples: [], reason: null, changeReason: null }) });
     expect([approve.status, approve.html.includes("being deleted")]).toEqual([422, true]);
     const mcp = await agent(ana);
-    const created = await mcp.callTool({ name: "create_rule", arguments: { product: "CHECKOUT", area: "A", sentence: "Another." } });
+    const created = await mcp.callTool({ name: "create_rule", arguments: { product: "CHECKOUT", area: "A", sentence: "Another.", request: "asked" } });
     expect((await mcp.callTool({ name: "get_rule", arguments: { id: "CHECKOUT-001" } })).isError).toBeFalsy();
     expect([created.isError, JSON.stringify(created.content).includes("being deleted")]).toEqual([true, true]);
     await mcp.close();
     // The other space of the same person takes changes as before.
-    await reachOf(db, ana).in(globex)((s) => s.createRule({ product: "MAPS", area: "A", sentence: "Another." }));
+    await reachOf(db, ana, "web").in(globex)((s) => s.createRule({ product: "MAPS", area: "A", sentence: "Another." }));
   });
 
   it("refuses what the CI of its repository sends (RULARK-055 v1)", async () => {
-    await reachOf(db, ana).in(acme)((s) => s.connectRepository("CHECKOUT", shop.name));
+    await reachOf(db, ana, "web").in(acme)((s) => s.connectRepository("CHECKOUT", shop.name));
     const send = async () => post(db, await token(), report({ pullRequests: [merged(1, "Implements CHECKOUT-001 v1")] }, "CHECKOUT"));
     await schedule();
     const refused = await send();
@@ -206,7 +206,7 @@ describe("deleting a space", () => {
     expect((await web(carla, "POST", `/spaces/${acme}/keep`)).status).toBe(403);
     expect((await web(bruno, "POST", `/spaces/${acme}/keep`)).html).toContain("The deletion is canceled");
     expect(await members()).toContain("Bruno canceled the deletion of this space");
-    await reachOf(db, ana).in(acme)((s) => s.createRule({ product: "CHECKOUT", area: "A", sentence: "Another." }));
+    await reachOf(db, ana, "web").in(acme)((s) => s.createRule({ product: "CHECKOUT", area: "A", sentence: "Another." }));
   });
 
   it("refuses a write that was starting when the deletion was scheduled (RULARK-055 v1)", async () => {
@@ -214,7 +214,7 @@ describe("deleting a space", () => {
     try {
       await other.query("begin");
       await other.query("update public.spaces set deletes_at = now() + interval '7 days' where id = $1", [acme]);
-      const write = reachOf(db, ana).in(acme)((s) => s.createRule({ product: "CHECKOUT", area: "A", sentence: "Late." }));
+      const write = reachOf(db, ana, "web").in(acme)((s) => s.createRule({ product: "CHECKOUT", area: "A", sentence: "Late." }));
       const refused = expect(write).rejects.toThrow(SpaceFrozen);
       await new Promise((resolve) => setTimeout(resolve, 100));
       await other.query("commit");
@@ -249,7 +249,7 @@ describe("deleting a space", () => {
   });
 
   it("erases everything of a due space, keeps its prefixes, and leaves the others (RULARK-058 v1)", async () => {
-    await makeInvite(db, acme, { roles: [], email: "x@example.com", by: "ana" });
+    await makeInvite(db, acme, { roles: [], products: null, email: "x@example.com", by: "ana" });
     // Not due yet: neither the daily run nor a call for this space erases it.
     await schedule();
     expect(await eraseDueSpaces(db)).toEqual({ erased: [], failures: [] });
@@ -261,7 +261,7 @@ describe("deleting a space", () => {
     expect(await rowsOf(acme)).toEqual([]);
     expect((await web(carla, "GET", "/rules/CHECKOUT-001")).status).toBe((await web(carla, "GET", "/rules/NOPE-001")).status);
     expect((await web(ana, "GET", "/rules/MAPS-001")).html).toContain("A Rule of Maps.");
-    await expect(reachOf(db, ana).in(globex)((s) => s.registerProduct({ name: "Till", prefix: "CHECKOUT" }))).rejects.toThrow("The prefix CHECKOUT is taken");
+    await expect(reachOf(db, ana, "web").in(globex)((s) => s.registerProduct({ name: "Till", prefix: "CHECKOUT" }))).rejects.toThrow("The prefix CHECKOUT is taken");
   });
 
   it("leaves a space whose erasure fails for the next run", async () => {

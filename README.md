@@ -92,7 +92,7 @@ When an email cannot be sent, the page shows the link to copy, and the log has `
 
 ### Deleting a space
 
-On a Rulark that sends email, who administers a space deletes it on its Members page. The space is frozen for 7 days, and a [cron trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) of the Worker erases it once a day after that (`triggers` in the Wrangler configuration).
+On a Rulark that sends email, who administers a space deletes it on its Settings, Space page. The space is frozen for 7 days, and a [cron trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) of the Worker erases it once a day after that (`triggers` in the Wrangler configuration).
 
 Without email, or to delete a space yourself, run `DATABASE_URL=<direct connection string> npm run delete-space -- <id> "<name>"`. It erases the space at once, and nothing brings it back. The id and name are in the table `spaces`. Do not delete space 1 on a Rulark started with `npm start`, which works only in that space.
 
