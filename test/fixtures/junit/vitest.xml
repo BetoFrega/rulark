@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<testsuites name="vitest tests" tests="4" failures="2" errors="0" time="0.007160575">
+    <testsuite name="v/a.test.mjs" timestamp="2026-12-30T00:23:34.941Z" hostname="ci" tests="3" failures="1" errors="0" skipped="1" time="0.007160575">
+        <testcase classname="v/a.test.mjs" name="refunds (SHOP-004 v1) &gt; pays" time="0.001143347">
+        </testcase>
+        <testcase classname="v/a.test.mjs" name="refunds (SHOP-004 v1) &gt; fails" time="0.00473509">
+            <failure message="expected 1 to be 2 // Object.is equality" type="AssertionError">
+AssertionError: expected 1 to be 2 // Object.is equality
+
+- Expected
++ Received
+
+- 2
++ 1
+
+ ❯ v/a.test.mjs:2:95
+            </failure>
+        </testcase>
+        <testcase classname="v/a.test.mjs" name="refunds (SHOP-004 v1) &gt; skipped" time="0">
+            <skipped/>
+        </testcase>
+    </testsuite>
+    <testsuite name="v/b.test.mjs" timestamp="2026-12-30T00:23:34.945Z" hostname="ci" tests="1" failures="1" errors="0" skipped="0" time="0">
+        <testcase classname="v/b.test.mjs" name="v/b.test.mjs" time="0">
+            <failure message="Cannot find module &apos;./nope&apos; imported from /work/js/v/b.test.mjs" type="Error">
+Error: Cannot find module &apos;./nope&apos; imported from /work/js/v/b.test.mjs
+ ❯ v/b.test.mjs:1:1
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯
+Serialized Error: { code: &apos;ERR_MODULE_NOT_FOUND&apos; }
+            </failure>
+        </testcase>
+    </testsuite>
+</testsuites>

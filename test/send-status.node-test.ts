@@ -138,3 +138,61 @@ it("fails with Rulark's answer when Rulark refuses the evidence", async () => {
   rularkStatus = 403;
   await expect(run()).rejects.toThrow("Rulark answered 403");
 });
+
+// Reports that Jest, Vitest, pytest, gotestsum, RSpec and Surefire wrote, with their long traces cut.
+const fixture = (name: string) => resolve("test/fixtures/junit", `${name}.xml`);
+const passedNames = () => (tests() as { name: string; passed: boolean }[]).filter((t) => t.passed).map((t) => t.name);
+const failedNames = () => (tests() as { name: string; passed: boolean }[]).filter((t) => !t.passed).map((t) => t.name);
+
+it("reads JUnit XML: a test passed only when nothing marks it failed, errored or skipped (RULARK-177 v1)", async () => {
+  await run(fixture("pytest"));
+  expect(passedNames()).toEqual(["test_a test_refunds_SHOP_004_v1"]);
+  expect(failedNames()).toEqual(["test_a test_param[SHOP-004 v1]"]);
+  await run(fixture("rspec"));
+  expect(passedNames()).toEqual(["spec.a_spec refunds (SHOP-004 v1) pays", 'spec.a_spec refunds (SHOP-004 v1) has <xml> & "quotes"\\e[31m SHOP-008 v1']);
+  expect(failedNames()).toEqual(["fails", "skipped", "pending"].map((name) => `spec.a_spec refunds (SHOP-004 v1) ${name}`));
+});
+
+it("reads the names of a class and of its tests, and counts a test that passed on a retry (RULARK-177 v1)", async () => {
+  await run(fixture("surefire"));
+  expect(passedNames()).toEqual(["refunds (SHOP-004 v1) SHOP-005 v1 pays", "refunds (SHOP-004 v1) flaky"]);
+  expect(failedNames()).toEqual(["refunds (SHOP-004 v1) refunds_SHOP_006_v1", "refunds (SHOP-004 v1) skipped"]);
+});
+
+it("sends the names with underscores that Go and method names need (RULARK-178 v1)", async () => {
+  await run(fixture("go"));
+  expect(passedNames()).toEqual(["lab/a TestRefunds/SHOP-004_v1", "lab/a Test_SHOP_004_v1"]);
+  expect(failedNames()).toEqual(["lab/a TestRefunds/SHOP-005_v1_fails", "lab/a TestRefunds/SHOP-006_v1"]);
+});
+
+it.each(["jest", "vitest", "pytest-collection", "go-build", "rspec-load", "surefire-setup"])("counts no test as passed when the %s report shows tests that did not run (RULARK-179 v1)", async (name) => {
+  writeReport(testFile("passed", ["SHOP-001 v1", "passed"]));
+  await run("results.json", fixture(name));
+  expect(tests()).toContainEqual({ name: "SHOP-001 v1", passed: false });
+  expect(passedNames()).toEqual([]);
+});
+
+it("counts no test as passed when a JUnit report was cut short, or a pattern matches no report (RULARK-179 v1)", async () => {
+  writeReport(testFile("passed", ["SHOP-001 v1", "passed"]));
+  writeFileSync(join(folder, "cut.xml"), '<testsuites><testsuite name="a" errors="0"><testcase name="SHOP-002 v1" classname="a"/>');
+  for (const second of ["cut.xml", "none/*.xml"]) {
+    await run("results.json", second);
+    expect(passedNames()).toEqual([]);
+  }
+});
+
+it("reads every file a pattern matches (RULARK-177 v1)", async () => {
+  for (const n of [1, 2]) writeFileSync(join(folder, `TEST-${n}.xml`), `<?xml version="1.0"?><testsuite name="C"><testcase classname="C" name="SHOP-00${n} v1"/></testsuite>`);
+  await run("TEST-*.xml");
+  expect(passedNames()).toEqual(["C SHOP-001 v1", "C SHOP-002 v1"]);
+});
+
+it("refuses a report with a document type, so no entity of its own is ever expanded", async () => {
+  writeFileSync(join(folder, "evil.xml"), '<?xml version="1.0"?><!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&x; SHOP-001 v1"/></testsuite>');
+  await expect(run("evil.xml")).rejects.toThrow("has a document type");
+});
+
+it("fails on a file that is neither a JSON report nor JUnit XML", async () => {
+  writeFileSync(join(folder, "page.xml"), "<html></html>");
+  await expect(run("page.xml")).rejects.toThrow("is not a JUnit XML report");
+});
