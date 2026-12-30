@@ -78,6 +78,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
           <p class="soft">
             {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
           </p>
+          {viewer.canSignOut && <a href="/account">Your data</a>}
           {viewer.spaces.length > 0 && <p class="soft">Space: {nameOf(space)}</p>}
           {viewer.canSignOut && (
             <>
