@@ -7,9 +7,11 @@ description: Use when creating, changing, withdrawing, questioning, archiving or
 
 A Rule is one sentence about how the product behaves, that a person can check as "the product does this or not". Its examples are Given / When / Then scenarios, and its reason says why the Rule exists. Only a person approves a Rule, on its page in the Rulark web app; no MCP tool approves.
 
-## Link every Rule you mention
+## Link every Rule and Area you mention
 
 Every time you name a Rule to a person, link its id to the `url` that the Rulark tools return for it: [SHOP-005](https://rulark.example/rules/SHOP-005). The person reviews the diff and approves on that page, so a bare id makes them search for it. If you lack the `url`, call `get_rule` first.
+
+Link an Area you name to the person too, to the `url` that `list_areas` returns for it.
 
 ## Choosing the product
 

@@ -5,7 +5,7 @@ import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
-import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer, Via } from "./layout";
+import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RemoveMark, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
 import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
@@ -123,14 +123,23 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       <p class="message" data-unpicked hidden></p>
       {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
+        {filter.area && (
+          <>
+            <a href={withQuery("/", { ...filter, area: "" })} aria-current="true">
+              Area {filter.area}
+              <RemoveMark />
+            </a>{" "}
+          </>
+        )}
         <FilterLink filter={filter} by="openQuestions" icon="question" name="Open questions" count={countWith("openQuestions")} />{" "}
         <FilterLink filter={filter} by="agentWrote" icon="agent" name="Agent wrote unasked" count={countWith("agentWrote")} />{" "}
         <FilterLink filter={filter} by="markedForRefinement" icon="refine" name="To refine" count={countWith("markedForRefinement")} />
       </p>
       {found.length === 0 && isFiltering(filter) && (
         <p class="soft">
-          No Rule{isFiltering({ ...filter, product: "" }) && " matches"}
+          No Rule{isFiltering({ ...filter, product: "", area: "" }) && " matches"}
           {filter.text && ` “${filter.text}”`}
+          {filter.area && ` in Area ${filter.area}`}
           {productName && ` in ${productName}`}. <a href="/">Show all Rules</a>
         </p>
       )}
