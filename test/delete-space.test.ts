@@ -11,7 +11,7 @@ import { makeInvite } from "../src/core/invites";
 import { type Role, roles } from "../src/core/roles";
 import { type Person, reachesOf, reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
-import { spaceDeletionLinks, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
+import { spaceDeletionLinks, spaceMembers, spaceRoles, spaces, users, spaceDeletionLinks } from "../src/db/schema";
 import type { Log } from "../src/log";
 import { createMcpServer } from "../src/mcp/server";
 import type { Email, SendEmail } from "../src/web/invite-email";
@@ -276,6 +276,14 @@ describe("deleting a space", () => {
     expect((await web(carla, "GET", "/rules/CHECKOUT-001")).status).toBe((await web(carla, "GET", "/rules/NOPE-001")).status);
     expect((await web(ana, "GET", "/rules/MAPS-001")).html).toContain("A Rule of Maps.");
     await expect(reachOf(db, ana, "web").in(globex)((s) => s.registerProduct({ name: "Till", prefix: "CHECKOUT" }))).rejects.toThrow("The prefix CHECKOUT is taken");
+  });
+
+  it("erases the links that expired in the daily run", async () => {
+    await ask();
+    await db.update(spaceDeletionLinks).set({ madeAt: sql`now() - interval '2 hours'` });
+    await ask(bruno);
+    await eraseDueSpaces(db);
+    expect((await db.select().from(spaceDeletionLinks)).map((l) => l.userId)).toEqual(["bruno"]);
   });
 
   it("leaves a space whose erasure fails for the next run", async () => {

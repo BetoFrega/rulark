@@ -86,11 +86,13 @@ export async function cancelDeletion(db: Db, space: number, by: string): Promise
   });
 }
 
-// Erases every space whose deletion is due. One that fails stays frozen and due, so the next run tries it again.
+// Erases every space whose deletion is due, and the links that expired, which name who asked. A space that fails stays
+// frozen and due, so the next run tries it again.
 export async function eraseDueSpaces(db: Db): Promise<{ erased: number[]; failures: { space: number; error: unknown }[] }> {
   const due = await db.select({ id: spaces.id }).from(spaces).where(and(isNotNull(spaces.deletesAt), sql`${spaces.deletesAt} <= now()`));
   const erased: number[] = [];
   const failures: { space: number; error: unknown }[] = [];
+  await db.delete(spaceDeletionLinks).where(sql`not ${recent}`);
   for (const { id } of due) {
     try {
       await eraseSpace(db, id);
