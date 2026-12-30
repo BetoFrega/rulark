@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { spaceDeletionLinks, spaces, users } from "../db/schema";
 import { addressOf, type InstanceData } from "./account";
@@ -87,9 +87,9 @@ export async function cancelDeletion(db: Db, space: number, by: string): Promise
 }
 
 // Erases every space whose deletion is due, and the links that expired, which name who asked. A space that fails stays
-// frozen and due, so the next run tries it again.
+// frozen and due, so the next run tries it again. A blocked space waits: its members cannot cancel while the block holds.
 export async function eraseDueSpaces(db: Db): Promise<{ erased: number[]; failures: { space: number; error: unknown }[] }> {
-  const due = await db.select({ id: spaces.id }).from(spaces).where(and(isNotNull(spaces.deletesAt), sql`${spaces.deletesAt} <= now()`));
+  const due = await db.select({ id: spaces.id }).from(spaces).where(and(isNotNull(spaces.deletesAt), isNull(spaces.blockedAt), sql`${spaces.deletesAt} <= now()`));
   const erased: number[] = [];
   const failures: { space: number; error: unknown }[] = [];
   await db.delete(spaceDeletionLinks).where(sql`not ${recent}`);

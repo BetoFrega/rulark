@@ -9,6 +9,7 @@ import { eraseSpace } from "./erase-space";
 import { SpaceFrozen } from "./frozen";
 import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
 import type { MemberLimit, SpaceLimit } from "./limits";
+import { NoSpace, SpaceBlocked } from "./no-space";
 import { administer, type GivenRole, InvalidMember, leaveSpace, listMembers, notAMember, removeMember, setProductRoles, setRoles, type SpaceMember } from "./members";
 import type { Product } from "./products";
 import { type Role, roles } from "./roles";
@@ -99,12 +100,6 @@ export interface MemberList {
 
 export type SpaceProduct = Product & { restricted: boolean };
 
-export class NoSpace extends Error {
-  constructor() {
-    super("You are not in any space of this Rulark, so there is no product or Rule to show or change.");
-  }
-}
-
 // Says the same for a space that does not exist.
 class NotInSpace extends InvalidMember {
   constructor() {
@@ -122,6 +117,7 @@ interface Space {
   access: Access;
   // Whether it was found by the prefix of a product it has or had.
   byPrefix: boolean;
+  blocked: boolean;
   deletesAt: Date | null;
 }
 
@@ -148,9 +144,10 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
   };
   const enter = <T>(wanted: Wanted, work: (space: Space) => Promise<T>): Promise<T> =>
     inTurn(async () => {
-      const space = person.userId === null ? { ...(await firstSpace(db)), access: everything, byPrefix: false } : await spaceOf(db, person.userId, { preferred, only, ...wanted });
+      const space = person.userId === null ? { ...(await firstSpace(db)), access: everything, blocked: false, byPrefix: false } : await spaceOf(db, person.userId, { preferred, only, ...wanted });
       if (wanted.id !== undefined && space?.id !== wanted.id) throw new NotInSpace();
       if (space === undefined) throw new NoSpace();
+      if (space.blocked) throw new SpaceBlocked(space.name);
       return work(space);
     });
   const runAs = (via: Origin) => (wanted: Wanted): Run => async (work) => {
@@ -264,7 +261,7 @@ async function memberList(db: Db, space: Space, person: Person, memberLimit?: Me
 // Nobody signs in there, so whoever opens it can do everything.
 const everything: Access = { roles: new Set(roles), whole: true, products: new Map() };
 
-async function firstSpace(db: Db): Promise<Omit<Space, "access" | "byPrefix">> {
+async function firstSpace(db: Db): Promise<Omit<Space, "access" | "blocked" | "byPrefix">> {
   const [space] = await db.select({ id: spaces.id, name: spaces.name, textKey: spaces.textKey, deletesAt: spaces.deletesAt }).from(spaces).where(eq(spaces.id, FIRST_SPACE));
   return space!;
 }
@@ -279,7 +276,8 @@ async function createSpace(db: Db, name: string, userId: string): Promise<number
   return rows[0]!.id;
 }
 
-// The space with this id, or the one that has the product with this prefix, or else the one preferred or the person's first.
+// The space with this id, or the one that has the product with this prefix, or else the one preferred or the person's first,
+// leaving a blocked one for last.
 interface Wanted {
   id?: number;
   prefix?: string;
@@ -293,12 +291,12 @@ const among = (only: readonly number[] | undefined) => only && inArray(spaceMemb
 async function spaceOf(db: Db, userId: string, { id, prefix, preferred, only }: Wanted): Promise<Space | undefined> {
   const own = db.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, spaceMembers.spaceId), eq(spaceRoles.userId, spaceMembers.userId)));
   const [space] = await db
-    .select({ id: spaceMembers.spaceId, name: spaces.name, textKey: spaces.textKey, deletesAt: spaces.deletesAt, whole: spaceMembers.whole, roles: sql<Role[]>`array(${own})`, byPrefix: sql<boolean>`${spacePrefixes.prefix} is not null` })
+    .select({ id: spaceMembers.spaceId, name: spaces.name, textKey: spaces.textKey, deletesAt: spaces.deletesAt, whole: spaceMembers.whole, roles: sql<Role[]>`array(${own})`, blocked: sql<boolean>`${spaces.blockedAt} is not null`, byPrefix: sql<boolean>`${spacePrefixes.prefix} is not null` })
     .from(spaceMembers)
     .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
     .leftJoin(spacePrefixes, and(eq(spacePrefixes.spaceId, spaceMembers.spaceId), eq(spacePrefixes.prefix, prefix?.trim().toUpperCase() ?? "")))
     .where(and(eq(spaceMembers.userId, userId), among(only), id === undefined ? undefined : eq(spaceMembers.spaceId, id)))
-    .orderBy(asc(sql`${spacePrefixes.prefix} is null`), asc(sql`${spaceMembers.spaceId} <> ${preferred ?? 0}`), asc(spaceMembers.spaceId))
+    .orderBy(asc(sql`${spacePrefixes.prefix} is null`), asc(sql`${spaces.blockedAt} is not null`), asc(sql`${spaceMembers.spaceId} <> ${preferred ?? 0}`), asc(spaceMembers.spaceId))
     .limit(1);
   if (!space) return undefined;
   const { whole, roles, ...rest } = space;
@@ -316,10 +314,14 @@ async function includedProducts(db: Db, space: number, userId: string): Promise<
 }
 
 // The space that has the product with this prefix, whoever asks: for the CI of a repository, which proves who it is on its own.
-export async function spaceOfPrefix(db: Db, prefix: string): Promise<(<T>(work: (tx: Tx) => Promise<T>) => Promise<T>) | undefined> {
-  const [found] = await db.select({ id: spacePrefixes.spaceId }).from(spacePrefixes).where(eq(spacePrefixes.prefix, prefix.trim().toUpperCase()));
-  const space = found?.id;
-  return space ? (work) => inSpace(db, space, work) : undefined;
+// blocked: the work must not go on; thrown from inside it, it also undoes what it already did.
+export async function spaceOfPrefix(db: Db, prefix: string): Promise<{ blocked: SpaceBlocked | undefined; run: <T>(work: (tx: Tx) => Promise<T>) => Promise<T> } | undefined> {
+  const [found] = await db
+    .select({ id: spaces.id, name: spaces.name, blockedAt: spaces.blockedAt })
+    .from(spacePrefixes)
+    .innerJoin(spaces, eq(spaces.id, spacePrefixes.spaceId))
+    .where(eq(spacePrefixes.prefix, prefix.trim().toUpperCase()));
+  return found && { blocked: found.blockedAt ? new SpaceBlocked(found.name) : undefined, run: (work) => inSpace(db, found.id, work) };
 }
 
 // The only place that knows where a space is. The role cannot read the shared tables, and the setting shows it the rows of this

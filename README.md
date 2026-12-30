@@ -68,6 +68,18 @@ It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no accoun
 
 Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `/join`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
 
+### Blocking a person or a space
+
+Against abuse, block a person by their GitHub login, or a space by the prefix of one of its products (or its id, for a space with no product). It holds from the next request, needs no deploy and deletes nothing. A blocked space also refuses the evidence its repositories send, and a scheduled deletion of it waits until you unblock it.
+
+```sh
+export DATABASE_URL='<connection string of the database>'
+npm run block -- person <login>
+npm run block -- space <prefix or id>
+npm run unblock -- person <login>
+npm run unblock -- space <prefix or id>
+```
+
 ### The master key
 
 The master key encrypts the text of each space in the database ([ADR 0006](docs/adr/0006-encrypted-text-per-space.md)). Whoever loses the master key loses every sentence, example, reason, question and answer.

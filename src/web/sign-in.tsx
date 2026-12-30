@@ -6,6 +6,7 @@ import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from ".
 import { type InstanceData, personalData } from "../core/account";
 import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
 import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
+import { isPersonBlocked, PERSON_BLOCKED } from "../core/blocks";
 import { InvalidMember } from "../core/members";
 import { type Person, reachOf } from "../core/spaces";
 import type { Encryption } from "../core/texts";
@@ -15,7 +16,7 @@ import { AccountPage } from "./account-page";
 import { ConfirmDeletionPage, DeleteAccountPage, DeletionLinkSentPage, deletionEmail } from "./account-deletion";
 import { download } from "./download";
 import type { SendEmail } from "./invite-email";
-import { MessagePage } from "./layout";
+import { MessagePage, RefusalPage } from "./layout";
 import { filterInQuery, readFilter, withQuery } from "./rule-index";
 import { DELETION_COOKIE, errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
@@ -210,13 +211,17 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
   return app;
 }
 
+export const blockedAccount = (c: Context) => c.html(<RefusalPage title="Account blocked" message={PERSON_BLOCKED} sent={c.req.method === "POST"} />, 403);
+
 // Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
-export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandler<WebEnv> {
+export function requireSignIn(auth: Auth, db: Db, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
     const login = await allowedLogin(config, session.user);
     if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
+    // Signing out stays open to a blocked person, who may be on a shared browser.
+    if (c.req.path !== "/sign-out" && (await isPersonBlocked(db, session.user.id))) return blockedAccount(c);
     c.set("person", { login, userId: session.user.id });
     await next();
   };

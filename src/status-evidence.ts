@@ -3,6 +3,7 @@ import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from "jos
 import { z } from "zod";
 import { SpaceFrozen } from "./core/frozen";
 import { acceptEvidence, InvalidProduct } from "./core/products";
+import { SpaceBlocked } from "./core/no-space";
 import { saveStatusReport } from "./core/status-report";
 import { spaceOfPrefix } from "./core/spaces";
 import type { Db } from "./db/client";
@@ -35,15 +36,18 @@ export function createStatusEvidenceApp({ db, audience, keys }: { db: Db; audien
     const report = reportShape.safeParse(await c.req.json().catch(() => undefined));
     if (!report.success) return c.text(`This is not a status report: ${z.prettifyError(report.error)}`, 400);
     const repositoryId = Number(claims.repository_id);
-    const inSpace = await spaceOfPrefix(db, report.data.product);
+    const space = await spaceOfPrefix(db, report.data.product);
     let ignored;
     try {
-      ignored = await inSpace?.(async (tx) => {
+      ignored = await space?.run(async (tx) => {
         const product = await acceptEvidence(tx, report.data.product, { githubId: repositoryId, name: claims.repository });
+        // Only a connected repository learns that the space is blocked, and its name.
+        if (product && space.blocked) throw space.blocked;
         return product && saveStatusReport(tx, { product, repositoryId, repository: claims.repository, runId: claims.run_id }, report.data);
       });
     } catch (error) {
       if (error instanceof InvalidProduct && error.field === "repository") return c.text(error.message, 403);
+      if (error instanceof SpaceBlocked) return c.text(error.message, 403);
       if (error instanceof SpaceFrozen) return c.text(error.message, 409);
       throw error;
     }
