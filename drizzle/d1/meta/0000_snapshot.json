@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "02a2c7c0-6308-4aab-a2b7-5aee347747c1",
+  "id": "b2624d17-ba54-459f-87db-f52b168ede75",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "agent_spaces": {
@@ -358,6 +358,13 @@
         "text_key": {
           "name": "text_key",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "deletes_at": {
+          "name": "deletes_at",
+          "type": "integer",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
