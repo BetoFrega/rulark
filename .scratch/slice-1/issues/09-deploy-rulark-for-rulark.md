@@ -19,7 +19,7 @@ The PO signs in and approves a Rule; a new cloud session reads it through MCP.
 - Create the Neon project and give its connection string to Hyperdrive.
 - Create the GitHub OAuth App and store its secret in the Worker.
 - Confirm the GitHub account ids for `ALLOWED_GITHUB_IDS` (an agent can read them from `https://api.github.com/users/<login>`).
-- Allow `rulark.frega.workers.dev` in the cloud environment's network settings, and sign in once through `/mcp`.
+- Allow `rulark.frega.dev` in the cloud environment's network settings, and sign in once through `/mcp`.
 
 ## References
 ADR 0003. Decisions: Beto, 2026-12-10 (Cloudflare, Neon Free, OAuth inside Rulark).

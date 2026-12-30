@@ -115,7 +115,8 @@ async function pathToSignIn(req: HonoRequest): Promise<string> {
   if (!sentFrom) return "/sign-in";
   const form = await req.parseBody();
   const space = sentFrom.startsWith("/settings") && typeof form.space === "string" ? `?${new URLSearchParams({ space: form.space })}` : "";
-  return signInPath({ next: returnPath(space ? sentFrom + space : withQuery(sentFrom, readFilter(form))), unsaved: true });
+  const next = sentFrom.includes("?") || space ? sentFrom + space : withQuery(sentFrom, readFilter(form));
+  return signInPath({ next: returnPath(next), unsaved: true });
 }
 
 // The page that has the form sent to this path.
@@ -124,6 +125,10 @@ function pageOfForm(path: string): string | undefined {
   const product = /^(?:\/members\/[^/]+)?\/products\/([A-Za-z]{2,10})(?:\/|$)/.exec(path)?.[1];
   if (product) return `/settings/products/${product}`;
   if (path === "/products") return "/settings/new-product";
+  if (path === "/spaces") return "/spaces/new";
+  // The form that renames a space names it in its address.
+  const renamed = /^\/spaces\/(\d{1,9})\/name$/.exec(path)?.[1];
+  if (renamed) return `/settings/space?space=${renamed}`;
   if (/^\/(invites|members)\b/.test(path)) return "/settings/members";
   return /^\/join\b|^\/rules\/[^/]+(?=\/)/.exec(path)?.[0];
 }
@@ -136,7 +141,7 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
 // filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/join|\/operator|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/operator|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   if (!path) return "/";
   const params = new URLSearchParams(query);
   // A page of Settings keeps the space it was of.

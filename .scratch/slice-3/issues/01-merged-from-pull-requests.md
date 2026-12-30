@@ -10,7 +10,7 @@ On each push to `main`, the CI sends Rulark the merged pull requests with their 
 - [x] Two connected repositories with a pull request of the same number keep separate evidence.
 - [x] Sending the same evidence twice changes no mark.
 - [x] The CI log lists each Implements line that names an unknown Rule or version, or no version.
-- [x] RULARK-001 to RULARK-019 show Merged on https://rulark.frega.workers.dev, each linked to the pull request that built it.
+- [x] RULARK-001 to RULARK-019 show Merged on https://rulark.frega.dev, each linked to the pull request that built it.
 - [x] `docs/agents/domain.md` describes separate marks instead of a status ladder, and the README says how a repository connects.
 
 ## Validation
@@ -23,4 +23,4 @@ Core, web and MCP tests on Node and inside the Workers runtime, with tokens sign
 RULARK-020 v2, RULARK-024, RULARK-025 and RULARK-027 v2 approved.
 
 ## Readiness
-Done. The marks of RULARK-001 to RULARK-027 read back on https://rulark.frega.workers.dev on 2026-12-23, after pull request 30.
+Done. The marks of RULARK-001 to RULARK-027 read back on Rulark Cloud on 2026-12-23, after pull request 30.
