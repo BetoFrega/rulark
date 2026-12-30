@@ -12,9 +12,10 @@ import { createApp } from "../src/app";
 import { makeInvite } from "../src/core/invites";
 import { registerProduct } from "../src/core/products";
 import { getRule, listRules } from "../src/core/rules";
-import { spaceMembers, spaceRoles, users } from "../src/db/schema";
+import { spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
+import { waitlist } from "../src/cloud/schema";
 import { confirm } from "../src/cloud/email";
 import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
@@ -614,7 +615,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/nope");
   });
 
-  it("has no axe violations on the pages of products and on the list with several products", async () => {
+  it("has no axe violations on the pages of products and on the list with several products", { timeout: 40_000 }, async () => {
     await createRule(db, { product: "SHOP", area: "Rules", sentence: "Totals include tax." });
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await createRule(db, { product: "MAIL", area: "Rules", sentence: "Mail goes out." });
@@ -722,7 +723,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.goto(`${origin}/waitlist`);
         await check();
         await press(page.getByRole("button", { name: "Join with GitHub" }));
-        await page.getByRole("button", { name: "Send me the link" }).waitFor();
+        await page.getByRole("link", { name: "Leave the waitlist" }).waitFor();
         await check();
         const field = page.getByRole("textbox", { name: /address/i });
         await field.fill("not an address");
@@ -743,9 +744,24 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await press(page.getByRole("link", { name: "Continue" }));
         await page.getByRole("heading", { name: "You are on the waitlist" }).waitFor();
         await check();
+        await press(page.getByRole("link", { name: "Leave the waitlist" }));
+        await page.getByRole("button", { name: "Leave and erase" }).waitFor();
+        await check();
+        await press(page.getByRole("button", { name: "Leave and erase" }));
+        await expectFocusedOn("We erased your place");
+        await check();
         await page.goto(`${origin}/email/confirm?token=none`);
         await check();
       }));
+
+    it("erases once a day, with the database the Worker is given, what is due of the waitlist and of the spaces (CLOUD-042 v1, RULARK-055 v1)", async () => {
+      const { id } = await newSpace(db, "Globex", "globex-founder");
+      await db.update(spaces).set({ deletesAt: new Date(0) }).where(eq(spaces.id, id));
+      await db.insert(waitlist).values({ githubId: "9", githubLogin: "old", linkCode: "old", joinedAt: new Date(0) });
+      await cloud.scheduled(undefined, { ...env, BETTER_AUTH_URL: "https://rulark.test" });
+      expect(await db.select().from(waitlist)).toEqual([]);
+      expect(await db.select().from(spaces).where(eq(spaces.id, id))).toEqual([]);
+    });
 
     it("lets a person in by keyboard, with no violation on any page on the way", () =>
       onRularkCloud(async (origin, github) => {

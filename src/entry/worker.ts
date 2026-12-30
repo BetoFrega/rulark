@@ -129,7 +129,7 @@ export function rateLimitKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-// The daily run of the cron trigger (wrangler.jsonc, "triggers"): erases the spaces whose deletion is due. One that fails stays
+// The daily run of the cron trigger (the Wrangler configuration, "triggers"): erases the spaces whose deletion is due. One that fails stays
 // due for the next run.
 async function eraseDue(connectionString: string): Promise<void> {
   const client = new pg.Client({ connectionString });
@@ -143,9 +143,10 @@ async function eraseDue(connectionString: string): Promise<void> {
   }
 }
 
-interface Worker {
+export interface Worker {
   fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
-  scheduled(controller: unknown, env: Env): Promise<void>;
+  // What the cron trigger runs once a day.
+  scheduled(event: unknown, env: Env): Promise<void>;
 }
 
 // What an instance does with a request after the redirect from the former URL. answer() connects to the database and
@@ -154,7 +155,7 @@ type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Re
 
 // extend: what this instance adds to the app, from its variables (ADR 0008).
 export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer(), extend?: (env: Env) => Extension): Worker => ({
-  scheduled: (_controller, env) => eraseDue(env.HYPERDRIVE.connectionString),
+  scheduled: (_event, env) => eraseDue(env.HYPERDRIVE.connectionString),
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
