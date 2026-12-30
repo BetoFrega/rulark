@@ -61,8 +61,15 @@
     {
       "idx": 8,
       "version": "7",
-      "when": 1798596828187,
-      "tag": "0008_approval_withdrawals",
+      "when": 1798596824632,
+      "tag": "0008_restricted_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798599475739,
+      "tag": "0009_approval_withdrawals",
       "breakpoints": true
     }
   ]

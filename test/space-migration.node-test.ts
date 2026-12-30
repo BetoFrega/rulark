@@ -60,6 +60,7 @@ describe("moving the products to the first space", () => {
     await client.query("alter table rules add column priority text not null default 'normal'");
     await client.query("alter table status_evidence add column product_id integer");
     await client.query("create table approval_withdrawals (id serial, version_id integer, withdrawn_by text, withdrawn_at timestamptz, reason text, outcome text, outcome_at timestamptz, outcome_by text, outcome_reason text, outcome_via text)");
+    await client.query("alter table products add column restricted boolean not null default false");
     // And these, which record how each action came.
     const added = {
       rules: ["priority_by", "priority_via", "refinement_by", "refinement_via"],
@@ -98,6 +99,7 @@ describe("moving the products to the first space", () => {
     await client.query("alter table rules drop column priority");
     await client.query("alter table status_evidence drop column product_id");
     await client.query("drop table approval_withdrawals");
+    await client.query("alter table products drop column restricted");
   });
   afterEach(() => client.end());
 

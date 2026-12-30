@@ -1,6 +1,6 @@
 // The tables of one space, in the schema of that space (ADR 0005). src/core/spaces.ts opens it.
 import { sql } from "drizzle-orm";
-import { bigint, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const products = pgTable(
   "products",
@@ -8,6 +8,8 @@ export const products = pgTable(
     id: serial("id").primaryKey(),
     name: text("name").notNull(),
     prefix: text("prefix").notNull().unique(),
+    // Only the people included in it, and whoever administers the whole space, see it.
+    restricted: boolean("restricted").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("products_name_not_blank", sql`btrim(${t.name}) <> ''`), check("products_prefix_letters", sql`${t.prefix} ~ '^[A-Z]{2,10}$'`)],
