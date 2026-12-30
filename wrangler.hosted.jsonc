@@ -12,7 +12,7 @@
   // namespace_id is any integer unique to the account.
   "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
   // Once a day, erases the spaces whose deletion is due (src/entry/worker.ts).
-  "triggers": { "crons": ["17 3 * * *"] },
+  "triggers": { "crons": ["17 4 * * *"] },
   // Sign-in settings that are not secrets. The Worker answers every request with an error until they are filled in.
   "vars": {
     "BETTER_AUTH_URL": "",
