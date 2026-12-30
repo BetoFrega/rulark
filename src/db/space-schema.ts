@@ -10,6 +10,9 @@ export const products = pgTable(
     prefix: text("prefix").notNull().unique(),
     // Only the people included in it, and whoever administers the whole space, see it.
     restricted: boolean("restricted").notNull().default(false),
+    // What the check of its pull requests does in the two cases a team chooses (RULARK-204, RULARK-212).
+    checkPassesOlderVersions: boolean("check_passes_older_versions").notNull().default(false),
+    checkFailsWithoutRule: boolean("check_fails_without_rule").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [check("products_name_not_blank", sql`btrim(${t.name}) <> ''`), check("products_prefix_letters", sql`${t.prefix} ~ '^[A-Z]{2,10}$'`)],

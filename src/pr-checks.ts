@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
 import { type CheckData, judge, loadCheckData } from "./core/pr-check";
-import { prefixOf } from "./core/rules";
 import { inSpace, spaceOfRepository } from "./core/spaces";
 import type { Db } from "./db/client";
 import { productRepositories, products } from "./db/space-schema";
@@ -12,8 +11,9 @@ export interface PrChecks {
   // Checks one pull request, or the open ones of a commit, when GitHub says so.
   onPullRequest(db: Db, event: { installation: number; repository: Repository; pullRequest: GitHubPullRequest }): Promise<void>;
   onRerun(db: Db, event: { installation: number; repository: Repository; headSha: string }): Promise<void>;
-  // Checks again the open pull requests of the repositories of these Rules' products, after the action that changed them.
-  rulesChanged(space: number, ids: string[]): void;
+  // Checks again the open pull requests of the repositories of these products, after the action that changed their Rules or
+  // their choices.
+  refreshProducts(space: number, prefixes: string[]): void;
 }
 
 export interface PrCheckOptions {
@@ -60,8 +60,8 @@ export function createPrChecks({ app, origin, later, log, fetch }: PrCheckOption
     }
   }
 
-  async function refresh(db: Db, space: number, ids: string[]) {
-    const prefixes = new Set(ids.flatMap((id) => prefixOf(id)?.toUpperCase() ?? []));
+  async function refresh(db: Db, space: number, changed: string[]) {
+    const prefixes = new Set(changed);
     const connections = await inSpace(db, space, (tx) =>
       tx
         .select({ prefix: products.prefix, githubId: productRepositories.githubId, name: productRepositories.name })
@@ -94,10 +94,10 @@ export function createPrChecks({ app, origin, later, log, fetch }: PrCheckOption
       await inRepository.addCheck(current.head.sha, resultFor(await load(), repository, current));
     },
     onRerun: (db, { installation, repository, headSha }) => checkOpen(db, installation, repository, (all) => all.filter((pr) => pr.head.sha === headSha)),
-    rulesChanged(space, ids) {
+    refreshProducts(space, prefixes) {
       later(
-        (db) => refresh(db, space, ids),
-        (error) => log("pr_check.refresh_failed", { space, rules: ids, error: describeError(error) }),
+        (db) => refresh(db, space, prefixes),
+        (error) => log("pr_check.refresh_failed", { space, products: prefixes, error: describeError(error) }),
       );
     },
   };

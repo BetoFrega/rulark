@@ -1,6 +1,6 @@
 import type { RolesIn } from "./access";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "./deltas";
-import { changeProduct, connectRepository, countRules, disconnectRepository, findProduct, listProducts, type Product, registerProduct, restrictProduct } from "./products";
+import { changeProduct, type CheckChoices, chooseChecks, getCheckChoices, connectRepository, countRules, disconnectRepository, findProduct, listProducts, type Product, registerProduct, restrictProduct } from "./products";
 import { hasAny, missingRoleText, MissingRole, type Role, rolesToMove } from "./roles";
 import {
   type Actor,
@@ -40,12 +40,12 @@ export type SpaceActions = ReturnType<typeof spaceActions>;
 
 // Everything a person, or their agent, can do with the products and Rules of a space, signed with their login and how the action came. The web app and
 // MCP get a space only as this, so each action says here which role it needs, and in which product.
-// changed: called with the id of each Rule that an action changed, or recorded a pull request for.
-export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membership, changed: (ids: string[]) => void = () => {}) {
+// changed: called with the prefix of each product whose pull requests an action can change the check of.
+export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membership, changed: (prefixes: string[]) => void = () => {}) {
   const actor: Actor = { by, via };
   const changing = async (action: Promise<Rule>): Promise<Rule> => {
     const rule = await action;
-    changed([rule.id]);
+    changed([rule.product.prefix]);
     return rule;
   };
   const only = <F, R extends unknown[], T>(role: Role, action: string, productOf: (first: NoInfer<F>) => string | undefined, run: (first: F, ...rest: R) => Promise<T>) => async (first: F, ...rest: R): Promise<T> => {
@@ -69,6 +69,7 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
   };
   return {
     listProducts: () => listProducts(tx),
+    getCheckChoices: (prefix: string) => getCheckChoices(tx, prefix),
     countRules: () => countRules(tx),
     getRule: (id: string) => getRule(tx, id),
     listRuleRecords: () => listRuleRecords(tx),
@@ -90,7 +91,7 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
     moveRule: (id: string, kind: MoveKind, reason: string) => changing(moveRule(tx, id, kind, { ...actor, reason, refuse })),
     archiveRules: async (ids: string[], reason: string) => {
       const archived = await archiveRules(tx, ids, { ...actor, reason, refuse });
-      changed(archived);
+      changed(archived.flatMap((id) => prefixOf(id) ?? []));
       return archived;
     },
 
@@ -102,6 +103,12 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
     changeProduct: inProduct("administers", "change a product", named, (prefix: string | undefined, change: Partial<Product>) => changeProduct(tx, prefix, change)),
     // Only the web app offers it (RULARK-061).
     restrictProduct: inProduct("administers", "change who sees a product", named, (prefix: string | undefined, restricted: boolean) => restrictProduct(tx, prefix, restricted)),
+    // Only the web app offers it, as it says a person chooses (RULARK-204, RULARK-212).
+    chooseChecks: inProduct("administers", "change the pull request check", named, async (prefix: string | undefined, choices: CheckChoices) => {
+      const product = await chooseChecks(tx, prefix, choices);
+      changed([product.prefix]);
+      return product;
+    }),
     connectRepository: inProduct("administers", "connect a repository", named, (prefix: string | undefined, repository: string) => connectRepository(tx, prefix, { repository, by })),
     disconnectRepository: inProduct("administers", "disconnect a repository", named, (prefix: string | undefined) => disconnectRepository(tx, prefix)),
   };

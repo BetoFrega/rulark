@@ -66,6 +66,7 @@ describe("roles", () => {
     const actions: { [A in keyof SpaceActions]: [Role[] | "everybody", (space: SpaceActions) => Promise<unknown>] } = {
       listProducts: ["everybody", (s) => s.listProducts()],
       countRules: ["everybody", (s) => s.countRules()],
+      getCheckChoices: ["everybody", (s) => s.getCheckChoices("SHOP")],
       getRule: ["everybody", (s) => s.getRule(pending)],
       listRuleRecords: ["everybody", (s) => s.listRuleRecords()],
       listRules: ["everybody", (s) => s.listRules({ product: "SHOP" })],
@@ -89,6 +90,7 @@ describe("roles", () => {
       registerProduct: [["administers"], (s) => s.registerProduct({ name: "Mail", prefix: "MAIL" })],
       changeProduct: [["administers"], (s) => s.changeProduct("SHOP", { name: "Books" })],
       restrictProduct: [["administers"], (s) => s.restrictProduct("SHOP", true)],
+      chooseChecks: [["administers"], (s) => s.chooseChecks("SHOP", { checkPassesOlderVersions: true, checkFailsWithoutRule: true })],
       connectRepository: [["administers"], (s) => s.connectRepository("SHOP", "acme/shop")],
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };
@@ -196,11 +198,11 @@ describe("roles", () => {
 
     it("shows the products without a way to change them (RULARK-040 v1)", async () => {
       await connect(db);
-      const { html } = await web(ana, "GET", "/products");
-      expect(html).toMatch(/<h2>Bookshop<\/h2>[^]*acme\/shop/);
-      expect(html).not.toContain("<form");
+      const { html } = await web(ana, "GET", "/settings/products/SHOP");
+      expect(html).toMatch(/<h1>Bookshop<\/h1>[^]*acme\/shop/);
+      expect(html).not.toMatch(/method="post" action="\/(products|members)/);
       expect(await web(ana, "POST", "/products/SHOP/repository/disconnect")).toMatchObject({ status: 403, html: expect.stringContaining("You need the Administers role in this space to disconnect a repository.") });
-      expect((await web(beto, "GET", "/products")).html).toContain("acme/shop");
+      expect((await web(beto, "GET", "/settings/products/SHOP")).html).toContain("acme/shop");
     });
   });
 
@@ -212,14 +214,14 @@ describe("roles", () => {
       submit(by, member, (await db.select().from(spaceRoles).where(sql`user_id = ${member.userId}`)).map((r) => r.role), own);
 
     it("lets an administrator change roles, and shows everybody who gave each one and when (RULARK-044 v1)", async () => {
-      expect((await save(beto, ana, "writes", "administers")).location).toBe("/members?space=1&saved=ana");
-      expect((await web(beto, "GET", "/members?space=1&saved=ana")).html).toContain("The roles of Ana are saved.");
+      expect((await save(beto, ana, "writes", "administers")).location).toBe("/settings/members?space=1&saved=ana");
+      expect((await web(beto, "GET", "/settings/members?space=1&saved=ana")).html).toContain("The roles of Ana are saved.");
       await db.update(spaceRoles).set({ givenAt: new Date("2026-12-01T10:00:00Z") });
       // A role that stays keeps who gave it.
       await save(ana, ana, "writes", "administers", "approves");
       await give(beto, "administers");
       await save(ana, beto);
-      const { html } = await web(beto, "GET", "/members");
+      const { html } = await web(beto, "GET", "/settings/members");
       expect(html).toMatch(/<h2>Ana<\/h2><ul class="roles"><li>Writes <span class="soft">given by Beto on <time datetime="2026-12-01T10:00:00.000Z">/);
       expect(html).toMatch(/<li>Approves <span class="soft">given by Ana on /);
       expect(html).toMatch(/<h2>Beto \(you\)<\/h2><p class="soft">No role<\/p>/);

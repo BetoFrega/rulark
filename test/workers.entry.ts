@@ -11,6 +11,7 @@ import "./sign-in.test";
 import "./status-evidence.test";
 import "./pr-checks.test";
 import "./products.test";
+import "./settings.test";
 import "./spaces.test";
 import "./roles.test";
 import "./encryption.test";

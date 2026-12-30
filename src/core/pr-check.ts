@@ -21,19 +21,26 @@ interface KnownRule {
   versions: { number: number; approvedAt: Date | null; withdrawnAt: Date | null; replacedAt: Date | null }[];
   archived: boolean;
   takes: { toVersion: number; releasedAt: Date | null; pullRequest: string | null }[];
+  passesOlder: boolean;
 }
 
-// What the check of a repository's pull requests needs, by the id of each Rule of the products connected to it.
-export type CheckData = Map<string, KnownRule>;
+// What the check of a repository's pull requests needs from the products connected to it.
+export interface CheckData {
+  // Their Rules, by id.
+  rules: Map<string, KnownRule>;
+  // The names of those that fail a pull request with no Rule.
+  requireRule: string[];
+}
 
 // Reads only ids, numbers and states, so it needs no key of the space. repository: one that a CI run proved in this space, so a
 // product that only typed its name counts too, as for the evidence of the marks.
 export async function loadCheckData(tx: Tx, repository: { githubId: number; name: string }): Promise<CheckData> {
   const connected = await tx
-    .select({ id: products.id, prefix: products.prefix })
+    .select({ id: products.id, name: products.name, prefix: products.prefix, passesOlder: products.checkPassesOlderVersions, failsWithoutRule: products.checkFailsWithoutRule })
     .from(products)
     .innerJoin(productRepositories, eq(productRepositories.productId, products.id))
-    .where(connectedTo(repository));
+    .where(connectedTo(repository))
+    .orderBy(products.prefix);
   const rows = await tx.select({ row: rules.id, number: rules.number, productId: rules.productId }).from(rules).where(inArray(rules.productId, connected.map((p) => p.id)));
   const ids = rows.map((r) => r.row);
   const versions = await tx
@@ -48,19 +55,22 @@ export async function loadCheckData(tx: Tx, repository: { githubId: number; name
   const versionsOf = Map.groupBy(versions, (v) => v.row);
   const takesOf = Map.groupBy(takes, (t) => t.row);
   const lastMove = new Map(moves.map((m) => [m.row, m.to]));
-  const prefixes = new Map(connected.map((p) => [p.id, p.prefix]));
-  return new Map(
-    rows.map(({ row, number, productId }) => [
-      formatRuleId(prefixes.get(productId)!, number),
-      { versions: versionsOf.get(row) ?? [], archived: lastMove.get(row) === "archived", takes: takesOf.get(row) ?? [] },
-    ]),
-  );
+  const productOf = new Map(connected.map((p) => [p.id, p]));
+  return {
+    rules: new Map(
+      rows.map(({ row, number, productId }) => {
+        const { prefix, passesOlder } = productOf.get(productId)!;
+        return [formatRuleId(prefix, number), { versions: versionsOf.get(row) ?? [], archived: lastMove.get(row) === "archived", takes: takesOf.get(row) ?? [], passesOlder }];
+      }),
+    ),
+    requireRule: connected.filter((p) => p.failsWithoutRule).map((p) => p.name),
+  };
 }
 
 const sameAddress = (a: string | null, b: string) => a?.toLowerCase() === b.toLowerCase();
 
 interface Finding {
-  outcome: "Fails" | "Passes";
+  outcome: "Fails" | "Warning" | "Passes";
   id: string;
   version: number | undefined;
   why: string;
@@ -70,7 +80,7 @@ interface Finding {
 
 function judgeVersion(data: CheckData, id: string, version: number | undefined): Finding {
   const finding = (outcome: Finding["outcome"], why: string, known = true): Finding => ({ outcome, id, version, why, known });
-  const rule = data.get(id);
+  const rule = data.rules.get(id);
   if (!rule) return finding("Fails", "Rulark has no such Rule in a product connected to this repository.", false);
   if (version === undefined) return finding("Fails", `The Implements line gives no version, as in ${id} v1.`);
   const found = rule.versions.find((v) => v.number === version);
@@ -82,25 +92,29 @@ function judgeVersion(data: CheckData, id: string, version: number | undefined):
     return finding("Fails", "No person has approved this version. A person can approve it on the page of the Rule.");
   }
   const newest = Math.max(...rule.versions.filter((v) => v.approvedAt).map((v) => v.number));
-  return newest > version ? finding("Fails", `v${newest} is newer and approved too.`) : finding("Passes", "Approved.");
+  if (newest === version) return finding("Passes", "Approved.");
+  return finding(rule.passesOlder ? "Warning" : "Fails", `v${newest} is newer and approved too.`);
 }
 
 // rulesUrl: the address that the pages of the Rules start with, such as https://rulark.example/rules/.
 export function judge(data: CheckData, pr: PullRequestToCheck, rulesUrl: string): CheckResult {
-  const recorded = [...data].flatMap(([id, rule]) => rule.takes.filter((t) => t.releasedAt === null && sameAddress(t.pullRequest, pr.url)).map((t) => ({ id, version: t.toVersion })));
+  const recorded = [...data.rules].flatMap(([id, rule]) => rule.takes.filter((t) => t.releasedAt === null && sameAddress(t.pullRequest, pr.url)).map((t) => ({ id, version: t.toVersion })));
   const named = new Map([...implementsLines(pr.description), ...recorded].map((n) => [`${n.id} v${n.version}`, n]));
   if (named.size === 0) {
+    const asking = data.requireRule.join(" and ");
     return {
-      conclusion: "success",
+      conclusion: asking ? "failure" : "success",
       title: "This pull request names no Rule",
-      summary: "It has no Implements line, and no agent recorded it for a Delta. Rulark does not read the code, so it cannot tell whether this change needs a Rule.",
+      summary: `It has no Implements line, and no agent recorded it for a Delta. ${asking ? `${asking} ${data.requireRule.length === 1 ? "asks" : "ask"} every pull request to name a Rule.` : "Rulark does not read the code, so it cannot tell whether this change needs a Rule."}`,
     };
   }
   const findings = [...named.values()].map(({ id, version }) => judgeVersion(data, id, version));
   const failed = findings.filter((f) => f.outcome === "Fails").length;
   const title = failed
     ? `${failed} of ${findings.length} Rule ${findings.length === 1 ? "version fails" : "versions fail"}`
-    : "Every Rule version named here is approved";
+    : findings.some((f) => f.outcome === "Warning")
+      ? "Passed with a warning: a newer version is approved"
+      : "Every Rule version named here is approved";
   const summary = findings.map(({ outcome, id, version, why, known }) => `- **${outcome}:** ${known ? `[${id}](${rulesUrl}${id})` : id}${version === undefined ? "" : ` v${version}`}. ${why}`).join("\n");
   return { conclusion: failed ? "failure" : "success", title, summary };
 }

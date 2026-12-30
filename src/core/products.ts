@@ -18,6 +18,13 @@ export interface ConnectedRepository {
 }
 
 // A restricted product is seen only by the people included in it and by whoever administers the whole space.
+export interface CheckChoices {
+  // A version older than the newest approved one passes with a warning instead of failing.
+  checkPassesOlderVersions: boolean;
+  // A pull request that declares no Rule version fails instead of passing.
+  checkFailsWithoutRule: boolean;
+}
+
 export type ProductWithRepository = Product & { restricted: boolean; repository: ConnectedRepository | null };
 
 export class InvalidProduct extends Error {
@@ -32,6 +39,7 @@ export class InvalidProduct extends Error {
 
 const repositoryColumns = { name: productRepositories.name, connectedBy: productRepositories.connectedBy, connectedAt: productRepositories.connectedAt };
 const productColumns = { name: products.name, prefix: products.prefix };
+const checkColumns = { checkPassesOlderVersions: products.checkPassesOlderVersions, checkFailsWithoutRule: products.checkFailsWithoutRule };
 
 export async function listProducts(q: SpaceDb): Promise<ProductWithRepository[]> {
   return q
@@ -100,6 +108,18 @@ export async function changeProduct(db: SpaceDb, prefix: string | undefined, cha
 export async function restrictProduct(db: SpaceDb, prefix: string | undefined, restricted: boolean): Promise<Product> {
   const { id, name, prefix: own } = await findProduct(db, prefix);
   await db.update(products).set({ restricted }).where(eq(products.id, id));
+  return { name, prefix: own };
+}
+
+export async function getCheckChoices(db: SpaceDb, prefix: string): Promise<CheckChoices> {
+  const { id } = await findProduct(db, prefix);
+  const [choices] = await db.select(checkColumns).from(products).where(eq(products.id, id));
+  return choices!;
+}
+
+export async function chooseChecks(db: SpaceDb, prefix: string | undefined, choices: CheckChoices): Promise<Product> {
+  const { id, name, prefix: own } = await findProduct(db, prefix);
+  await db.update(products).set(choices).where(eq(products.id, id));
   return { name, prefix: own };
 }
 

@@ -99,7 +99,7 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
       <h1>No Rules yet</h1>
       {!registered && (
         <p>
-          {roles.has("administers") ? <a href="/products">Register your product</a> : "Someone with the Administers role registers the product"}, with a name and the prefix of its Rules.
+          {roles.has("administers") ? <a href="/settings/new-product">Register your product</a> : "Someone with the Administers role registers the product"}, with a name and the prefix of its Rules.
         </p>
       )}
       <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect Claude Code:</p>

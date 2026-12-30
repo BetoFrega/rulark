@@ -29,7 +29,7 @@ When in doubt between two, take the one that claims less of the person: `step` o
 
 ## When a role is missing
 
-You can do only what the person signed in can do in that space. Writes creates and changes Rules, Approves approves them, sets their priority and sets them aside, Builds takes Deltas, and Administers registers products and connects repositories. Anyone in the space reads and questions. When a tool answers that a role is missing, nothing was changed: tell the person which role it needs, and that someone who administers the space gives it on the Members page of the web app. Offer to record the doubt with `question_version` when the person wanted another wording. Do not try the same change another way.
+You can do only what the person signed in can do in that space. Writes creates and changes Rules, Approves approves them, sets their priority and sets them aside, Builds takes Deltas, and Administers registers products and connects repositories. Anyone in the space reads and questions. When a tool answers that a role is missing, nothing was changed: tell the person which role it needs, and that someone who administers the space gives it in Settings in the web app. Offer to record the doubt with `question_version` when the person wanted another wording. Do not try the same change another way.
 
 ## Creating
 

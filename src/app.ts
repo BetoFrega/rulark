@@ -43,9 +43,9 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
 export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; prChecks?: PrChecks }): Hono<WebEnv> {
   const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, prChecks } = options;
-  const rulesChanged = prChecks?.rulesChanged;
+  const checksStale = prChecks?.refreshProducts;
   const serveMcp = async (request: Request, person: Person) => {
-    const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, rulesChanged), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
+    const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, checksStale), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
     const response = await handler.fetch(request);
     // To a client of a protocol before 2026-07-28, the SDK answers with a stream before the tool runs, and the Workers entry
@@ -97,7 +97,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person) => reachOf(db, person, "web", encryption, rulesChanged), log, canSignOut: signIn !== undefined, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person) => reachOf(db, person, "web", encryption, checksStale), log, canSignOut: signIn !== undefined, sendEmail, checksPullRequests: prChecks !== undefined }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

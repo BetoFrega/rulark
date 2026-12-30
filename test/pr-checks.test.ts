@@ -1,7 +1,7 @@
 import { createHmac, generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { registerProduct } from "../src/core/products";
+import { chooseChecks, registerProduct } from "../src/core/products";
 import type { SpaceDb } from "../src/core/texts";
 import type { Db } from "../src/db/client";
 import { createPrChecks, type PrChecks } from "../src/pr-checks";
@@ -185,6 +185,21 @@ describe("the Rulark check of pull requests", () => {
     expect(await opened("Bump a dependency")).toMatchObject({ conclusion: "success", output: { title: "This pull request names no Rule" } });
   });
 
+  it("passes an older approved version with a warning for a product that chose so (RULARK-184 v2)", async () => {
+    const id = await approved();
+    await change(id);
+    await approvePending(db, id);
+    await chooseChecks(db, "SHOP", { checkPassesOlderVersions: true, checkFailsWithoutRule: false });
+    expect(await opened(`Implements ${id} v1`)).toMatchObject({ conclusion: "success", output: { title: "Passed with a warning: a newer version is approved" } });
+  });
+
+  it("fails a pull request that names no Rule when a product of the repository asks for one, and names it (RULARK-185 v2)", async () => {
+    await registerProduct(db, { name: "Till", prefix: "TILL" });
+    await connect(db, "TILL");
+    await chooseChecks(db, "TILL", { checkPassesOlderVersions: false, checkFailsWithoutRule: true });
+    expect(await opened("Bump a dependency")).toMatchObject({ conclusion: "failure", output: { summary: expect.stringContaining("Till asks every pull request to name a Rule.") } });
+  });
+
   it("shows no sentence, reason or example of a Rule (RULARK-189 v1)", async () => {
     const id = (await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Secret sentence.", reason: "Secret reason.", examples: ["Secret example."] })).id;
     expect(JSON.stringify(await opened(`Implements ${id} v1`))).not.toContain("Secret");
@@ -245,7 +260,7 @@ describe("the Rulark check of pull requests", () => {
     checks = createPrChecks({ app: appConfig, origin: RULARK, log: (event) => void events.push(event), fetch: github, later: (work) => void waiting.push(work) });
     open = [pullRequest(""), pullRequest("", 13)];
     refused = ["sha-12"];
-    checks.rulesChanged(1, [await rule()]);
+    checks.refreshProducts(1, ["SHOP"]);
     await afterwards();
     expect(posted).toMatchObject([{ head_sha: "sha-13" }]);
     expect(events).toEqual(["pr_check.failed"]);
@@ -254,7 +269,7 @@ describe("the Rulark check of pull requests", () => {
   it("checks nothing after a change while the app is not installed (RULARK-180 v1)", async () => {
     installed = false;
     open = [pullRequest("Implements SHOP-001 v1")];
-    checks.rulesChanged(1, [await rule()]);
+    checks.refreshProducts(1, ["SHOP"]);
     await afterwards();
     expect(posted).toEqual([]);
   });
