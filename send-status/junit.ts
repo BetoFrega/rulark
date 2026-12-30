@@ -1,6 +1,5 @@
 // Reads the JUnit XML that most test tools write. There is no schema for it, so what counts here is what reports of
-// Jest, Vitest, pytest, gotestsum, RSpec and Surefire hold (test/fixtures/junit). It reads only tags and attributes and
-// refuses a document type, so a report cannot declare an entity or name a file or an address.
+// Jest, Vitest, pytest, gotestsum, RSpec and Surefire hold (test/fixtures/junit). It refuses a document type, so a report cannot declare an entity or name a file or an address.
 
 interface Element {
   tag: string;

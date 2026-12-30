@@ -6,7 +6,7 @@ The sender reads JUnit XML besides the JSON reports, takes patterns for the repo
 ## Expected output and done criteria
 - [x] Reports that Vitest, pytest, gotestsum, RSpec and Surefire wrote are read, and each counts no test as passed when it shows tests that did not load or run. A jest-junit report is refused; Jest sends its JSON one.
 - [x] The README says how each tool writes its report and names a test.
-- [ ] RULARK-177, RULARK-178 and RULARK-179 approved.
+- [x] RULARK-177, RULARK-178 and RULARK-179 approved.
 
 ## Validation
 Tests of the sender against the reports in `test/fixtures/junit`, core tests of the names, and the CI of this repository on `main`.
@@ -18,4 +18,4 @@ Tests of the sender against the reports in `test/fixtures/junit`, core tests of 
 02.
 
 ## Readiness
-Blocked by the approval of the three Rules.
+Ready.

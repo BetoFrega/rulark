@@ -54,8 +54,8 @@ function playwrightOutcomes({ suites, errors }: PlaywrightReport): { complete: b
 
 const NAMED_RULE = /\b[A-Z]{2,10}-\d/i;
 
-// The outcome of each test that names a version of a Rule, as in SHOP-005 v1 or SHOP_005_v1. A report that is missing or incomplete
-// could name any of them, so then none passed.
+// The outcome of each test that names a version of a Rule, as in SHOP-005 v1 or SHOP_005_v1. A report that is missing or
+// incomplete could name any of them, so then none passed.
 function namedTests(paths: string[]): Outcome[] {
   // A pattern such as TEST-*.xml stands for every file it matches. One that matches none is read as it is, and is missing.
   const files = paths.flatMap((path) => {
