@@ -23,7 +23,7 @@ BEGIN
 END;
 --> statement-breakpoint
 -- Moving a row that is not settled onto the place of a settled one would replace it too (UPDATE OR REPLACE).
-CREATE TRIGGER rule_versions_settled_no_overwrite BEFORE UPDATE OF id, rule_id, number ON rule_versions
+CREATE TRIGGER rule_versions_settled_no_overwrite BEFORE UPDATE ON rule_versions
 WHEN EXISTS (
   SELECT 1 FROM rule_versions
   WHERE id <> OLD.id AND (id = NEW.id OR (rule_id = NEW.rule_id AND number = NEW.number))

@@ -33,6 +33,7 @@ test("an approved version cannot be changed, deleted or replaced, and a waiting 
     expect(sql("DELETE FROM rule_versions WHERE number = 1")).toThrow(settled);
     expect(sql("INSERT OR REPLACE INTO rule_versions (rule_id, number, sentence) VALUES (1, 1, 'x')")).toThrow(settled);
     expect(sql("UPDATE OR REPLACE rule_versions SET number = 1 WHERE number = 2")).toThrow(settled);
+    expect(sql("UPDATE OR REPLACE rule_versions SET rowid = 1 WHERE number = 2")).toThrow(settled);
     await db.update(ruleVersions).set({ sentence: "Two, changed." }).where(eq(ruleVersions.number, 2));
     const versions = await db.select().from(ruleVersions).orderBy(ruleVersions.number);
     expect(versions.map((v) => [v.sentence, v.examples])).toEqual([["One.", ["a"]], ["Two, changed.", []]]);
