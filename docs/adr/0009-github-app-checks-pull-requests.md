@@ -17,7 +17,7 @@ Facts considered:
 2. **Only a proved connection gets checks.** The shared table of repositories says which space has proved the repository of a delivery. A typed name is not enough, or anyone could put checks on a repository they do not own.
 3. **Nothing about a pull request is stored.** The installation comes from the delivery or from GitHub's API, the open pull requests come from GitHub, and the result is computed from the Rules, the takes and the two choices of each product (RULARK-204, RULARK-212).
 4. **After a change to a Rule or to those choices, Rulark checks the open pull requests of its product's repository**, once the response is sent, on a database connection of its own.
-5. **The check reads only ids, numbers and states**, so it needs no key of the space and cannot show the text of a Rule.
+5. **The check reads no text of a Rule**, so it needs no key of the space. It names a product only when the product is not restricted.
 6. **Each token is for one repository**, with permission to write checks and read pull requests.
 7. **The webhook route has no rate limit**, an exception to [ADR 0003](0003-hosted-rulark-for-rulark.md): GitHub delivers in bursts from few addresses, and a refused delivery is not sent again. A delivery without the app's signature is refused before any query of the route, and its body is capped at 25 MB.
 

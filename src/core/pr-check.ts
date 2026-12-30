@@ -28,15 +28,16 @@ interface KnownRule {
 export interface CheckData {
   // Their Rules, by id.
   rules: Map<string, KnownRule>;
-  // The names of those that fail a pull request with no Rule.
-  requireRule: string[];
+  // Those that fail a pull request with no Rule, by name. Undefined for a restricted one, whose name whoever reads the pull
+  // request may not see (RULARK-061).
+  requireRule: (string | undefined)[];
 }
 
-// Reads only ids, numbers and states, so it needs no key of the space. repository: one that a CI run proved in this space, so a
+// Reads no text of a Rule, so it needs no key of the space. repository: one that a CI run proved in this space, so a
 // product that only typed its name counts too, as for the evidence of the marks.
 export async function loadCheckData(tx: Tx, repository: { githubId: number; name: string }): Promise<CheckData> {
   const connected = await tx
-    .select({ id: products.id, name: products.name, prefix: products.prefix, passesOlder: products.checkPassesOlderVersions, failsWithoutRule: products.checkFailsWithoutRule })
+    .select({ id: products.id, name: products.name, prefix: products.prefix, passesOlder: products.checkPassesOlderVersions, failsWithoutRule: products.checkFailsWithoutRule, restricted: products.restricted })
     .from(products)
     .innerJoin(productRepositories, eq(productRepositories.productId, products.id))
     .where(connectedTo(repository))
@@ -63,7 +64,7 @@ export async function loadCheckData(tx: Tx, repository: { githubId: number; name
         return [formatRuleId(prefix, number), { versions: versionsOf.get(row) ?? [], archived: lastMove.get(row) === "archived", takes: takesOf.get(row) ?? [], passesOlder }];
       }),
     ),
-    requireRule: connected.filter((p) => p.failsWithoutRule).map((p) => p.name),
+    requireRule: connected.filter((p) => p.failsWithoutRule).map((p) => (p.restricted ? undefined : p.name)),
   };
 }
 
@@ -101,11 +102,12 @@ export function judge(data: CheckData, pr: PullRequestToCheck, rulesUrl: string)
   const recorded = [...data.rules].flatMap(([id, rule]) => rule.takes.filter((t) => t.releasedAt === null && sameAddress(t.pullRequest, pr.url)).map((t) => ({ id, version: t.toVersion })));
   const named = new Map([...implementsLines(pr.description), ...recorded].map((n) => [`${n.id} v${n.version}`, n]));
   if (named.size === 0) {
-    const asking = data.requireRule.join(" and ");
+    const names = data.requireRule.filter((name) => name !== undefined);
+    const asking = data.requireRule.length === 0 ? undefined : `${names.join(" and ") || "A product connected to this repository"} ${names.length > 1 ? "ask" : "asks"} every pull request to name a Rule.`;
     return {
       conclusion: asking ? "failure" : "success",
       title: "This pull request names no Rule",
-      summary: `It has no Implements line, and no agent recorded it for a Delta. ${asking ? `${asking} ${data.requireRule.length === 1 ? "asks" : "ask"} every pull request to name a Rule.` : "Rulark does not read the code, so it cannot tell whether this change needs a Rule."}`,
+      summary: `It has no Implements line, and no agent recorded it for a Delta. ${asking ?? "Rulark does not read the code, so it cannot tell whether this change needs a Rule."}`,
     };
   }
   const findings = [...named.values()].map(({ id, version }) => judgeVersion(data, id, version));

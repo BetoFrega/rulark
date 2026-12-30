@@ -40,7 +40,8 @@ export type SpaceActions = ReturnType<typeof spaceActions>;
 
 // Everything a person, or their agent, can do with the products and Rules of a space, signed with their login and how the action came. The web app and
 // MCP get a space only as this, so each action says here which role it needs, and in which product.
-// changed: called with the prefix of each product whose pull requests an action can change the check of.
+// changed: called with the prefix of each product whose Rules or check choices an action changed, or recorded a pull
+// request for.
 export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membership, changed: (prefixes: string[]) => void = () => {}) {
   const actor: Actor = { by, via };
   const changing = async (action: Promise<Rule>): Promise<Rule> => {

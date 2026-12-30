@@ -245,9 +245,9 @@ function AddPersonForm({ spaceId, others, prefix, label, refused }: { spaceId: n
 // The two cases in which a team chooses what the check does (RULARK-204, RULARK-212).
 function PullRequestCheck({ product, label, administers, sharing }: { product: ProductPageProps["product"]; label: string; administers: boolean; sharing: string[] }) {
   const { prefix, repository, checkPassesOlderVersions: passesOlder, checkFailsWithoutRule: failsWithoutRule } = product;
-  const choice = (name: string, value: string, text: string, chosen: boolean) => (
+  const choice = (name: string, value: string, text: string, chosen: boolean, describedBy?: string) => (
     <label class="tick">
-      <input type="radio" name={name} value={value} checked={chosen} />
+      <input type="radio" name={name} value={value} checked={chosen} aria-describedby={describedBy} />
       <span>{text}</span>
     </label>
   );
@@ -271,9 +271,9 @@ function PullRequestCheck({ product, label, administers, sharing }: { product: P
             <fieldset class="ticks">
               <legend>A pull request that names no Rule</legend>
               {choice("noRule", "pass", "Passes", !failsWithoutRule)}
-              {choice("noRule", "fail", "Fails", failsWithoutRule)}
+              {choice("noRule", "fail", "Fails", failsWithoutRule, repository ? "check-reach" : undefined)}
               {repository && (
-                <p class="soft">
+                <p class="soft" id="check-reach">
                   Fails applies to every pull request of {repository.name}
                   {sharing.length > 0 && `, those of ${sharing.join(" and ")} included`}.
                 </p>

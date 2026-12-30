@@ -17,7 +17,6 @@ export interface ConnectedRepository {
   connectedAt: Date;
 }
 
-// A restricted product is seen only by the people included in it and by whoever administers the whole space.
 export interface CheckChoices {
   // A version older than the newest approved one passes with a warning instead of failing.
   checkPassesOlderVersions: boolean;
@@ -25,6 +24,7 @@ export interface CheckChoices {
   checkFailsWithoutRule: boolean;
 }
 
+// A restricted product is seen only by the people included in it and by whoever administers the whole space.
 export type ProductWithRepository = Product & { restricted: boolean; repository: ConnectedRepository | null };
 
 export class InvalidProduct extends Error {

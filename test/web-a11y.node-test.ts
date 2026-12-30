@@ -1159,10 +1159,20 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
     await new Promise((resolve) => server.once("listening", resolve));
     try {
+      await connect(db);
       await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/settings/products/SHOP`);
       await page.getByLabel("Change the pull request check of").click();
       await expectNoViolations();
       await expectContrastInDark();
+      await page.reload();
+      await tabTo(page.getByLabel("Change the pull request check of"));
+      await page.keyboard.press("Enter");
+      await tabTo(page.getByRole("radio", { name: "Fails" }).first());
+      await page.keyboard.press("ArrowDown");
+      await tabTo(page.getByRole("button", { name: "Save the pull request check of" }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("The pull request check of Bookshop is saved.");
+      await expectNoViolations();
     } finally {
       server.close();
     }

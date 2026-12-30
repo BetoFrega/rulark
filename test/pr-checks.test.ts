@@ -1,7 +1,7 @@
 import { createHmac, generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
-import { chooseChecks, registerProduct } from "../src/core/products";
+import { chooseChecks, registerProduct, restrictProduct } from "../src/core/products";
 import type { SpaceDb } from "../src/core/texts";
 import type { Db } from "../src/db/client";
 import { createPrChecks, type PrChecks } from "../src/pr-checks";
@@ -198,6 +198,10 @@ describe("the Rulark check of pull requests", () => {
     await connect(db, "TILL");
     await chooseChecks(db, "TILL", { checkPassesOlderVersions: false, checkFailsWithoutRule: true });
     expect(await opened("Bump a dependency")).toMatchObject({ conclusion: "failure", output: { summary: expect.stringContaining("Till asks every pull request to name a Rule.") } });
+    await restrictProduct(db, "TILL", true);
+    const { output } = await opened("Bump a dependency");
+    expect(output.summary).toContain("A product connected to this repository asks every pull request");
+    expect(output.summary).not.toContain("Till");
   });
 
   it("shows no sentence, reason or example of a Rule (RULARK-189 v1)", async () => {
