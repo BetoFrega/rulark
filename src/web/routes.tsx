@@ -103,7 +103,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
 
     // The address names a space, which another tab may have left for a different one since.
     function ofShown(id: number, text: string): Notice | undefined {
-      return id === spaceId ? { text } : undefined;
+      return id === spaceId ? { text, space: true } : undefined;
     }
 
     function archivedNotice(ids: string[]): Notice | undefined {
@@ -114,7 +114,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     function outcome(result: ActionResult, about: string): Notice | undefined {
       const record = records.find((r) => r.rule.id === about);
       const text = record && outcomeText(record, result);
-      return text ? { text, refused: result === "pending-changed" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
+      return text ? { text, refused: result === "pending-changed" || result === "nothing-to-approve" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
     }
   }
 

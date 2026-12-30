@@ -962,6 +962,37 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(new URL(page.url()).search).toBe("");
   });
 
+  it("shows an approval over the page, links the id to the approved Rule, and keeps it until the person does something else (RULARK-223 v1, RULARK-224 v1)", async () => {
+    const approved = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." })).id;
+    const waiting = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take 5 days." })).id;
+    await page.clock.install();
+    await page.goto(`${base}/rules/${approved}`);
+    await page.getByRole("button", { name: `Approve ${approved} v1` }).click();
+
+    await expectOutcome(`${approved} v1 is approved.`);
+    expect(new URL(page.url()).pathname).toBe(`/rules/${waiting}`);
+    const toast = page.getByRole("status").filter({ hasText: approved });
+    expect(await toast.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(10);
+    await expectNoViolations();
+    // No time limit, and the keyboard on its link leaves it there.
+    await page.clock.fastForward(600_000);
+    await page.keyboard.press("Tab");
+    await expect.poll(() => toast.getByRole("link", { name: approved }).evaluate((el) => el === document.activeElement)).toBe(true);
+    await tabTo(toast.getByRole("button", { name: "Dismiss" }));
+    await page.keyboard.press("Enter");
+    await toast.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("rule");
+
+    // A click on the search it covers reaches the search, and takes it away.
+    await page.goto(`${base}/rules/${waiting}`);
+    await page.getByRole("button", { name: `Approve ${waiting} v1` }).click();
+    await expectOutcome(`${waiting} v1 is approved.`);
+    const search = (await page.getByRole("searchbox").boundingBox())!;
+    await page.mouse.click(search.x + search.width / 2, search.y + search.height / 2);
+    await page.locator(".toast").waitFor({ state: "detached" });
+    expect(await page.evaluate(() => document.activeElement?.getAttribute("name"))).toBe("q");
+  });
+
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(base);
