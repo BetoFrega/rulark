@@ -1,32 +1,15 @@
 // What a signed-in person takes with them from their own account (RULARK-219).
 import { asc, eq } from "drizzle-orm";
 import { type Db } from "../db/client";
-import { accounts, oauthClients, oauthConsents, sessions, spaceMembers, spaces, users } from "../db/schema";
+import { accounts, sessions, spaceMembers, spaces, users } from "../db/schema";
+import { listAgents } from "./agents";
 import type { RuleRecord } from "./rules";
 import type { GivenRole } from "./members";
 import { type Person, reachOf } from "./spaces";
 import type { Encryption } from "./texts";
 
-export interface Agent {
-  clientId: string;
-  // The name the agent gave when it registered.
-  name: string;
-  allowedAt: Date | null;
-}
-
 // Who gave a role is someone else's data.
 const withoutGiver = (given: GivenRole[]) => given.map(({ role, givenAt }) => ({ role, givenAt }));
-
-export async function listAgents(db: Db, userId: string): Promise<Agent[]> {
-  const rows = await db
-    .select({ clientId: oauthConsents.clientId, name: oauthClients.name, allowedAt: oauthConsents.createdAt })
-    .from(oauthConsents)
-    .innerJoin(oauthClients, eq(oauthClients.clientId, oauthConsents.clientId))
-    .where(eq(oauthConsents.userId, userId))
-    .orderBy(asc(oauthConsents.createdAt));
-  const byClient = new Map(rows.map((r) => [r.clientId, { ...r, name: r.name ?? r.clientId }]));
-  return [...byClient.values()];
-}
 
 // Every column named, so that no token or secret gets in.
 export async function personalData(db: Db, person: Person & { userId: string }, encryption?: Encryption) {
