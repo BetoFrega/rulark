@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
-import { administer, loginOf } from "./members";
+import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
+import { administer, includeInProducts, loginOf } from "./members";
 import type { Role } from "./roles";
 import type { Tx } from "./rules";
 
@@ -10,16 +10,21 @@ export interface OpenInvite {
   id: number;
   email: string | null;
   roles: Role[];
+  // The products it gives access to, with those roles, by id; null for the whole space.
+  productIds: number[] | null;
   invitedBy: string;
   madeAt: Date;
 }
 
-// What an invite link opens. member: the person who reads it is in the space already, and roles holds only those the link would add.
+// What an invite link opens. member: the person who reads it is in the space already. complete: they have all that it gives.
 export interface Invitation {
   space: string;
+  // Whether it is for only some products of the space.
+  partial: boolean;
   roles: Role[];
   invitedBy: string;
   member: boolean;
+  complete: boolean;
 }
 
 export class InvalidInvite extends Error {}
@@ -33,7 +38,7 @@ const open = and(isNull(spaceInvites.closedAt), recent);
 
 export async function listInvites(db: Db, space: number): Promise<OpenInvite[]> {
   return db
-    .select({ id: spaceInvites.id, email: spaceInvites.email, roles: spaceInvites.roles, invitedBy: loginOf, madeAt: spaceInvites.madeAt })
+    .select({ id: spaceInvites.id, email: spaceInvites.email, roles: spaceInvites.roles, productIds: spaceInvites.productIds, invitedBy: loginOf, madeAt: spaceInvites.madeAt })
     .from(spaceInvites)
     .innerJoin(users, eq(users.id, spaceInvites.invitedBy))
     .where(and(eq(spaceInvites.spaceId, space), open))
@@ -41,10 +46,10 @@ export async function listInvites(db: Db, space: number): Promise<OpenInvite[]> 
 }
 
 // Returns the token of the link, which only this call has: the database keeps its hash.
-export async function makeInvite(db: Db, space: number, input: { roles: Role[]; email: string | null; by: string }): Promise<{ token: string; space: string }> {
+export async function makeInvite(db: Db, space: number, input: { roles: Role[]; products: number[] | null; email: string | null; by: string }): Promise<{ token: string; space: string }> {
   // Hexadecimal, because Cloudflare's logs hide a long hexadecimal value in an address (OBSERVABILITY.md §4).
   const token = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex");
-  return administer(db, space, { by: input.by, action: "invite people" }, async (tx, { name }) => {
+  return administer(db, space, { by: input.by, action: "invite people", products: input.products }, async (tx, { name }) => {
     // One at a time per person, so that invites made at the same moment in several spaces all count.
     await tx.select({ id: users.id }).from(users).where(eq(users.id, input.by)).for("no key update");
     const [oldest] = await tx
@@ -60,13 +65,14 @@ export async function makeInvite(db: Db, space: number, input: { roles: Role[]; 
     }
     // Nobody can join with these, and the limit no longer counts them, so Rulark does not keep the emails.
     await tx.delete(spaceInvites).where(sql`not ${recent}`);
-    await tx.insert(spaceInvites).values({ spaceId: space, tokenHash: await hashOf(token), roles: input.roles, email: input.email, invitedBy: input.by });
+    await tx.insert(spaceInvites).values({ spaceId: space, tokenHash: await hashOf(token), roles: input.roles, productIds: input.products, email: input.email, invitedBy: input.by });
     return { token, space: name };
   });
 }
 
 export async function cancelInvite(db: Db, space: number, input: { invite: number; by: string }): Promise<void> {
-  await administer(db, space, { by: input.by, action: "cancel an invite" }, async (tx) => {
+  const [invite] = await db.select({ products: spaceInvites.productIds }).from(spaceInvites).where(and(eq(spaceInvites.id, input.invite), eq(spaceInvites.spaceId, space)));
+  await administer(db, space, { by: input.by, action: "cancel an invite", products: invite?.products }, async (tx) => {
     const cancelled = await close(tx, and(eq(spaceInvites.id, input.invite), eq(spaceInvites.spaceId, space)));
     if (!cancelled) throw new InvalidInvite("This invite is not open. Someone may have joined with it or cancelled it.");
   });
@@ -74,46 +80,52 @@ export async function cancelInvite(db: Db, space: number, input: { invite: numbe
 
 export async function readInvitation(db: Db, token: string, userId: string): Promise<Invitation> {
   const found = await findInvite(db, token, userId);
-  const gives = found.closedAt ? [] : found.member ? await rolesLacked(db, found.spaceId, userId, found.roles) : found.roles;
-  return { space: found.space, roles: gives, invitedBy: found.invitedBy, member: found.member };
+  return { space: found.space, partial: found.productIds !== null, roles: found.roles, invitedBy: found.invitedBy, member: found.member, complete: found.complete };
 }
 
-// Puts the person in the space of the invite, and adds its roles to the ones they have there. Returns the name of the space.
+// Puts the person in the space or the products of the invite, with its roles, besides what they had. Returns the name of the space.
 export async function acceptInvite(db: Db, token: string, userId: string): Promise<string> {
   return db.transaction(async (tx) => {
-    const { id, space, spaceId, roles, invitedBy, closedAt } = await findInvite(tx, token, userId);
+    const { id, space, spaceId, roles, productIds, invitedBy, complete } = await findInvite(tx, token, userId);
+    // An invite with nothing new for the person stays open.
+    if (complete) return space;
     // The space first and then the invite, as every change to its members does, or the two could wait for each other.
     await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for("key share");
-    const joined = (await tx.insert(spaceMembers).values({ spaceId, userId }).onConflictDoNothing().returning({ userId: spaceMembers.userId })).length > 0;
-    const added = await rolesLacked(tx, spaceId, userId, roles);
-    // An invite with nothing for a member stays open.
-    if (!joined && (closedAt || added.length === 0)) return space;
-    // Of two who accept it at the same moment, the second one waits here and then finds it closed. That one is refused, unless it is
-    // the same member sending the form twice, who has the roles by now.
-    if (!(await close(tx, eq(spaceInvites.id, id)))) {
-      if (joined || (await rolesLacked(tx, spaceId, userId, roles)).length > 0) throw new InvalidInvite(NO_LONGER_VALID);
+    // Of two who join with it at the same moment, the second one waits here and then finds it closed: refused, unless it is the same person.
+    if (!(await close(tx, eq(spaceInvites.id, id)))) return (await findInvite(tx, token, userId)).space;
+    const joining = tx.insert(spaceMembers).values({ spaceId, userId, whole: productIds === null });
+    if (productIds !== null) {
+      await joining.onConflictDoNothing();
+      await includeInProducts(tx, { space: spaceId, userId, products: productIds, roles, givenBy: invitedBy });
       return space;
     }
-    if (added.length > 0) await tx.insert(spaceRoles).values(added.map((role) => ({ spaceId, userId, role, givenBy: invitedBy }))).onConflictDoNothing();
+    await joining.onConflictDoUpdate({ target: [spaceMembers.spaceId, spaceMembers.userId], set: { whole: true } });
+    if (roles.length > 0) await tx.insert(spaceRoles).values(roles.map((role) => ({ spaceId, userId, role, givenBy: invitedBy }))).onConflictDoNothing();
     return space;
   });
 }
 
-async function rolesLacked(q: Db | Tx, space: number, userId: string, roles: Role[]): Promise<Role[]> {
-  const own = await q.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, space), eq(spaceRoles.userId, userId)));
-  return roles.filter((role) => !own.some((o) => o.role === role));
-}
-
-// A closed invite still answers to who is in its space, so that sending the form twice does not look like a failure.
+// A closed invite still answers to who has all that it gave, so that sending the form twice does not look like a failure.
 async function findInvite(q: Db | Tx, token: string, userId: string) {
+  const { productIds, spaceId } = spaceInvites;
+  const own = q.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, spaceId), eq(spaceRoles.userId, userId)));
+  // The products where the person has every role of the invite.
+  const completeProducts = q
+    .select({ id: productMembers.productId })
+    .from(productMembers)
+    .leftJoin(productRoles, and(eq(productRoles.spaceId, productMembers.spaceId), eq(productRoles.userId, productMembers.userId), eq(productRoles.productId, productMembers.productId)))
+    .where(and(eq(productMembers.spaceId, spaceId), eq(productMembers.userId, userId)))
+    .groupBy(productMembers.productId)
+    .having(sql`${spaceInvites.roles}::text[] <@ array_remove(array_agg(${productRoles.role}::text), null)`);
+  const complete = sql<boolean>`case when ${productIds} is null then coalesce(${spaceMembers.whole}, false) and ${spaceInvites.roles}::text[] <@ array(${own})::text[] else ${productIds} <@ array(${completeProducts}) end`;
   const [found] = await q
-    .select({ id: spaceInvites.id, spaceId: spaceInvites.spaceId, space: spaces.name, roles: spaceInvites.roles, invitedBy: loginOf, closedAt: spaceInvites.closedAt, member: sql<boolean>`${spaceMembers.userId} is not null` })
+    .select({ id: spaceInvites.id, spaceId, space: spaces.name, roles: spaceInvites.roles, productIds, invitedBy: loginOf, closedAt: spaceInvites.closedAt, member: sql<boolean>`${spaceMembers.userId} is not null`, complete })
     .from(spaceInvites)
     .innerJoin(spaces, eq(spaces.id, spaceInvites.spaceId))
     .innerJoin(users, eq(users.id, spaceInvites.invitedBy))
     .leftJoin(spaceMembers, and(eq(spaceMembers.spaceId, spaceInvites.spaceId), eq(spaceMembers.userId, userId)))
     .where(and(eq(spaceInvites.tokenHash, await hashOf(token)), recent));
-  if (!found || (found.closedAt && !found.member)) throw new InvalidInvite(NO_LONGER_VALID);
+  if (!found || (found.closedAt && !found.complete)) throw new InvalidInvite(NO_LONGER_VALID);
   return found;
 }
 

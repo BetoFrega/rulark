@@ -27,7 +27,7 @@ export function isFiltering(filter: Filter): boolean {
   return filter.text !== "" || filter.openQuestions || filter.agentWrote || filter.markedForRefinement || filter.product !== "";
 }
 
-export function ofProduct(rule: Rule, { product }: Filter): boolean {
+function ofProduct(rule: Rule, { product }: Filter): boolean {
   return product === "" || rule.product.prefix === product;
 }
 
@@ -50,6 +50,13 @@ export function matches(rule: Rule, filter: Filter): boolean {
 // The Rule to open when the person names none: the first one in the order the list shows them.
 export function firstListed(rules: Rule[]): Rule | undefined {
   return groups.flatMap((g) => rules.filter(g.holds))[0];
+}
+
+// Where a Rule stands among the ones waiting that the filter shows, in the order of the list.
+export function waitingPosition(rules: Rule[], id: string, filter: Filter): string | undefined {
+  const waiting = rules.filter((r) => groups[0].holds(r) && matches(r, filter));
+  const at = waiting.findIndex((r) => r.id === id);
+  return at < 0 ? undefined : `${at + 1} of ${waiting.length} waiting`;
 }
 
 // The next Rule to review after this one, decided or not: the first one waiting below it in the list, or else from the top.

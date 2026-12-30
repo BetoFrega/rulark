@@ -57,6 +57,13 @@
       "when": 1798571552854,
       "tag": "0007_claim_repository",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798596824632,
+      "tag": "0008_restricted_products",
+      "breakpoints": true
     }
   ]
 }
