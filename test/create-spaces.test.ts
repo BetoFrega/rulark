@@ -51,7 +51,7 @@ describe("creating spaces", () => {
     expect(await db.select({ user: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, acme!.id))).toEqual([{ user: "ana" }]);
     expect((await db.select({ role: spaceRoles.role }).from(spaceRoles).where(eq(spaceRoles.spaceId, acme!.id))).map((r) => r.role).sort()).toEqual(["administers", "approves", "builds", "writes"]);
     expect((await visit("/products", { space: String(acme!.id), name: "Mail", prefix: "MAIL" })).status).toBe(303);
-    expect((await visit("/products")).html).toContain("Products of Acme");
+    expect((await visit(`/settings/products/MAIL`)).html).toContain("<h2>Acme</h2>");
   });
 
   it("leaves no space behind when creating fails halfway", async () => {
@@ -80,9 +80,9 @@ describe("creating spaces", () => {
     expect(await list()).toContain("A Rule of Acme.");
     // A form of a page that showed another space still registers there.
     const refused = await visit("/products", { space: String(globex!.id), name: "Shoes", prefix: "!" });
-    expect(refused.html).toContain("Products of Globex");
+    expect(refused.html).toContain("<h2>Globex</h2>");
     await visit("/products", { space: String(globex!.id), name: "Shoes", prefix: "SHOES" });
-    expect((await visit("/products?saved=SHOES")).html).toContain("Products of Globex");
+    expect((await visit("/settings/products/SHOES?saved=SHOES")).html).toContain("<h2>Globex</h2>");
     // A Rule of another space brings the person to it, with the list and the filters of that space.
     await visit("/rules/MAIL-001");
     expect(await list()).toContain("A Rule of Acme.");

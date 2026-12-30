@@ -77,7 +77,7 @@ describe("MCP", () => {
     for (const name of ["archive_rule", "put_in_icebox"]) expect(description(name)).toContain("ask before moving it");
   });
 
-  it("creates a rule and reads it back", async () => {
+  it("creates a rule and reads it back (RULARK-165 v1)", async () => {
     const client = await connect();
     const created = data(
       await client.callTool({
@@ -104,7 +104,9 @@ describe("MCP", () => {
       pending: { number: 1, sentence: "An approved rule version never changes." },
     });
 
-    expect(data(await client.callTool({ name: "list_areas", arguments: { product: "SHOP" } }))).toEqual({ areas: ["Rules"] });
+    expect(data(await client.callTool({ name: "list_areas", arguments: { product: "shop" } }))).toEqual({
+      areas: [{ name: "Rules", url: "http://rulark.test/?product=SHOP&area=Rules" }],
+    });
     expect(data(await client.callTool({ name: "list_rules", arguments: { product: "SHOP", area: "Rules" } }))).toEqual({
       rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", priority: "normal", markedForRefinement: false, lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
     });
@@ -141,6 +143,7 @@ describe("MCP", () => {
       product: { name: "Bookshop", prefix: "SHOP" },
       area: "Rules",
       url: `http://rulark.test/rules/${id}`,
+      wasApproved: true,
       status: "approved",
       place: "active",
       priority: "normal",
@@ -214,18 +217,19 @@ describe("MCP", () => {
     expect(await call("unarchive_rule", { id, reason: "Again" })).toMatchObject({ place: "active", moves: [{}, {}, {}, { reason: "Again" }] });
   });
 
-  it("archives several Rules in one call, or none of them (RULARK-078 v1)", async () => {
+  it("archives several Rules in one call, or none of them, without their marks for refinement (RULARK-078 v1, RULARK-157 v3)", async () => {
     const client = await connect();
     const ids: string[] = [];
     for (const sentence of ["Refunds.", "Gift cards."]) ids.push((data(await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence } })) as { id: string }).id);
     await approvePending(db, ids[0]!);
+    await client.callTool({ name: "set_refinement", arguments: { id: ids[0]!, marked: true } });
 
     const refused = await client.callTool({ name: "archive_rules", arguments: { ids: [...ids, "SHOP-99999"], reason: "We gave up" } });
     expect(refused).toMatchObject({ isError: true, content: [{ text: "SHOP-99999 does not exist." }] });
     expect(data(await client.callTool({ name: "archive_rules", arguments: { ids, reason: "We gave up" } }))).toEqual({
       archived: ids.map((id) => ({ id, url: `http://rulark.test/rules/${id}` })),
     });
-    expect(data(await client.callTool({ name: "get_rule", arguments: { id: ids[0]! } }))).toMatchObject({ place: "archived", note: "This Rule is archived. Do not build it." });
+    expect(data(await client.callTool({ name: "get_rule", arguments: { id: ids[0]! } }))).toMatchObject({ place: "archived", refinement: null, note: "This Rule is archived. Do not build it." });
   });
 
   it("lists, takes and releases a Delta", async () => {
@@ -241,7 +245,7 @@ describe("MCP", () => {
     expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
   });
 
-  it("marks Rules for refinement, lists only those, and removes the mark when the text changes or is approved (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1, RULARK-140 v1)", async () => {
+  it("marks Rules for refinement, lists only those, and removes the mark when the text changes (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1)", async () => {
     const client = await connect();
     const call = async (name: string, args: object) => data(await client.callTool({ name, arguments: { ...args } }));
     const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })) as { id: string };
@@ -253,10 +257,6 @@ describe("MCP", () => {
     expect(await mark()).toMatchObject({ status: "pending", refinement: { by: "local user", via: "asked" }, pending: { number: 1 } });
     expect(await marked()).toEqual([id]);
     expect(await call("set_refinement", { id, marked: false })).toMatchObject({ refinement: null });
-
-    await mark();
-    await approvePending(db, id);
-    expect(await marked()).toEqual([]);
 
     await mark();
     expect(await call("change_rule", { id, sentence: "Refunds are partial.", changeReason: "Partial ones exist." })).toMatchObject({ refinement: null, status: "pending" });

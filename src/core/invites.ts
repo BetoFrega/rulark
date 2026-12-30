@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
+import { atomically, type Db } from "../db/client";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { administer, includeInProducts, loginOf } from "./members";
 import type { Role } from "./roles";
@@ -85,7 +85,7 @@ export async function readInvitation(db: Db, token: string, userId: string): Pro
 
 // Puts the person in the space or the products of the invite, with its roles, besides what they had. Returns the name of the space.
 export async function acceptInvite(db: Db, token: string, userId: string): Promise<string> {
-  return db.transaction(async (tx) => {
+  return atomically(db, async (tx) => {
     const { id, space, spaceId, roles, productIds, invitedBy, complete } = await findInvite(tx, token, userId);
     // An invite with nothing new for the person stays open.
     if (complete) return space;

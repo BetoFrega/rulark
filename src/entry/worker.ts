@@ -1,10 +1,9 @@
 import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
-import { encryptTexts } from "../core/encrypt-texts";
 import type { Encryption } from "../core/texts";
 import { createDb } from "../db/client";
-import { describeError, logToStderr } from "../log";
+import { logToStderr } from "../log";
 import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
 import type { Email, SendEmail } from "../web/invite-email";
@@ -95,32 +94,6 @@ export function rateLimitKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-// The text from before encryption: a few Rules after each response while there is some, and then a look once a minute, because the
-// server from before this one can still store readable text while a deploy replaces it. The deploy's migrations cannot do it,
-// because they have no master key. It has a connection of its own, so that nothing of the request can end up in its transactions.
-// Setting the next time first also covers the requests that arrive meanwhile, a failure, and an instance stopped halfway.
-// A space that fails is tried again on every look, so after each response while another space still has text to encrypt.
-const ENCRYPT_AGAIN_MS = 60_000;
-let encryptFrom = 0;
-async function encryptExisting(connectionString: string, encryption: Encryption): Promise<void> {
-  if (Date.now() < encryptFrom) return;
-  encryptFrom = Date.now() + ENCRYPT_AGAIN_MS;
-  const client = new pg.Client({ connectionString });
-  try {
-    await client.connect();
-    const { changed, failures } = await encryptTexts(createDb(client), encryption, 10);
-    for (const { space, error } of failures) logToStderr("texts.encryption_failed", { space, error: describeError(error) });
-    if (changed > 0) {
-      logToStderr("texts.encrypted", { rules: changed });
-      encryptFrom = 0;
-    }
-  } catch (error) {
-    logToStderr("texts.encryption_failed", { error: describeError(error) });
-  } finally {
-    await client.end();
-  }
-}
-
 interface Worker {
   fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
 }
@@ -144,8 +117,6 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
       const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env) }).fetch(request);
       ctx.waitUntil(client.end());
-      // A request that the rate limit refuses must not write to the database (ADR 0003).
-      if (response.status !== 429) ctx.waitUntil(encryptExisting(env.HYPERDRIVE.connectionString, encryption));
       return response;
     });
   },

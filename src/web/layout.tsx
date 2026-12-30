@@ -14,12 +14,13 @@ export interface Viewer {
   canSignOut: boolean;
   // What the person can do in the space on the page.
   rolesIn: RolesIn;
-  // The space on the page, and all of theirs. None of theirs on the Node entries.
-  space: SpaceRef;
+  // The space on the page.
+  spaceId: number;
+  // All the spaces of the person. None on the Node entries.
   spaces: SpaceRef[];
 }
 
-function Document({ title, children }: { title: string; children: Child }) {
+export function Document({ title, children }: { title: string; children: Child }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
@@ -53,6 +54,67 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
   );
 }
 
+// space: where the Settings link leads. here: the page is one of its Settings.
+export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces">; filter: Filter; space: number; here?: boolean }) {
+  const nameOf = (id: number) => viewer.spaces.find((s) => s.id === id)?.name;
+  return (
+    <header class="top">
+      <Brand />
+      {viewer.spaces.length > 1 && <span class="space-name soft">{nameOf(space)}</span>}
+      <form class="find" role="search" method="get" action="/">
+        <input type="search" name="q" value={filter.text} aria-label="Find by id, text or Area" placeholder="Find by id, text or Area" autocomplete="off" />
+        <HiddenFields fields={filterFields({ ...filter, text: "" })} />
+        <p id="found" class="hidden-text" aria-live="polite"></p>
+      </form>
+      <a class="settings" href={`/settings?space=${space}`} aria-current={here ? "true" : undefined}>
+        Settings
+      </a>
+      <details class="menu">
+        <summary>
+          <span class="login">{viewer.login}</span>
+          <span class="hidden-text">Your account</span>
+          <Icon name="chevron" />
+        </summary>
+        <div>
+          <p class="soft">
+            {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
+          </p>
+          {viewer.spaces.length > 0 && <p class="soft">Space: {nameOf(space)}</p>}
+          {viewer.canSignOut && (
+            <>
+              {viewer.spaces
+                .filter((other) => other.id !== space)
+                .map((other) => (
+                  <form method="post" action={`/spaces/${other.id}/switch`}>
+                    <button type="submit" class="button small">
+                      Switch to {other.name}
+                    </button>
+                  </form>
+                ))}
+              <a href="/spaces/new">New space</a>
+            </>
+          )}
+          <label hidden>
+            Theme
+            <select name="theme" autocomplete="off">
+              <option value="">Same as the system</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          {viewer.canSignOut && (
+            <form method="post" action="/sign-out">
+              <button type="submit" class="button small">
+                Sign out
+              </button>
+            </form>
+          )}
+        </div>
+      </details>
+    </header>
+  );
+}
+
 // The page with the list of Rules beside the open one. reading: the person opened this Rule, so on a narrow screen it
 // takes the place of the list.
 export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; children: Child }) {
@@ -65,59 +127,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
             Skip to the Rule
           </a>
         )}
-        <header class="top">
-          <Brand />
-          {viewer.spaces.length > 1 && <span class="space-name soft">{viewer.space.name}</span>}
-          <form class="find" role="search" method="get" action="/">
-            <input type="search" name="q" value={filter.text} aria-label="Find by id, text or Area" placeholder="Find by id, text or Area" autocomplete="off" />
-            <HiddenFields fields={filterFields({ ...filter, text: "" })} />
-            <p id="found" class="hidden-text" aria-live="polite"></p>
-          </form>
-          <details class="menu">
-            <summary>
-              <span class="login">{viewer.login}</span>
-              <span class="hidden-text">Settings</span>
-              <Icon name="chevron" />
-            </summary>
-            <div>
-              <p class="soft">
-                {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
-              </p>
-              {viewer.spaces.length > 0 && <p class="soft">Space: {viewer.space.name}</p>}
-              <a href="/products">Products</a>
-              <a href="/members">Members</a>
-              {viewer.canSignOut && (
-                <>
-                  {viewer.spaces
-                    .filter((space) => space.id !== viewer.space.id)
-                    .map((space) => (
-                      <form method="post" action={`/spaces/${space.id}/switch`}>
-                        <button type="submit" class="button small">
-                          Switch to {space.name}
-                        </button>
-                      </form>
-                    ))}
-                  <a href="/spaces/new">New space</a>
-                </>
-              )}
-              <label hidden>
-                Theme
-                <select name="theme" autocomplete="off">
-                  <option value="">Same as the system</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </label>
-              {viewer.canSignOut && (
-                <form method="post" action="/sign-out">
-                  <button type="submit" class="button small">
-                    Sign out
-                  </button>
-                </form>
-              )}
-            </div>
-          </details>
-        </header>
+        <TopBar viewer={viewer} filter={filter} space={viewer.spaceId} />
         <main class={`split ${reading ? "reading" : "listing"}`}>{children}</main>
       </div>
     </Document>
@@ -250,7 +260,7 @@ export function ProductFilter({ filter, products }: { filter: Filter; products: 
     <ul class="filters" aria-label="Product">
       {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
         <li>
-          <a href={withQuery("/", { ...filter, product: prefix })} aria-current={filter.product === prefix ? "true" : undefined}>
+          <a href={withQuery("/", { ...filter, product: prefix, area: "" })} aria-current={filter.product === prefix ? "true" : undefined}>
             {label}
           </a>
         </li>

@@ -1,7 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { encryptTexts } from "../src/core/encrypt-texts";
 import { type Person, reachOf } from "../src/core/spaces";
 import { type Encryption, isSealed, type SpaceDb, textsOf } from "../src/core/texts";
 import { createDb } from "../src/db/client";
@@ -43,6 +42,13 @@ describe("the text of a space", () => {
       await space.releaseDelta(id, { version: 1, reason: `${secret} 12` });
       const other = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13` });
       await space.moveRule(other.id, "put_in_icebox", `${secret} 14`);
+      // Both reasons of a withdrawn approval: its own, and the one that withdraws the version that waits again.
+      const third = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 16`, reason: `${secret} 21` });
+      await space.approveRule(third.id, third.pending!);
+      const changed = await space.changeRule(third.id, { sentence: `${secret} 17`, changeReason: `${secret} 18` });
+      await space.approveRule(third.id, changed.pending!);
+      await space.withdrawApproval(third.id, { version: 2, reason: `${secret} 19` });
+      await space.withdrawPending(third.id, { reason: `${secret} 20` });
       return input;
     });
 
@@ -63,11 +69,12 @@ describe("the text of a space", () => {
 
   // The names, logins, addresses, kinds and evidence that ADR 0006 leaves readable. Add a column here only with a decision like that one.
   const readable = new Set([
+    "approval_withdrawals.outcome", "approval_withdrawals.outcome_by", "approval_withdrawals.withdrawn_by",
     "delta_takes.pull_request", "delta_takes.released_by", "delta_takes.taken_by", "former_prefixes.prefix", "product_repositories.connected_by", "product_repositories.name",
-    "products.name", "products.prefix", "rule_moves.moved_by", "rule_moves.to", "rule_versions.approved_by", "rule_versions.withdrawn_by", "rules.area", "rules.priority",
+    "products.name", "products.prefix", "products.withdraw_until", "rule_moves.moved_by", "rule_moves.to", "rule_versions.approved_by", "rule_versions.withdrawn_by", "rules.area", "rules.priority",
     "status_evidence.content", "status_evidence.kind", "status_evidence.repository", "version_questions.answered_by", "version_questions.asked_by",
     // Who did each action and how it came (RULARK-102): logins and a fixed list of words.
-    "delta_takes.pull_request_by", "delta_takes.pull_request_via", "delta_takes.released_via", "delta_takes.taken_via", "rule_moves.moved_via", "rule_versions.created_by",
+    "approval_withdrawals.outcome_via", "delta_takes.pull_request_by", "delta_takes.pull_request_via", "delta_takes.released_via", "delta_takes.taken_via", "rule_moves.moved_via", "rule_versions.created_by",
     "rule_versions.created_via", "rule_versions.withdrawn_via", "rules.priority_by", "rules.priority_via", "rules.refinement_by", "rules.refinement_via", "version_questions.answered_via", "version_questions.asked_via",
   ]);
 
@@ -79,7 +86,7 @@ describe("the text of a space", () => {
     }
   };
 
-  it("is not readable in the database, and reads as it was written (RULARK-073 v1) (fitness function)", async () => {
+  it("is not readable in the database, and reads as it was written (RULARK-073 v2) (fitness function)", async () => {
     await writeEverywhere(sealing);
     await expectAllEncrypted();
     const text = JSON.stringify(await read(sealing));
@@ -87,7 +94,7 @@ describe("the text of a space", () => {
     expect(text).toContain("ação ✅");
   });
 
-  it("does not open with the key of another space, nor in another place (RULARK-073 v1)", async () => {
+  it("does not open with the key of another space, nor in another place (RULARK-073 v2)", async () => {
     await writeEverywhere(sealing);
     await db.execute(sql`update ${sql.identifier(`space_${globex}`)}.rule_moves set reason = (select reason from ${sql.identifier(`space_${globex}`)}.version_questions limit 1)`);
     await expect(read(sealing)).rejects.toThrow(/The encrypted text at \S.* does not open/);
@@ -103,66 +110,7 @@ describe("the text of a space", () => {
     await expect(read(sealing)).rejects.toThrow("does not open the key of space");
   });
 
-  it("is encrypted where it was readable, in steps, and reads the same", async () => {
-    const input = await writeEverywhere();
-    const before = await read();
-    expect(await read({ ...sealing, sealing: false })).toEqual(before);
-
-    const step = async () => {
-      const { changed, failures } = await encryptTexts(db, sealing, 1);
-      expect(failures).toEqual([]);
-      return changed;
-    };
-    expect(await step()).toBe(1);
-    expect(await read(sealing)).toEqual(before);
-    while ((await step()) > 0);
-    expect(await read(sealing)).toEqual(before);
-    // The version that opens encrypted text and does not write it yet.
-    expect(await read({ ...sealing, sealing: false })).toEqual(before);
-    await expectAllEncrypted();
-
-    // A retry still finds the Rule its key created.
-    const again = await own(sealing)((space) => space.createRule(input).catch((error: Error) => error.message));
-    expect(again).toMatchObject({ id: "MAIL-001" });
-    const table = sql.identifier(`space_${globex}`);
-    for (const change of [sql`update ${table}.rule_versions set sentence = ' enc:1:other' where approved_at is not null`, sql`delete from ${table}.rule_versions where approved_at is not null`]) {
-      await expect(db.execute(change)).rejects.toMatchObject({ cause: { code: "23000" } });
-    }
-  });
-
-  it("is encrypted also in a version that a server from before wrote partly readable, and in the other spaces when one fails", async () => {
-    await writeEverywhere();
-    while ((await encryptTexts(db, sealing, 10)).changed > 0);
-    await own({ ...sealing, sealing: false })(async (space) => {
-      await space.withdrawPending("MAIL-001", { reason: `${secret} 15` });
-    });
-    const broken = await newSpace(db, "Initech", "bob");
-    await db.execute(sql`update spaces set text_key = ' enc:1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' where id = ${broken.id}`);
-    expect(await encryptTexts(db, sealing, 10)).toEqual({ changed: 1, failures: [{ space: broken.id, error: expect.any(Error) }] });
-    await expectAllEncrypted();
-    expect(JSON.stringify(await read(sealing))).toContain(`"${secret} 15"`);
-  });
-
-  it("lets only the work that encrypts replace a readable text of a settled version, and nothing else in it change", async () => {
-    await writeEverywhere();
-    const versions = sql`${sql.identifier(`space_${globex}`)}.rule_versions`;
-    const approved = sql`where approved_at is not null`;
-    const refused = (set: ReturnType<typeof sql>) => expect(db.execute(sql`update ${versions} set ${set} ${approved}`)).rejects.toMatchObject({ cause: { code: "23000" } });
-    await refused(sql`sentence = ' enc:1:x'`);
-    await db.execute(sql`set rulark.encrypting = 'on'`);
-    await refused(sql`sentence = 'Changed.'`);
-    await refused(sql`sentence = ' enc:1:x', reason = null`);
-    await refused(sql`sentence = ' enc:1:x', change_reason = ' enc:1:x'`);
-    await refused(sql`sentence = ' enc:1:x', approved_by = 'Eve'`);
-    // The version before this one can leave a version partly encrypted.
-    await db.execute(sql`update ${versions} set sentence = ' enc:1:x' ${approved}`);
-    await refused(sql`sentence = ' enc:1:y'`);
-    await refused(sql`sentence = 'Readable again.'`);
-    await db.execute(sql`update ${versions} set examples = '" enc:1:x"', reason = ' enc:1:x' ${approved}`);
-    await expect(db.execute(sql`delete from ${versions} ${approved}`)).rejects.toMatchObject({ cause: { code: "23000" } });
-  });
-
-  it("does not open with the valid key of another space, in the same place (RULARK-073 v1)", async () => {
+  it("does not open with the valid key of another space, in the same place (RULARK-073 v2)", async () => {
     const { id: initech } = await newSpace(db, "Initech", "bob");
     const [own, other] = [await textsOf(db, globex, null, sealing), await textsOf(db, initech, null, sealing)];
     const sealed = await own.seal(secret, "here");
@@ -208,8 +156,6 @@ describe("the text of a space", () => {
     for (const encryption of [sealing, { ...sealing, sealing: false }]) {
       expect((await own(encryption)((space) => space.getRule(id))).pending).toMatchObject({ sentence: lookalike, examples: [lookalike], reason: lookalike });
     }
-    expect((await encryptTexts(db, sealing, 10)).changed).toBe(1);
-    expect((await own(sealing)((space) => space.getRule(id))).pending).toMatchObject({ sentence: lookalike, examples: [lookalike], reason: lookalike });
   });
 
   it("finds the Rule that an idempotency key created, while versions that encrypt and do not encrypt run together", async () => {
