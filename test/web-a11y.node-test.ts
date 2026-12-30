@@ -1584,6 +1584,19 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectNoViolations();
   });
 
+  it("skips from the top of the list page to the Rule beside it, with the keyboard", async () => {
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/?q=cards`);
+    const skip = page.getByRole("link", { name: "Skip to the Rule" });
+    await page.keyboard.press("Tab");
+    expect(await skip.evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.keyboard.press("Enter");
+    expect(await page.locator("#rule").evaluate((el) => el === document.activeElement)).toBe(true);
+    await page.setViewportSize({ width: 375, height: 640 });
+    await page.goto(`${base}/?q=cards`);
+    expect(await skip.isVisible()).toBe(false);
+  });
+
   it("goes to the next Rule with the keyboard, without deciding any", async () => {
     const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
     const aside = await create("Gift cards expire.");
