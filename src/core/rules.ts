@@ -189,6 +189,11 @@ export class PendingChanged extends Error {
     super(`The pending version of ${ruleId} changed after it was reviewed`);
   }
 }
+export class MarkedForRefinement extends Error {
+  constructor(readonly ruleId: string) {
+    super(`${ruleId} is marked for refinement, so it cannot be approved. Remove the mark first.`);
+  }
+}
 export class NothingToApprove extends Error {
   constructor(readonly ruleId: string) {
     super(`${ruleId} has no pending version to approve`);
@@ -513,14 +518,16 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
     const ownMoves = (movesByRule.get(row.id) ?? []).map((r) => r.move);
     const ownTakes = (takesByRule.get(row.id) ?? []).map((r) => r.take);
     const pending = own.find(isPending) ?? null;
+    const place = ownMoves.at(-1)?.to ?? "active";
     const rule: Rule = {
       id: formatRuleId(row.product.prefix, row.number),
       product: row.product,
       area: row.area,
       status: pending ? "pending" : "approved",
-      place: ownMoves.at(-1)?.to ?? "active",
+      place,
       priority: row.priority,
-      refinement: row.refinementBy === null ? null : { by: row.refinementBy, via: row.refinementVia },
+      // Only an active Rule asks for refinement. A Rule set aside may still store a mark from before moving removed it.
+      refinement: row.refinementBy === null || place !== "active" ? null : { by: row.refinementBy, via: row.refinementVia },
       priorityBy: row.priorityBy,
       priorityVia: row.priorityVia,
       approved: own.filter((v) => v.approvedAt !== null).at(-1) ?? null,
@@ -695,9 +702,9 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     requireActive(rule);
     if (!rule.pending) throw new NothingToApprove(rule.id);
     if (!reviewed || approvalMoved(rule, reviewed) || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
+    if (rule.refinement) throw new MarkedForRefinement(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
     else await updateVersion(tx, row, rule.pending, { approvedAt: sql`now()`, approvedBy: approver });
-    await unmarkRefinement(tx, row);
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -807,7 +814,8 @@ async function unmarkRefinement(tx: SpaceTx, row: number): Promise<void> {
   await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(eq(rules.id, row));
 }
 
-// Changes no version or status. The mark stays until someone removes it, the text changes or a version is approved.
+// Changes no version or status. The mark stays until someone removes it, the text changes or the Rule is moved, and
+// no version is approved while it is there.
 export async function setRefinement(db: SpaceDb, id: string, marked: boolean, { by, via }: Actor): Promise<Rule> {
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
@@ -911,6 +919,8 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   if (all.length > 0) throw new InvalidRule(all.join(" "));
   const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by, movedVia: via })));
   if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
+  // Bringing a Rule back removes a mark too, so that one stored while it was set aside does not reappear.
+  if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(inArray(rules.id, moving.map((m) => m.row)));
 }
 
 // product: the prefix of one. Left out, the call is refused with the products to choose from.

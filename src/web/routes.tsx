@@ -3,7 +3,7 @@ import { deleteCookie, getCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { historyOf, InvalidRule, MalformedRuleId, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
+import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
 import { InvalidInvite } from "../core/invites";
 import { InvalidMember } from "../core/members";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
@@ -98,7 +98,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     function outcome(result: ActionResult, about: string): Notice | undefined {
       const record = records.find((r) => r.rule.id === about);
       const text = record && outcomeText(record, result);
-      return text ? { text, refused: result === "pending-changed" || undefined, about: about === ruleId ? undefined : about } : undefined;
+      return text ? { text, refused: result === "pending-changed" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
     }
   }
 
@@ -125,6 +125,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
       if (error instanceof PendingChanged) return c.redirect(rulePath(error.ruleId, filter, { result: "pending-changed" }), 303);
+      if (error instanceof MarkedForRefinement) return c.redirect(rulePath(error.ruleId, filter, { result: "marked" }), 303);
       if (isRefusal(error)) return c.html(await showRules(c, filter, { id: c.req.param("id"), notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
       throw error;
     }

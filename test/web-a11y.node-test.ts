@@ -185,8 +185,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await rules.setRefinement(db, change.id, true, { by: "Beto", via: "asked" });
     await expectAccessible("/?refinement=marked");
     await expectAccessible(`/rules/${change.id}`);
-    const setAside = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Marked, then set aside." })).id;
-    await rules.setRefinement(db, setAside, true, { by: "Beto", via: "web" });
+    await expectAccessible(`/rules/${change.id}?result=marked`);
+    const setAside = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Set aside." })).id;
     await moveRule(db, setAside, "archive", { by: "Beto", reason: "Not now." });
     await expectAccessible(`/rules/${setAside}`);
     await expectAccessible("/");
@@ -709,7 +709,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible(`/rules/${id}`);
   });
 
-  it("marks a Rule for refinement and filters the list with the keyboard (RULARK-126 v1, RULARK-139 v1)", async () => {
+  it("marks a Rule for refinement, filters the list, and approves once the mark is removed, with the keyboard (RULARK-126 v1, RULARK-139 v1, RULARK-140 v2)", async () => {
     const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.goto(`${base}/rules/${id}`);
     await tabTo(page.getByRole("button", { name: `Mark for refinement: ${id}` }));
@@ -720,9 +720,12 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Enter");
     await page.getByRole("link", { name: /^To refine 1 ?, remove filter$/ }).waitFor();
     await page.goto(`${base}/rules/${id}`);
-    await tabTo(page.getByRole("button", { name: `Remove refinement mark: ${id}` }));
+    await tabTo(page.getByRole("button", { name: `Remove refinement mark: ${id}`, description: "Cannot be approved while marked for refinement" }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${id} is not marked for refinement.`);
+    await tabTo(page.getByRole("button", { name: `Approve ${id} v1` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} v1 is approved.`);
   });
 
   it("shows with the keyboard only the Rules an agent wrote without being asked, and then all again (RULARK-125 v1)", async () => {

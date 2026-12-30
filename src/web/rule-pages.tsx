@@ -13,7 +13,7 @@ import { wordDiff } from "./word-diff";
 const formActionNames = ["withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
-export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", "refinement", ...formActionNames] as const;
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", "refinement", "marked", ...formActionNames] as const;
 export type ActionResult = (typeof actionResults)[number];
 
 // A form Rulark refused, with what the person typed, so they can send it again.
@@ -350,7 +350,7 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
-      {rule.place === "active" ? <RefinementForm rule={rule} context={context} /> : rule.refinement && <p class="refinement"><Refinement rule={rule} /></p>}
+      {rule.place === "active" && <RefinementForm rule={rule} context={context} />}
       <History rule={rule} versions={versions} history={history} context={context} />
     </>
   );
@@ -401,6 +401,8 @@ function Refinement({ rule: { refinement } }: { rule: Rule }) {
 
 function RefinementForm({ rule, context }: { rule: Rule; context: Context }) {
   const { id, refinement } = rule;
+  // The actions bar has the button then; a second one with the same name would only repeat it.
+  if (blockedByMark(rule, context.rolesIn(rule.product.prefix))) return <p class="refinement"><Refinement rule={rule} /></p>;
   return (
     <form class="refinement" method="post" action={`/rules/${id}/refinement`}>
       <HiddenFields fields={filterFields(context.filter)} />
@@ -791,6 +793,12 @@ function allows(rule: Rule, action: FormAction, rolesIn: RolesIn, questionOpen =
   }
 }
 
+// Whether this person would approve the Rule if it were not marked, so the Approve button gives way to the one that
+// removes the mark.
+function blockedByMark({ place, pending, refinement }: Rule, roles: ReadonlySet<Role>): boolean {
+  return place === "active" && pending !== null && refinement !== null && roles.has("approves");
+}
+
 // Every action on the Rule itself, and the way to the next one waiting; answering is next to each question.
 function Actions({ rule, approvedIsMerged, next, context }: { rule: Rule; approvedIsMerged: boolean; next: Rule | undefined; context: Context }) {
   const { id, place, pending, approved } = rule;
@@ -806,10 +814,19 @@ function Actions({ rule, approvedIsMerged, next, context }: { rule: Rule; approv
   const approves = context.rolesIn(rule.product.prefix).has("approves");
   const questions = openQuestions(rule).length;
   const waitingHint = questions === 0 ? approves ? "Agents get this version once you approve it" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
-  const hint = { active: pending && waitingHint, icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
+  const blocked = blockedByMark(rule, context.rolesIn(rule.product.prefix));
+  const hint = { active: pending && (blocked ? "Cannot be approved while marked for refinement" : waitingHint), icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
   return (
     <div class="actions">
-      {place === "active" && pending && approves && (
+      {place === "active" && pending && approves && (blocked ? (
+        <form method="post" action={`/rules/${id}/refinement`} class="refine">
+          <HiddenFields fields={filterFields(context.filter)} />
+          <button type="submit" class="button" name="marked" value="no" aria-label={`Remove refinement mark: ${id}`} aria-describedby="blocked">
+            <Icon name="refine" />
+            Remove refinement mark
+          </button>
+        </form>
+      ) : (
         <form method="post" action={`/rules/${id}/approve`}>
           <Reviewed rule={rule} />
           <HiddenFields fields={filterFields(context.filter)} />
@@ -818,13 +835,13 @@ function Actions({ rule, approvedIsMerged, next, context }: { rule: Rule; approv
             Approve {id} v{pending.number} <small>humans only</small>
           </button>
         </form>
-      )}
+      ))}
       {forms
         .filter(({ action }) => allows(rule, action, context.rolesIn, false, approvedIsMerged))
         .map((form) => (
           <TextAction rule={rule} context={context} about={id} {...form} />
         ))}
-      {hint && <span class={`hint ${questions === 0 ? "optional" : ""}`}>{hint}</span>}
+      {hint && <span id={blocked ? "blocked" : undefined} class={`hint ${questions === 0 && !blocked ? "optional" : ""}`}>{hint}</span>}
       {next && (
         <a class="button next" href={rulePath(next.id, context.filter)} aria-label={`Next Rule: ${next.id}`}>
           Next Rule
@@ -941,6 +958,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return approved && !pending ? `Nothing was approved now: ${id} has no version waiting for approval, and v${approved.number} is in effect.` : undefined;
     case "priority":
       return `${id} has ${priorityNames[rule.priority]} priority.`;
+    case "marked":
+      return rule.refinement ? `Nothing was approved: ${id} is marked for refinement. Remove the mark to approve it.` : undefined;
     case "refinement":
       return rule.refinement ? `${id} is marked for refinement.` : `${id} is not marked for refinement.`;
     case "withdraw":
