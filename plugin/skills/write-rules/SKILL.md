@@ -31,7 +31,7 @@ When in doubt between two, take the one that claims less of the person: `step` o
 
 ## When a role is missing
 
-You can do only what the person signed in can do in that space. Writes creates and changes Rules, Approves approves them, sets their priority and sets them aside, Builds takes Deltas, and Administers registers products and connects repositories. Anyone in the space reads and questions. When a tool answers that a role is missing, nothing was changed: tell the person which role it needs, and that someone who administers the space gives it on the Members page of the web app. Offer to record the doubt with `question_version` when the person wanted another wording. Do not try the same change another way.
+You can do only what the person signed in can do in that space. Writes creates and changes Rules, Approves approves them, sets their priority and sets them aside, Builds takes Deltas, and Administers registers products and connects repositories. Anyone in the space reads and questions. When a tool answers that a role is missing, nothing was changed: tell the person which role it needs, and that someone who administers the space gives it in Settings in the web app. Offer to record the doubt with `question_version` when the person wanted another wording. Do not try the same change another way.
 
 ## Creating
 
@@ -52,7 +52,7 @@ You can do only what the person signed in can do in that space. Writes creates a
 
 ## Marking for refinement
 
-`set_refinement` marks a Rule that needs another look when nobody has a question to write yet, or removes the mark. Anyone who sees the product can. Rulark removes the mark when the Rule's sentence, examples or reason change, or a person approves its pending version.
+`set_refinement` marks a Rule that needs another look when nobody has a question to write yet, or removes the mark. Anyone who sees the product can. A person cannot approve a marked Rule until the mark is removed. Rulark removes the mark when the Rule's sentence, examples or reason change, or the Rule is archived or put in the icebox.
 
 ## Questioning
 
@@ -60,7 +60,7 @@ You can do only what the person signed in can do in that space. Writes creates a
 
 ## Setting aside
 
-Setting a Rule aside always takes a reason. `put_in_icebox` is for "it may be worth it, but it is not a priority now", and only for a Rule never approved. `archive_rule` is for a Rule nobody wants, and `archive_rules` archives several at once with one reason, or none of them. An approved Rule can be archived only while none of its versions is Merged and nobody holds its Delta. Archiving it undoes a person's approval, so do it only when the person asked. `take_out_of_icebox` and `unarchive_rule` bring a Rule back as it was, with the same versions and questions. `list_rules` leaves these Rules out unless you pass `place`. Until it is back, a Rule can only be read or moved.
+Setting a Rule aside always takes a reason. `put_in_icebox` is for "it may be worth it, but it is not a priority now", and only for a Rule never approved. `archive_rule` is for a Rule nobody wants, and `archive_rules` archives several at once with one reason, or none of them. An approved Rule can be archived only while none of its versions is Merged and nobody holds its Delta. Archiving it undoes a person's approval, so do it only when the person asked. `take_out_of_icebox` and `unarchive_rule` bring a Rule back as it was, with the same versions and questions and no mark for refinement. `list_rules` leaves these Rules out unless you pass `place`. Until it is back, a Rule can only be read or moved.
 
 ## Reporting
 
