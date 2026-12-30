@@ -125,7 +125,17 @@ The marks Merged, Deployed and Tested of a product's Rules come from the GitHub 
              ${{ runner.temp }}/test-results/playwright.json
    ```
 
-   Each report is the JSON one of Vitest or Playwright, which the job that tests uploads as an artifact. When a listed report is missing or incomplete, no test counts as passed. Keep this job apart from the tests: its token is the one Rulark trusts.
+   Each report is the JSON one of Vitest, Jest or Playwright, or a JUnit XML one, which the job that tests uploads as an artifact. A path may be a pattern, such as `TEST-*.xml`. When a listed report is missing, or shows that some tests did not load or run, no test counts as passed. Rulark sees only what a report says: `pytest -x`, or a Java test that calls `System.exit`, leaves tests out without a trace. Keep this job apart from the tests: its token is the one Rulark trusts.
+
+   | Tests in | Write the report with | Name a test of `SHOP-005 v1` |
+   | --- | --- | --- |
+   | Vitest | `vitest --reporter=json --outputFile=report.json` | `SHOP-005 v1` in its title |
+   | Jest | `jest --json --outputFile=report.json` (a `jest-junit` report is refused: it shows a `test.todo` as passed) | `SHOP-005 v1` in its title |
+   | Playwright | `--reporter=json` | `SHOP-005 v1` in its title |
+   | pytest | `pytest --junitxml=report.xml` | `def test_refunds_SHOP_005_v1` |
+   | Go | `gotestsum --junitfile report.xml` | `t.Run("SHOP-005 v1", …)` |
+   | RSpec | `rspec --format RspecJunitFormatter --out report.xml` | `SHOP-005 v1` in its description |
+   | JUnit with Maven | `target/surefire-reports/TEST-*.xml` | `void refunds_SHOP_005_v1()` |
 
    When several products share the repository, connect it to each one and run this job once for each, here and in the next step, with `strategy: { fail-fast: false, matrix: { product: [SHOP, GIFT] } }` and `product: ${{ matrix.product }}`. Put the matrix on a job that only sends, not on one that deploys. Rulark refuses a product that is not connected, which fails only the job of that product.
 3. Record each production deployment as a [GitHub deployment](https://docs.github.com/en/rest/deployments/deployments) to the environment `production`, as a job with `environment: production` does, and run the action after it, without `test-reports`. [deployment.yml](.github/workflows/deployment.yml) does both for Workers Builds.
