@@ -603,6 +603,11 @@ describe("the former URL, after Rulark moved", () => {
   });
 });
 
+it("serves at the former URL the pages that can stand before the consent page", () => {
+  const moved = { ...config, baseUrl: "https://new.test" };
+  for (const path of ["/email?next=%2Fconsent", "/terms/agree", "/terms", "/privacy"]) expect(atRequestedUrl(new Request(origin + path), moved, origin)).toMatchObject({ baseUrl: origin });
+});
+
 it("keeps the former URL as the base URL of CI evidence sent there, after Rulark moved", () => {
   const request = new Request(`${origin}/status-evidence`, { method: "POST" });
   expect(atRequestedUrl(request, { ...config, baseUrl: "https://new.test" }, origin)).toMatchObject({ baseUrl: origin });

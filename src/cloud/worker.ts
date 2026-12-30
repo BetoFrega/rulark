@@ -4,7 +4,7 @@ import pg from "pg";
 import { mcpResource } from "../auth";
 import { createDb } from "../db/client";
 import { createWorker, emailSender, type Env, signInConfig } from "../entry/worker";
-import { logToStderr } from "../log";
+import { describeError, logToStderr } from "../log";
 import { sendTermsNotices } from "./agreements";
 import { cloudExtension } from "./extension";
 import { asksForHome, homeResponse } from "./home-page";
@@ -24,15 +24,18 @@ const worker = createWorker(async (request, signIn, answer) => {
 
 export default {
   ...worker,
-  // The daily run of wrangler.jsonc's cron trigger (CLOUD-040).
+  // The hourly run of wrangler.jsonc's cron trigger (CLOUD-040).
   async scheduled(_controller: unknown, env: CloudEnv): Promise<void> {
-    const sendEmail = emailSender(env);
     // Without a version waiting to take effect there is nothing to send, and the database can stay asleep.
-    if (!sendEmail || !TERMS.some((v) => v.effectiveOn > today())) return;
+    if (!TERMS.some((v) => v.effectiveOn > today())) return;
+    const sendEmail = emailSender(env);
+    if (!sendEmail) return logToStderr("terms.notice_run_failed", { reason: "no email service" });
     const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
-    await client.connect();
     try {
+      await client.connect();
       await sendTermsNotices({ db: createDb(client), versions: TERMS, sendEmail, log: logToStderr, baseUrl: signInConfig(env).baseUrl });
+    } catch (error) {
+      logToStderr("terms.notice_run_failed", { error: describeError(error) });
     } finally {
       await client.end();
     }

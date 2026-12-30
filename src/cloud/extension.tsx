@@ -66,7 +66,8 @@ const refusal = (why: string, until: string, url: string) => `${why}, so agents 
 
 // Records the version the form showed, when it is one that was published.
 async function agreeFrom(db: Db, versions: TermsVersion[], githubId: string, shown: unknown): Promise<void> {
-  const version = versions.find((v) => String(v.version) === shown);
+  const current = inEffect(versions)?.version ?? 0;
+  const version = versions.find((v) => String(v.version) === shown && v.version <= current);
   if (version) await agree(db, githubId, version.version);
 }
 
@@ -93,7 +94,7 @@ function openRoutes(context: ExtensionContext, versions: TermsVersion[]): Hono {
     const next = localPath(c.req.query("next"));
     const person = await whoIs(context, c, next);
     // An agent sends people here, who may not be signed in on this browser.
-    if (!person) return c.redirect(`/sign-in?next=${encodeURIComponent("/terms/agree")}`, 303);
+    if (!person) return c.redirect("/sign-in", 303);
     // The address comes first: its button gives the agreement too.
     if (!(await addressOf(db, person.githubId))?.confirmed) return c.redirect(`/email?next=${encodeURIComponent(next)}`, 303);
     const due = await toAgree(db, versions, person.githubId);
@@ -298,7 +299,7 @@ export function cloudExtension(operatorId: string, versions: TermsVersion[] = TE
       const why = due.earlier === undefined ? "You have not agreed to the Terms of Service of Rulark Cloud" : "The Terms of Service of Rulark Cloud changed";
       return refusal(why, "agree", `${signIn.baseUrl}/terms/agree`);
     },
-    limitedPaths: ["/waitlist/join", "/email", "/email/accept", "/email/confirm"],
+    limitedPaths: ["/waitlist/join", "/email", "/email/accept", "/email/confirm", "/terms/agree"],
     openRoutes: (context) => openRoutes(context, versions),
     signedInGate: (context) => async (c, next) => {
       if (c.req.path === "/sign-out") return next();

@@ -22,11 +22,13 @@ export const TERMS: TermsVersion[] = [];
 export const NOTICE_DAYS = 15;
 export const CLOSING_DAYS = 30;
 
-const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / (24 * 60 * 60 * 1000);
+export const daysBetween = (from: string, to: string) => (Date.parse(to) - Date.parse(from)) / (24 * 60 * 60 * 1000);
 
 // Refuses to publish a version that gives people too little time (CLOUD-040).
 export function checkNotice(versions: TermsVersion[]): void {
-  for (const v of versions.slice(1)) {
+  for (const [before, v] of versions.slice(1).entries()) {
+    // Versions take effect in order, or agreeing to a later one would count for one not yet in effect.
+    if (v.effectiveOn < versions[before]!.effectiveOn) throw new Error(`Version ${v.version} of the Terms cannot take effect before the one it follows`);
     const least = v.closing ? CLOSING_DAYS : v.needsAgreement ? NOTICE_DAYS : 0;
     if (!(daysBetween(v.publishedOn, v.effectiveOn) >= least)) throw new Error(`Version ${v.version} of the Terms has to take effect at least ${least} days after it is published`);
   }

@@ -15,11 +15,12 @@ export interface Agreeing {
   signOut: string;
 }
 
-function AgreeFields({ agreeing }: { agreeing: Agreeing }) {
+// The button of its form names it with aria-describedby, so a screen reader says what the button agrees to.
+function AgreeFields({ version }: { version: number }) {
   return (
     <>
-      <input type="hidden" name="version" value={agreeing.version} />
-      <p class="soft">
+      <input type="hidden" name="version" value={version} />
+      <p class="soft" id="agreement">
         By choosing it you agree to the <a href="/terms">Terms of Service</a>. The <a href="/privacy">Privacy Notice</a> says what we keep.
       </p>
     </>
@@ -42,10 +43,10 @@ export function AgreePage({ next, agreeing, changes, signedIn }: { next: string;
       {changes !== undefined && <p>What changed: {changes}</p>}
       <form method="post" action="/terms/agree">
         <input type="hidden" name="next" value={next} />
-        <button type="submit" class="button main">
+        <button type="submit" class="button main" aria-describedby="agreement">
           Agree and continue
         </button>
-        <AgreeFields agreeing={agreeing} />
+        <AgreeFields version={agreeing.version} />
       </form>
       {changes !== undefined && signedIn && (
         <p>
@@ -164,10 +165,10 @@ export function EmailPage({ next, github, confirmed, pending, canSend, problem, 
       {github && github !== confirmed && (
         <form method="post" action="/email/accept">
           <input type="hidden" name="next" value={next} />
-          <button type="submit" class="button main">
+          <button type="submit" class="button main" aria-describedby={agreeing ? "agreement" : undefined}>
             {agreeing ? "Agree and use" : "Use"} {github}
           </button>
-          {agreeing && <AgreeFields agreeing={agreeing} />}
+          {agreeing && <AgreeFields version={agreeing.version} />}
           <p class="soft">GitHub already verified it, so there is no link to open.</p>
         </form>
       )}
@@ -195,10 +196,10 @@ export function ConfirmPage({ address, token, next, version }: { address: string
       <form method="post" action="/email/confirm">
         <input type="hidden" name="token" value={token} />
         <input type="hidden" name="next" value={next} />
-        <button type="submit" class="button main">
+        <button type="submit" class="button main" aria-describedby={version === undefined ? undefined : "agreement"}>
           {version === undefined ? "Confirm" : "Agree and confirm"} {address}
         </button>
-        {version !== undefined && <AgreeFields agreeing={{ version, signOut: "" }} />}
+        {version !== undefined && <AgreeFields version={version} />}
       </form>
     </SinglePage>
   );

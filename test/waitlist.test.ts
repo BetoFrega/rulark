@@ -396,7 +396,7 @@ describe("Rulark Cloud", () => {
       expect(beto.url).toBe("/operator");
     });
 
-    it("is asked again once a new version takes effect, showing what changed (CLOUD-041 v1)", async () => {
+    it("is asked again once a new version takes effect, showing what changed (CLOUD-041 v2)", async () => {
       versions = [first];
       const beto = await operator();
       await beto.post("/terms/agree", { next: "/operator", version: "1" });
@@ -412,7 +412,7 @@ describe("Rulark Cloud", () => {
       expect(beto.url).toBe("/account");
     });
 
-    it("emails who agreed to the previous version once, before the new one takes effect (CLOUD-040 v1)", async () => {
+    it("emails who agreed to the previous version once, before the new one takes effect (CLOUD-040 v2)", async () => {
       versions = [first];
       await joined("bruno", 2);
       await db.insert(agreements).values({ githubId: "2", version: 1 });
@@ -430,10 +430,11 @@ describe("Rulark Cloud", () => {
       expect(sent[0]!.text).toContain(`${origin}/terms?version=2`);
     });
 
-    it("cannot be published with less than 15 days of notice, or 30 when closing (CLOUD-040 v1)", () => {
+    it("cannot be published with less than 15 days of notice, or 30 when closing (CLOUD-040 v2)", () => {
       expect(() => checkNotice(TERMS)).not.toThrow();
       expect(() => checkNotice([first, second("2026-02-15")])).toThrow();
       expect(() => checkNotice([first, second("2026-02-16")])).not.toThrow();
+      expect(() => checkNotice([first, second("2026-03-01"), { ...first, version: 3, publishedOn: "2026-02-02", effectiveOn: "2026-02-02", needsAgreement: false }])).toThrow();
       expect(() => checkNotice([first, { ...second("2026-02-16"), closing: true }])).toThrow();
     });
   });
