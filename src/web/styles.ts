@@ -196,6 +196,12 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .message.refused a { color: inherit; }
 .message blockquote { margin: 6px 0 0; padding-left: 12px; border-left: 1px solid currentColor; white-space: pre-wrap; }
 
+/* Over the top bar, so it never covers the Rule that just opened. Without the script nothing could close it, so it stays in the page. */
+.scripted .toast { position: fixed; top: 4px; left: 0; right: 0; z-index: 6; width: fit-content; max-width: min(640px, 100% - 16px); margin: 0 auto; border: 1px solid var(--edge); box-shadow: 0 6px 20px rgb(0 0 0 / .18); pointer-events: none; }
+/* A click on its text reaches what it covers, so it is never in the way. */
+.toast :is(a, button) { pointer-events: auto; }
+.dismiss { flex: none; align-self: start; width: 28px; height: 28px; margin: -3px -8px 0 0; border: 0; border-radius: 6px; background: none; font-size: 20px; line-height: 1; cursor: pointer; }
+
 .page { max-width: 560px; margin: 0 auto; padding: 12vh 20px 40px; display: grid; gap: 16px; }
 .page h1 { font: 500 28px/1.25 var(--title); letter-spacing: -.02em; text-wrap: balance; }
 .page :is(h2, h3) { font: 600 15px/1.4 var(--sans); margin-bottom: 4px; }
@@ -256,6 +262,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .content { overflow: visible; }
   .content > .page { padding: 20px 16px 32px; }
   html { scroll-padding: 16px 0 140px; }
+  .scripted .toast { padding: 8px 12px; font-size: 14px; }
   .top { padding: 0 14px; gap: 10px; }
   .top .login { display: none; }
   .app { height: auto; min-height: 100dvh; }
@@ -266,6 +273,7 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .split.listing:has(.pane .inner > .message) { grid-template-rows: auto 1fr; }
   .split.listing .pane:has(.inner > .message) { display: block; order: -1; }
   .split.listing .pane:has(.inner > .message) .read { padding-block: 12px; }
+  .scripted .split.listing .pane:has(.inner > .toast) .read { padding-block: 0; }
   .split.listing .pane .inner > .message { margin: 0; }
   .split.listing .pane:has(.inner > .message) :is(.bar, .inner > :not(.message)) { display: none; }
   .index { overflow: visible; border: 0; }
@@ -292,8 +300,11 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 @media (prefers-reduced-motion: no-preference) {
   /* The script marks a Rule that is not the one the person was reading. Only the new page moves, so it takes clicks
      all the while. */
-  .read.entered > .inner { animation: enter .3s ease-out; }
+  /* Not the toast: a moving parent would carry it off the top of the page until the animation ends. */
+  .read.entered > .inner > :not(.toast) { animation: enter .3s ease-out; }
   @keyframes enter { from { opacity: 0; translate: 0 64px; } }
+  .scripted .toast { animation: drop .2s ease-out; }
+  @keyframes drop { from { opacity: 0; translate: 0 -16px; } }
   .history .entry > .icon { transition: rotate .15s; }
 }
 `;
