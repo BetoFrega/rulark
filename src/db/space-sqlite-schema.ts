@@ -1,13 +1,12 @@
 // The tables of one space in the SQLite database of its Durable Object (ADR 0010). They say what space-schema.ts says for
-// PostgreSQL, which is what runs today: test/space-schemas.node-test.ts keeps the two alike. Times are milliseconds.
+// PostgreSQL, which is what runs today, plus who is in the space, their roles and its invites, which schema.ts keeps for every
+// space at once: test/sqlite-schemas.node-test.ts keeps them alike. Times are milliseconds.
 import { sql } from "drizzle-orm";
-import { check, index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { roles } from "../core/roles";
 import { origins, places, priorities, type StatusEvidence, withdrawalLimits, withdrawalOutcomes } from "./space-schema";
+import { id, now, time } from "./sqlite-columns";
 
-// An id is never used again, as with a serial of PostgreSQL.
-const id = () => integer("id").primaryKey({ autoIncrement: true });
-const time = (column: string) => integer(column, { mode: "timestamp_ms" });
-const now = (column: string) => time(column).notNull().default(sql`(cast(unixepoch('subsec') * 1000 as integer))`);
 const origin = (column: string) => text(column, { enum: origins });
 
 export const products = sqliteTable(
@@ -186,3 +185,67 @@ export const statusEvidence = sqliteTable(
   },
   (t) => [index("status_evidence_latest").on(t.repositoryId, t.kind, t.sequence, t.id)],
 );
+
+export const spaceMembers = sqliteTable(
+  "space_members",
+  {
+    userId: text("user_id").notNull(),
+    whole: integer("whole", { mode: "boolean" }).notNull().default(true),
+    joinedAt: now("joined_at"),
+  },
+  (t) => [primaryKey({ columns: [t.userId] })],
+);
+
+export const productMembers = sqliteTable(
+  "product_members",
+  {
+    userId: text("user_id").notNull(),
+    productId: integer("product_id").notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.productId] }),
+    foreignKey({ name: "product_members_member_fk", columns: [t.userId], foreignColumns: [spaceMembers.userId] }).onDelete("cascade"),
+  ],
+);
+
+export const productRoles = sqliteTable(
+  "product_roles",
+  {
+    userId: text("user_id").notNull(),
+    productId: integer("product_id").notNull(),
+    role: text("role", { enum: roles }).notNull(),
+    givenBy: text("given_by").notNull(),
+    givenAt: now("given_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.productId, t.role] }),
+    foreignKey({ name: "product_roles_member_fk", columns: [t.userId, t.productId], foreignColumns: [productMembers.userId, productMembers.productId] }).onDelete("cascade"),
+    check("product_roles_role", sql`${t.role} in ('writes', 'approves', 'builds', 'administers')`),
+  ],
+);
+
+export const spaceRoles = sqliteTable(
+  "space_roles",
+  {
+    userId: text("user_id").notNull(),
+    role: text("role", { enum: roles }).notNull(),
+    givenBy: text("given_by"),
+    givenAt: now("given_at"),
+  },
+  (t) => [
+    primaryKey({ columns: [t.userId, t.role] }),
+    foreignKey({ name: "space_roles_member_fk", columns: [t.userId], foreignColumns: [spaceMembers.userId] }).onDelete("cascade"),
+    check("space_roles_role", sql`${t.role} in ('writes', 'approves', 'builds', 'administers')`),
+  ],
+);
+
+export const spaceInvites = sqliteTable("space_invites", {
+  id: id(),
+  tokenHash: text("token_hash").notNull().unique(),
+  roles: text("roles", { mode: "json" }).$type<(typeof roles)[number][]>().notNull(),
+  productIds: text("product_ids", { mode: "json" }).$type<number[]>(),
+  email: text("email"),
+  invitedBy: text("invited_by").notNull(),
+  madeAt: now("made_at"),
+  closedAt: time("closed_at"),
+});

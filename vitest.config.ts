@@ -1,4 +1,4 @@
-import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
 
 const testEnv = (file: string) => ({ "#test-env": new URL(`./test/${file}`, import.meta.url).pathname });
@@ -31,10 +31,16 @@ export default defineConfig({
       {
         plugins: [
           sqlText,
-          cloudflareTest({
+          cloudflareTest(async () => ({
             main: "./test/durable-object/worker.ts",
-            miniflare: { compatibilityDate: "2026-08-01", compatibilityFlags: ["nodejs_compat"], durableObjects: { SPACE: { className: "Space", useSQLite: true } } },
-          }),
+            miniflare: {
+              compatibilityDate: "2026-08-01",
+              compatibilityFlags: ["nodejs_compat"],
+              durableObjects: { SPACE: { className: "Space", useSQLite: true } },
+              d1Databases: ["DB"],
+              bindings: { MIGRATIONS: await readD1Migrations("./drizzle/d1") },
+            },
+          })),
         ],
         test: {
           name: "durable-object",

@@ -15,6 +15,8 @@
   // Without workers_dev, Wrangler turns the former URL off because routes is set.
   "routes": [{ "pattern": "rulark.frega.dev", "custom_domain": true }],
   "workers_dev": true,
+  // Once a day, Rulark Cloud erases who joined the waitlist and never confirmed an address (src/cloud/worker.ts).
+  "triggers": { "crons": ["17 4 * * *"] },
   // Sign-in settings that are not secrets (README, "Sign-in on the Workers entry"). 637874 is BetoFrega's GitHub account.
   "vars": {
     "BETTER_AUTH_URL": "https://rulark.frega.dev",
