@@ -1,3 +1,4 @@
+import { withdrawalLimits } from "../db/space-schema";
 import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { InvalidProduct } from "../core/products";
@@ -98,6 +99,7 @@ const productShape = z.object({ name: z.string(), prefix: z.string().describe("S
 
 const productWithRepositoryShape = productShape.extend({
   restricted: z.boolean().describe("Only the people included in the product, and whoever administers the whole space, see it."),
+  withdrawUntil: z.enum(withdrawalLimits).describe("Until when an approval of a version of the product can be withdrawn: until someone takes it to build, until it is Merged, or always."),
   repository: z
     .object({ name: z.string().describe("owner/name on GitHub."), connectedBy: z.string(), connectedAt: z.string() })
     .nullable()

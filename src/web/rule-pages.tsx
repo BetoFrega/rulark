@@ -4,11 +4,11 @@ import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
-import { type ApprovalWithdrawal, approvalSeen, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, wasApproved } from "../core/rules";
+import { type ApprovalWithdrawal, approvalSeen, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
 import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
 import { FilterBar } from "./filter-bar";
-import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
+import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, noFilter, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
@@ -81,7 +81,7 @@ export function RulesPage(props: {
         </section>
         {open && (
           <div class={`bar ${notice ? "just-acted" : ""}`}>
-            <Actions rule={open.rule} approvedIsMerged={open.approvedIsMerged} next={nextWaiting(rules, open.rule.id, filter)} context={context} />
+            <Actions rule={open.rule} approvalLocked={open.approvalLock !== null} endsTake={open.endsTake} next={nextWaiting(rules, open.rule.id, filter)} context={context} />
           </div>
         )}
       </div>
@@ -115,23 +115,32 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
+  // Seeing every product is a choice of the person, so it is only ever offered, as a link.
+  const everyProduct = { ...filter, product: "", everyProduct: true, area: "" };
+  const waitingElsewhere = filter.product === "" ? 0 : rules.filter((r) => groups[0].holds(r) && matches(r, everyProduct) && r.product.prefix !== filter.product).length;
+  const narrowed = isFiltering({ ...filter, product: "" });
   return (
     <nav id="index" class="index" aria-label="Rules">
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
       {!reading && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
       <p class="message" data-unpicked hidden></p>
       {rules.length > 0 && <FilterBar rules={rules} products={products} filter={filter} />}
+      {waitingElsewhere > 0 && (
+        <p class="soft elsewhere">
+          <a href={withQuery("/", everyProduct)}>{waitingElsewhere} waiting in other products</a>
+        </p>
+      )}
       {found.length === 0 && isFiltering(filter) && (
         <p class="soft">
           No Rule{isFiltering({ ...filter, product: "", area: "" }) && " matches"}
           {filter.text && ` “${filter.text}”`}
           {filter.area && ` in Area ${filter.area}`}
-          {productName && ` in ${productName}`}. <a href="/">Show all Rules</a>
+          {productName && ` in ${productName}`}. <a href={withQuery("/", { ...noFilter, everyProduct: products.length > 1 })}>Show all Rules</a>
         </p>
       )}
       {groups.map((group) => {
         const inGroup = found.filter(group.holds);
-        if (inGroup.length === 0 && isFiltering(filter)) return null;
+        if (inGroup.length === 0 && (narrowed || (found.length === 0 && isFiltering(filter)))) return null;
         return (
           <section class={`group ${group.id}`} aria-labelledby={group.id}>
             <h2 id={group.id}>
@@ -302,7 +311,7 @@ function holder(rule: Rule) {
 
 function NoticeView({ notice: { text, refused, about }, context, open }: { notice: Notice; context: Context; open: RuleRecord | undefined }) {
   // The form usually has the text again; when the Rule no longer allows the action, there is no form.
-  const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, context.rolesIn, openQuestionIn(open.versions, refused.target), open.approvedIsMerged) ? refused.text.trim() : "";
+  const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, context.rolesIn, openQuestionIn(open.versions, refused.target), open.approvalLock !== null) ? refused.text.trim() : "";
   return (
     // Focus moves here after an action, so the outcome is read out first.
     <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
@@ -767,7 +776,7 @@ function canMove(rule: Rule, kind: MoveKind, rolesIn: RolesIn): boolean {
 
 // Whether the Rule, as it is now, has a form for this action and this person. questionOpen: for an answer, whether its
 // question is open.
-function allows(rule: Rule, action: FormAction, rolesIn: RolesIn, questionOpen = false, approvedIsMerged = false): boolean {
+function allows(rule: Rule, action: FormAction, rolesIn: RolesIn, questionOpen = false, approvalLocked = false): boolean {
   const writes = rolesIn(rule.product.prefix).has("writes");
   const { place, pending, approved } = rule;
   const active = place === "active";
@@ -779,7 +788,7 @@ function allows(rule: Rule, action: FormAction, rolesIn: RolesIn, questionOpen =
     case "withdraw":
       return active && pending !== null && approved !== null && writes;
     case "withdraw_approval":
-      return active && approved !== null && rolesIn(rule.product.prefix).has("approves") && !approvedIsMerged;
+      return active && approved !== null && rolesIn(rule.product.prefix).has("approves") && !approvalLocked;
     case "put_in_icebox":
     case "archive":
     case "unarchive":
@@ -795,12 +804,12 @@ function blockedByMark({ place, pending, refinement }: Rule, roles: ReadonlySet<
 }
 
 // Every action on the Rule itself, and the way to the next one waiting; answering is next to each question.
-function Actions({ rule, approvedIsMerged, next, context }: { rule: Rule; approvedIsMerged: boolean; next: Rule | undefined; context: Context }) {
+function Actions({ rule, approvalLocked, endsTake, next, context }: { rule: Rule; approvalLocked: boolean; endsTake: Take | undefined; next: Rule | undefined; context: Context }) {
   const { id, place, pending, approved } = rule;
   const forms: { action: FormAction; name: string; label: string; send: string }[] = [
     { action: "question", name: "Ask", label: "Your question", send: "Ask" },
     { action: "withdraw", name: "Withdraw", label: `Why withdraw v${pending?.number}? v${approved?.number} stays in effect.`, send: "Withdraw change" },
-    { action: "withdraw_approval", name: "Withdraw approval", label: approved ? withdrawApprovalLabel(rule) : "", send: "Withdraw approval" },
+    { action: "withdraw_approval", name: "Withdraw approval", label: approved ? withdrawApprovalLabel(rule, endsTake) : "", send: "Withdraw approval" },
     { action: "take_out_of_icebox", name: "Take out of the icebox", label: `Why take ${id} out of the icebox? It waits for approval again.`, send: "Take out of the icebox" },
     { action: "put_in_icebox", name: "Icebox", label: `Why put ${id} in the icebox? It stops waiting for approval, and you can take it out at any time.`, send: "Put in the icebox" },
     { action: "unarchive", name: "Unarchive", label: `Why unarchive ${id}? ${approved ? `v${approved.number} is in effect again.` : "It waits for approval again."}`, send: "Unarchive" },
@@ -832,7 +841,7 @@ function Actions({ rule, approvedIsMerged, next, context }: { rule: Rule; approv
         </form>
       ))}
       {forms
-        .filter(({ action }) => allows(rule, action, context.rolesIn, false, approvedIsMerged))
+        .filter(({ action }) => allows(rule, action, context.rolesIn, false, approvalLocked))
         .map((form) => (
           <TextAction rule={rule} context={context} about={id} {...form} />
         ))}
@@ -847,10 +856,9 @@ function Actions({ rule, approvedIsMerged, next, context }: { rule: Rule; approv
 }
 
 // What happens, said before the person confirms.
-function withdrawApprovalLabel({ approved, pending, takes }: Rule): string {
+function withdrawApprovalLabel({ approved, pending }: Rule, take: Take | undefined): string {
   const { number } = approved!;
   const then = pending ? `v${pending.number} still waits, and v${number} stays in the history.` : `v${number} waits for approval again.`;
-  const take = takes.find((t) => t.releasedAt === null && t.toVersion === number);
   return `Why withdraw the approval of v${number}? ${then}${take ? ` ${take.takenBy} stops building it.` : ""}`;
 }
 

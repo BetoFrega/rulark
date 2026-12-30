@@ -20,29 +20,20 @@ export function FilterBar({ rules, products, filter }: { rules: Rule[]; products
   return (
     <div class="filterbar">
       {products.length > 1 && (
-        <span class="joined">
-          <Menu
-            label={
-              <>
-                <span class="hidden-text">Product: </span>
-                <span class="chosen">{product || "All products"}</span>
-              </>
-            }
-            on={product !== ""}
-          >
-            {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
-              <Choice href={withQuery("/", { ...filter, product: prefix, area: "" })} chosen={filter.product === prefix} label={label} count={count({ product: prefix, area: "" })} />
-            ))}
-          </Menu>
-          {product && (
-            <a class="chip on trail" href={withQuery("/", { ...filter, product: "", area: "" })}>
-              <span class="hidden-text">{product}</span>
-              <RemoveMark />
-            </a>
-          )}
-        </span>
+        <Menu
+          label={
+            <>
+              <span class="hidden-text">Product: </span>
+              <span class="chosen">{product || "All products"}</span>
+            </>
+          }
+        >
+          {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
+            <Choice href={withQuery("/", { ...filter, product: prefix, everyProduct: prefix === "", area: "" })} chosen={filter.product === prefix} label={label} count={count({ product: prefix, area: "" })} />
+          ))}
+        </Menu>
       )}
-      <Menu label="Filter" on={false}>
+      <Menu label="Filter">
         {switches.map(({ by, icon, name }) => (
           <Choice href={withQuery("/", { ...filter, [by]: !filter[by] })} chosen={filter[by]} icon={icon} label={name} count={count({ [by]: true })} />
         ))}
@@ -65,10 +56,10 @@ export function FilterBar({ rules, products, filter }: { rules: Rule[]; products
 }
 
 // A list of links that opens from a button, so it takes the same room however long it is, and works without the script.
-function Menu({ label, on, children }: { label: Child; on: boolean; children: Child }) {
+function Menu({ label, children }: { label: Child; children: Child }) {
   return (
     <details class="picker">
-      <summary class={on ? "chip on lead" : "chip"}>
+      <summary class="chip">
         {label}
         <Icon name="chevron" />
       </summary>

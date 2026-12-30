@@ -804,6 +804,18 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome("Bookshop has no repository now.");
   });
 
+  it("changes until when an approval can be withdrawn with the keyboard, and moves focus to the announced outcome", async () => {
+    await page.goto(`${base}/settings/products/SHOP`);
+    await tabTo(page.getByLabel("Change until when an approval of Bookshop can be withdrawn"));
+    await page.keyboard.press("Enter");
+    await expectNoViolations();
+    await tabTo(page.getByRole("radio", { name: "Until it is Merged" }));
+    await page.keyboard.press("ArrowDown");
+    await tabTo(page.getByRole("button", { name: "Save" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("The approval of a version of Bookshop can be withdrawn at any time.");
+  });
+
   it("restricts a product and opens it again with the keyboard, and moves focus to each announced outcome", async () => {
     await page.goto(`${base}/settings/products/SHOP`);
     await tabTo(page.getByLabel("Restrict Bookshop"));
@@ -1117,7 +1129,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator(".row .id").allInnerTexts()).toEqual(["MAIL-001"]);
     await page.locator(".picker summary", { hasText: "Product:" }).click();
     await page.getByRole("link", { name: /^All products/ }).click();
-    await page.waitForURL(`${base}/?q=refund`);
+    await page.waitForURL(`${base}/?q=refund&products=all`);
     expect(await page.locator(".row .id").allInnerTexts()).toEqual(["SHOP-001", "MAIL-001"]);
   });
 
@@ -1180,13 +1192,13 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.setViewportSize({ width, height });
       await page.goto(`${base}/?product=LONG&area=Gift+cards+and+refunds+by+email&questions=open&written=agent&refinement=marked`);
       const chips = page.locator(".filterbar .chip");
-      expect(await chips.count()).toBe(7);
+      expect(await chips.count()).toBe(6);
       // Each one is what a click at its end, where the X or the arrow is, would reach.
       const reached = await chips.evaluateAll((all) => all.map((chip) => {
         const box = chip.getBoundingClientRect();
         return box.right <= innerWidth && chip.contains(document.elementFromPoint(box.right - 12, box.top + box.height / 2));
       }));
-      expect({ width, reached }).toEqual({ width, reached: Array(7).fill(true) });
+      expect({ width, reached }).toEqual({ width, reached: Array(6).fill(true) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
       await page.locator(".picker summary", { hasText: "Filter" }).click();
       const list = (await page.locator(".picker[open] > ul").boundingBox())!;

@@ -71,10 +71,7 @@ summary::-webkit-details-marker { display: none; }
 .filterbar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 52px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .chip { display: inline-flex; flex: none; gap: 6px; align-items: center; min-height: 34px; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); color: var(--ink); padding: 0 10px; font-size: 14px; text-decoration: none; white-space: nowrap; }
 .chip.on { background: var(--tint); border-color: var(--accent); }
-.chip.lead { border-radius: 6px 0 0 6px; }
-.chip.trail { border-radius: 0 6px 6px 0; margin-left: -9px; }
 .picker > summary .icon { rotate: 90deg; flex: none; }
-.joined { display: flex; gap: 8px; }
 .filterbar .area { overflow: hidden; text-overflow: ellipsis; }
 .filterbar > .chip { flex: 0 1 auto; max-width: 100%; }
 .picker .chosen { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }

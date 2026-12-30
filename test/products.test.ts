@@ -50,7 +50,7 @@ describe("products", () => {
     it("through an agent shows on the web too (RULARK-079 v1)", async () => {
       const agent = await connectMcp({ db, log: failOnLog });
       expect((await agent.callTool({ name: "register_product", arguments: mail })).structuredContent).toEqual(mail);
-      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP", restricted: false, repository: null }, { ...mail, restricted: false, repository: null }] });
+      expect((await agent.callTool({ name: "list_products", arguments: {} })).structuredContent).toEqual({ products: [{ name: "Bookshop", prefix: "SHOP", restricted: false, withdrawUntil: "merged", repository: null }, { ...mail, restricted: false, withdrawUntil: "merged", repository: null }] });
       expect(await page("/settings/products/MAIL")).toContain("<h1>Mail</h1>");
     });
 
@@ -126,7 +126,7 @@ describe("products", () => {
         expect((await agent.callTool({ name: "connect_repository", arguments: { product: "SHOP", repository } })).structuredContent).toMatchObject({ prefix: "SHOP", repository: { name: repository } });
       }
       expect(await page("/settings/products/SHOP")).toContain("acme/books");
-      expect((await agent.callTool({ name: "disconnect_repository", arguments: { product: "SHOP" } })).structuredContent).toEqual({ name: "Bookshop", prefix: "SHOP", restricted: false, repository: null });
+      expect((await agent.callTool({ name: "disconnect_repository", arguments: { product: "SHOP" } })).structuredContent).toEqual({ name: "Bookshop", prefix: "SHOP", restricted: false, withdrawUntil: "merged", repository: null });
       expect(await page("/settings/products/SHOP")).toContain("No repository");
     });
 
@@ -217,21 +217,21 @@ describe("products", () => {
     await expect(createRule(db, { ...input, product: "MAIL" })).rejects.toThrow("already created SHOP-001, in another product");
   });
 
-  describe("in the Rule list (RULARK-083 v1)", () => {
+  describe("in the Rule list (RULARK-083 v2)", () => {
     beforeEach(async () => {
       await registerProduct(db, mail);
       for (const product of ["MAIL", "SHOP"]) for (const sentence of ["One.", "Two."]) await newRule(product, sentence);
     });
 
     it("show together, with the Areas of the same name apart", async () => {
-      const html = await page("/");
+      const html = await page("/?products=all");
       expect(listed(html)).toEqual(["SHOP-001", "SHOP-002", "MAIL-001", "MAIL-002"]);
       expect(headings(html)).toEqual(["Bookshop · Checkout", "Mail · Checkout"]);
     });
 
     it("show the prefix too when two products have the same name", async () => {
       await changeProduct(db, "MAIL", { name: "Bookshop" });
-      const html = await page("/");
+      const html = await page("/?products=all");
       expect(headings(html)).toEqual(["Bookshop (MAIL) · Checkout", "Bookshop (SHOP) · Checkout"]);
       expect(html).toMatch(/href="\/\?product=MAIL"[^>]*><span>Bookshop \(MAIL\)</);
       await registerProduct(db, { name: "Bookshop", prefix: "BOOK" });
@@ -239,6 +239,19 @@ describe("products", () => {
       const products = await page("/settings/products/BOOK");
       expect(products).toContain('aria-label="Change name and prefix of Bookshop (BOOK)"');
       expect(products).toContain('aria-label="Save: Bookshop (BOOK)"');
+    });
+
+    it("show one product, that of the Rule opened, and say how many wait in the others (RULARK-083 v2, RULARK-213 v1)", async () => {
+      expect(listed(await page("/"))).toEqual(["SHOP-001", "SHOP-002"]);
+      // An address left over from another product follows the Rule.
+      for (const path of ["/rules/MAIL-001", "/rules/MAIL-001?product=SHOP"]) {
+        const html = await page(path);
+        expect(listed(html)).toEqual(["MAIL-001", "MAIL-002"]);
+        expect(html).toContain('<a href="/?products=all">2 waiting in other products</a>');
+      }
+      const all = await page("/rules/MAIL-001?products=all");
+      expect(listed(all)).toEqual(["SHOP-001", "SHOP-002", "MAIL-001", "MAIL-002"]);
+      expect(all).not.toContain("waiting in other products");
     });
 
     it("can be filtered to one, by an address that keeps working", async () => {
@@ -258,7 +271,7 @@ describe("products", () => {
 
     it("say which product has no Rule, and offer to show all", async () => {
       await registerProduct(db, { name: "Maps", prefix: "MAPS" });
-      expect(await page("/?product=MAPS")).toMatch(/No Rule in Maps\.\s*<a href="\/">Show all Rules<\/a>/);
+      expect(await page("/?product=MAPS")).toMatch(/No Rule in Maps\.\s*<a href="\/\?products=all">Show all Rules<\/a>/);
     });
   });
 
