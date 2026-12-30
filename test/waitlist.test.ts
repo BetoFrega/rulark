@@ -325,21 +325,24 @@ describe("Rulark Cloud", () => {
       expect((await new Browser().open(link.pathname + link.search)).status).toBe(410);
     });
 
-    it("sends a person only five links a day (CLOUD-034 v1)", async () => {
+    it("sends a person only five links a day (CLOUD-034 v2)", async () => {
       const browser = new Browser();
       await browser.post("/waitlist/join");
       for (let i = 0; i <= LINKS_A_DAY; i++) {
         await browser.post("/email", { next: "/waitlist", address: "someone@work.example" });
+        await db.update(emails).set({ sentAt: new Date(Date.now() - 61_000) });
       }
       expect(sent).toHaveLength(LINKS_A_DAY);
+      expect((await browser.post("/email", { next: "/waitlist", address: "someone@work.example" })).html).toContain("Try again tomorrow.");
     });
 
-    it("keeps the daily limit for requests made at the same moment (CLOUD-034 v1)", async () => {
+    it("sends at most one link a minute, also for requests made at the same moment (CLOUD-034 v2)", async () => {
       const browser = new Browser();
       await browser.post("/waitlist/join");
       const send = () => browser.post("/email", { next: "/waitlist", address: "someone@work.example" });
-      await Promise.all(Array.from({ length: LINKS_A_DAY + 3 }, send));
-      expect(sent).toHaveLength(LINKS_A_DAY);
+      await Promise.all(Array.from({ length: 3 }, send));
+      expect(sent).toHaveLength(1);
+      expect((await send()).html).toContain("wait a minute");
     });
 
     it("does not stop a person who allows an agent (CLOUD-028 v1)", async () => {

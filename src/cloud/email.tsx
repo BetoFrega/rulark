@@ -7,6 +7,7 @@ import { emails } from "./schema";
 export const LINK_HOURS = 24;
 // Anyone with a GitHub account can have Rulark write to an address they type, so a person gets few links.
 export const LINKS_A_DAY = 5;
+export const SECONDS_BETWEEN_LINKS = 60;
 const DAY = 24 * 60 * 60 * 1000;
 
 export async function addressOf(db: Db, githubId: string) {
@@ -19,9 +20,9 @@ export async function confirm(db: Db, githubId: string, address: string): Promis
   await db.insert(emails).values({ githubId, ...settled }).onConflictDoUpdate({ target: emails.githubId, set: settled });
 }
 
-// The token of a new link to this address, or undefined when this person had too many. An earlier link stops working.
-// One statement, so that requests made at the same moment cannot pass the limit together.
-export async function newLink(db: Db, githubId: string, address: string, now = new Date()): Promise<string | undefined> {
+// The token of a new link to this address, or which limit refused it (CLOUD-034). An earlier link stops working only when
+// a new one is made. One statement, so that requests made at the same moment cannot pass a limit together.
+export async function newLink(db: Db, githubId: string, address: string, now = new Date()): Promise<{ token: string } | { refused: "minute" | "day" }> {
   const token = newToken();
   const link = { pending: address, tokenHash: await hashOf(token), sentAt: now };
   const sameDay = sql`${emails.sentSince} > ${new Date(now.getTime() - DAY).toISOString()}::timestamptz`;
@@ -35,10 +36,13 @@ export async function newLink(db: Db, githubId: string, address: string, now = n
         sentSince: sql`case when ${sameDay} then ${emails.sentSince} else ${now.toISOString()}::timestamptz end`,
         sentCount: sql`case when ${sameDay} then ${emails.sentCount} + 1 else 1 end`,
       },
-      setWhere: sql`not (coalesce(${sameDay}, false) and ${emails.sentCount} >= ${LINKS_A_DAY})`,
+      setWhere: sql`(${emails.sentAt} is null or ${emails.sentAt} <= ${new Date(now.getTime() - SECONDS_BETWEEN_LINKS * 1000).toISOString()}::timestamptz) and not (coalesce(${sameDay}, false) and ${emails.sentCount} >= ${LINKS_A_DAY})`,
     })
     .returning({ githubId: emails.githubId });
-  return rows.length ? token : undefined;
+  if (rows.length) return { token };
+  const row = await addressOf(db, githubId);
+  const usedUp = row?.sentSince && now.getTime() - row.sentSince.getTime() < DAY && row.sentCount >= LINKS_A_DAY;
+  return { refused: usedUp ? "day" : "minute" };
 }
 
 // The address this token confirms, while it is the latest link and not older than LINK_HOURS.

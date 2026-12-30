@@ -136,10 +136,13 @@ function openRoutes(context: ExtensionContext): Hono {
     const typed = typeof form.address === "string" ? form.address.trim() : "";
     const address = z.email().max(254).safeParse(typed);
     if (!address.success) return emailPage(c, person, next, { problem: "That is not an email address.", status: 400, typed });
-    const token = await newLink(db, person.githubId, address.data);
-    if (!token) return emailPage(c, person, next, { problem: "We sent you five links in the last day. Try again tomorrow.", status: 429, typed });
+    const link = await newLink(db, person.githubId, address.data);
+    if ("refused" in link) {
+      const problem = link.refused === "day" ? "We sent you five links in the last day. Try again tomorrow." : "We sent you a link less than a minute ago. Open it, or wait a minute to ask for another.";
+      return emailPage(c, person, next, { problem, status: 429, typed });
+    }
     try {
-      await sendEmail(confirmationEmail(address.data, `${signIn.baseUrl}/email/confirm?${new URLSearchParams({ token, next })}`));
+      await sendEmail(confirmationEmail(address.data, `${signIn.baseUrl}/email/confirm?${new URLSearchParams({ token: link.token, next })}`));
     } catch (error) {
       log("email.send_failed", { kind: "confirmation", githubId: person.githubId, error: describeEmailError(error) });
       return emailPage(c, person, next, { problem: "We could not send the email. Try again in a minute.", status: 502, typed });
