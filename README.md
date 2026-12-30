@@ -160,6 +160,10 @@ Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev. Its fo
 
 A space on Rulark Cloud takes at most 3 members ([CLOUD-035](https://rulark.frega.dev/rules/CLOUD-035)). To give a space its own limit, set the secret `SPACE_MEMBER_LIMITS` of the Worker to a list of `id:limit`, where the limit is a number or `none`, such as `12:10,15:none` (`npx wrangler secret put SPACE_MEMBER_LIMITS`). A secret stays through later deploys, and takes effect at once. An entry that cannot be read is logged as `member_limit.ignored`, and its space keeps the limit of 3.
 
+## Setting up your repository
+
+With your agent connected to a Rulark, ask it to "set up this repository for Rulark". It gets the text from the `get_repository_setup` tool, adds one marked block to `AGENTS.md` that names the product and tells any agent working there what to do with its Rules, and writes it only after you see the diff and say yes. Ask again to update the block, or ask it to remove Rulark from the repository.
+
 ## Claude Code plugin
 
 The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.dev/mcp`, and skills that teach the agent to write Rules (`write-rules`), refine them with a person (`refine-rules`), settle the open questions on them (`resolve-questions`), build from the approved ones (`build-from-rules`), and write a feature request when Rulark itself gets in the way (`request-feature`):
