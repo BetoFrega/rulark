@@ -44,20 +44,19 @@ export async function listAgents(db: Db, userId: string): Promise<Agent[]> {
     .select({ clientId: oauthConsents.clientId, name: oauthClients.name, since: oauthConsents.createdAt, space: { id: spaces.id, name: spaces.name } })
     .from(oauthConsents)
     .innerJoin(oauthClients, eq(oauthClients.clientId, oauthConsents.clientId))
-    .innerJoin(agentSpaces, and(eq(agentSpaces.userId, oauthConsents.userId), eq(agentSpaces.clientId, oauthConsents.clientId)))
-    .innerJoin(spaceMembers, and(eq(spaceMembers.spaceId, agentSpaces.spaceId), eq(spaceMembers.userId, agentSpaces.userId)))
-    .innerJoin(spaces, eq(spaces.id, agentSpaces.spaceId))
+    .leftJoin(agentSpaces, and(eq(agentSpaces.userId, oauthConsents.userId), eq(agentSpaces.clientId, oauthConsents.clientId)))
+    .leftJoin(spaces, eq(spaces.id, agentSpaces.spaceId))
     .where(eq(oauthConsents.userId, userId))
     .orderBy(asc(oauthConsents.createdAt), asc(spaces.id));
-  return [...Map.groupBy(rows, (row) => row.clientId)].map(([clientId, own]) => ({ clientId, name: own[0]!.name ?? clientId, since: own[0]!.since!, spaces: own.map((row) => row.space) }));
+  return [...Map.groupBy(rows, (row) => row.clientId)].map(([clientId, own]) => ({ clientId, name: own[0]!.name ?? clientId, since: own[0]!.since!, spaces: own.flatMap((row) => (row.space?.id == null ? [] : [row.space])) }));
 }
 
-// Refuses the agent from its next call. Without the consent, authorizing it again asks which spaces it reaches.
 export async function clientName(db: Db, clientId: string): Promise<string | undefined> {
   const [client] = await db.select({ name: oauthClients.name }).from(oauthClients).where(eq(oauthClients.clientId, clientId));
   return client && (client.name ?? clientId);
 }
 
+// Refuses the agent from its next call. Without the consent, authorizing it again asks which spaces it reaches.
 export async function forgetAgent(db: Db, userId: string, clientId: string): Promise<void> {
   await atomically(db, async (tx) => {
     await tx.delete(agentSpaces).where(of(userId, clientId));

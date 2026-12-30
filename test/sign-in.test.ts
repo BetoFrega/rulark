@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
-import { agentAllowed } from "../src/core/agents";
+import { agentAllowed, reachedSpaces } from "../src/core/agents";
+import { removeMember } from "../src/core/members";
 import type { SignInConfig } from "../src/auth";
 import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
@@ -17,7 +18,7 @@ import { reachOf } from "../src/core/spaces";
 import cloud from "../src/cloud/worker";
 import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { INVITE_COOKIE } from "../src/web/routes";
-import { inReadableSpace, withTestDb } from "./db";
+import { inReadableSpace, newSpace, withTestDb } from "./db";
 import { failOnLog, declare } from "./mcp-client";
 import { createRule } from "./core";
 
@@ -642,6 +643,19 @@ describe("the spaces an agent reaches", () => {
     const [{ id }] = (await db.execute<{ id: string }>(sql`select id from users`)).rows as [{ id: string }];
     await registerInLabs(id);
     expect(await said(client, "KITE-001")).toContain("KITE-001 does not exist.");
+  });
+
+  it("does not reach again a space the person was removed from and came back to, until authorized again (RULARK-029 v1)", async () => {
+    const ana = await signedIn("Ana");
+    const [{ id }] = (await db.execute<{ id: string }>(sql`select id from users`)).rows as [{ id: string }];
+    const { id: globex, person } = await newSpace(db, "Globex", "bruno");
+    const join = () => db.execute(sql`insert into space_members (space_id, user_id) values (${globex}, ${id})`);
+    await join();
+    await agentWith(ana, [1, globex]);
+    const [{ client }] = (await db.execute<{ client: string }>(sql`select client_id as client from oauth_consents`)).rows as [{ client: string }];
+    await removeMember(db, globex, { member: id, by: person.userId! });
+    await join();
+    expect(await reachedSpaces(db, id, client)).toEqual([1]);
   });
 
   it("authorizes no agent with no space ticked, or with a space of someone else", async () => {

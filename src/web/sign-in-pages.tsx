@@ -59,7 +59,7 @@ export function AgentsPage({ agents, canceled }: { agents: Agent[]; canceled?: s
       {agents.map((agent) => (
         <section>
           <h2>{agent.name}</h2>
-          <p>Uses: {agent.spaces.map((space) => space.name).join(", ")}</p>
+          <p>Uses: {agent.spaces.map((space) => space.name).join(", ") || "no space"}</p>
           <p class="soft">
             Allowed on <Time at={agent.since} />
           </p>
