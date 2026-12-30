@@ -2,6 +2,7 @@ import { HiddenFields, Icon, SinglePage } from "./layout";
 
 const notices = {
   failed: "GitHub did not complete the sign-in, so you are not signed in. Try again.",
+  deleted: "Your account was deleted.",
   unsaved: "Your session ended before Rulark could save. Nothing was changed. Sign in, then send it again.",
 };
 
@@ -11,8 +12,8 @@ export function SignInPage({ oauthQuery, next, notice }: { oauthQuery: string | 
   return (
     <SinglePage title="Sign in" heading="Sign in to Rulark">
       {notice && (
-        <div class="message refused" role="alert">
-          <Icon name="refused" />
+        <div class={notice === "deleted" ? "message" : "message refused"} role={notice === "deleted" ? "status" : "alert"}>
+          <Icon name={notice === "deleted" ? "done" : "refused"} />
           <p>{notices[notice]}</p>
         </div>
       )}

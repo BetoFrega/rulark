@@ -4,11 +4,15 @@ import { csrf } from "hono/csrf";
 import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import { personalData } from "../core/account";
+import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
+import { InvalidMember } from "../core/members";
 import type { Encryption } from "../core/texts";
 import type { Db } from "../db/client";
 import type { Log } from "../log";
 import { AccountPage } from "./account-page";
+import { ConfirmDeletionPage, DeleteAccountPage, DeletionLinkSentPage, deletionEmail } from "./account-deletion";
 import { download } from "./download";
+import type { SendEmail } from "./invite-email";
 import { MessagePage } from "./layout";
 import { filterInQuery, readFilter, withQuery } from "./rule-index";
 import { errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
@@ -32,7 +36,7 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
     const error = c.req.query("error");
     const next = returnPath(c.req.query("next"));
     if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} />, 403);
-    const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : undefined;
+    const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : c.req.query("deleted") ? "deleted" : undefined;
     return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
   });
 
@@ -61,7 +65,7 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
 }
 
 // The pages about the person's own sign-in: the consent an MCP client's authorization request lands on, and signing out.
-export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Encryption): Hono<WebEnv> {
+export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Encryption, sendEmail?: SendEmail): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -99,6 +103,61 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
   app.get("/account/data.json", async (c) => {
     const person = c.get("person");
     return download(`rulark-${person.login}.json`, await personalData(db, { ...person, userId: person.userId! }, encryption));
+  });
+
+  const deletionPage = async (userId: string, status: 200 | 422 | 502 = 200, refused?: string) =>
+    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, userId)} canEmail={sendEmail !== undefined} refused={refused} />), {
+      status,
+      headers: { "content-type": "text/html; charset=UTF-8" },
+    });
+
+  // Opening the link changes nothing: mail servers open links too.
+  app.get("/account/delete", async (c) => {
+    const userId = c.get("person").userId!;
+    const token = c.req.query("token");
+    if (token === undefined) return deletionPage(userId);
+    try {
+      await checkDeletionLink(db, token, userId);
+    } catch (error) {
+      if (!(error instanceof InvalidMember)) throw error;
+      return deletionPage(userId, 422, error.message);
+    }
+    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, userId)} token={token} />);
+  });
+
+  app.post("/account/delete", async (c) => {
+    const { login, userId } = c.get("person");
+    if (!sendEmail) return deletionPage(userId!, 422);
+    try {
+      const { token, email } = await askAccountDeletion(db, userId!);
+      const link = `${new URL(c.req.url).origin}/account/delete?${new URLSearchParams({ token })}`;
+      try {
+        await sendEmail(deletionEmail({ to: email, login, link }));
+      } catch (error) {
+        // Without the message, which can quote the address (OBSERVABILITY.md §4).
+        log("account.deletion_email_failed", { error: { code: error instanceof Error && "code" in error ? error.code : undefined, name: error instanceof Error ? error.name : typeof error } });
+        return deletionPage(userId!, 502, "Rulark could not send the email, so nothing was changed. Try again later.");
+      }
+      return c.html(<DeletionLinkSentPage email={email} />);
+    } catch (error) {
+      if (!(error instanceof InvalidMember)) throw error;
+      return deletionPage(userId!, 422, error.message);
+    }
+  });
+
+  app.post("/account/delete/confirm", async (c) => {
+    const userId = c.get("person").userId!;
+    const { token } = await c.req.parseBody();
+    try {
+      const { erasedSpaces } = await deleteAccount(db, typeof token === "string" ? token : "", userId);
+      log("account.deleted", { erasedSpaces });
+    } catch (error) {
+      if (!(error instanceof InvalidMember)) throw error;
+      return deletionPage(userId, 422, error.message);
+    }
+    // The session went with the account; this clears its cookie.
+    const response = await auth.api.signOut({ headers: c.req.raw.headers, asResponse: true });
+    return redirect("/sign-in?deleted=true", response);
   });
 
   app.post("/sign-out", async (c) => {
@@ -154,9 +213,12 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
 // filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/account|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/account(?:\/delete)?|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   if (!path) return "/";
   const params = new URLSearchParams(query);
+  // The link that confirms the deletion of an account keeps its token.
+  const token = path === "/account/delete" && /^[0-9a-f]{64}$/.exec(params.get("token") ?? "")?.[0];
+  if (token) return `${path}?token=${token}`;
   // A page of Settings keeps the space it was of.
   const space = path.startsWith("/settings") && /^\d{1,9}$/.exec(params.get("space") ?? "")?.[0];
   return space ? `${path}?space=${space}` : withQuery(path, filterInQuery(params));

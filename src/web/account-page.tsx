@@ -9,6 +9,9 @@ export function AccountPage({ login }: { login: string }) {
         <a href="/account/data.json">Download my data</a>
       </p>
       <p>
+        <a href="/account/delete">Delete my account</a>
+      </p>
+      <p>
         <a href="/">All Rules</a>
       </p>
     </SinglePage>

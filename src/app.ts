@@ -80,7 +80,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     app.route("/", createSignInApp(auth, log));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
     app.use(requireSignIn(auth, signIn));
-    app.route("/", createSignedInApp(auth, db, log, encryption));
+    app.route("/", createSignedInApp(auth, db, log, encryption, sendEmail));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
