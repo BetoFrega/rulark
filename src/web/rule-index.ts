@@ -9,12 +9,13 @@ export interface Filter {
   // The prefix of the only product to show. Empty when the address names none, which the list reads as the product of
   // the Rule it opens, unless the person asked for every product.
   product: string;
-  everyProduct: boolean;
+  // Set when the person asked for every product: the prefix of one of them, which says whose space that is.
+  everyProduct: string;
   // The only Area to show, by its exact name; empty for all of them.
   area: string;
 }
 
-export const noFilter: Filter = { text: "", openQuestions: false, agentWrote: false, markedForRefinement: false, product: "", everyProduct: false, area: "" };
+export const noFilter: Filter = { text: "", openQuestions: false, agentWrote: false, markedForRefinement: false, product: "", everyProduct: "", area: "" };
 
 export const groups = [
   { id: "waiting", name: "Waiting for approval", empty: "No Rule waits for approval.", holds: (r: Rule) => r.place === "active" && r.pending !== null },
@@ -89,7 +90,7 @@ export function withQuery(path: string, filter: Filter, extra: Record<string, st
 }
 
 export function filterFields({ text, openQuestions: onlyOpen, agentWrote: onlyAgent, markedForRefinement, product, everyProduct, area }: Filter): Record<string, string> {
-  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(onlyAgent && { written: "agent" }), ...(markedForRefinement && { refinement: "marked" }), ...(product && { product }), ...(everyProduct && { products: "all" }), ...(area && { area }) };
+  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(onlyAgent && { written: "agent" }), ...(markedForRefinement && { refinement: "marked" }), ...(product && { product }), ...(everyProduct && { all: everyProduct }), ...(area && { area }) };
 }
 
 // The filter in the query of a link. A repeated field counts once, by its first value.
@@ -99,6 +100,6 @@ export function filterInQuery(params: URLSearchParams): Filter {
 
 export function readFilter(fields: Record<string, unknown>): Filter {
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
-  const everyProduct = fields.products === "all";
+  const everyProduct = text(fields.all).toUpperCase();
   return { text: text(fields.q), openQuestions: fields.questions === "open", agentWrote: fields.written === "agent", markedForRefinement: fields.refinement === "marked", product: everyProduct ? "" : text(fields.product).toUpperCase(), everyProduct, area: text(fields.area) };
 }

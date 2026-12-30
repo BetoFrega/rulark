@@ -72,7 +72,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     filter: Filter,
     { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | Notice; selection?: Selection } = {},
   ) {
-    const { records, products, rolesIn, spaceId } = await (id === undefined ? c.get("reach").at(filter.product) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn, spaceId: space.spaceId }));
+    const { records, products, rolesIn, spaceId } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn, spaceId: space.spaceId }));
     const rules = records.map((r) => r.rule);
     const named = id === undefined ? undefined : normalizeRuleId(id);
     const shown = oneProduct(rules, filter, rules.find((r) => r.id === named));

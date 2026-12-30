@@ -224,14 +224,14 @@ describe("products", () => {
     });
 
     it("show together, with the Areas of the same name apart", async () => {
-      const html = await page("/?products=all");
+      const html = await page("/?all=MAIL");
       expect(listed(html)).toEqual(["SHOP-001", "SHOP-002", "MAIL-001", "MAIL-002"]);
       expect(headings(html)).toEqual(["Bookshop · Checkout", "Mail · Checkout"]);
     });
 
     it("show the prefix too when two products have the same name", async () => {
       await changeProduct(db, "MAIL", { name: "Bookshop" });
-      const html = await page("/?products=all");
+      const html = await page("/?all=MAIL");
       expect(headings(html)).toEqual(["Bookshop (MAIL) · Checkout", "Bookshop (SHOP) · Checkout"]);
       expect(html).toMatch(/href="\/\?product=MAIL"[^>]*><span>Bookshop \(MAIL\)</);
       await registerProduct(db, { name: "Bookshop", prefix: "BOOK" });
@@ -247,11 +247,18 @@ describe("products", () => {
       for (const path of ["/rules/MAIL-001", "/rules/MAIL-001?product=SHOP"]) {
         const html = await page(path);
         expect(listed(html)).toEqual(["MAIL-001", "MAIL-002"]);
-        expect(html).toContain('<a href="/?products=all">2 waiting in other products</a>');
+        expect(html).toContain('<a href="/?all=SHOP">2 waiting in other products</a>');
       }
-      const all = await page("/rules/MAIL-001?products=all");
+      const all = await page("/rules/MAIL-001?all=MAIL");
       expect(listed(all)).toEqual(["SHOP-001", "SHOP-002", "MAIL-001", "MAIL-002"]);
       expect(all).not.toContain("waiting in other products");
+    });
+
+    it("say what a search finds in the others, and keep the search on the way there (RULARK-215 v1)", async () => {
+      const html = await page("/?product=MAIL&q=SHOP-001");
+      expect(listed(html)).toEqual([]);
+      expect(html).toContain('<a href="/?q=SHOP-001&amp;all=SHOP">1 found in other products</a>');
+      expect(listed(await page("/?q=SHOP-001&all=SHOP"))).toEqual(["SHOP-001"]);
     });
 
     it("can be filtered to one, by an address that keeps working", async () => {
@@ -271,7 +278,7 @@ describe("products", () => {
 
     it("say which product has no Rule, and offer to show all", async () => {
       await registerProduct(db, { name: "Maps", prefix: "MAPS" });
-      expect(await page("/?product=MAPS")).toMatch(/No Rule in Maps\.\s*<a href="\/\?products=all">Show all Rules<\/a>/);
+      expect(await page("/?product=MAPS")).toMatch(/No Rule in Maps\.\s*<a href="\/\?all=SHOP">Show all Rules<\/a>/);
     });
   });
 

@@ -116,8 +116,9 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
   // Seeing every product is a choice of the person, so it is only ever offered, as a link.
-  const everyProduct = { ...filter, product: "", everyProduct: true, area: "" };
-  const waitingElsewhere = filter.product === "" ? 0 : rules.filter((r) => groups[0].holds(r) && matches(r, everyProduct) && r.product.prefix !== filter.product).length;
+  const everyProduct = { ...filter, product: "", everyProduct: products[0]?.prefix ?? "", area: "" };
+  // What the list leaves out: the matches of a search, or else the Rules that wait for approval.
+  const elsewhere = filter.product === "" ? 0 : rules.filter((r) => (filter.text !== "" || groups[0].holds(r)) && matches(r, everyProduct) && r.product.prefix !== filter.product).length;
   const narrowed = isFiltering({ ...filter, product: "" });
   return (
     <nav id="index" class="index" aria-label="Rules">
@@ -125,9 +126,9 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       {!reading && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
       <p class="message" data-unpicked hidden></p>
       {rules.length > 0 && <FilterBar rules={rules} products={products} filter={filter} />}
-      {waitingElsewhere > 0 && (
-        <p class="soft elsewhere">
-          <a href={withQuery("/", everyProduct)}>{waitingElsewhere} waiting in other products</a>
+      {elsewhere > 0 && (
+        <p class="soft">
+          <a href={withQuery("/", everyProduct)}>{`${elsewhere} ${filter.text ? "found" : "waiting"} in other products`}</a>
         </p>
       )}
       {found.length === 0 && isFiltering(filter) && (
@@ -135,7 +136,7 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
           No Rule{isFiltering({ ...filter, product: "", area: "" }) && " matches"}
           {filter.text && ` “${filter.text}”`}
           {filter.area && ` in Area ${filter.area}`}
-          {productName && ` in ${productName}`}. <a href={withQuery("/", { ...noFilter, everyProduct: products.length > 1 })}>Show all Rules</a>
+          {productName && ` in ${productName}`}. <a href={withQuery("/", { ...noFilter, everyProduct: products.length > 1 ? everyProduct.everyProduct : "" })}>Show all Rules</a>
         </p>
       )}
       {groups.map((group) => {

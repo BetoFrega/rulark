@@ -209,6 +209,18 @@ describe("spaces", () => {
     for (const prefix of ["MAIL", "SHOP"]) expect(await web(beto, "GET", `/?product=${prefix}`)).toContain(`${prefix}-001`);
   });
 
+  it("every product of a list is every product of the space that list is in (RULARK-083 v2)", async () => {
+    await db.insert(spaceMembers).values({ spaceId: globex, userId: "beto" });
+    await inReadableSpace(db, globex, async (tx) => {
+      await registerProduct(tx, { name: "Maps", prefix: "MAPS" });
+      await createRule(tx, { product: "MAPS", area: "Roads", sentence: "Roads are drawn." });
+    });
+    const link = /href="(\/\?all=[A-Z]+)">1 waiting in other products/.exec(await web(beto, "GET", "/rules/MAIL-001"))![1]!;
+    const all = await web(beto, "GET", link);
+    for (const id of ["MAIL-001", "MAPS-001"]) expect(all).toContain(id);
+    expect(all).not.toContain("SHOP-001");
+  });
+
   it("the CI of a repository marks the Rules of its product, in whichever space that is", async () => {
     await inReadableSpace(db, globex, async (tx) => {
       await connectRepository(tx, "MAIL", { repository: mail.name, by: "Ana" });

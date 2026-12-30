@@ -1129,7 +1129,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator(".row .id").allInnerTexts()).toEqual(["MAIL-001"]);
     await page.locator(".picker summary", { hasText: "Product:" }).click();
     await page.getByRole("link", { name: /^All products/ }).click();
-    await page.waitForURL(`${base}/?q=refund&products=all`);
+    await page.waitForURL(`${base}/?q=refund&all=SHOP`);
     expect(await page.locator(".row .id").allInnerTexts()).toEqual(["SHOP-001", "MAIL-001"]);
   });
 

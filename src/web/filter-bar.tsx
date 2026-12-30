@@ -29,7 +29,7 @@ export function FilterBar({ rules, products, filter }: { rules: Rule[]; products
           }
         >
           {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
-            <Choice href={withQuery("/", { ...filter, product: prefix, everyProduct: prefix === "", area: "" })} chosen={filter.product === prefix} label={label} count={count({ product: prefix, area: "" })} />
+            <Choice href={withQuery("/", { ...filter, product: prefix, everyProduct: prefix ? "" : products[0]!.prefix, area: "" })} chosen={filter.product === prefix} label={label} count={count({ product: prefix, area: "" })} />
           ))}
         </Menu>
       )}
