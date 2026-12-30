@@ -15,7 +15,7 @@ import { getRule, listRules } from "../src/core/rules";
 import { spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
-import { waitlist } from "../src/cloud/schema";
+import { emails, waitlist } from "../src/cloud/schema";
 import { confirm } from "../src/cloud/email";
 import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
@@ -754,13 +754,15 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await check();
       }));
 
-    it("erases once a day, with the database the Worker is given, what is due of the waitlist and of the spaces (CLOUD-042 v1, RULARK-055 v1)", async () => {
+    it("erases once a day, with the database the Worker is given, what is due of the waitlist, the spaces and the expired records (CLOUD-042 v1, RULARK-055 v1, RULARK-222 v1)", async () => {
       const { id } = await newSpace(db, "Globex", "globex-founder");
       await db.update(spaces).set({ deletesAt: new Date(0) }).where(eq(spaces.id, id));
       await db.insert(waitlist).values({ githubId: "9", githubLogin: "old", linkCode: "old", joinedAt: new Date(0) });
+      await db.insert(emails).values({ githubId: "8", pending: "unopened@example.com", tokenHash: "unopened", sentAt: new Date(0) });
       await cloud.scheduled(undefined, { ...env, BETTER_AUTH_URL: "https://rulark.test" });
       expect(await db.select().from(waitlist)).toEqual([]);
       expect(await db.select().from(spaces).where(eq(spaces.id, id))).toEqual([]);
+      expect(await db.select({ pending: emails.pending }).from(emails).where(eq(emails.githubId, "8"))).toEqual([{ pending: null }]);
     });
 
     it("lets a person in by keyboard, with no violation on any page on the way", () =>

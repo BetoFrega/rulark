@@ -11,7 +11,7 @@
   // 30 requests a minute per IP (per /64 for IPv6) and Cloudflare location on the routes anyone can call (src/app.ts). The
   // namespace_id is any integer unique to the account.
   "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
-  // Once a day, erases the spaces whose deletion is due (src/entry/worker.ts).
+  // Once a day, erases the spaces whose deletion is due and what expired (src/entry/worker.ts).
   "triggers": { "crons": ["17 4 * * *"] },
   // Sign-in settings that are not secrets. The Worker answers every request with an error until they are filled in.
   "vars": {

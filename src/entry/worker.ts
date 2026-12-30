@@ -2,6 +2,8 @@ import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
 import { eraseDueSpaces } from "../core/deletion";
+import type { InstanceData } from "../core/account";
+import { eraseExpiredRecords } from "../core/expired-records";
 import type { Extension } from "../extension";
 import { type Encryption, moveSpaceKeys } from "../core/texts";
 import { createDb } from "../db/client";
@@ -129,15 +131,19 @@ export function rateLimitKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-// The daily run of the cron trigger (the Wrangler configuration, "triggers"): erases the spaces whose deletion is due. One that fails stays
-// due for the next run.
-async function eraseDue(connectionString: string): Promise<void> {
+// The daily run of the cron trigger (the Wrangler configuration, "triggers"): erases the spaces whose deletion is due, and what expired. What
+// fails stays due for the next run.
+async function eraseDue(connectionString: string, instance?: InstanceData): Promise<void> {
   const client = new pg.Client({ connectionString });
   try {
     await client.connect();
     const { erased, failures } = await eraseDueSpaces(createDb(client));
     for (const space of erased) logToStderr("space.erased", { space });
     for (const { space, error } of failures) logToStderr("space.erasure_failed", { space, error: describeError(error) });
+    await eraseExpiredRecords(createDb(client), instance).catch((error: unknown) => {
+      logToStderr("expired_records.erasure_failed", { error: describeError(error) });
+      throw error;
+    });
   } finally {
     await client.end();
   }
@@ -155,7 +161,7 @@ type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Re
 
 // extend: what this instance adds to the app, from its variables (ADR 0008).
 export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer(), extend?: (env: Env) => Extension): Worker => ({
-  scheduled: (_event, env) => eraseDue(env.HYPERDRIVE.connectionString),
+  scheduled: (_event, env) => eraseDue(env.HYPERDRIVE.connectionString, extend?.(env).account),
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
