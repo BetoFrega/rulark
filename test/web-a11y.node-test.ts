@@ -798,6 +798,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.goto(`${base}/settings/products/SHOP`);
     await tabTo(page.getByLabel("Change until when an approval of Bookshop can be withdrawn"));
     await page.keyboard.press("Enter");
+    await expectNoViolations();
     await tabTo(page.getByRole("radio", { name: "Until it is Merged" }));
     await page.keyboard.press("ArrowDown");
     await tabTo(page.getByRole("button", { name: "Save" }));

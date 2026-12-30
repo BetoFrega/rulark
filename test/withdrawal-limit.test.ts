@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listUntakenDeltas } from "../src/core/deltas";
 import { limitWithdrawal } from "../src/core/products";
-import { getRule } from "../src/core/rules";
+import { approvalSeen, getRule, PendingChanged } from "../src/core/rules";
 import type { SpaceDb } from "../src/core/texts";
 import { connect, send } from "./ci";
 import { createRule, takeDelta, withdrawApproval } from "./core";
@@ -46,5 +46,13 @@ describe("until when a product lets an approval be withdrawn (RULARK-123 v1)", (
     expect(await withdraw(id)).toMatchObject({ status: "pending", approved: null, pending: { number: 1 }, takes: [{ takenBy: "theo", releasedAt: null }], marks: { merged: { version: 1, approvalWithdrawn: true } } });
     await approvePending(db, id, "marina");
     expect(await listUntakenDeltas(db, "SHOP")).toEqual([]);
+  });
+
+  it("refuses the withdrawal from a page loaded before the version was Merged (RULARK-148 v1)", async () => {
+    const id = await takenRule();
+    await limitWithdrawal(db, "SHOP", "always");
+    const seen = approvalSeen(await getRule(db, id));
+    await merge(id);
+    await expect(withdrawApproval(db, id, { version: 1, by: "BetoFrega", reason: why, seen })).rejects.toThrow(PendingChanged);
   });
 });

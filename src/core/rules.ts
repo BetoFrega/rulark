@@ -740,10 +740,10 @@ export async function withdrawPending(db: SpaceDb, id: string, input: Actor & { 
 }
 
 // What the form to withdraw an approval says will happen, so that a page that is stale by then is refused.
-export function approvalSeen({ approved, pending, takes }: Rule): string {
+export function approvalSeen({ approved, pending, takes, marks }: Rule): string {
   const waiting = pending && [pending.number, pending.sentence, pending.examples, pending.reason, pending.changeReason];
   const take = takes.find((t) => t.releasedAt === null && t.toVersion === approved?.number);
-  return JSON.stringify([approved?.approvedAt, waiting, take?.takenAt, take?.pullRequest]);
+  return JSON.stringify([approved?.approvedAt, waiting, take?.takenAt, take?.pullRequest, marks.merged?.version]);
 }
 
 // Takes back the approval of the version in effect: the one approved before it, if any, is in effect again. The version waits for
