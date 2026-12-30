@@ -2,7 +2,7 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { spaceDeletionLinks, spaces, users } from "../db/schema";
 import { eraseSpace } from "./erase-space";
-import { hashOf, newToken } from "./invites";
+import { hashOf, newToken } from "./tokens";
 import { administer, InvalidMember, loginOf } from "./members";
 
 // An administrator asks to delete a space and confirms by email. The space is then frozen for FROZEN_DAYS, and erased after them.
