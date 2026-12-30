@@ -57,6 +57,9 @@ summary::-webkit-details-marker { display: none; }
 .button.main { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 .button.main:hover { background: color-mix(in oklab, var(--accent), var(--ink) 14%); }
 .button.small { min-height: 34px; padding: 0 12px; width: fit-content; }
+/* A second line inside a button, without making the button taller. */
+.button:has(> small) { flex-direction: column; line-height: 1.15; }
+.button > small { font-size: 12px; font-weight: 400; }
 
 .app { height: 100dvh; display: flex; flex-direction: column; }
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }

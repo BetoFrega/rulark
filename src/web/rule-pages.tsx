@@ -770,7 +770,8 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
           <Reviewed version={pending} />
           <HiddenFields fields={filterFields(context.filter)} />
           <button type="submit" class="button main">
-            Approve {id} v{pending.number}
+            {/* Read by an agent that drives the person's browser: approval is a person's decision. */}
+            Approve {id} v{pending.number} <small>humans only</small>
           </button>
         </form>
       )}
