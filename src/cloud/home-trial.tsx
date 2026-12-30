@@ -101,8 +101,7 @@ function Mark({ name, from, children }: { name: string; from: number; children: 
   return (
     <li class="stack">
       <span data-until={String(from)}>
-        <i aria-hidden="true"></i>
-        <span class="hidden-text">{name}: not yet</span>
+        <b class="next-up">{name}</b> not yet
       </span>
       <span data-from={String(from)} hidden>
         <b>{name}</b> {children}

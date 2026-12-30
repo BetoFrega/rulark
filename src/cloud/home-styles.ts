@@ -56,7 +56,7 @@ export const homeCss = `
 .reached ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.5fr); gap: 12px 24px; }
 .reached li > span { color: var(--quiet); font-size: 15px; }
 .reached b { display: block; font: 500 clamp(18px, 1.5vw, 23px)/1.2 var(--title); letter-spacing: -.02em; color: var(--ink); }
-.reached i { display: block; width: 22px; height: 2px; background: var(--quiet); margin-top: 13px; opacity: .6; }
+.reached .next-up { color: var(--quiet); }
 /* The only mark that is behind is the point of the screen. */
 .live { margin: -10px 0; padding: 10px 16px; border-radius: 7px; }
 [data-step="3"] .live { box-shadow: 0 4px #2243d6; border-radius: 0; }
@@ -97,7 +97,7 @@ export const homeCss = `
 .screen a { text-decoration: none; }
 .screen h1.rule { font: 500 clamp(22px, 2vw, 30px)/1.3 var(--title); letter-spacing: -.02em; }
 .screen h2.label { font: 500 14px/1.4 var(--sans); letter-spacing: 0; }
-.screen :is(.history, form, .build) { display: none; }
+.screen :is(.history, form, .build, .columns) { display: none; }
 .asked { margin: 0 calc(-1 * clamp(20px, 3vw, 48px)) calc(-1 * clamp(20px, 3vw, 48px)); padding: 18px clamp(20px, 3vw, 48px) 22px; border-radius: 0 0 9px 9px; background: #111318; color: #c6cdd9; font-size: 15px; }
 .asked pre { margin: 10px 0 0; padding: 0; border: 0; background: none; color: #fff; font: 14px/1.7 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* A shorter card takes less room; homeScript keeps the buttons where they were. */
@@ -144,7 +144,8 @@ export const homeCss = `
 .home .join .button { min-height: clamp(68px, 6.4vw, 104px); padding-inline: clamp(32px, 3.6vw, 60px); font: 500 clamp(24px, 2.4vw, 38px)/1 var(--title); letter-spacing: -.03em; border-radius: 10px; }
 .ways { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 clamp(32px, 6vw, 104px); margin-top: clamp(48px, 6vw, 100px); align-items: start; }
 .ways details { border-block: 1px solid var(--rule); padding-block: 4px; }
-.ways summary { display: flex; justify-content: space-between; gap: 16px; padding-block: 16px; font: 500 clamp(19px, 1.6vw, 24px)/1.25 var(--title); letter-spacing: -.02em; }
+.ways summary { display: flex; justify-content: space-between; gap: 16px; padding-block: 16px; font: 500 clamp(22px, 2vw, 32px)/1.2 var(--title); letter-spacing: -.03em; }
+.ways small { display: block; margin-top: 6px; font: 400 16px/1.4 var(--sans); letter-spacing: 0; color: var(--quiet); }
 .ways summary::after { content: "+"; font-weight: 400; }
 .ways [open] > summary::after { content: "−"; }
 .ways details > :last-child { margin-bottom: 20px; }

@@ -143,7 +143,7 @@ function Answers() {
       <div class="wrap">
         <div class="answers-head">
           <h2>Ask the rule instead.</h2>
-          <p class="lead">Your agent can read it before it writes code, and gets 30 days as approved. If it sends 14 anyway, Rulark does not stop the merge. It gives your reviewer one page that says nobody approved 14.</p>
+          <p class="lead">Your agent can read it before it writes code. <a href={`${REPOSITORY}#claude-code-plugin`}>Our Claude Code plugin</a> tells it to build only what a person approved, and to link the rule in its pull request, so your reviewer is one click from the answer. Rulark does not stop the merge.</p>
         </div>
         <div class="screen">
           <div class="stack">
@@ -340,8 +340,12 @@ function Start({ mcpUrl }: { mcpUrl: string }) {
         </div>
         <div class="ways">
           <details>
-            <summary>Run it on your own machine today</summary>
-            <p>Open source, for one person, with Node 22 and Docker. Start it:</p>
+            <summary>
+              <span>
+                Run it on your own machine today <small>Open source, for one person, with Node 22 and Docker</small>
+              </span>
+            </summary>
+            <p>Start it:</p>
             <Command id="run-own" name="the commands that start Rulark">
               {`git clone ${REPOSITORY}
 cd rulark && npm install && npm run local`}
@@ -353,7 +357,11 @@ cd rulark && npm install && npm run local`}
             <p>Nobody signs in there, so an approval does not prove who approved. For a team, and for the Merged, Tested and Deployed marks, <a href={`${REPOSITORY}#sign-in-on-the-workers-entry`}>publish it on your own Cloudflare account</a>.</p>
           </details>
           <details>
-            <summary>Connect your agent, if you are already in</summary>
+            <summary>
+              <span>
+                Already in? Connect your agent <small>Rulark Cloud, with Claude Code</small>
+              </span>
+            </summary>
             <p>
               <a href="/sign-in">Sign in</a>, then connect Claude Code:
             </p>
