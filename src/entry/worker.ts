@@ -2,6 +2,7 @@ import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
 import { eraseDueSpaces } from "../core/deletion";
+import type { Extension } from "../extension";
 import { type Encryption, moveSpaceKeys } from "../core/texts";
 import { createDb } from "../db/client";
 import { describeError, logToStderr } from "../log";
@@ -151,7 +152,8 @@ interface Worker {
 // lets the app answer.
 type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
 
-export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer()): Worker => ({
+// extend: what this instance adds to the app, from its variables (ADR 0008).
+export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer(), extend?: (env: Env) => Extension): Worker => ({
   scheduled: (_controller, env) => eraseDue(env.HYPERDRIVE.connectionString),
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
@@ -165,7 +167,7 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
       const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
       await client.connect();
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env) }).fetch(request);
+      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
       ctx.waitUntil(client.end());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(moveKeys(env, encryption));

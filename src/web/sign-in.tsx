@@ -3,7 +3,7 @@ import { setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
-import { personalData } from "../core/account";
+import { type InstanceData, personalData } from "../core/account";
 import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
 import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
 import { InvalidMember } from "../core/members";
@@ -21,7 +21,7 @@ import { DELETION_COOKIE, errorPage, INVITE_COOKIE, type WebEnv } from "./routes
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
 // Pages anyone may open: they start GitHub sign-in (ADR 0003).
-export function createSignInApp(auth: Auth, log: Log): Hono {
+export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hono {
   const app = new Hono();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -45,7 +45,7 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
   app.get("/sign-in", (c) => {
     const error = c.req.query("error");
     const next = returnPath(c.req.query("next"));
-    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} />, 403);
+    if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} waitlist={refusedPath} />, 403);
     const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : c.req.query("deleted") ? "deleted" : undefined;
     return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
   });
@@ -75,7 +75,7 @@ export function createSignInApp(auth: Auth, log: Log): Hono {
 }
 
 // The pages about the person's own sign-in: the consent an MCP client's authorization request lands on, and signing out.
-export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Encryption, sendEmail?: SendEmail): Hono<WebEnv> {
+export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Encryption, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -144,7 +144,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
 
   app.get("/account/data.json", async (c) => {
     const person = c.get("person");
-    return download(`rulark-${person.login}.json`, await personalData(db, { ...person, userId: person.userId! }, encryption));
+    return download(`rulark-${person.login}.json`, await personalData(db, { ...person, userId: person.userId! }, encryption, instance));
   });
 
   const deletionPage = async (userId: string, status: 200 | 422 | 502 = 200, refused?: string) =>
@@ -171,7 +171,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
     const { login, userId } = c.get("person");
     if (!sendEmail) return deletionPage(userId!, 422);
     try {
-      const { token, email } = await askAccountDeletion(db, userId!);
+      const { token, email } = await askAccountDeletion(db, userId!, instance);
       const link = `${new URL(c.req.url).origin}/account/delete?${new URLSearchParams({ token })}`;
       try {
         await sendEmail(deletionEmail({ to: email, login, link }));
@@ -191,7 +191,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
     const userId = c.get("person").userId!;
     const { token } = await c.req.parseBody();
     try {
-      const { erasedSpaces } = await deleteAccount(db, typeof token === "string" ? token : "", userId);
+      const { erasedSpaces } = await deleteAccount(db, typeof token === "string" ? token : "", userId, instance);
       log("account.deleted", { erasedSpaces });
     } catch (error) {
       if (!(error instanceof InvalidMember)) throw error;
@@ -210,13 +210,13 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
   return app;
 }
 
-// Every page behind it needs a session of an allowlisted GitHub login, whose login then signs what the person does.
+// Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
 export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
-    const login = allowedLogin(config, session.user);
-    if (!login) return c.html(<NotAllowedPage next="/" />, 403);
+    const login = await allowedLogin(config, session.user);
+    if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
     c.set("person", { login, userId: session.user.id });
     await next();
   };
@@ -260,7 +260,7 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
 // filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/account(?:\/delete)?|\/agents|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/delete-space|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/account(?:\/delete)?|\/agents|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/delete-space|\/operator|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   if (!path) return "/";
   const params = new URLSearchParams(query);
   // The link that confirms the deletion of an account keeps its token.

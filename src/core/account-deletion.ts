@@ -3,10 +3,11 @@
 import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { spaceInvites, spaceMembers, spaces, users, verifications } from "../db/schema";
+import type { InstanceData } from "./account";
 import { eraseSpace } from "./erase-space";
-import { hashOf, newToken } from "./invites";
 import { InvalidMember, listMembers } from "./members";
 import type { Tx } from "./rules";
+import { hashOf, newToken } from "./tokens";
 
 export const DELETION_LINK_HOURS = 1;
 
@@ -45,7 +46,7 @@ export async function deletionPlan(db: Db | Tx, userId: string): Promise<Deletio
 const identifierOf = async (token: string) => `delete-account:${await hashOf(token)}`;
 
 // Returns the token of the link and where to send it. A new ask replaces the one before.
-export async function askAccountDeletion(db: Db, userId: string): Promise<{ token: string; email: string }> {
+export async function askAccountDeletion(db: Db, userId: string, instance?: InstanceData): Promise<{ token: string; email: string }> {
   const token = newToken();
   const identifier = await identifierOf(token);
   return atomically(db, async (tx) => {
@@ -53,8 +54,9 @@ export async function askAccountDeletion(db: Db, userId: string): Promise<{ toke
     if (blocking.length > 0) throw new InvalidMember(blockedText(blocking));
     await tx.delete(verifications).where(and(like(verifications.identifier, "delete-account:%"), eq(verifications.value, userId)));
     await tx.insert(verifications).values({ id: identifier, identifier, value: userId, expiresAt: sql`now() + make_interval(hours => ${DELETION_LINK_HOURS})` });
-    const [asker] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId));
-    return { token, email: asker!.email };
+    const [asker] = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, userId));
+    const confirmed = instance && asker!.githubId ? await instance.address(tx, asker!.githubId) : undefined;
+    return { token, email: confirmed ?? asker!.email };
   });
 }
 
@@ -65,7 +67,7 @@ export async function checkDeletionLink(db: Db, token: string, userId: string): 
   if (!found) throw new InvalidMember(NO_LONGER_VALID);
 }
 
-export async function deleteAccount(db: Db, token: string, userId: string): Promise<{ erasedSpaces: number }> {
+export async function deleteAccount(db: Db, token: string, userId: string, instance?: InstanceData): Promise<{ erasedSpaces: number }> {
   const link = await liveLink(token, userId);
   return atomically(db, async (tx) => {
     const used = await tx.delete(verifications).where(link).returning({ id: verifications.id });
@@ -81,8 +83,14 @@ export async function deleteAccount(db: Db, token: string, userId: string): Prom
       await tx.update(spaces).set({ deletesAt: sql`now()` }).where(eq(spaces.id, id));
       await eraseSpace(tx, id);
     }
-    const [gone] = await tx.select({ email: users.email }).from(users).where(eq(users.id, userId));
-    await tx.update(spaceInvites).set({ closedAt: sql`coalesce(${spaceInvites.closedAt}, now())`, email: null }).where(sql`lower(${spaceInvites.email}) = lower(${gone!.email})`);
+    const [gone] = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, userId));
+    const addresses = [gone!.email];
+    if (instance && gone!.githubId) {
+      const confirmed = await instance.address(tx, gone!.githubId);
+      if (confirmed) addresses.push(confirmed);
+      await instance.erase(tx, gone!.githubId);
+    }
+    await tx.update(spaceInvites).set({ closedAt: sql`coalesce(${spaceInvites.closedAt}, now())`, email: null }).where(inArray(sql`lower(${spaceInvites.email})`, addresses.map((a) => a.toLowerCase())));
     // Other deletion links, and the authorization codes of agents not yet exchanged, which name the person with no foreign key.
     await tx.delete(verifications).where(or(eq(verifications.value, userId), like(verifications.value, `%"userId":${JSON.stringify(userId)}%`)));
     // Sign-ins, sessions, agents, memberships, roles and the invites they made go with the person.

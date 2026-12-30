@@ -23,6 +23,8 @@
     "FORMER_URL": "https://rulark.frega.workers.dev",
     "GITHUB_CLIENT_ID": "Ov23limZNsULOBRuHqd5",
     "ALLOWED_GITHUB_IDS": "637874",
+    // Whose account opens /operator, the page of the person who runs Rulark Cloud.
+    "OPERATOR_GITHUB_ID": "637874",
     "EMAIL_FROM": "no-reply@rulark.frega.dev"
   },
   "hyperdrive": [

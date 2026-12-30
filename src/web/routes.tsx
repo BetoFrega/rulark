@@ -14,7 +14,7 @@ import { MissingRole, type Role, roles } from "../core/roles";
 import type { SpaceActions } from "../core/space-actions";
 import { InvalidSpaceName } from "../core/space-name";
 import { type MemberList, NoSpace, type Person, type Reach } from "../core/spaces";
-import { describeError, type Log } from "../log";
+import { describeEmailError, describeError, type Log } from "../log";
 import { type Email, inviteEmail, type SendEmail } from "./invite-email";
 import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage } from "./layout";
@@ -110,7 +110,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
 
     // The address names a space, which another tab may have left for a different one since.
     function ofShown(id: number, text: string): Notice | undefined {
-      return id === spaceId ? { text } : undefined;
+      return id === spaceId ? { text, space: true } : undefined;
     }
 
     function archivedNotice(ids: string[]): Notice | undefined {
@@ -121,7 +121,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     function outcome(result: ActionResult, about: string): Notice | undefined {
       const record = records.find((r) => r.rule.id === about);
       const text = record && outcomeText(record, result);
-      return text ? { text, refused: result === "pending-changed" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
+      return text ? { text, refused: result === "pending-changed" || result === "nothing-to-approve" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
     }
   }
 
@@ -529,7 +529,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       await send(email);
       return true;
     } catch (error) {
-      log(event, { error: { code: error instanceof Error && "code" in error ? error.code : undefined, name: error instanceof Error ? error.name : typeof error } });
+      log(event, { error: describeEmailError(error) });
       return false;
     }
   }

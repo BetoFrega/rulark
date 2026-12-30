@@ -35,6 +35,7 @@ In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database acce
 - Erasing a space, by the daily run or right away, logs `space.erased` with the space's id, or `space.erasure_failed` with the id and the error; the space then stays due for the next run.
 - A deletion email that could not be sent is logged as `deletion.email_failed`, with the same fields as `invite.email_failed`.
 - A deleted account is logged as `account.deleted` with how many spaces went with it, and no login or id. An email that could not be sent for it is logged as `account.deletion_email_failed`, like the invite's.
+- Rulark Cloud logs a confirmation or a let-in email that could not be sent as `email.send_failed`, also with the code and name only. The link that confirms an address has its token as the invite link does, so Workers Logs hides it too.
 - Rule text is the user's product content: do not log it; log the Rule id.
 - No routine per-request logs from Rulark; Workers Logs records one invocation log per request on its own.
 - Workers Logs on the Free plan keeps 200,000 events a day for 3 days (https://developers.cloudflare.com/workers/observability/logs/workers-logs/#pricing). Cloudflare moved Workers Logs to Cloudflare Observability pricing on 2026-12-01; check the current limits there before relying on them.
