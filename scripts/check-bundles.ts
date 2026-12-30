@@ -26,6 +26,7 @@ function runtimeSettings(config: string) {
       observability: rawConfig.observability,
       rateLimits: rawConfig.ratelimits?.map(({ name, simple }) => ({ name, simple })),
       databases: rawConfig.hyperdrive?.map(({ binding }) => binding),
+      crons: rawConfig.triggers?.crons,
     },
     vars: Object.keys(rawConfig.vars ?? {}),
   };

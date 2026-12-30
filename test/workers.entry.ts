@@ -23,4 +23,5 @@ import "./withdrawal-limit.test";
 import "./expired-records.test";
 import "./create-spaces.test";
 import "./product-access.test";
+import "./delete-space.test";
 import "./waitlist.test";

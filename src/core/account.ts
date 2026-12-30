@@ -19,6 +19,11 @@ export interface InstanceData {
   expire(db: Db, now: Date): Promise<void>;
 }
 
+// Where Rulark writes to a person: the address the instance confirmed, else the one of their sign-in.
+export async function addressOf(db: Db | Tx, user: { email: string; githubId: string | null }, instance?: InstanceData): Promise<string> {
+  return (instance && user.githubId ? await instance.address(db, user.githubId) : undefined) ?? user.email;
+}
+
 // Who gave a role is someone else's data.
 const withoutGiver = (given: GivenRole[]) => given.map(({ role, givenAt }) => ({ role, givenAt }));
 
