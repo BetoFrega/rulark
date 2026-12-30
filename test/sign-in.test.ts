@@ -14,7 +14,7 @@ import { users } from "../src/db/schema";
 import { makeInvite } from "../src/core/invites";
 import { reachOf } from "../src/core/spaces";
 import cloud from "../src/cloud/worker";
-import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
+import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, githubAppConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { INVITE_COOKIE } from "../src/web/routes";
 import { withTestDb } from "./db";
 import { failOnLog, declare } from "./mcp-client";
@@ -608,6 +608,11 @@ describe("Workers entry configuration", () => {
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
     ALLOWED_GITHUB_IDS: " 1234, 5678 ,",
   };
+
+  it("turns the checks of pull requests on only with all three settings of the GitHub App", () => {
+    expect(githubAppConfig({ ...env, GITHUB_APP_ID: "7" })).toBeUndefined();
+    expect(githubAppConfig({ ...env, GITHUB_APP_ID: "7", GITHUB_APP_PRIVATE_KEY: "pem", GITHUB_APP_WEBHOOK_SECRET: "secret" })).toEqual({ id: "7", privateKey: "pem", webhookSecret: "secret" });
+  });
 
   it("reads the allowlist of account ids and the URL without its trailing slash", () => {
     expect(signInConfig(env)).toEqual({

@@ -43,7 +43,7 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
 export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; prChecks?: PrChecks }): Hono<WebEnv> {
   const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, prChecks } = options;
-  const rulesChanged = prChecks && ((space: number, ids: string[]) => prChecks.rulesChanged(space, ids));
+  const rulesChanged = prChecks?.rulesChanged;
   const serveMcp = async (request: Request, person: Person) => {
     const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, rulesChanged), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
@@ -83,8 +83,8 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
     // Before the sign-in routes, whose check of where a form comes from would refuse a delivery sent as a form. Not rate limited:
-    // GitHub delivers in bursts, and an unsigned delivery reads and writes nothing.
-    if (prChecks) app.route("/", createGitHubWebhookApp({ db, checks: prChecks }));
+    // GitHub delivers in bursts, and an unsigned delivery is refused before any query of this route (ADR 0009).
+    if (prChecks) app.route("/", createGitHubWebhookApp({ db, checks: prChecks, log }));
     app.route("/", createSignInApp(auth, log));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
     app.use(requireSignIn(auth, signIn));

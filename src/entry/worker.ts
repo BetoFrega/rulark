@@ -37,12 +37,13 @@ export interface Env {
   GITHUB_APP_WEBHOOK_SECRET?: string;
 }
 
+// A set that is not complete, as while someone adds the secrets one by one, leaves the checks off and the rest of Rulark up.
 export function githubAppConfig(env: Env): GitHubAppConfig | undefined {
   const names = ["GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY", "GITHUB_APP_WEBHOOK_SECRET"] as const;
   const missing = names.filter((name) => !env[name]?.trim());
-  if (missing.length === names.length) return undefined;
-  if (missing.length) throw new Error(`Rulark's GitHub App is not configured: ${missing.join(", ")} not set`);
-  return { id: env.GITHUB_APP_ID!.trim(), privateKey: env.GITHUB_APP_PRIVATE_KEY!, webhookSecret: env.GITHUB_APP_WEBHOOK_SECRET! };
+  if (missing.length === 0) return { id: env.GITHUB_APP_ID!.trim(), privateKey: env.GITHUB_APP_PRIVATE_KEY!, webhookSecret: env.GITHUB_APP_WEBHOOK_SECRET! };
+  if (missing.length < names.length) logToStderr("pr_check.not_configured", { missing });
+  return undefined;
 }
 
 export function signInConfig(env: Env): SignInConfig {
@@ -142,8 +143,6 @@ async function onOwnConnection(connectionString: string, work: (db: Db) => Promi
   try {
     await client.connect();
     await work(createDb(client));
-  } catch (error) {
-    logToStderr("pr_check.refresh_failed", { error: describeError(error) });
   } finally {
     await client.end();
   }
@@ -170,7 +169,7 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
       const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
       await client.connect();
       const app = githubAppConfig(env);
-      const prChecks = app && createPrChecks({ app, origin: configured.baseUrl, log: logToStderr, later: (work) => ctx.waitUntil(onOwnConnection(env.HYPERDRIVE.connectionString, work)) });
+      const prChecks = app && createPrChecks({ app, origin: configured.baseUrl, log: logToStderr, later: (work, failed) => ctx.waitUntil(onOwnConnection(env.HYPERDRIVE.connectionString, work).catch(failed)) });
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
       const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), prChecks }).fetch(request);
       ctx.waitUntil(client.end());

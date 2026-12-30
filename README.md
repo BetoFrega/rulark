@@ -124,8 +124,10 @@ A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, 
 A GitHub App of your own adds a check named Rulark to the pull requests into `main` of a connected repository ([ADR 0009](docs/adr/0009-github-app-checks-pull-requests.md)). The check fails when a pull request names a Rule version that no person approved. To block the merge, require that check in the branch protection of the repository. A repository gets checks once a run of its CI has [reached Rulark](#connecting-a-repository).
 
 1. [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) with the webhook URL `https://<your Rulark>/github-webhook`, content type `application/json` and a webhook secret. Give it these repository permissions: **Checks**, read and write; **Pull requests**, read-only. Subscribe it to the events **Pull request** and **Check run**.
-2. Generate a private key for the app, and set the secrets `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` (the whole `.pem` file) and `GITHUB_APP_WEBHOOK_SECRET`.
+2. Generate a private key for the app, and set the secrets `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` (the whole `.pem` file) and `GITHUB_APP_WEBHOOK_SECRET`. The checks start once all three are set.
 3. Install the app in the repositories you connected.
+
+A pull request that was already open gets its check at its next push or description change, or after a change to a Rule of the product.
 
 GitHub must reach the webhook: a bot challenge in front of the domain stops its deliveries. The app's settings page lists each delivery and can send it again.
 

@@ -47,9 +47,12 @@ export function githubApp({ id, privateKey }: GitHubAppConfig, send: typeof fetc
   }
 
   // What the app can do in one repository that has it installed.
-  async function inInstallation(installation: number, { full_name: repository }: Repository) {
-    const { token } = await read<{ token: string }>("POST", `/app/installations/${installation}/access_tokens`, await appToken());
+  async function inInstallation(installation: number, { id: repositoryId, full_name: repository }: Repository) {
+    // A token for this repository alone, and for no more than a check needs.
+    const scope = { repository_ids: [repositoryId], permissions: { checks: "write", pull_requests: "read" } };
+    const { token } = await read<{ token: string }>("POST", `/app/installations/${installation}/access_tokens`, await appToken(), scope);
     return {
+      pullRequest: (number: number) => read<GitHubPullRequest>("GET", `/repos/${repository}/pulls/${number}`, token),
       async openPullRequestsIntoMain(): Promise<GitHubPullRequest[]> {
         const all: GitHubPullRequest[] = [];
         for (let page = 1; ; page++) {

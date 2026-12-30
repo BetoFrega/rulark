@@ -1,5 +1,6 @@
 import { eq, inArray } from "drizzle-orm";
 import { deltaTakes, productRepositories, products, ruleMoves, rules, ruleVersions } from "../db/space-schema";
+import { connectedTo } from "./products";
 import { formatRuleId, type Tx } from "./rules";
 import { implementsLines } from "./status-report";
 
@@ -25,15 +26,14 @@ interface KnownRule {
 // What the check of a repository's pull requests needs, by the id of each Rule of the products connected to it.
 export type CheckData = Map<string, KnownRule>;
 
-// Reads only ids, numbers and states, so it needs no key of the space. Undefined when no product has proved a connection to
-// the repository: only a CI run that reached the space stores GitHub's id.
-export async function loadCheckData(tx: Tx, repositoryId: number): Promise<CheckData | undefined> {
+// Reads only ids, numbers and states, so it needs no key of the space. repository: one that a CI run proved in this space, so a
+// product that only typed its name counts too, as for the evidence of the marks.
+export async function loadCheckData(tx: Tx, repository: { githubId: number; name: string }): Promise<CheckData> {
   const connected = await tx
     .select({ id: products.id, prefix: products.prefix })
     .from(products)
     .innerJoin(productRepositories, eq(productRepositories.productId, products.id))
-    .where(eq(productRepositories.githubId, repositoryId));
-  if (connected.length === 0) return undefined;
+    .where(connectedTo(repository));
   const rows = await tx.select({ row: rules.id, number: rules.number, productId: rules.productId }).from(rules).where(inArray(rules.productId, connected.map((p) => p.id)));
   const ids = rows.map((r) => r.row);
   const versions = await tx
@@ -58,13 +58,6 @@ export async function loadCheckData(tx: Tx, repositoryId: number): Promise<Check
 }
 
 const sameAddress = (a: string | null, b: string) => a?.toLowerCase() === b.toLowerCase();
-
-// The Rules whose change can alter the result: those on its Implements lines, and those of any take that recorded it, a
-// released one included.
-export function rulesOf(data: CheckData, pr: PullRequestToCheck): Set<string> {
-  const recorded = [...data].filter(([, rule]) => rule.takes.some((t) => sameAddress(t.pullRequest, pr.url))).map(([id]) => id);
-  return new Set([...implementsLines(pr.description).map((i) => i.id), ...recorded]);
-}
 
 interface Finding {
   outcome: "Fails" | "Warning" | "Passes";

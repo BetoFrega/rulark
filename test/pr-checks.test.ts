@@ -2,14 +2,13 @@ import { createHmac, generateKeyPairSync } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 import { registerProduct } from "../src/core/products";
-import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import type { Db } from "../src/db/client";
 import { createPrChecks, type PrChecks } from "../src/pr-checks";
 import { connect, send, shop, signIn } from "./ci";
 import { changeRule, createRule, moveRule, recordPullRequest, takeDelta, withdrawPending } from "./core";
 import { approvePending, withTestDb } from "./db";
-import { failOnLog } from "./mcp-client";
+import { connectMcp, failOnLog } from "./mcp-client";
 
 const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048, publicKeyEncoding: { type: "spki", format: "pem" }, privateKeyEncoding: { type: "pkcs1", format: "pem" } });
 const appConfig = { id: "7", privateKey, webhookSecret: "hook-secret" };
@@ -34,6 +33,10 @@ let db: SpaceDb;
 let close: () => Promise<void>;
 let checks: PrChecks;
 let posted: Posted[];
+// The scope asked for each installation token.
+let scopes: unknown[];
+// The head commits whose check GitHub refuses.
+let refused: string[];
 let open: Open[];
 let installed: boolean;
 let waiting: ((db: Db) => Promise<void>)[];
@@ -42,10 +45,17 @@ let waiting: ((db: Db) => Promise<void>)[];
 const github: typeof fetch = async (input, init) => {
   const path = new URL(String(input)).pathname;
   if (path === `/repos/${shop.name}/installation`) return installed ? Response.json({ id: 9 }) : new Response("", { status: 404 });
-  if (path === "/app/installations/9/access_tokens") return Response.json({ token: "installation-token" });
+  if (path === "/app/installations/9/access_tokens") {
+    scopes.push(JSON.parse(String(init?.body)));
+    return Response.json({ token: "installation-token" });
+  }
+  const one = new RegExp(`^/repos/${shop.name}/pulls/(\\d+)$`).exec(path);
+  if (one) return Response.json(open.find((pr) => pr.number === Number(one[1])));
   if (path === `/repos/${shop.name}/pulls`) return Response.json(open);
   if (path === `/repos/${shop.name}/check-runs`) {
-    posted.push(JSON.parse(String(init?.body)) as Posted);
+    const check = JSON.parse(String(init?.body)) as Posted;
+    if (refused.includes(check.head_sha)) return new Response("", { status: 422 });
+    posted.push(check);
     return Response.json({}, { status: 201 });
   }
   throw new Error(`unexpected call to ${path}`);
@@ -61,8 +71,14 @@ async function deliver(event: string, payload: object, secret = appConfig.webhoo
   return response.status;
 }
 
+// GitHub holds the pull request and delivers that it changed.
+async function delivered(body: string, action = "opened"): Promise<void> {
+  open = [pullRequest(body)];
+  expect(await deliver("pull_request", { action, pull_request: open[0] })).toBe(204);
+}
+
 async function opened(body: string): Promise<Posted> {
-  expect(await deliver("pull_request", { action: "opened", pull_request: pullRequest(body) })).toBe(204);
+  await delivered(body);
   expect(posted).toHaveLength(1);
   return posted.pop()!;
 }
@@ -86,6 +102,8 @@ describe("the Rulark check of pull requests", () => {
     ({ db, close } = await withTestDb());
     posted = [];
     open = [];
+    scopes = [];
+    refused = [];
     installed = true;
     waiting = [];
     checks = createPrChecks({ app: appConfig, origin: RULARK, log: failOnLog, fetch: github, later: (work) => void waiting.push(work) });
@@ -100,7 +118,8 @@ describe("the Rulark check of pull requests", () => {
   });
 
   it("adds no check into another branch, or for a repository no CI run proved (RULARK-180 v1)", async () => {
-    await deliver("pull_request", { action: "opened", pull_request: { ...pullRequest(""), base: { ref: "next" } } });
+    open = [{ ...pullRequest(""), base: { ref: "next" } }];
+    await deliver("pull_request", { action: "opened", pull_request: open[0] });
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await connect(db, "MAIL", "acme/mail");
     await deliver("pull_request", { action: "opened", pull_request: pullRequest(""), repository: { id: 43, full_name: "acme/mail" } });
@@ -169,20 +188,65 @@ describe("the Rulark check of pull requests", () => {
     expect(JSON.stringify(await opened(`Implements ${id} v1`))).not.toContain("Secret");
   });
 
-  it("checks again after a person approves in the web app, only where the Rule is named (RULARK-186 v1)", async () => {
+  it("asks for a token for that repository alone, to write checks and read pull requests", async () => {
+    await opened("");
+    expect(scopes).toEqual([{ repository_ids: [42], permissions: { checks: "write", pull_requests: "read" } }]);
+  });
+
+  it("counts a product that typed the name of a proved repository (RULARK-183 v1)", async () => {
+    await registerProduct(db, { name: "Till", prefix: "TILL" });
+    await connect(db, "TILL");
+    const id = (await approvePending(db, (await createRule(db, { product: "TILL", area: "Till", sentence: "A till closes at night." })).id)).id;
+    expect(await opened(`Implements ${id} v1`)).toMatchObject({ conclusion: "success" });
+  });
+
+  it("judges the description as it is now, not as an older delivery had it (RULARK-186 v1)", async () => {
+    open = [pullRequest("Bump a dependency")];
+    await deliver("pull_request", { action: "edited", pull_request: pullRequest("Implements SHOP-999 v1") });
+    expect(posted).toMatchObject([{ output: { title: "This pull request names no Rule" } }]);
+  });
+
+  it("checks again when the description changes (RULARK-186 v1)", async () => {
+    await delivered("Implements SHOP-999 v1", "edited");
+    expect(posted).toMatchObject([{ conclusion: "failure" }]);
+  });
+
+  it("checks again after a person approves in the web app (RULARK-186 v1)", async () => {
     const id = await rule();
-    open = [pullRequest(`Implements ${id} v1`), pullRequest("Bump a dependency", 13)];
-    const web = reachOf(db, { login: "local user", userId: null }, "web", undefined, (space, ids) => checks.rulesChanged(space, ids)).own;
-    const reviewed = (await web((actions) => actions.getRule(id))).pending!;
-    await web((actions) => actions.approveRule(id, reviewed));
+    open = [pullRequest(`Implements ${id} v1`)];
+    const web = createApp({ db, log: failOnLog, prChecks: checks });
+    const page = await (await web.request(`/rules/${id}`)).text();
+    const reviewed = /name="reviewed" value="([^"]*)"/.exec(page)![1]!.replaceAll("&quot;", '"');
+    const response = await web.request(`/rules/${id}/approve`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", origin: "http://localhost" }, body: new URLSearchParams({ reviewed }).toString() });
+    expect(response.status).toBe(303);
     expect(posted).toEqual([]);
     await afterwards();
     expect(posted).toMatchObject([{ head_sha: "sha-12", conclusion: "success" }]);
   });
 
-  it("checks again when the description changes (RULARK-186 v1)", async () => {
-    await deliver("pull_request", { action: "edited", pull_request: pullRequest("Implements SHOP-999 v1") });
-    expect(posted).toMatchObject([{ conclusion: "failure" }]);
+  it("checks again after an agent records a pull request over MCP, the one it left included (RULARK-186 v1)", async () => {
+    const id = await approved();
+    await takeDelta(db, id, { version: 1, by: "Dev" });
+    await recordPullRequest(db, id, { version: 1, pullRequest: `https://github.com/${shop.name}/pull/12` });
+    open = [pullRequest(""), pullRequest("", 13)];
+    const agent = await connectMcp({ db, log: failOnLog, prChecks: checks });
+    await agent.callTool({ name: "record_pull_request", arguments: { id, version: 1, pullRequest: `https://github.com/${shop.name}/pull/13` } });
+    await afterwards();
+    expect(posted).toMatchObject([
+      { head_sha: "sha-12", output: { title: "This pull request names no Rule" } },
+      { head_sha: "sha-13", output: { title: "Every Rule version named here is approved" } },
+    ]);
+  });
+
+  it("checks the others when GitHub refuses the check of one", async () => {
+    const events: string[] = [];
+    checks = createPrChecks({ app: appConfig, origin: RULARK, log: (event) => void events.push(event), fetch: github, later: (work) => void waiting.push(work) });
+    open = [pullRequest(""), pullRequest("", 13)];
+    refused = ["sha-12"];
+    checks.rulesChanged(1, [await rule()]);
+    await afterwards();
+    expect(posted).toMatchObject([{ head_sha: "sha-13" }]);
+    expect(events).toEqual(["pr_check.failed"]);
   });
 
   it("checks nothing after a change while the app is not installed (RULARK-180 v1)", async () => {
