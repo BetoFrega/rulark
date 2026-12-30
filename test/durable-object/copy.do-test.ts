@@ -34,6 +34,8 @@ test("every SQLite table is copied", () => {
 // A row in every table of PostgreSQL that the copy reads.
 async function seed(db: Awaited<ReturnType<typeof withTestDb>>["db"]) {
   const at = new Date();
+  // Nobody is their owner, so withTestDb leaves them.
+  await db.execute(sql`truncate jwks, oauth_resources, oauth_client_assertions cascade`);
   await db.insert(pg.users).values({ id: "beto", name: "Beto", email: "beto@example.com" });
   await db.insert(pg.sessions).values({ id: "s", token: "t", userId: "beto", expiresAt: at, updatedAt: at });
   await db.insert(pg.accounts).values({ id: "a", accountId: "1", providerId: "github", userId: "beto", updatedAt: at });
