@@ -80,6 +80,7 @@ describe("roles", () => {
       withdrawPending: [["writes"], (s) => s.withdrawPending(free, { reason: why })],
       answerQuestion: [["writes"], async (s) => s.answerQuestion(pending, { question: (await s.askQuestion(pending, { version: 1, reason: why })).pending!.questions[0]!.id, answer: "So" })],
       approveRule: [["approves"], (s) => s.approveRule(free, change!)],
+      withdrawApproval: [["approves"], (s) => s.withdrawApproval(built, { version: 1, reason: why })],
       setPriority: [["approves"], (s) => s.setPriority(pending, "high")],
       moveRule: [["writes", "approves"], (s) => s.moveRule(pending, "archive", why)],
       archiveRules: [["writes", "approves"], (s) => s.archiveRules([pending], why)],
@@ -119,12 +120,19 @@ describe("roles", () => {
   describe("moving a Rule", () => {
     const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", rolesIn: () => new Set(own) })));
 
-    it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v2)", async () => {
+    it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v3)", async () => {
       const id = await approved();
       await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow("You need the Approves role");
       await as(["approves"], (s) => s.moveRule(id, "archive", "Why"));
       await expect(as(["writes"], (s) => s.moveRule(id, "unarchive", "Why"))).rejects.toThrow("You need the Approves role");
       expect(await as(["approves"], (s) => s.moveRule(id, "unarchive", "Why"))).toMatchObject({ place: "active", moves: [{ movedBy: "Ana" }, { movedBy: "Ana" }] });
+    });
+
+    it("out of the active ones belongs to who approves after the approval was withdrawn too (RULARK-062 v3)", async () => {
+      const id = await approved();
+      await as(["approves"], (s) => s.withdrawApproval(id, { version: 1, reason: "Not wanted." }));
+      await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow(`${id} was approved before. You need the Approves role`);
+      expect(await as(["approves"], (s) => s.moveRule(id, "archive", "Why"))).toMatchObject({ place: "archived" });
     });
 
     it("to the icebox and back belongs to who approves (RULARK-038 v3)", async () => {
@@ -136,7 +144,7 @@ describe("roles", () => {
       await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow(`${id} is in the icebox. You need the Approves role`);
     });
 
-    it("together with others archives none when one of them needs another role, and names it (RULARK-062 v2)", async () => {
+    it("together with others archives none when one of them needs another role, and names it (RULARK-062 v3)", async () => {
       const [mine, decided] = [await draft(), await approved("Totals include tax.")];
       await expect(as(["writes"], (s) => s.archiveRules([mine, decided], "Why"))).rejects.toThrow(new RegExp(`^${decided} has an approved version. You need the Approves role`));
       expect((await getRule(db, mine)).place).toBe("active");
@@ -180,7 +188,7 @@ describe("roles", () => {
       await give(ana, "writes");
       expect(await both()).toEqual([["Ask", "Withdraw"], ["Archive", "Ask"]]);
       await give(ana, "approves");
-      expect(await both()).toEqual([["Approve", "Archive", "Ask"], ["Approve", "Archive", "Ask", "Icebox"]]);
+      expect(await both()).toEqual([["Approve", "Archive", "Ask", "Withdraw approval"], ["Approve", "Archive", "Ask", "Icebox"]]);
     });
 
     it("refuses what it does not offer, keeps what the person wrote, and changes nothing (RULARK-038 v3)", async () => {

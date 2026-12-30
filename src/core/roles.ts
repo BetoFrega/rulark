@@ -15,7 +15,7 @@ export function missingRoleText(needed: readonly Role[], action: string): string
 // The roles that make this move, any of them. Setting aside or bringing back what someone approved, and moving to or from the
 // icebox, belong to who approves. Archiving takes a Rule out of the icebox too.
 export function rolesToMove(rule: Rule, kind: MoveKind): readonly Role[] {
-  return rule.approved || kind === "put_in_icebox" || rule.place === "icebox" ? ["approves"] : ["writes", "approves"];
+  return rule.wasApproved || kind === "put_in_icebox" || rule.place === "icebox" ? ["approves"] : ["writes", "approves"];
 }
 
 export function hasAny(own: ReadonlySet<Role>, needed: readonly Role[]): boolean {

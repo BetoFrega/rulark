@@ -143,6 +143,7 @@ describe("MCP", () => {
       product: { name: "Bookshop", prefix: "SHOP" },
       area: "Rules",
       url: `http://rulark.test/rules/${id}`,
+      wasApproved: true,
       status: "approved",
       place: "active",
       priority: "normal",
