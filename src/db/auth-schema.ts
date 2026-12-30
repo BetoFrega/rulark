@@ -12,6 +12,8 @@ export const users = pgTable("users", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().$onUpdate(() => new Date()).notNull(),
   githubId: text("github_id"),
   githubLogin: text("github_login"),
+  // Set by the operator, who refuses the person and their agents until it is null again (src/core/blocks.ts).
+  blockedAt: timestamp("blocked_at", { withTimezone: true }),
 });
 
 export const sessions = pgTable("sessions", {

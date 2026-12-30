@@ -4,6 +4,7 @@ import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server"
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
+import { isPersonBlocked, PERSON_BLOCKED } from "./core/blocks";
 import { type Person, reachesOf, reachOf } from "./core/spaces";
 import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
@@ -77,6 +78,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
         const login = await allowedLogin(signIn, user);
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
+        if (await isPersonBlocked(db, user.id)) return new Response(PERSON_BLOCKED, { status: 403 });
         const agent = String(claims.azp ?? claims.client_id ?? "");
         const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
         if (!(await agentAllowed(db, user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
@@ -95,7 +97,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
     const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
     if (extension) app.route("/", extension.openRoutes(context));
-    app.use(requireSignIn(auth, signIn));
+    app.use(requireSignIn(auth, db, signIn));
     if (extension) app.use(extension.signedInGate(context));
     if (extension) app.route("/", extension.signedInRoutes(context));
     app.route("/", createSignedInApp(auth, db, log, encryption, sendEmail, extension?.account));

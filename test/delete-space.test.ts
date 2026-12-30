@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { InstanceData } from "../src/core/account";
+import { setSpaceBlocked } from "../src/core/blocks";
 import { eraseDueSpaces } from "../src/core/deletion";
 import { eraseSpace } from "../src/core/erase-space";
 import { SpaceFrozen } from "../src/core/frozen";
@@ -276,6 +277,15 @@ describe("deleting a space", () => {
     expect((await web(carla, "GET", "/rules/CHECKOUT-001")).status).toBe((await web(carla, "GET", "/rules/NOPE-001")).status);
     expect((await web(ana, "GET", "/rules/MAPS-001")).html).toContain("A Rule of Maps.");
     await expect(reachOf(db, ana, "web").in(globex)((s) => s.registerProduct({ name: "Till", prefix: "CHECKOUT" }))).rejects.toThrow("The prefix CHECKOUT is taken");
+  });
+
+  it("does not erase a blocked space, which its members cannot keep meanwhile (RULARK-035 v3)", async () => {
+    await schedule();
+    await passed();
+    await setSpaceBlocked(db, "CHECKOUT", true);
+    expect(await eraseDueSpaces(db)).toEqual({ erased: [], failures: [] });
+    await setSpaceBlocked(db, "CHECKOUT", false);
+    expect((await eraseDueSpaces(db)).erased).toEqual([acme]);
   });
 
   it("erases the links that expired in the daily run", async () => {

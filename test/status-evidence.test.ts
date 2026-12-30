@@ -1,4 +1,5 @@
 import { generateKeyPair } from "jose";
+import { setSpaceBlocked } from "../src/core/blocks";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { createApp } from "../src/app";
@@ -214,6 +215,16 @@ describe("status evidence", () => {
       await send(db, {}, { runId: 2 });
       expect((await marks()).tested?.version).toBe(1);
     });
+  });
+
+  it("refuses the repository of a space the operator blocked, and takes its evidence again once unblocked (RULARK-035 v3)", async () => {
+    await setSpaceBlocked(db, "SHOP", true);
+    const response = await post(db, await token(), report({ pullRequests: [implementsV1()] }));
+    expect(response.status).toBe(403);
+    expect(await response.text()).toContain("blocked the space");
+    expect(await marks()).toEqual(none);
+    await setSpaceBlocked(db, "SHOP", false);
+    expect(await send(db, { pullRequests: [implementsV1()] })).toEqual([]);
   });
 
   describe("a repository of two products (RULARK-099 v1)", () => {

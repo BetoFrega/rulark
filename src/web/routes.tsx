@@ -10,15 +10,16 @@ import type { LinkKind } from "../core/deletion";
 import { SpaceFrozen } from "../core/frozen";
 import { InvalidInvite, SpaceFull } from "../core/invites";
 import { InvalidMember } from "../core/members";
+import { NoSpace, SpaceBlocked } from "../core/no-space";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
 import { MissingRole, type Role, roles } from "../core/roles";
 import type { SpaceActions } from "../core/space-actions";
 import { InvalidSpaceName } from "../core/space-name";
-import { type MemberList, NoSpace, type Person, type Reach } from "../core/spaces";
+import { type MemberList, type Person, type Reach } from "../core/spaces";
 import { describeEmailError, describeError, type Log } from "../log";
 import { type Email, inviteEmail, type SendEmail } from "./invite-email";
 import { JoinPage } from "./join-pages";
-import { MessagePage, OutcomePage } from "./layout";
+import { MessagePage, OutcomePage, RefusalPage } from "./layout";
 import { confirmDeletionEmail, scheduledDeletionEmail } from "./deletion-email";
 import { ConfirmDeletionPage } from "./deletion-pages";
 import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
@@ -723,7 +724,19 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   }
 
   const otherErrors = errorPage(log);
-  web.onError((error, c) => (error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c)));
+  web.onError((error, c) => {
+    if (error instanceof SpaceBlocked) {
+      return c.html(
+        <RefusalPage title="Space blocked" message={error.message} sent={c.req.method === "POST"}>
+          <p>
+            <a href="/">All Rules</a>
+          </p>
+        </RefusalPage>,
+        403,
+      );
+    }
+    return error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c);
+  });
 
   return web;
 }
