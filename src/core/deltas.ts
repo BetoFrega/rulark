@@ -80,10 +80,16 @@ export async function takeDelta(db: SpaceDb, id: string, { version, by, via }: A
   });
 }
 
+// The address without what follows the number, such as /files.
+export function pullRequestAddress(text: string): string {
+  const address = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*(?=$|[/?#])/i.exec(text.trim())?.[0];
+  if (!address) throw new InvalidRule(`${text} is not the address of a GitHub pull request, such as https://github.com/owner/name/pull/12.`);
+  return address;
+}
+
 // The last pull request recorded for a taken Delta is the one that counts.
 export async function recordPullRequest(db: SpaceDb, id: string, input: Actor & { version: number; pullRequest: string }): Promise<Rule> {
-  const address = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/pull\/[1-9]\d*(?=$|[/?#])/i.exec(input.pullRequest.trim())?.[0];
-  if (!address) throw new InvalidRule(`${input.pullRequest} is not the address of a GitHub pull request, such as https://github.com/owner/name/pull/12.`);
+  const address = pullRequestAddress(input.pullRequest);
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
     const take = held(rule).find((t) => t.toVersion === input.version);

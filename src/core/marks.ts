@@ -50,14 +50,17 @@ export async function loadEvidence(q: Db | Tx): Promise<Map<number, Evidence>> {
 
 type Built = { row: number; versions: RuleVersion[]; takes: Take[] };
 
-// A withdrawal releases the take in its own transaction, so releasedAt and withdrawnAt are the same instant.
+// Who builds or built a version: whoever holds its Delta, and whoever held it until the approval of the version was
+// withdrawn. A withdrawal releases the take in its own transaction, so releasedAt and withdrawnAt are the same instant.
+export function takesOf(takes: Take[], version: RuleVersion): Take[] {
+  const withdrawn = new Set(version.approvalWithdrawals.map((w) => w.withdrawnAt.getTime()));
+  return takes.filter((t) => t.toVersion === version.number && (t.releasedAt === null || withdrawn.has(t.releasedAt.getTime())));
+}
+
 // The merged pull requests that build a version: they say so, or whoever holds its Delta did. A take that ended because the
 // approval of the version was withdrawn still counts, so code merged afterwards shows.
 function builtBy(rule: Built, { url, pullRequests }: Evidence, version: RuleVersion) {
-  const withdrawn = new Set(version.approvalWithdrawals.map((w) => w.withdrawnAt.getTime()));
-  const recorded = new Set(
-    rule.takes.filter((t) => t.toVersion === version.number && (t.releasedAt === null || withdrawn.has(t.releasedAt.getTime()))).map((t) => t.pullRequest?.toLowerCase()),
-  );
+  const recorded = new Set(takesOf(rule.takes, version).map((t) => t.pullRequest?.toLowerCase()));
   return pullRequests
     .map((pr) => ({ ...pr, url: `${url}/pull/${pr.number}` }))
     .filter((pr) => recorded.has(pr.url.toLowerCase()) || pr.implements.some((i) => i.rule === rule.row && i.version === version.number));

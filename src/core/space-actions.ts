@@ -11,9 +11,11 @@ import {
   changeRule,
   createRule,
   getRule,
+  getRuleRecords,
   listAreas,
   listOpenQuestions,
   listRuleRecords,
+  listRuleRecordsOfPullRequest,
   listRules,
   type MoveKind,
   moveRule,
@@ -68,6 +70,8 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
     countRules: () => countRules(tx),
     getRule: (id: string) => getRule(tx, id),
     listRuleRecords: () => listRuleRecords(tx),
+    getRuleRecords: (ids: string[]) => getRuleRecords(tx, ids),
+    listRuleRecordsOfPullRequest: (address: string) => listRuleRecordsOfPullRequest(tx, address),
     // Only who administers the whole space, so no product is left out (RULARK-220).
     exportSpace: only("administers", "download this space", () => undefined, async () => ({
       products: await listProducts(tx),

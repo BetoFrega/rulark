@@ -62,7 +62,7 @@ export async function saveStatusReport(db: Db | Tx, source: ReportSource, report
 // The Rules on the lines of a pull request's description that start with Implements, such as "Implements SHOP-005 v1,
 // SHOP-006 v2". An id may be a link. Comments and code blocks do not count: they hold templates and samples. As on
 // GitHub, one that is never closed runs to the end.
-function implementsLines(description: string): { id: string; version: number | undefined }[] {
+export function implementsLines(description: string): { id: string; version: number | undefined }[] {
   return withoutCodeBlocks(description.replace(/<!--[\s\S]*?(?:-->|$)/g, "").split(/\r?\n/))
     .map((line) => line.replace(/\[([^[\]]*)\]\([^()]*\)/g, "$1"))
     .filter((line) => /^[\s*>-]*Implements:?[\s*]+[A-Z]{2,10}-\d/i.test(line))

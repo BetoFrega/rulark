@@ -194,6 +194,10 @@ describe("access to some products", () => {
     expect(await answer("MAIL")).toBe((await answer("NOBODY")).replace("NOBODY", "MAIL"));
     expect(await answer("MAIL")).toContain("Bookshop (SHOP)");
     expect(await answer("GAMES")).toContain('"rules":[]');
+
+    const hidden = (await inReadableSpace(db, id, (tx) => createRule(tx, { product: "MAIL", area: "Sending", sentence: "Mail goes out." }))).id;
+    const batch = await (await connectAs(db, ana)).callTool({ name: "get_rules", arguments: { ids: [hidden] } });
+    expect(batch.structuredContent).toEqual({ rules: [], notFound: [hidden], leftOut: [] });
   });
 
   describe("the members page", () => {
