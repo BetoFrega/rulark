@@ -100,5 +100,5 @@ export async function deleteAccount(db: Db, token: string, userId: string, insta
 }
 
 export function blockedText(spaces: string[]): string {
-  return `Your account was not deleted: only you administer ${new Intl.ListFormat("en").format(spaces)}, which other people are in. Give the Administers role to someone else there first.`;
+  return `You cannot delete your account yet: only you administer ${new Intl.ListFormat("en").format(spaces)}, which other people are in. Give the Administers role to someone else there first.`;
 }
