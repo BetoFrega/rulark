@@ -4,7 +4,7 @@
 The sender reads JUnit XML besides the JSON reports, takes patterns for the report paths, and a test name may write the hyphen and the space of a Rule version as underscores. Outside the slice's acceptance: asked after it, from the gaps the public home page admits.
 
 ## Expected output and done criteria
-- [x] Reports that Jest, Vitest, pytest, gotestsum, RSpec and Surefire wrote are read, and each counts no test as passed when it shows tests that did not load.
+- [x] Reports that Vitest, pytest, gotestsum, RSpec and Surefire wrote are read, and each counts no test as passed when it shows tests that did not load or run. A jest-junit report is refused; Jest sends its JSON one.
 - [x] The README says how each tool writes its report and names a test.
 - [ ] RULARK-177, RULARK-178 and RULARK-179 approved.
 

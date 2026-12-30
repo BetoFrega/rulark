@@ -165,9 +165,10 @@ it("sends the names with underscores that Go and method names need (RULARK-178 v
   expect(failedNames()).toEqual(["lab/a TestRefunds/SHOP-005_v1_fails", "lab/a TestRefunds/SHOP-006_v1"]);
 });
 
-it.each(["jest", "vitest", "pytest-collection", "go-build", "rspec-load", "surefire-setup"])("counts no test as passed when the %s report shows tests that did not run (RULARK-179 v1)", async (name) => {
+it.each(["vitest", "pytest-collection", "pytest-exit", "go-build", "go-panic", "rspec-load", "surefire-setup"])("counts no test as passed when the %s report shows tests that did not run (RULARK-179 v1)", async (name) => {
   writeReport(testFile("passed", ["SHOP-001 v1", "passed"]));
-  await run("results.json", fixture(name));
+  const { stdout } = await run("results.json", fixture(name));
+  expect(stdout).toContain(`${fixture(name)} shows tests that did not load or run`);
   expect(tests()).toContainEqual({ name: "SHOP-001 v1", passed: false });
   expect(passedNames()).toEqual([]);
 });
@@ -190,6 +191,10 @@ it("reads every file a pattern matches (RULARK-177 v1)", async () => {
 it("refuses a report with a document type, so no entity of its own is ever expanded", async () => {
   writeFileSync(join(folder, "evil.xml"), '<?xml version="1.0"?><!DOCTYPE a [<!ENTITY x SYSTEM "file:///etc/passwd">]><testsuite><testcase name="&x; SHOP-001 v1"/></testsuite>');
   await expect(run("evil.xml")).rejects.toThrow("has a document type");
+});
+
+it("refuses a report of jest-junit, which shows a test.todo as passed (RULARK-177 v1)", async () => {
+  await expect(run(fixture("jest"))).rejects.toThrow("send the report of jest --json instead");
 });
 
 it("fails on a file that is neither a JSON report nor JUnit XML", async () => {

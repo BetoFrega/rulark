@@ -62,7 +62,11 @@ function namedTests(paths: string[]): Outcome[] {
     const matched = /[*?]/.test(path) ? globSync(path).sort() : [];
     return matched.length > 0 ? matched : [path];
   });
-  const reports = files.map(readReport);
+  const reports = files.map((file) => {
+    const report = readReport(file);
+    if (report && !report.complete) console.log(`::warning::${file} shows tests that did not load or run, so no test counts as passed.`);
+    return report;
+  });
   const complete = reports.every((report) => report?.complete);
   return reports
     .flatMap((report) => report?.tests ?? [])
