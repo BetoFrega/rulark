@@ -186,6 +186,9 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 
 /* Over the top bar, so it never covers the Rule that just opened. Without the script nothing could close it, so it stays in the page. */
 .scripted .toast { position: fixed; top: 4px; left: 0; right: 0; z-index: 3; width: fit-content; max-width: min(640px, 100% - 16px); margin: 0 auto; border: 1px solid var(--edge); box-shadow: 0 6px 20px rgb(0 0 0 / .18); }
+/* A click on its text reaches what it covers, so it is never in the way. */
+.scripted .toast { pointer-events: none; }
+.toast :is(a, button) { pointer-events: auto; }
 .dismiss { flex: none; align-self: start; width: 28px; height: 28px; margin: -3px -8px 0 0; border: 0; border-radius: 6px; background: none; font-size: 20px; line-height: 1; cursor: pointer; }
 
 .page { max-width: 560px; margin: 0 auto; padding: 12vh 20px 40px; display: grid; gap: 16px; }

@@ -669,7 +669,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(new URL(page.url()).search).toBe("");
   });
 
-  it("shows an approval over the page, links the id to the approved Rule, and takes it away (RULARK-223 v1, RULARK-224 v1)", async () => {
+  it("shows an approval over the page, links the id to the approved Rule, and keeps it until the person does something else (RULARK-223 v1, RULARK-224 v1)", async () => {
     const approved = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." })).id;
     const waiting = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take 5 days." })).id;
     await page.clock.install();
@@ -679,39 +679,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome(`${approved} v1 is approved.`);
     expect(new URL(page.url()).pathname).toBe(`/rules/${waiting}`);
     const toast = page.getByRole("status").filter({ hasText: approved });
-    expect(await toast.evaluate((el) => getComputedStyle(el).position)).toBe("fixed");
+    expect(await toast.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(10);
     await expectNoViolations();
-    const link = toast.getByRole("link", { name: approved });
-    // Neither the pointer on it nor the keyboard on its link lets it leave.
-    await toast.hover();
-    await page.clock.fastForward(60_000);
-    await page.mouse.move(0, 700);
+    // No time limit, and the keyboard on its link leaves it there.
+    await page.clock.fastForward(600_000);
     await page.keyboard.press("Tab");
-    await expect.poll(() => link.evaluate((el) => el === document.activeElement)).toBe(true);
-    await page.clock.fastForward(60_000);
-    expect(await toast.count()).toBe(1);
+    await expect.poll(() => toast.getByRole("link", { name: approved }).evaluate((el) => el === document.activeElement)).toBe(true);
     await tabTo(toast.getByRole("button", { name: "Dismiss" }));
     await page.keyboard.press("Enter");
     await toast.waitFor({ state: "detached" });
     expect(await page.evaluate(() => document.activeElement?.id)).toBe("rule");
 
+    // A click on the search it covers reaches the search, and takes it away.
     await page.goto(`${base}/rules/${waiting}`);
     await page.getByRole("button", { name: `Approve ${waiting} v1` }).click();
-    // Left alone, with the focus Rulark gave it, it goes by itself.
     await expectOutcome(`${waiting} v1 is approved.`);
-    const second = page.getByRole("status").filter({ hasText: waiting });
-    expect(await second.evaluate((el) => el.getBoundingClientRect().top)).toBeLessThan(10);
-    await page.clock.fastForward(11_000);
-    await second.waitFor({ state: "detached" });
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe("rule");
-  });
-
-  it("takes the outcome away when the person goes to the search under it", async () => {
-    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
-    await page.goto(`${base}/rules/${id}`);
-    await page.getByRole("button", { name: `Approve ${id} v1` }).click();
-    await expectOutcome(`${id} v1 is approved.`);
-    await page.keyboard.press("Control+k");
+    const search = (await page.getByRole("searchbox").boundingBox())!;
+    await page.mouse.click(search.x + search.width / 2, search.y + search.height / 2);
     await page.locator(".toast").waitFor({ state: "detached" });
     expect(await page.evaluate(() => document.activeElement?.getAttribute("name"))).toBe("q");
   });

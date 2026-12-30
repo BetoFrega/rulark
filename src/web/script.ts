@@ -39,34 +39,22 @@ export const pageScript = `(() => {
   const message = $(".message[data-url]");
   if (message) history.replaceState(null, "", message.dataset.url);
 
-  // An outcome leaves by itself, but not while the pointer is on it or the keyboard is on its link or button.
+  // An outcome stays until the person does something else. No time limit, so there is as long as they need to read it.
   const toast = $(".toast");
   if (toast) {
     const dismiss = $(".dismiss", toast);
+    const listening = new AbortController();
     const close = () => {
+      listening.abort();
       // Removing what has the focus would send the keyboard back to the top of the page.
       if (toast.contains(document.activeElement)) $("#rule")?.focus({ preventScroll: true });
       toast.remove();
     };
-    let timer;
-    let hovered = false;
-    const wait = () => {
-      clearTimeout(timer);
-      // The focus the page gives the outcome itself, so that it is read out, does not hold it.
-      const used = hovered || (toast.contains(document.activeElement) && document.activeElement !== toast);
-      if (!used) timer = setTimeout(close, 10000);
-    };
+    const elsewhere = (event) => { if (!toast.contains(event.target)) close(); };
+    for (const type of ["pointerdown", "focusin", "wheel", "touchmove"]) document.addEventListener(type, elsewhere, { signal: listening.signal, passive: true });
     dismiss.hidden = false;
     dismiss.addEventListener("click", close);
-    // It covers the top bar, so it leaves as soon as the person goes there, as with the search shortcut.
-    $(".top").addEventListener("focusin", close, { once: true });
     toast.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
-    toast.addEventListener("pointerenter", () => { hovered = true; wait(); });
-    toast.addEventListener("pointerleave", () => { hovered = false; wait(); });
-    toast.addEventListener("focusin", wait);
-    // The next focus is not set yet when this one leaves.
-    toast.addEventListener("focusout", () => setTimeout(() => { if (toast.isConnected) wait(); }));
-    wait();
   }
 
   // What was typed in a Rule's form stays until it is saved, so an expired session or a closed form does not lose it.
