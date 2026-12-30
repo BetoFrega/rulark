@@ -1,148 +1,9 @@
 {
-  "id": "94c32b40-bd0a-4da2-949d-6b4feb4bc236",
+  "id": "c4edd258-f886-4bac-938b-8878c48bdc5d",
   "prevId": "7ad0eb43-77a0-4d2f-9c14-f7a971b59193",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.product_members": {
-      "name": "product_members",
-      "schema": "",
-      "columns": {
-        "space_id": {
-          "name": "space_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "product_members_member_fk": {
-          "name": "product_members_member_fk",
-          "tableFrom": "product_members",
-          "tableTo": "space_members",
-          "columnsFrom": [
-            "space_id",
-            "user_id"
-          ],
-          "columnsTo": [
-            "space_id",
-            "user_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "product_members_space_id_user_id_product_id_pk": {
-          "name": "product_members_space_id_user_id_product_id_pk",
-          "columns": [
-            "space_id",
-            "user_id",
-            "product_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.product_roles": {
-      "name": "product_roles",
-      "schema": "",
-      "columns": {
-        "space_id": {
-          "name": "space_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "product_id": {
-          "name": "product_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "role": {
-          "name": "role",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "given_by": {
-          "name": "given_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "given_at": {
-          "name": "given_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "product_roles_member_fk": {
-          "name": "product_roles_member_fk",
-          "tableFrom": "product_roles",
-          "tableTo": "product_members",
-          "columnsFrom": [
-            "space_id",
-            "user_id",
-            "product_id"
-          ],
-          "columnsTo": [
-            "space_id",
-            "user_id",
-            "product_id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "product_roles_space_id_user_id_product_id_role_pk": {
-          "name": "product_roles_space_id_user_id_product_id_role_pk",
-          "columns": [
-            "space_id",
-            "user_id",
-            "product_id",
-            "role"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "product_roles_role": {
-          "name": "product_roles_role",
-          "value": "\"product_roles\".\"role\" in ('writes', 'approves', 'builds', 'administers')"
-        }
-      },
-      "isRLSEnabled": false
-    },
     "public.space_invites": {
       "name": "space_invites",
       "schema": "",
@@ -170,12 +31,6 @@
           "type": "text[]",
           "primaryKey": false,
           "notNull": true
-        },
-        "product_ids": {
-          "name": "product_ids",
-          "type": "integer[]",
-          "primaryKey": false,
-          "notNull": false
         },
         "email": {
           "name": "email",
@@ -261,13 +116,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
-        },
-        "whole": {
-          "name": "whole",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": true
         },
         "joined_at": {
           "name": "joined_at",
@@ -379,6 +227,96 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.space_repositories": {
+      "name": "space_repositories",
+      "schema": "",
+      "columns": {
+        "space_id": {
+          "name": "space_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "github_id": {
+          "name": "github_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "space_repositories_name": {
+          "name": "space_repositories_name",
+          "columns": [
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "space_repositories_github_id": {
+          "name": "space_repositories_github_id",
+          "columns": [
+            {
+              "expression": "github_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "space_repositories_space_id_spaces_id_fk": {
+          "name": "space_repositories_space_id_spaces_id_fk",
+          "tableFrom": "space_repositories",
+          "tableTo": "spaces",
+          "columnsFrom": [
+            "space_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "space_repositories_space_id_product_id_pk": {
+          "name": "space_repositories_space_id_product_id_pk",
+          "columns": [
+            "space_id",
+            "product_id"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
