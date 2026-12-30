@@ -5,12 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clientConfig } from "#test-env";
 import { createApp } from "../src/app";
 import type { SignInConfig } from "../src/auth";
+import { account as cloudData } from "../src/cloud/account";
 import { LINKS_A_DAY } from "../src/cloud/email";
 import { cloudExtension } from "../src/cloud/extension";
 import { emails, waitlist } from "../src/cloud/schema";
 import { eraseStale, isLetIn, join, queue } from "../src/cloud/waitlist";
 import type { SpaceDb } from "../src/core/texts";
+import { personalData } from "../src/core/account";
+import { askAccountDeletion, deleteAccount } from "../src/core/account-deletion";
 import { createDb } from "../src/db/client";
+import { users } from "../src/db/schema";
 import type { Email } from "../src/web/invite-email";
 import { withTestDb } from "./db";
 
@@ -137,6 +141,23 @@ describe("Rulark Cloud", () => {
   afterEach(async () => {
     vi.unstubAllGlobals();
     await close();
+  });
+
+  it("gives a person what the Cloud keeps about them and erases it with their account (RULARK-218 v1, RULARK-219 v1)", async () => {
+    await joined("ana", 2);
+    await joined("bruno", 3, await codeOf("2"));
+    await db.insert(users).values({ id: "ana", name: "ana", email: "ana@github.test", githubId: "2", githubLogin: "ana" });
+
+    const data = await personalData(db, { login: "ana", userId: "ana" }, undefined, cloudData);
+    expect(data).toMatchObject({ email: { confirmed: "ana@example.com" }, waitlist: { githubLogin: "ana" } });
+    expect(JSON.stringify(data)).not.toContain("bruno");
+
+    const { token, email } = await askAccountDeletion(db, "ana", cloudData);
+    expect(email).toBe("ana@example.com");
+    await deleteAccount(db, token, "ana", cloudData);
+
+    expect((await db.select().from(waitlist)).map((w) => [w.githubLogin, w.broughtBy])).toEqual([["bruno", null]]);
+    expect((await db.select().from(emails)).map((e) => e.githubId)).toEqual(["3"]);
   });
 
   describe("joining the waitlist (CLOUD-019 v1)", () => {
