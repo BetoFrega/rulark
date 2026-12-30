@@ -50,6 +50,41 @@
       "when": 1798288362779,
       "tag": "0006_refinement_mark",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798571552854,
+      "tag": "0007_claim_repository",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798596824632,
+      "tag": "0008_restricted_products",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1798599475739,
+      "tag": "0009_approval_withdrawals",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798603339839,
+      "tag": "0010_withdraw_until",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798604993309,
+      "tag": "0011_settled_versions",
+      "breakpoints": true
     }
   ]
 }

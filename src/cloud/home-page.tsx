@@ -220,7 +220,7 @@ function Screen({ when, rule, label }: { when: State; rule: Rule; label: string 
   return (
     <div role="img" aria-label={label} data-when={when} hidden={when !== "pending"}>
       <div inert>
-        <RuleView rule={rule} history={[]} context={{ filter: noFilter, products: [rule.product], roles: new Set() }} />
+        <RuleView rule={rule} versions={[]} history={[]} context={{ filter: noFilter, products: [rule.product], rolesIn: () => new Set() }} />
       </div>
     </div>
   );
@@ -374,7 +374,7 @@ cd rulark && npm install && npm run local`}
           <h3>Before you start</h3>
           <ul>
             <li>Rulark is in alpha: no version has been released yet, and how it works can still change.</li>
-            <li>It reads merges and deployments from GitHub, and test results from Vitest or Playwright. Nothing else yet, and it creates no tickets.</li>
+            <li>It reads merges and deployments from GitHub, and test results from Vitest, Jest, Playwright or a JUnit XML report. It creates no tickets.</li>
             <li>For a prototype you build alone and throw away, a Markdown file is enough.</li>
           </ul>
         </div>

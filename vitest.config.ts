@@ -3,6 +3,9 @@ import { defineConfig } from "vitest/config";
 
 const testEnv = (file: string) => ({ "#test-env": new URL(`./test/${file}`, import.meta.url).pathname });
 
+// The migrations of a space's SQLite database are imported as text, as Wrangler imports them with a Text rule.
+const sqlText = { name: "sql-text", transform: (code: string, id: string) => (id.endsWith(".sql") ? `export default ${JSON.stringify(code)};` : undefined) };
+
 // The same suite runs on Node and inside the Workers runtime (ADR 0002, portability).
 // Each project uses its own database, so the two can run at the same time.
 export default defineConfig({
@@ -23,6 +26,19 @@ export default defineConfig({
         test: {
           name: "workers",
           include: ["test/workers.entry.ts"],
+        },
+      },
+      {
+        plugins: [
+          sqlText,
+          cloudflareTest({
+            main: "./test/durable-object/worker.ts",
+            miniflare: { compatibilityDate: "2026-08-01", compatibilityFlags: ["nodejs_compat"], durableObjects: { SPACE: { className: "Space", useSQLite: true } } },
+          }),
+        ],
+        test: {
+          name: "durable-object",
+          include: ["test/durable-object/*.do-test.ts"],
         },
       },
     ],

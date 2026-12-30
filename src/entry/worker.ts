@@ -1,8 +1,8 @@
 import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
-import { encryptTexts } from "../core/encrypt-texts";
-import type { Encryption } from "../core/texts";
+import type { Extension } from "../extension";
+import { type Encryption, moveSpaceKeys } from "../core/texts";
 import { createDb } from "../db/client";
 import { describeError, logToStderr } from "../log";
 import { githubActionsKeys } from "../status-evidence";
@@ -23,6 +23,9 @@ export interface Env {
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
   // Encrypts the key of each space, and so its text (ADR 0006). Losing it loses the text.
   RULARK_MASTER_KEY?: string;
+  // Set only while the master key is being replaced (README, "Replacing the master key").
+  RULARK_MASTER_KEY_NEXT?: string;
+  RULARK_MASTER_KEY_FORMER?: string;
   // Cloudflare Email Service (wrangler.jsonc, "send_email"), and the address on a domain set up there that Rulark sends from.
   EMAIL?: { send(email: Email & { from: { email: string; name: string } }): Promise<unknown> };
   EMAIL_FROM?: string;
@@ -43,9 +46,39 @@ export function signInConfig(env: Env): SignInConfig {
 }
 
 export function encryptionConfig(env: Env): Encryption {
-  const masterKey = env.RULARK_MASTER_KEY?.trim() ?? "";
-  if (masterKey.length < 32) throw new Error("Rulark cannot encrypt the text of its spaces: set RULARK_MASTER_KEY to at least 32 characters");
-  return { masterKey, sealing: true };
+  const read = (name: "RULARK_MASTER_KEY" | "RULARK_MASTER_KEY_NEXT" | "RULARK_MASTER_KEY_FORMER") => {
+    const key = env[name]?.trim() ?? "";
+    if (key && key.length < 32) throw new Error(`Rulark cannot encrypt the text of its spaces: set ${name} to at least 32 characters`);
+    return key;
+  };
+  const masterKey = read("RULARK_MASTER_KEY");
+  if (!masterKey) throw new Error("Rulark cannot encrypt the text of its spaces: set RULARK_MASTER_KEY to at least 32 characters");
+  const next = read("RULARK_MASTER_KEY_NEXT");
+  const former = read("RULARK_MASTER_KEY_FORMER");
+  // The former key opens the key of another space, so without this check any RULARK_MASTER_KEY could seal the key of a new one.
+  if (former && masterKey !== former && masterKey !== next) throw new Error("While RULARK_MASTER_KEY_FORMER is set, RULARK_MASTER_KEY must equal it or RULARK_MASTER_KEY_NEXT");
+  return { masterKey, sealing: true, otherMasterKeys: [next, former].filter(Boolean) };
+}
+
+// Keys move once the current master key is the next one and a former one is set, so that the new key was set twice before anything
+// is stored under it, and every version still answering has it too (README, "Replacing the master key"). It runs after a response, once a minute in each instance, and logs how many spaces are left.
+const MOVE_AGAIN_MS = 60_000;
+let moveFrom = 0;
+async function moveKeys(env: Env, encryption: Encryption): Promise<void> {
+  const former = env.RULARK_MASTER_KEY_FORMER?.trim();
+  if (!former || former === encryption.masterKey || env.RULARK_MASTER_KEY_NEXT?.trim() !== encryption.masterKey || Date.now() < moveFrom) return;
+  moveFrom = Date.now() + MOVE_AGAIN_MS;
+  const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
+  try {
+    await client.connect();
+    const { moved, left, failures } = await moveSpaceKeys(createDb(client), encryption);
+    for (const { space, error } of failures) logToStderr("master_key.move_failed", { space, error: describeError(error) });
+    logToStderr("master_key.moved", { moved, left });
+  } catch (error) {
+    logToStderr("master_key.move_failed", { error: describeError(error) });
+  } finally {
+    await client.end();
+  }
 }
 
 // Without both settings, an invite has only the link to copy.
@@ -95,32 +128,6 @@ export function rateLimitKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
-// The text from before encryption: a few Rules after each response while there is some, and then a look once a minute, because the
-// server from before this one can still store readable text while a deploy replaces it. The deploy's migrations cannot do it,
-// because they have no master key. It has a connection of its own, so that nothing of the request can end up in its transactions.
-// Setting the next time first also covers the requests that arrive meanwhile, a failure, and an instance stopped halfway.
-// A space that fails is tried again on every look, so after each response while another space still has text to encrypt.
-const ENCRYPT_AGAIN_MS = 60_000;
-let encryptFrom = 0;
-async function encryptExisting(connectionString: string, encryption: Encryption): Promise<void> {
-  if (Date.now() < encryptFrom) return;
-  encryptFrom = Date.now() + ENCRYPT_AGAIN_MS;
-  const client = new pg.Client({ connectionString });
-  try {
-    await client.connect();
-    const { changed, failures } = await encryptTexts(createDb(client), encryption, 10);
-    for (const { space, error } of failures) logToStderr("texts.encryption_failed", { space, error: describeError(error) });
-    if (changed > 0) {
-      logToStderr("texts.encrypted", { rules: changed });
-      encryptFrom = 0;
-    }
-  } catch (error) {
-    logToStderr("texts.encryption_failed", { error: describeError(error) });
-  } finally {
-    await client.end();
-  }
-}
-
 interface Worker {
   fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
 }
@@ -129,7 +136,8 @@ interface Worker {
 // lets the app answer.
 type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
 
-export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer()): Worker => ({
+// extend: what this instance adds to the app, from its variables (ADR 0008).
+export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer(), extend?: (env: Env) => Extension): Worker => ({
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
@@ -142,10 +150,10 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
       const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
       await client.connect();
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env) }).fetch(request);
+      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
       ctx.waitUntil(client.end());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
-      if (response.status !== 429) ctx.waitUntil(encryptExisting(env.HYPERDRIVE.connectionString, encryption));
+      if (response.status !== 429) ctx.waitUntil(moveKeys(env, encryption));
       return response;
     });
   },

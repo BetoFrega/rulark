@@ -7,7 +7,7 @@ import type { Rule, RuleVersion } from "../core/rules";
 const product = { name: "Bookshop", prefix: "SHOP" };
 const proofs = "https://github.com/acme/bookshop";
 const reason = "Customers buy more when they know they can return a book.";
-const neverMoved = { withdrawnAt: null, withdrawnBy: null, withdrawnVia: null, withdrawnReason: null, replacedAt: null };
+const neverMoved = { withdrawnAt: null, withdrawnBy: null, withdrawnVia: null, withdrawnReason: null, replacedAt: null, approvalWithdrawals: [] };
 
 const approved: RuleVersion = {
   number: 1,
@@ -34,14 +34,14 @@ const pending: RuleVersion = {
 };
 
 const marks: Marks = {
-  merged: { version: 1, url: `${proofs}/pull/187`, outdated: false },
-  deployed: { version: 1, url: `${proofs}/deployments/production`, outdated: false },
-  tested: { version: 1, url: `${proofs}/actions/runs/102`, outdated: false },
+  merged: { version: 1, url: `${proofs}/pull/187`, outdated: false, approvalWithdrawn: false },
+  deployed: { version: 1, url: `${proofs}/deployments/production`, outdated: false, approvalWithdrawn: false },
+  tested: { version: 1, url: `${proofs}/actions/runs/102`, outdated: false, approvalWithdrawn: false },
 };
 
 export const refundRule: Rule = {
   id: "SHOP-004", product, area: "Refunds", priority: "normal", priorityBy: null, priorityVia: null, refinement: null,
-  status: "approved", place: "active", moves: [], approved, pending, takes: [], marks,
+  status: "approved", place: "active", moves: [], approved, pending, wasApproved: true, takes: [], marks,
 };
 
 export const refundRuleApproved: Rule = {
