@@ -96,7 +96,7 @@ export function createSignedInApp(auth: Auth, log: Log): Hono<WebEnv> {
   return app;
 }
 
-// Every page behind it needs a session of an allowlisted GitHub login, whose login then signs what the person does.
+// Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
 export function requireSignIn(auth: Auth, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
@@ -124,7 +124,7 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
 // filter, the products, the members or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/products|\/members|\/join|\/operator|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   return path ? withQuery(path, filterInQuery(new URLSearchParams(query))) : "/";
 }
 

@@ -1,6 +1,6 @@
 // Tables that only Rulark Cloud reads and writes (ADR 0008). They are in the shared schema's migrations, so a hosted
 // Rulark has them too, empty.
-import { boolean, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, integer, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 
 // One row per GitHub account that asked to be let in (CLOUD-019). githubId is GitHub's numeric account id.
 export const waitlist = pgTable("cloud_waitlist", {
@@ -15,7 +15,8 @@ export const waitlist = pgTable("cloud_waitlist", {
   broughtBy: text("brought_by"),
   counted: boolean("counted").default(false).notNull(),
   letInAt: timestamp("let_in_at", { withTimezone: true }),
-});
+  // The queue counts each person's points by it.
+}, (table) => [index("cloud_waitlist_brought_by_idx").on(table.broughtBy)]);
 
 // The address Rulark Cloud writes to (CLOUD-028 to 030), for a person signed in or waiting.
 export const emails = pgTable("cloud_emails", {

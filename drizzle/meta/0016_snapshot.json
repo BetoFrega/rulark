@@ -1,5 +1,5 @@
 {
-  "id": "5936624d-c90b-4bc4-9c54-dab2c19538cf",
+  "id": "cea7ace2-6bd5-46aa-87b4-b085ccb0a6ad",
   "prevId": "7ad0eb43-77a0-4d2f-9c14-f7a971b59193",
   "version": "7",
   "dialect": "postgresql",
@@ -2010,7 +2010,23 @@
           "notNull": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "cloud_waitlist_brought_by_idx": {
+          "name": "cloud_waitlist_brought_by_idx",
+          "columns": [
+            {
+              "expression": "brought_by",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {

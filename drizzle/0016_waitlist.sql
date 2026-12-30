@@ -19,3 +19,5 @@ CREATE TABLE "cloud_waitlist" (
 	"let_in_at" timestamp with time zone,
 	CONSTRAINT "cloud_waitlist_link_code_unique" UNIQUE("link_code")
 );
+--> statement-breakpoint
+CREATE INDEX "cloud_waitlist_brought_by_idx" ON "cloud_waitlist" USING btree ("brought_by");

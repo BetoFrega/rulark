@@ -11,8 +11,8 @@ export function JoinPage({ failed }: { failed: boolean }) {
   return (
     <SinglePage title="Join the waitlist" heading="Join the Rulark Cloud waitlist">
       {failed && (
-        <p class="message refused" role="alert">
-          GitHub did not answer, so you are not on the waitlist. Try again.
+        <p class="message refused" role="alert" tabindex={-1} autofocus>
+          GitHub did not confirm your account, so you are not on the waitlist. Try again.
         </p>
       )}
       <p>Rulark Cloud opens to people in groups. Join with your GitHub account to take a place in the queue.</p>
@@ -75,18 +75,20 @@ export interface EmailState {
   pending: string | null;
   canSend: boolean;
   problem?: string;
+  // What the person typed, when it was refused.
+  typed?: string;
 }
 
-export function EmailPage({ next, github, confirmed, pending, canSend, problem }: EmailState) {
+export function EmailPage({ next, github, confirmed, pending, canSend, problem, typed }: EmailState) {
   return (
     <SinglePage title="Your email address" heading={pending ? "Open the link we sent you" : "Which email address should we use?"}>
       {problem && (
-        <p class="message refused" role="alert">
+        <p class="message refused" id="problem" role="alert" tabindex={-1} autofocus>
           {problem}
         </p>
       )}
       {pending && (
-        <p>
+        <p role="status" tabindex={-1} autofocus={!problem}>
           We sent a link to <b>{pending}</b>. Open it within {LINK_HOURS} hours to confirm the address. You can send it again or use another address below.
         </p>
       )}
@@ -109,7 +111,7 @@ export function EmailPage({ next, github, confirmed, pending, canSend, problem }
         <form class="fields" method="post" action="/email">
           <input type="hidden" name="next" value={next} />
           <label for="address">{github ? "Or another address" : "Email address"}</label>
-          <input id="address" name="address" type="email" autocomplete="email" required value={pending ?? ""} />
+          <input id="address" name="address" type="email" autocomplete="email" required value={typed ?? pending ?? ""} aria-invalid={typed !== undefined ? "true" : undefined} aria-describedby={typed !== undefined ? "problem" : undefined} />
           <div class="send">
             <button type="submit" class="button">
               Send me the link
@@ -121,12 +123,13 @@ export function EmailPage({ next, github, confirmed, pending, canSend, problem }
   );
 }
 
-export function ConfirmPage({ address, token }: { address: string; token: string }) {
+export function ConfirmPage({ address, token, next }: { address: string; token: string; next: string }) {
   return (
     <SinglePage title="Confirm your address" heading="Confirm your email address">
       <AddressUse />
       <form method="post" action="/email/confirm">
         <input type="hidden" name="token" value={token} />
+        <input type="hidden" name="next" value={next} />
         <button type="submit" class="button main">
           Confirm {address}
         </button>
@@ -138,7 +141,9 @@ export function ConfirmPage({ address, token }: { address: string; token: string
 export function Note({ title, message, href, label }: { title: string; message: string; href: string; label: string }) {
   return (
     <SinglePage title={title}>
-      <p>{message}</p>
+      <p role="status" tabindex={-1} autofocus>
+        {message}
+      </p>
       <p>
         <a href={href}>{label}</a>
       </p>
@@ -150,7 +155,7 @@ export function OperatorPage({ waiting, result }: { waiting: Waiting[]; result?:
   return (
     <SinglePage title="Operator" heading={`Waitlist: ${waiting.length} waiting`}>
       {result && (
-        <p class="message" role="status">
+        <p class="message" role="status" tabindex={-1} autofocus>
           {result}
         </p>
       )}
@@ -203,7 +208,7 @@ export function ReviewPage({ chosen }: { chosen: Waiting[] }) {
           <input type="hidden" name="id" value={w.githubId} />
         ))}
         <button type="submit" class="button main">
-          Let in
+          Let in {chosen.length} {chosen.length === 1 ? "person" : "people"}
         </button>{" "}
         <a href="/operator">Cancel</a>
       </form>

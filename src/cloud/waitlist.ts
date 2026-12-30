@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { newToken } from "../core/tokens";
 import type { Db } from "../db/client";
 import { waitlist } from "./schema";
 
@@ -33,7 +34,7 @@ export async function join(db: Db, account: Account, linkCode: string | undefine
     broughtBy !== null &&
     now.getTime() - account.createdAt.getTime() >= COUNTS_AFTER_DAYS * 24 * 60 * 60 * 1000 &&
     account.publicRepositories >= COUNTS_WITH_REPOSITORIES;
-  const code = [...crypto.getRandomValues(new Uint8Array(8))].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const code = newToken(8);
   await db
     .insert(waitlist)
     .values({ githubId: account.githubId, githubLogin: account.githubLogin, githubEmail: account.githubEmail, linkCode: code, joinedAt: now, broughtBy, counted })

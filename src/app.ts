@@ -33,7 +33,7 @@ const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/
 export type RequestLimit = (request: Request) => Promise<boolean>;
 
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
-// below needs a signed-in, allowlisted GitHub login, except the sign-in pages, Better Auth's endpoints
+// below needs a signed-in GitHub login that the instance lets in (the allowlist, or its extension), except the sign-in pages, the extension's open pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
 // encryption: how the text of each space is encrypted; without it, every text is stored readable (ADR 0006).
 // sendEmail: sends the invites; without it, an administrator can only copy the link.

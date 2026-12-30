@@ -86,7 +86,8 @@ export function createAuth(db: Db, config: SignInConfig, log: Log) {
       },
     },
     // An account off the allowlist is refused before Rulark stores anything about it. Every request checks the
-    // allowlist again (src/app.ts), so taking an id off it also locks out its existing session and tokens.
+    // allowlist again (src/app.ts), so taking an id off it also locks out its existing session and tokens, unless the instance
+    // lets that account in by other means.
     databaseHooks: {
       user: {
         create: {

@@ -1,4 +1,5 @@
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
+import { hashOf, newToken } from "../core/tokens";
 import type { Db } from "../db/client";
 import type { Email } from "../web/invite-email";
 import { emails } from "./schema";
@@ -19,27 +20,26 @@ export async function confirm(db: Db, githubId: string, address: string): Promis
   await db.insert(emails).values({ githubId, ...settled }).onConflictDoUpdate({ target: emails.githubId, set: settled });
 }
 
-async function hashOf(token: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
 // The token of a new link to this address, or undefined when this person had too many. An earlier link stops working.
+// One statement, so that requests made at the same moment cannot pass the limit together.
 export async function newLink(db: Db, githubId: string, address: string, now = new Date()): Promise<string | undefined> {
-  const before = await addressOf(db, githubId);
-  const sameDay = before?.sentSince && now.getTime() - before.sentSince.getTime() < DAY;
-  if (before?.sentAt && now.getTime() - before.sentAt.getTime() < SECONDS_BETWEEN_LINKS * 1000) return undefined;
-  if (sameDay && before.sentCount >= LINKS_A_DAY) return undefined;
-  const token = [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const sent = {
-    pending: address,
-    tokenHash: await hashOf(token),
-    sentAt: now,
-    sentSince: sameDay ? before.sentSince : now,
-    sentCount: sameDay ? before.sentCount + 1 : 1,
-  };
-  await db.insert(emails).values({ githubId, ...sent }).onConflictDoUpdate({ target: emails.githubId, set: sent });
-  return token;
+  const token = newToken();
+  const link = { pending: address, tokenHash: await hashOf(token), sentAt: now };
+  const sameDay = sql`${emails.sentSince} > ${new Date(now.getTime() - DAY).toISOString()}::timestamptz`;
+  const rows = await db
+    .insert(emails)
+    .values({ githubId, ...link, sentSince: now, sentCount: 1 })
+    .onConflictDoUpdate({
+      target: emails.githubId,
+      set: {
+        ...link,
+        sentSince: sql`case when ${sameDay} then ${emails.sentSince} else ${now.toISOString()}::timestamptz end`,
+        sentCount: sql`case when ${sameDay} then ${emails.sentCount} + 1 else 1 end`,
+      },
+      setWhere: sql`(${emails.sentAt} is null or ${emails.sentAt} <= ${new Date(now.getTime() - SECONDS_BETWEEN_LINKS * 1000).toISOString()}::timestamptz) and not (coalesce(${sameDay}, false) and ${emails.sentCount} >= ${LINKS_A_DAY})`,
+    })
+    .returning({ githubId: emails.githubId });
+  return rows.length ? token : undefined;
 }
 
 // The address this token confirms, while it is the latest link and not older than LINK_HOURS.

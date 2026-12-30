@@ -279,7 +279,8 @@ describe("Rulark Cloud", () => {
       // Opening it, as a mail server does, confirms nothing.
       await new Browser().open(link.pathname + link.search);
       expect((await db.select().from(emails))[0]!.confirmed).toBeNull();
-      await new Browser().post("/email/confirm", { token: link.searchParams.get("token")! });
+      const page = await new Browser().post("/email/confirm", { token: link.searchParams.get("token")!, next: link.searchParams.get("next")! });
+      expect(page.html).toContain('href="/waitlist"');
       expect((await browser.open("/waitlist")).html).toContain("bruno@work.example");
     });
 
@@ -300,6 +301,25 @@ describe("Rulark Cloud", () => {
         await db.update(emails).set({ sentAt: new Date(Date.now() - 61_000) });
       }
       expect(sent).toHaveLength(LINKS_A_DAY);
+    });
+
+    it("sends one link for requests made at the same moment", async () => {
+      const browser = new Browser();
+      await browser.post("/waitlist/join");
+      const send = () => browser.post("/email", { next: "/waitlist", address: "someone@work.example" });
+      await Promise.all([send(), send(), send()]);
+      expect(sent).toHaveLength(1);
+    });
+
+    it("does not stop a person who allows an agent (CLOUD-028 v1)", async () => {
+      github("Beto", 1);
+      const browser = new Browser();
+      await browser.open("/sign-in");
+      await browser.post("/sign-in/github", { next: "/products" });
+      // As a client's authorization request arrives, signed: it is answered there, known client or not.
+      const consent = `/consent?${new URLSearchParams({ client_id: "x", redirect_uri: "https://agent.example/callback", ba_param: "client_id", sig: "s" })}`;
+      await browser.open(consent);
+      expect(browser.url).toBe(consent);
     });
   });
 });
