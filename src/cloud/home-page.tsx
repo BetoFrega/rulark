@@ -104,9 +104,9 @@ function Opening() {
         </div>
         <div class="held screen" role="img" aria-label="Rulark's list of rules, with SHOP-004 open: version 2 is merged and tested, and production still runs version 1.">
           <div inert>
-            <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} rolesIn={everyRole} />
+            <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} rolesIn={everyRole} space={1} />
             <div class="open-rule">
-              <RuleView rule={refundRule} history={[]} context={{ filter: noFilter, products: [refundRule.product], rolesIn: everyRole }} />
+              <RuleView rule={refundRule} versions={[]} history={[]} context={{ filter: noFilter, products: [refundRule.product], rolesIn: everyRole }} />
             </div>
           </div>
         </div>

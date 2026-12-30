@@ -1,9 +1,9 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
-import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import type { Origin } from "../core/rules";
-import { type Filter, filterFields, withQuery } from "./rule-index";
+import type { SpaceRef } from "../core/spaces";
+import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
 
@@ -13,9 +13,13 @@ export interface Viewer {
   canSignOut: boolean;
   // What the person can do in the space on the page.
   rolesIn: RolesIn;
+  // The space on the page.
+  spaceId: number;
+  // All the spaces of the person. None on the Node entries.
+  spaces: SpaceRef[];
 }
 
-function Document({ title, children }: { title: string; children: Child }) {
+export function Document({ title, children }: { title: string; children: Child }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
@@ -49,6 +53,68 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
   );
 }
 
+// space: where the Settings link leads. here: the page is one of its Settings.
+export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces">; filter: Filter; space: number; here?: boolean }) {
+  const nameOf = (id: number) => viewer.spaces.find((s) => s.id === id)?.name;
+  return (
+    <header class="top">
+      <Brand />
+      {viewer.spaces.length > 1 && <span class="space-name soft">{nameOf(space)}</span>}
+      <form class="find" role="search" method="get" action="/">
+        <input type="search" name="q" value={filter.text} aria-label="Find by id, text or Area" placeholder="Find by id, text or Area" autocomplete="off" />
+        <HiddenFields fields={filterFields({ ...filter, text: "" })} />
+        <p id="found" class="hidden-text" aria-live="polite"></p>
+      </form>
+      <a class="settings" href={`/settings?space=${space}`} aria-current={here ? "true" : undefined}>
+        Settings
+      </a>
+      <details class="menu">
+        <summary>
+          <span class="login">{viewer.login}</span>
+          <span class="hidden-text">Your account</span>
+          <Icon name="chevron" />
+        </summary>
+        <div>
+          <p class="soft">
+            {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
+          </p>
+          {viewer.spaces.length > 0 && <p class="soft">Space: {nameOf(space)}</p>}
+          {viewer.canSignOut && (
+            <>
+              {viewer.spaces
+                .filter((other) => other.id !== space)
+                .map((other) => (
+                  <form method="post" action={`/spaces/${other.id}/switch`}>
+                    <button type="submit" class="button small">
+                      Switch to {other.name}
+                    </button>
+                  </form>
+                ))}
+              <a href="/spaces/new">New space</a>
+            </>
+          )}
+          {viewer.canSignOut && <a href="/agents">Agents</a>}
+          <label hidden>
+            Theme
+            <select name="theme" autocomplete="off">
+              <option value="">Same as the system</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          {viewer.canSignOut && (
+            <form method="post" action="/sign-out">
+              <button type="submit" class="button small">
+                Sign out
+              </button>
+            </form>
+          )}
+        </div>
+      </details>
+    </header>
+  );
+}
+
 // The page with the list of Rules beside the open one. reading: the person opened this Rule, so on a narrow screen it
 // takes the place of the list.
 export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; children: Child }) {
@@ -61,43 +127,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
             Skip to the Rule
           </a>
         )}
-        <header class="top">
-          <Brand />
-          <form class="find" role="search" method="get" action="/">
-            <input type="search" name="q" value={filter.text} aria-label="Find by id, text or Area" placeholder="Find by id, text or Area" autocomplete="off" />
-            <HiddenFields fields={filterFields({ ...filter, text: "" })} />
-            <p id="found" class="hidden-text" aria-live="polite"></p>
-          </form>
-          <details class="menu">
-            <summary>
-              <span class="login">{viewer.login}</span>
-              <span class="hidden-text">Settings</span>
-              <Icon name="chevron" />
-            </summary>
-            <div>
-              <p class="soft">
-                {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
-              </p>
-              <a href="/products">Products</a>
-              <a href="/members">Members</a>
-              <label hidden>
-                Theme
-                <select name="theme" autocomplete="off">
-                  <option value="">Same as the system</option>
-                  <option value="light">Light</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </label>
-              {viewer.canSignOut && (
-                <form method="post" action="/sign-out">
-                  <button type="submit" class="button small">
-                    Sign out
-                  </button>
-                </form>
-              )}
-            </div>
-          </details>
-        </header>
+        <TopBar viewer={viewer} filter={filter} space={viewer.spaceId} />
         <main class={`split ${reading ? "reading" : "listing"}`}>{children}</main>
       </div>
     </Document>
@@ -221,41 +251,5 @@ export function Icon({ name, class: extra = "" }: { name: IconName; class?: stri
     <svg class={`icon ${extra}`} viewBox="0 0 16 16" aria-hidden="true">
       {iconPaths[name]}
     </svg>
-  );
-}
-
-// Shows the Rules of one product or of all of them.
-export function ProductFilter({ filter, products }: { filter: Filter; products: Product[] }) {
-  return (
-    <ul class="filters" aria-label="Product">
-      {[{ label: "All products", prefix: "" }, ...products.map((p) => ({ label: productLabel(p, products), prefix: p.prefix }))].map(({ label, prefix }) => (
-        <li>
-          <a href={withQuery("/", { ...filter, product: prefix })} aria-current={filter.product === prefix ? "true" : undefined}>
-            {label}
-          </a>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// After the name of a filter that is on: an X stands for removing it, and a screen reader says so in words.
-export function RemoveMark() {
-  return (
-    <>
-      <span aria-hidden="true">✕</span>
-      <span class="hidden-text">, remove filter</span>
-    </>
-  );
-}
-
-// A switch of the list: following it narrows the list to what it names, and following it again takes that narrowing off.
-export function FilterLink({ filter, by, icon, name, count }: { filter: Filter; by: "openQuestions" | "agentWrote" | "markedForRefinement"; icon: IconName; name: string; count: number }) {
-  return (
-    <a href={withQuery("/", { ...filter, [by]: !filter[by] })} aria-current={filter[by] ? "true" : undefined}>
-      <Icon name={icon} />
-      {`${name} ${count}`}
-      {filter[by] && <RemoveMark />}
-    </a>
   );
 }

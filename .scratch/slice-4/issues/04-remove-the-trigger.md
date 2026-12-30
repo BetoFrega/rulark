@@ -13,7 +13,7 @@ The slice 4 migration creates the trigger `rules_from_previous_server`, so the W
 [Slice 4](../../../docs/slices/slice-4.md).
 
 ## Prerequisites
-The Worker with products is live on https://rulark.frega.workers.dev.
+The Worker with products is live on https://rulark.frega.dev.
 
 ## Readiness
 Done.

@@ -7,8 +7,6 @@ import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { createDb } from "../src/db/client";
 import { asksForPublicRules, publicResponse } from "../src/cloud/public-pages";
-import type { Snapshot } from "../src/cloud/public-rules";
-import { edgeCache, type SnapshotCache } from "../src/cloud/snapshot-cache";
 import cloud from "../src/cloud/worker";
 import type { Instance } from "../src/entry/worker";
 import { connect, merged, send } from "./ci";
@@ -24,15 +22,10 @@ describe("the public Rules of Rulark Cloud", () => {
   let db: SpaceDb;
   let close: () => Promise<void>;
   let reads: number;
-  let held: Snapshot | undefined;
   let down: boolean;
   let limited: string[];
   let allowed: boolean;
 
-  const cache: SnapshotCache = {
-    get: async () => held,
-    put: async (snapshot) => void (held = snapshot),
-  };
   const instance: Instance = {
     limit: async (_request, scope) => {
       limited.push(scope);
@@ -51,7 +44,7 @@ describe("the public Rules of Rulark Cloud", () => {
     },
   };
   const visit = async (path: string) => {
-    const response = await publicResponse(new Request(origin + path), instance, cache);
+    const response = await publicResponse(new Request(origin + path), instance);
     const text = await response.text();
     // The content, without the styles and the script, which every page of the app has.
     return { status: response.status, html: /<main[^>]*>(.*)<\/main>/s.exec(text)![1]!.replace(/<style>.*?<\/style>/s, "") };
@@ -72,7 +65,6 @@ describe("the public Rules of Rulark Cloud", () => {
     ({ db, close } = await withTestDb());
     await registerProduct(db, { name: "Rulark", prefix: "RULARK" });
     reads = 0;
-    held = undefined;
     down = false;
     limited = [];
     allowed = true;
@@ -142,6 +134,19 @@ describe("the public Rules of Rulark Cloud", () => {
     expect(unknown.html).toContain('href="/public/products/RULARK"');
   });
 
+  it("RULARK-208 v1, RULARK-209 v1: shows nothing of an approval that was withdrawn, not even its mark", async () => {
+    const id = await approved("Kept sentence.");
+    await as("BetoFrega").own((space) => space.changeRule(id, { sentence: "Secret withdrawn approval.", changeReason: "Secret." }));
+    await approve(id);
+    await as("BetoFrega").own((space) => space.withdrawApproval(id, { version: 2, reason: "Secret why." }));
+    // Code that builds the withdrawn version is merged afterwards.
+    await connect(db, "RULARK", rulark.name);
+    await send(db, { pullRequests: [merged(3, `Implements ${id} v2`)] }, { repository: rulark, product: "RULARK" });
+    const { html } = await visit(`/public/rules/${id}`);
+    expect(html).toContain("Kept sentence.");
+    expect(html).not.toMatch(/Secret|Merged v|withdrawn/);
+  });
+
   it("RULARK-211 v1: shows nothing of a restricted product", async () => {
     const id = await approved("Now restricted.");
     await db.execute(sql`update space_1.products set restricted = true where prefix = 'RULARK'`);
@@ -167,31 +172,20 @@ describe("the public Rules of Rulark Cloud", () => {
     }
   });
 
-  it("RULARK-210 v1: reads the database once an hour, whatever is asked, and says when it read", async () => {
-    const id = await approved("Read once.");
-    await visit("/public/products/RULARK");
-    for (const path of [`/public/rules/${id}`, "/public/rules/RULARK-999", "/public/products/RULARK?x=1"]) await visit(path);
-    expect(reads).toBe(1);
-
+  it("reads the Rules as they are now", async () => {
+    const id = await approved("Here now.");
+    expect((await visit("/public/products/RULARK")).html).toContain("Here now.");
     await as("BetoFrega").own((space) => space.moveRule(id, "archive", "Gone."));
-    held = { ...held!, readAt: new Date(Date.now() - 59 * 60 * 1000).toISOString() };
-    expect((await visit("/public/products/RULARK")).html).toContain("Read once.");
-    held = { ...held!, readAt: new Date(Date.now() - 60 * 60 * 1000).toISOString() };
-    const later = await visit("/public/products/RULARK");
-    expect(later.html).not.toContain("Read once.");
-    expect(later.html).toContain("Read from Rulark on");
-    expect(reads).toBe(2);
+    expect((await visit("/public/products/RULARK")).html).not.toContain("Here now.");
   });
 
-  it("RULARK-210 v1: says the Rules are unavailable when the hour passed and the database cannot be read", async () => {
-    await approved("Stale sentence.");
-    await visit("/public/products/RULARK");
-    held = { ...held!, readAt: new Date(Date.now() - 61 * 60 * 1000).toISOString() };
+  it("says the Rules are unavailable when the database cannot be read", async () => {
     down = true;
-    const response = await visit("/public/products/RULARK");
-    expect(response.status).toBe(503);
-    expect(response.html).not.toContain("Stale sentence.");
-    expect(response.html).not.toContain("the database is down");
+    for (const path of ["/public/products/RULARK", "/public/rules/RULARK-001"]) {
+      const response = await visit(path);
+      expect(response.status).toBe(503);
+      expect(response.html).not.toContain("the database is down");
+    }
   });
 
   it("limits visitors apart from sign-in, before reading anything", async () => {
@@ -220,14 +214,6 @@ describe("the public Rules of Rulark Cloud", () => {
     const ask = async (path: string) => (await cloud.fetch(new Request(origin + path, { headers: { "cf-connecting-ip": "203.0.113.7" } }), env, { waitUntil: () => {} })).status;
     expect([await ask("/public/products/RULARK"), await ask("/favicon.ico"), await ask("/robots.txt")]).toEqual([429, 404, 404]);
     expect(keys).toEqual(["public:203.0.113.7"]);
-  });
-
-  // Node has no such cache.
-  it.skipIf(!("caches" in globalThis))("RULARK-210 v1: shares what it read between instances of a location", async () => {
-    const key = `${origin}/public/rules.json?${crypto.randomUUID()}`;
-    const snapshot: Snapshot = { readAt: new Date().toISOString(), rules: [] };
-    await edgeCache(key).put(snapshot);
-    expect(await edgeCache(key).get()).toEqual(snapshot);
   });
 
   it("answers only reads under /public/", () => {

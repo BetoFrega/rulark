@@ -5,8 +5,7 @@ import type { Instance } from "../entry/worker";
 import { describeError, logToStderr } from "../log";
 import { SinglePage, Time } from "../web/layout";
 import { ChangedExamples, MarksView, Text } from "../web/rule-pages";
-import { type PublicRule, type PublicVersion, readPublicRules, type Snapshot } from "./public-rules";
-import { isFresh, type SnapshotCache } from "./snapshot-cache";
+import { type PublicRule, type PublicVersion, readPublicRules } from "./public-rules";
 
 // A Rule's address names its product by the prefix of the id, and a prefix belongs to one product in the whole Rulark, so
 // these addresses stay the same if more products become public.
@@ -19,30 +18,22 @@ export function asksForPublicRules(request: Request): boolean {
 }
 
 // Nobody signs in here, so these pages take nothing from the request but the address of a Rule.
-export async function publicResponse(request: Request, instance: Instance, cache: SnapshotCache): Promise<Response> {
+export async function publicResponse(request: Request, instance: Instance): Promise<Response> {
   if (!(await instance.limit(request, "public:"))) return page(429, <Message title="Too many requests" message="Too many requests. Try again in a minute." />, { "retry-after": "60" });
-  const now = new Date();
-  // A cache that fails is a miss: the Rules can still be read from the database.
-  const cacheFailed = (error: unknown) => void logToStderr("public_rules.cache_failed", { error: describeError(error) });
-  const cached = await cache.get().catch(cacheFailed);
-  let snapshot: Snapshot;
-  if (cached && isFresh(cached, now)) snapshot = cached;
-  else {
-    try {
-      snapshot = await instance.withDb((db, encryption) => readPublicRules(db, encryption, now));
-    } catch (error) {
-      logToStderr("public_rules.failed", { error: describeError(error) });
-      return page(503, <Message title="The Rules are unavailable" message="Rulark could not read them just now. Try again in a few minutes." />, { "retry-after": "300" });
-    }
-    await cache.put(snapshot).catch(cacheFailed);
+  let rules: PublicRule[];
+  try {
+    rules = await instance.withDb(readPublicRules);
+  } catch (error) {
+    logToStderr("public_rules.failed", { error: describeError(error) });
+    return page(503, <Message title="The Rules are unavailable" message="Rulark could not read them just now. Try again in a few minutes." />, { "retry-after": "300" });
   }
   const { pathname } = new URL(request.url);
-  if (pathname === LIST_PATH) return page(200, <List snapshot={snapshot} />);
+  if (pathname === LIST_PATH) return page(200, <List rules={rules} />);
   const id = pathname.startsWith(`${RULES_PATH}/`) ? ruleId(pathname.slice(RULES_PATH.length + 1)) : undefined;
-  const at = snapshot.rules.findIndex((r) => r.id === id);
+  const at = rules.findIndex((r) => r.id === id);
   // The same page for every address without a public Rule, whether or not a Rule is there.
   if (at === -1) return page(404, <Message title="Rule not found" message="There is no public Rule at this address." />);
-  return page(200, <RulePage rule={snapshot.rules[at]!} next={snapshot.rules[at + 1]} readAt={snapshot.readAt} />);
+  return page(200, <RulePage rule={rules[at]!} next={rules[at + 1]} />);
 }
 
 function ruleId(typed: string): string | undefined {
@@ -53,7 +44,7 @@ function ruleId(typed: string): string | undefined {
   }
 }
 
-// Not stored by the browser, so that a page it shows is as old as the page says (RULARK-210).
+// Not stored by the browser, so that a page shows the Rules as they are now.
 function page(status: number, body: { toString(): string | Promise<string> }, headers: Record<string, string> = {}): Response {
   return new Response(String(body), { status, headers: { "content-type": "text/html; charset=UTF-8", "cache-control": "no-store", ...headers } });
 }
@@ -89,15 +80,15 @@ function Message({ title, message }: { title: string; message: string }) {
   );
 }
 
-function ReadAt({ at }: { at: string }) {
+function SignIn() {
   return (
     <p class="soft">
-      Read from Rulark on <Time at={new Date(at)} />, and at most an hour old when this page loaded. <a href="/sign-in">Sign in</a>
+      <a href="/sign-in">Sign in</a>
     </p>
   );
 }
 
-function List({ snapshot: { rules, readAt } }: { snapshot: Snapshot }) {
+function List({ rules }: { rules: PublicRule[] }) {
   const areas = [...Map.groupBy(rules, (r) => r.area)];
   return (
     <Public title="The Rules of Rulark">
@@ -135,12 +126,12 @@ function List({ snapshot: { rules, readAt } }: { snapshot: Snapshot }) {
           </ul>
         </section>
       ))}
-      <ReadAt at={readAt} />
+      <SignIn />
     </Public>
   );
 }
 
-function RulePage({ rule, next, readAt }: { rule: PublicRule; next: PublicRule | undefined; readAt: string }) {
+function RulePage({ rule, next }: { rule: PublicRule; next: PublicRule | undefined }) {
   const [current, ...earlier] = rule.versions;
   return (
     <Public title={`${rule.id}: ${current.sentence}`} heading={rule.id}>
@@ -174,7 +165,7 @@ function RulePage({ rule, next, readAt }: { rule: PublicRule; next: PublicRule |
           </a>
         </p>
       )}
-      <ReadAt at={readAt} />
+      <SignIn />
     </Public>
   );
 }

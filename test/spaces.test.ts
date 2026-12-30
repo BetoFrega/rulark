@@ -90,6 +90,8 @@ describe("spaces", () => {
 
   // Everything the first space keeps.
   const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db), await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "beto")), await listInvites(db, 1)]);
+  // The old addresses, which answer with a page of Settings.
+  const redirects: Record<string, RegExp> = { "/settings": /^302 \/settings\/members\n/, "/members": /^302 \/settings\/members\n/, "/products": /^302 \/settings\/products\/SHOP\n/ };
   // The same answer for a Rule or product that is in the other space and for one that nobody has.
   const sameName = (answer: string) => answer.replaceAll("NOBODY", "SHOP");
 
@@ -114,13 +116,13 @@ describe("spaces", () => {
         const send = async (by: Person, prefix: string) => {
           await reenter();
           const member = person() !== ana || prefix === "SHOP" ? "beto" : "nobody";
-          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", member).replace(":invite{[0-9]{1,9}}", prefix === "SHOP" ? String(invite) : "0").replace("?", "");
+          const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", member).replace(":space{[0-9]{1,9}}", person() !== ana || prefix === "SHOP" ? "1" : "999").replace(":invite{[0-9]{1,9}}", prefix === "SHOP" ? String(invite) : "0").replace("?", "");
           if (filled.includes(":")) throw new Error(`Say what to send in the new parameter of ${route}.`);
-          const answer = await web(by, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", restricted: "yes", access: "whole", space: person() !== ana || prefix === "SHOP" ? "1" : "999" });
+          const answer = await web(by, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", restricted: "yes", until: "always", access: "whole", space: person() !== ana || prefix === "SHOP" ? "1" : "999" });
           // What a new invite differs in from the one of the other request.
           await db.delete(spaceInvites).where(ne(spaceInvites.invitedBy, "beto"));
           await reenter();
-          return answer.replace(/token=\w+|invites\/\d+|made on [\d: -]+|<time.*?<\/time>/g, "");
+          return answer.replace(/created=\d+|token=\w+|invites\/\d+|made on [\d: -]+|<time.*?<\/time>/g, "");
         };
         const before = await kept();
         const answer = await send(person(), "SHOP");
@@ -130,8 +132,12 @@ describe("spaces", () => {
         if (person() === ana) expect(answer).not.toMatch(/roles of Beto|<h2>Beto/);
         // The same request reaches the Rule or the product of a member, so the comparison above can fail.
         if (/:(id|product)|archive/.test(path) || (path.includes(":") && person() === ana)) expect({ route, answer: await send(beto, "SHOP") }).not.toEqual({ route, answer: sameName(await send(beto, "NOBODY")) });
-        else if (method === "GET" && path !== "/join") expect(await send(beto, "SHOP")).toMatch(path === "/members" ? /Change roles of Beto/ : /secret|Bookshop/);
+        else if (method === "GET" && path !== "/join" && path !== "/spaces/new") expect(await send(beto, "SHOP")).toMatch(path === "/settings/members" ? /Change roles of Beto/ : redirects[path] ?? /secret|Bookshop/);
       }
+    });
+
+    it(`the list narrowed to a product of a space answers as for a product nobody has (${rule})`, async () => {
+      expect(await web(person(), "GET", "/?product=SHOP&area=Checkout")).toBe(sameName(await web(person(), "GET", "/?product=NOBODY&area=Checkout")));
     });
 
     it(`every MCP tool answers as if it did not exist, and changes nothing in it (${rule}) (fitness function)`, async () => {
@@ -199,6 +205,20 @@ describe("spaces", () => {
     expect(await web(beto, "GET", "/rules/MAIL-001")).toContain("Mail goes out.");
     expect(await web(beto, "GET", "/rules/SHOP-001")).toContain("A secret of Acme.");
     expect(await web(beto, "GET", "/rules/SHOP-001")).not.toContain("Mail goes out.");
+    // The link of a product's list, as of an Area, opens the space that has the product.
+    for (const prefix of ["MAIL", "SHOP"]) expect(await web(beto, "GET", `/?product=${prefix}`)).toContain(`${prefix}-001`);
+  });
+
+  it("every product of a list is every product of the space that list is in (RULARK-083 v2)", async () => {
+    await db.insert(spaceMembers).values({ spaceId: globex, userId: "beto" });
+    await inReadableSpace(db, globex, async (tx) => {
+      await registerProduct(tx, { name: "Maps", prefix: "MAPS" });
+      await createRule(tx, { product: "MAPS", area: "Roads", sentence: "Roads are drawn." });
+    });
+    const link = /href="(\/\?all=[A-Z]+)">1 waiting in other products/.exec(await web(beto, "GET", "/rules/MAIL-001"))![1]!;
+    const all = await web(beto, "GET", link);
+    for (const id of ["MAIL-001", "MAPS-001"]) expect(all).toContain(id);
+    expect(all).not.toContain("SHOP-001");
   });
 
   it("the CI of a repository marks the Rules of its product, in whichever space that is", async () => {

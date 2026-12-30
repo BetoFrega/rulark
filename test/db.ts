@@ -16,7 +16,7 @@ export async function withTestDb(): Promise<{ db: SpaceDb; close: () => Promise<
   const others = await db.select({ id: spaces.id }).from(spaces).where(ne(spaces.id, 1));
   for (const { id } of others) await db.execute(sql.raw(`drop schema space_${id} cascade`));
   await db.delete(spaces).where(ne(spaces.id, 1));
-  await db.update(spaces).set({ textKey: null });
+  await db.update(spaces).set({ name: "Rulark", textKey: null });
   await db.execute(sql`truncate status_evidence, rule_versions, products, users, verifications, oauth_clients, space_prefixes, space_repositories cascade`);
   await registerProduct(db, { name: "Bookshop", prefix: "SHOP" });
   return { db, close: () => client.end() };
@@ -49,5 +49,5 @@ export async function connectInFirstSpace(): Promise<pg.Client> {
 // Approves what is pending now, as a person who just reviewed it would.
 export async function approvePending(db: SpaceDb, id: string, by = "Beto"): Promise<Rule> {
   const { pending } = await getRule(db, id);
-  return approveRule(db, id, { by, reviewed: pending ?? { sentence: "", examples: [], reason: null, changeReason: null } });
+  return approveRule(db, id, { by, reviewed: pending ?? { sentence: "", examples: [], reason: null, changeReason: null, approvalWithdrawals: [] } });
 }

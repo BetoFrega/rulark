@@ -14,7 +14,7 @@ The Rule list gains a filter by product that works with the search and the open 
 Web tests; axe on the list with two products, on a wide screen and on a phone.
 
 ## References
-[Slice 4](../../../docs/slices/slice-4.md). Rule [083](https://rulark.frega.workers.dev/rules/RULARK-083).
+[Slice 4](../../../docs/slices/slice-4.md). Rule [083](https://rulark.frega.dev/rules/RULARK-083).
 
 ## Prerequisites
 02, so that there is a second product to show. RULARK-083 approved.

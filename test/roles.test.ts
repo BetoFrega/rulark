@@ -80,6 +80,7 @@ describe("roles", () => {
       withdrawPending: [["writes"], (s) => s.withdrawPending(free, { reason: why })],
       answerQuestion: [["writes"], async (s) => s.answerQuestion(pending, { question: (await s.askQuestion(pending, { version: 1, reason: why })).pending!.questions[0]!.id, answer: "So" })],
       approveRule: [["approves"], (s) => s.approveRule(free, change!)],
+      withdrawApproval: [["approves"], (s) => s.withdrawApproval(built, { version: 1, reason: why })],
       setPriority: [["approves"], (s) => s.setPriority(pending, "high")],
       moveRule: [["writes", "approves"], (s) => s.moveRule(pending, "archive", why)],
       archiveRules: [["writes", "approves"], (s) => s.archiveRules([pending], why)],
@@ -89,6 +90,7 @@ describe("roles", () => {
       registerProduct: [["administers"], (s) => s.registerProduct({ name: "Mail", prefix: "MAIL" })],
       changeProduct: [["administers"], (s) => s.changeProduct("SHOP", { name: "Books" })],
       restrictProduct: [["administers"], (s) => s.restrictProduct("SHOP", true)],
+      limitWithdrawal: [["administers"], (s) => s.limitWithdrawal("SHOP", "always")],
       connectRepository: [["administers"], (s) => s.connectRepository("SHOP", "acme/shop")],
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };
@@ -119,12 +121,19 @@ describe("roles", () => {
   describe("moving a Rule", () => {
     const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", rolesIn: () => new Set(own) })));
 
-    it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v2)", async () => {
+    it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v3)", async () => {
       const id = await approved();
       await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow("You need the Approves role");
       await as(["approves"], (s) => s.moveRule(id, "archive", "Why"));
       await expect(as(["writes"], (s) => s.moveRule(id, "unarchive", "Why"))).rejects.toThrow("You need the Approves role");
       expect(await as(["approves"], (s) => s.moveRule(id, "unarchive", "Why"))).toMatchObject({ place: "active", moves: [{ movedBy: "Ana" }, { movedBy: "Ana" }] });
+    });
+
+    it("out of the active ones belongs to who approves after the approval was withdrawn too (RULARK-062 v3)", async () => {
+      const id = await approved();
+      await as(["approves"], (s) => s.withdrawApproval(id, { version: 1, reason: "Not wanted." }));
+      await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow(`${id} was approved before. You need the Approves role`);
+      expect(await as(["approves"], (s) => s.moveRule(id, "archive", "Why"))).toMatchObject({ place: "archived" });
     });
 
     it("to the icebox and back belongs to who approves (RULARK-038 v3)", async () => {
@@ -136,7 +145,7 @@ describe("roles", () => {
       await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow(`${id} is in the icebox. You need the Approves role`);
     });
 
-    it("together with others archives none when one of them needs another role, and names it (RULARK-062 v2)", async () => {
+    it("together with others archives none when one of them needs another role, and names it (RULARK-062 v3)", async () => {
       const [mine, decided] = [await draft(), await approved("Totals include tax.")];
       await expect(as(["writes"], (s) => s.archiveRules([mine, decided], "Why"))).rejects.toThrow(new RegExp(`^${decided} has an approved version. You need the Approves role`));
       expect((await getRule(db, mine)).place).toBe("active");
@@ -180,7 +189,7 @@ describe("roles", () => {
       await give(ana, "writes");
       expect(await both()).toEqual([["Ask", "Withdraw"], ["Archive", "Ask"]]);
       await give(ana, "approves");
-      expect(await both()).toEqual([["Approve", "Archive", "Ask"], ["Approve", "Archive", "Ask", "Icebox"]]);
+      expect(await both()).toEqual([["Approve", "Archive", "Ask", "Withdraw approval"], ["Approve", "Archive", "Ask", "Icebox"]]);
     });
 
     it("refuses what it does not offer, keeps what the person wrote, and changes nothing (RULARK-038 v3)", async () => {
@@ -196,11 +205,11 @@ describe("roles", () => {
 
     it("shows the products without a way to change them (RULARK-040 v1)", async () => {
       await connect(db);
-      const { html } = await web(ana, "GET", "/products");
-      expect(html).toMatch(/<h2>Bookshop<\/h2>[^]*acme\/shop/);
-      expect(html).not.toContain("<form");
+      const { html } = await web(ana, "GET", "/settings/products/SHOP");
+      expect(html).toMatch(/<h1>Bookshop<\/h1>[^]*acme\/shop/);
+      expect(html).not.toMatch(/method="post" action="\/(products|members)/);
       expect(await web(ana, "POST", "/products/SHOP/repository/disconnect")).toMatchObject({ status: 403, html: expect.stringContaining("You need the Administers role in this space to disconnect a repository.") });
-      expect((await web(beto, "GET", "/products")).html).toContain("acme/shop");
+      expect((await web(beto, "GET", "/settings/products/SHOP")).html).toContain("acme/shop");
     });
   });
 
@@ -212,14 +221,14 @@ describe("roles", () => {
       submit(by, member, (await db.select().from(spaceRoles).where(sql`user_id = ${member.userId}`)).map((r) => r.role), own);
 
     it("lets an administrator change roles, and shows everybody who gave each one and when (RULARK-044 v1)", async () => {
-      expect((await save(beto, ana, "writes", "administers")).location).toBe("/members?space=1&saved=ana");
-      expect((await web(beto, "GET", "/members?space=1&saved=ana")).html).toContain("The roles of Ana are saved.");
+      expect((await save(beto, ana, "writes", "administers")).location).toBe("/settings/members?space=1&saved=ana");
+      expect((await web(beto, "GET", "/settings/members?space=1&saved=ana")).html).toContain("The roles of Ana are saved.");
       await db.update(spaceRoles).set({ givenAt: new Date("2026-12-01T10:00:00Z") });
       // A role that stays keeps who gave it.
       await save(ana, ana, "writes", "administers", "approves");
       await give(beto, "administers");
       await save(ana, beto);
-      const { html } = await web(beto, "GET", "/members");
+      const { html } = await web(beto, "GET", "/settings/members");
       expect(html).toMatch(/<h2>Ana<\/h2><ul class="roles"><li>Writes <span class="soft">given by Beto on <time datetime="2026-12-01T10:00:00.000Z">/);
       expect(html).toMatch(/<li>Approves <span class="soft">given by Ana on /);
       expect(html).toMatch(/<h2>Beto \(you\)<\/h2><p class="soft">No role<\/p>/);

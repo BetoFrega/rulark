@@ -17,7 +17,7 @@ A page in the web app and an MCP tool register a product with its name and prefi
 Core, web and MCP tests on Node and inside the Workers runtime; axe on the page. After the deploy, register Tudo Macaé with the prefix Beto Frega chooses.
 
 ## References
-[Slice 4](../../../docs/slices/slice-4.md). Rules [079](https://rulark.frega.workers.dev/rules/RULARK-079), [080](https://rulark.frega.workers.dev/rules/RULARK-080), [081](https://rulark.frega.workers.dev/rules/RULARK-081), [084](https://rulark.frega.workers.dev/rules/RULARK-084).
+[Slice 4](../../../docs/slices/slice-4.md). Rules [079](https://rulark.frega.dev/rules/RULARK-079), [080](https://rulark.frega.dev/rules/RULARK-080), [081](https://rulark.frega.dev/rules/RULARK-081), [084](https://rulark.frega.dev/rules/RULARK-084).
 
 ## Prerequisites
 01. RULARK-079, RULARK-080, RULARK-081 and RULARK-084 approved.

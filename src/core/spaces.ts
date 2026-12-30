@@ -1,12 +1,13 @@
-import { and, asc, eq, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { atomically, type Db } from "../db/client";
 import { products } from "../db/space-schema";
 import { productMembers, productRoles, spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
 import { type Access, type RolesIn, rolesInProducts, seesProduct, visibleTo } from "./access";
 import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
-import { type GivenRole, InvalidMember, leaveSpace, listMembers, notAMember, removeMember, setProductRoles, setRoles, type SpaceMember } from "./members";
+import { administer, type GivenRole, InvalidMember, leaveSpace, listMembers, notAMember, removeMember, setProductRoles, setRoles, type SpaceMember } from "./members";
 import type { Product } from "./products";
 import { type Role, roles } from "./roles";
+import { validSpaceName } from "./space-name";
 import type { Origin, Tx } from "./rules";
 import { type SpaceActions, spaceActions } from "./space-actions";
 import { type Encryption, textsOf, viewOf } from "./texts";
@@ -17,15 +18,31 @@ export interface Person {
   userId: string | null;
 }
 
-// Runs the work on one space, in one transaction. space: what the person can do there, and the roles that let them.
-export type Run = <T>(work: (space: SpaceActions & { rolesIn: RolesIn }) => Promise<T>) => Promise<T>;
+export interface SpaceRef {
+  id: number;
+  name: string;
+}
+
+// Runs the work on one space, in one transaction. space: which one it is, what the person can do there, and the roles that let them.
+export type Entered = SpaceActions & { spaceId: number; name: string; rolesIn: RolesIn };
+export type Run = <T>(work: (space: Entered) => Promise<T>) => Promise<T>;
 
 // The spaces that a person reaches.
 export interface Reach {
   // The space that has the product with this prefix. When the person does not see that product, or nobody has it, the work runs
   // in their own space, where they do not find it either: the person gets the same answer in both cases.
   at(prefix: string | undefined): Run;
+  // The space they chose last, or else the oldest space they are in.
   own: Run;
+  // The space with this id, or their own without one. Throws NotInSpace when the person is not in it.
+  in(space: number | undefined): Run;
+  spaces: {
+    // Every space of the person, oldest first. None on a Rulark where nobody signs in.
+    list(): Promise<SpaceRef[]>;
+    // Creates a space with the person as its only member, with every role, and returns its id.
+    create(name: string): Promise<number>;
+    rename(space: number, name: string): Promise<void>;
+  };
   // The members of a space, and the invites that administrators see. A change names its space, so a page that stayed open never
   // changes another one. Each of these throws NotInSpace when the person is not in the space it names. Products are named by prefix.
   members: {
@@ -50,12 +67,16 @@ export interface MemberList {
   id: number;
   space: string;
   members: SeenMember[];
+  // The products the person sees.
+  products: SpaceProduct[];
   // Those the person can cancel.
   invites: SeenInvite[];
   // The products whose people they can change, and whether they can change those of the whole space.
   administered: Product[];
   administers: boolean;
 }
+
+export type SpaceProduct = Product & { restricted: boolean };
 
 export class NoSpace extends Error {
   constructor() {
@@ -83,13 +104,15 @@ interface Space {
 }
 
 // via: where the request comes from, which every action records.
-export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption): Reach {
-  return reachesOf(db, person, encryption)(via);
+// preferred: the space the person chose last, which may not be theirs anymore.
+export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption, preferred?: number): Reach {
+  return reachesOf(db, person, encryption, preferred)(via);
 }
 
 // The same, for a request whose actions come in different ways: over MCP, each tool call declares its own. All of them share the
 // request's one database connection.
-export function reachesOf(db: Db, person: Person, encryption?: Encryption): (via: Origin) => Reach {
+// only: for an agent, the only spaces it reaches, among those of the person.
+export function reachesOf(db: Db, person: Person, encryption?: Encryption, preferred?: number, only?: readonly number[]): (via: Origin) => Reach {
   // On Workers a request has one database connection. Its transactions take turns, or two of them would share a space.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -98,31 +121,42 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption): (via
     return result;
   };
   const signedIn = () => {
-    if (person.userId === null) throw new InvalidMember("Nobody signs in to this Rulark, so nobody can join or leave its space.");
+    if (person.userId === null) throw new InvalidMember("Nobody signs in to this Rulark, so nobody can create, join or leave a space.");
     return person.userId;
   };
   const enter = <T>(wanted: Wanted, work: (space: Space) => Promise<T>): Promise<T> =>
     inTurn(async () => {
-      const space = person.userId === null ? { ...(await firstSpace(db)), access: everything, byPrefix: false } : await spaceOf(db, person.userId, wanted);
+      const space = person.userId === null ? { ...(await firstSpace(db)), access: everything, byPrefix: false } : await spaceOf(db, person.userId, { preferred, only, ...wanted });
       if (wanted.id !== undefined && space?.id !== wanted.id) throw new NotInSpace();
       if (space === undefined) throw new NoSpace();
       return work(space);
     });
-  const atAs = (via: Origin) => (prefix: string | undefined): Run => async (work) => {
-    const found = await enter({ prefix }, async ({ id, access, textKey, byPrefix }) => {
+  const runAs = (via: Origin) => (wanted: Wanted): Run => async (work) => {
+    const found = await enter(wanted, async ({ id, name, access, textKey, byPrefix }) => {
       const texts = await textsOf(db, id, textKey, encryption);
       return inSpace(db, id, async (plain) => {
         const tx = viewOf(plain, { texts, visible: visibleTo(access) });
-        if (byPrefix && tx.visible && !(await seesProduct(tx, prefix!))) return undefined;
+        if (byPrefix && tx.visible && !(await seesProduct(tx, wanted.prefix!))) return undefined;
         const rolesIn = await rolesInProducts(tx, access);
-        return { result: await work({ rolesIn, ...spaceActions(tx, { login: person.login, via, rolesIn }) }) };
+        return { result: await work({ spaceId: id, name, rolesIn, ...spaceActions(tx, { login: person.login, via, rolesIn }) }) };
       });
     });
-    return found ? found.result : atAs(via)(undefined)(work);
+    return found ? found.result : runAs(via)({})(work);
   };
   return (via) => ({
-    at: atAs(via),
-    own: atAs(via)(undefined),
+    at: (prefix) => runAs(via)({ prefix }),
+    own: runAs(via)({}),
+    in: (space) => runAs(via)({ id: space }),
+    spaces: {
+      list: () => inTurn(async () => (person.userId === null ? [] : listSpaces(db, person.userId, only))),
+      create: (typed) => inTurn(async () => createSpace(db, validSpaceName(typed), signedIn())),
+      rename: (space, typed) =>
+        enter({ id: space }, ({ id }) =>
+          administer(db, id, { by: person.userId, action: "rename the space" }, async (tx) => {
+            await tx.update(spaces).set({ name: validSpaceName(typed) }).where(eq(spaces.id, id));
+          }),
+        ),
+    },
     members: {
       list: (id) => enter({ id }, (space) => memberList(db, space, person)),
       setRoles: (space, member, change) => enter({ id: space }, ({ id }) => setRoles(db, id, { member, ...change, by: person })),
@@ -146,10 +180,10 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption): (via
   });
 }
 
-type SeenProduct = Product & { id: number };
+type SeenProduct = SpaceProduct & { id: number };
 
 function seenProducts(db: Db, { id, access }: Space): Promise<SeenProduct[]> {
-  return inSpace(db, id, (tx) => tx.select({ id: products.id, name: products.name, prefix: products.prefix }).from(products).where(visibleTo(access)).orderBy(asc(sql`lower(${products.name})`), asc(products.prefix)));
+  return inSpace(db, id, (tx) => tx.select({ id: products.id, name: products.name, prefix: products.prefix, restricted: products.restricted }).from(products).where(visibleTo(access)).orderBy(asc(sql`lower(${products.name})`), asc(products.prefix)));
 }
 
 function productIds(seen: SeenProduct[], prefixes: string[]): number[] {
@@ -169,14 +203,16 @@ async function memberList(db: Db, space: Space, person: Person): Promise<MemberL
   const seen = await seenProducts(db, space);
   const administered = seen.filter(({ id }) => administers || included.get(id)?.has("administers"));
   const named = <T extends { id: number }>(own: T[]) => seen.flatMap(({ id, ...product }) => own.filter((o) => o.id === id).map((o) => ({ ...o, product })));
+  const withoutId = (list: SeenProduct[]): SpaceProduct[] => list.map(({ name, prefix, restricted }) => ({ name, prefix, restricted }));
   const members = (await listMembers(db, space.id)).filter(seesMember(seen, person)).map((m) => ({ ...m, products: named(m.products) }));
   const invites = administered.length === 0 && !administers ? [] : (await listInvites(db, space.id)).filter(({ productIds }) => administers || productIds?.every((id) => administered.some((p) => p.id === id)));
   return {
     id: space.id,
     space: space.name,
     members,
+    products: withoutId(seen),
     invites: invites.map(({ productIds, ...invite }) => ({ ...invite, products: productIds && named(productIds.map((id) => ({ id }))).map((p) => p.product) })),
-    administered,
+    administered: withoutId(administered),
     administers,
   };
 }
@@ -189,22 +225,36 @@ async function firstSpace(db: Db): Promise<Omit<Space, "access" | "byPrefix">> {
   return space!;
 }
 
-// The space with this id, or the one that has the product with this prefix, or else the person's own.
+async function listSpaces(db: Db, userId: string, only: readonly number[] | undefined): Promise<SpaceRef[]> {
+  return db.select({ id: spaces.id, name: spaces.name }).from(spaceMembers).innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId)).where(and(eq(spaceMembers.userId, userId), among(only))).orderBy(asc(spaces.id));
+}
+
+// The database creates the schema, the membership and the roles in one transaction, which the role of the app cannot do itself (ADR 0005).
+async function createSpace(db: Db, name: string, userId: string): Promise<number> {
+  const { rows } = await db.execute<{ id: number }>(sql`select rulark_create_space(${name}, ${userId}) as id`);
+  return rows[0]!.id;
+}
+
+// The space with this id, or the one that has the product with this prefix, or else the one preferred or the person's first.
 interface Wanted {
   id?: number;
   prefix?: string;
+  preferred?: number;
+  only?: readonly number[];
 }
 
+const among = (only: readonly number[] | undefined) => only && inArray(spaceMembers.spaceId, [...only]);
+
 // The access is read on every request, so a change to it holds from the next one.
-async function spaceOf(db: Db, userId: string, { id, prefix }: Wanted): Promise<Space | undefined> {
+async function spaceOf(db: Db, userId: string, { id, prefix, preferred, only }: Wanted): Promise<Space | undefined> {
   const own = db.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, spaceMembers.spaceId), eq(spaceRoles.userId, spaceMembers.userId)));
   const [space] = await db
     .select({ id: spaceMembers.spaceId, name: spaces.name, textKey: spaces.textKey, whole: spaceMembers.whole, roles: sql<Role[]>`array(${own})`, byPrefix: sql<boolean>`${spacePrefixes.prefix} is not null` })
     .from(spaceMembers)
     .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
     .leftJoin(spacePrefixes, and(eq(spacePrefixes.spaceId, spaceMembers.spaceId), eq(spacePrefixes.prefix, prefix?.trim().toUpperCase() ?? "")))
-    .where(and(eq(spaceMembers.userId, userId), id === undefined ? undefined : eq(spaceMembers.spaceId, id)))
-    .orderBy(asc(sql`${spacePrefixes.prefix} is null`), asc(spaceMembers.spaceId))
+    .where(and(eq(spaceMembers.userId, userId), among(only), id === undefined ? undefined : eq(spaceMembers.spaceId, id)))
+    .orderBy(asc(sql`${spacePrefixes.prefix} is null`), asc(sql`${spaceMembers.spaceId} <> ${preferred ?? 0}`), asc(spaceMembers.spaceId))
     .limit(1);
   if (!space) return undefined;
   const { whole, roles, ...rest } = space;
@@ -232,7 +282,7 @@ export async function spaceOfPrefix(db: Db, prefix: string): Promise<(<T>(work: 
 // space alone (ADR 0005). All three end with the transaction.
 export function inSpace<T>(db: Db, space: number, work: (tx: Tx) => Promise<T>): Promise<T> {
   const schema = `space_${space}`;
-  return db.transaction(async (tx) => {
+  return atomically(db, async (tx) => {
     await tx.execute(sql`select set_config('role', 'rulark_space', true), set_config('search_path', ${schema}, true), set_config('rulark.space', ${schema}, true)`);
     return work(tx);
   });

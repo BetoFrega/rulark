@@ -1,6 +1,6 @@
 import { and, arrayContained, arrayContains, asc, eq, isNull, not, notInArray, or, type SQL, sql } from "drizzle-orm";
-import type { Db } from "../db/client";
-import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
+import { atomically, type Db } from "../db/client";
+import { agentSpaces, productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { missingRoleText, MissingRole, type Role } from "./roles";
 import type { Tx } from "./rules";
 
@@ -62,7 +62,7 @@ interface LockedSpace {
 
 // These changes run one at a time in a space, so two administrators cannot remove each other.
 async function changeSpace<T>(db: Db, space: number, work: (tx: Tx, locked: LockedSpace) => Promise<T>): Promise<T> {
-  return db.transaction(async (tx) => {
+  return atomically(db, async (tx) => {
     const [locked] = await tx.select({ name: spaces.name }).from(spaces).where(eq(spaces.id, space)).for("update");
     return work(tx, { name: locked!.name, members: await listMembers(tx, space) });
   });
@@ -181,6 +181,8 @@ function lastAdministratorText({ login }: SpaceMember): string {
 // Their roles go with them.
 async function deleteMember(tx: Tx, space: number, member: SpaceMember): Promise<void> {
   await closeInvitesOf(tx, space, member);
+  // A person who comes back ticks the space again for each agent (RULARK-029).
+  await tx.delete(agentSpaces).where(and(eq(agentSpaces.spaceId, space), eq(agentSpaces.userId, member.userId)));
   await tx.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, space), eq(spaceMembers.userId, member.userId)));
 }
 

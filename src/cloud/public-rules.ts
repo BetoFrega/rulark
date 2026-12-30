@@ -33,13 +33,7 @@ export interface PublicRule {
   marks: Record<MarkName, Pick<Mark, "version" | "outdated"> | null>;
 }
 
-export interface Snapshot {
-  readAt: string;
-  // By Area and then by id.
-  rules: PublicRule[];
-}
-
-export async function readPublicRules(db: Db, encryption: Encryption | undefined, now: Date): Promise<Snapshot> {
+export async function readPublicRules(db: Db, encryption: Encryption | undefined): Promise<PublicRule[]> {
   const [space] = await db.select({ textKey: spaces.textKey }).from(spaces).where(eq(spaces.id, PUBLIC.space));
   const texts = await textsOf(db, PUBLIC.space, space!.textKey, encryption);
   const records = await inSpace(db, PUBLIC.space, (tx) => loadAll(viewOf(tx, { texts, visible: eq(products.restricted, false) }), eq(products.prefix, PUBLIC.product)));
@@ -56,10 +50,11 @@ export async function readPublicRules(db: Db, encryption: Encryption | undefined
     const marks: PublicRule["marks"] = { merged: null, deployed: null, tested: null };
     for (const name of markNames) {
       const mark = rule.marks[name];
-      if (mark) marks[name] = { version: mark.version, outdated: mark.outdated };
+      // A mark on a version whose approval was withdrawn would tell of it.
+      if (mark && !mark.approvalWithdrawn) marks[name] = { version: mark.version, outdated: mark.outdated };
     }
     return [{ id: rule.id, area: rule.area, versions: [current, ...earlier], marks }];
   });
   // The records come in the order the Rules were created, which a stable sort keeps within an Area.
-  return { readAt: now.toISOString(), rules: rules.sort((a, b) => a.area.localeCompare(b.area, "en")) };
+  return rules.sort((a, b) => a.area.localeCompare(b.area, "en"));
 }
