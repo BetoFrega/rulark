@@ -674,9 +674,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.locator(".menu summary").click();
         await page.getByRole("button", { name: "Switch to Acme" }).click();
         await expectOutcome("You are in Acme now.");
-        // The list starts right under the message, with no empty stretch between them.
+        // The message, the counts (RULARK-217) and the list follow each other, with no empty stretch between them.
         const message = (await page.getByRole("status").boundingBox())!;
-        expect((await page.locator(".filterbar").boundingBox())!.y - message.y - message.height).toBeLessThan(40);
+        const counts = (await page.locator(".queues").boundingBox())!;
+        expect(counts.y - message.y - message.height).toBeLessThan(80);
+        expect((await page.locator(".filterbar").boundingBox())!.y - counts.y - counts.height).toBeLessThan(120);
         await expectNoViolations();
         expect(new URL(page.url()).pathname).toBe("/");
         await page.locator(".menu summary").click();
@@ -896,7 +898,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const examples = Array.from({ length: 12 }, (_, i) => `Given case ${i}, when the PO reads the Rule, then its text is long enough to need scrolling.`);
     const ids: string[] = [];
     for (let i = 0; i < 3; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples, reason: "Why." })).id);
-    await page.goto(base);
+    await page.goto(`${base}/rules/${ids[0]}`);
 
     const approve = (id: string) => page.getByRole("button", { name: `Approve ${id} v1` });
     const first = (await approve(ids[0]!).boundingBox())!;
@@ -949,7 +951,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
   it("opens an action with the keyboard, sends it and moves focus to the announced outcome", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
-    await page.goto(base);
+    await page.goto(`${base}/rules/${rule.id}`);
     await tabTo(page.locator("summary").and(page.getByLabel(`Archive: ${rule.id}`)));
     await page.keyboard.press("Enter");
     await expect.poll(() => page.getByLabel(`Why archive ${rule.id}`).evaluate((el) => el === document.activeElement)).toBe(true);
@@ -1190,6 +1192,22 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.waitForURL(`${base}/?q=number+3`);
     await page.locator(".pick input").first().check();
     expect(await page.locator("#found").textContent()).toBe("1 selected Rule to archive");
+  });
+
+  it("shows what waits above the list on a phone and beside it on a computer, with no axe violations (RULARK-214 v1)", async () => {
+    await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await expectAccessible("/");
+    await expectContrastInDark();
+    const top = async (selector: string) => (await page.locator(selector).boundingBox())!;
+    expect((await top(".pane")).x).toBeGreaterThan((await top(".index")).x);
+    await page.setViewportSize({ width: 375, height: 700 });
+    await expectNoViolations();
+    expect((await top(".pane")).y).toBeLessThan((await top(".index")).y);
+    await tabTo(page.getByRole("link", { name: "Review 1 in Bookshop" }));
+    await page.keyboard.press("Enter");
+    await page.getByRole("button", { name: "Approve SHOP-001 v1" }).click();
+    await expectOutcome("SHOP-001 v1 is approved.");
+    await expectAccessible("/");
   });
 
   it("keeps the checkbox apart from the link and the markers of the open Rule, with 44px to press", async () => {
