@@ -3,7 +3,7 @@ import { setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
-import { clientName, disconnectAgent, listAgents, personalData } from "../core/account";
+import { personalData } from "../core/account";
 import type { Encryption } from "../core/texts";
 import type { Db } from "../db/client";
 import type { Log } from "../log";
@@ -94,24 +94,11 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
   });
 
   // Signed-in people only, so userId is never null here.
-  app.get("/account", async (c) => {
-    const agents = await listAgents(db, c.get("person").userId!);
-    // The address names the agent, so only one that is no longer connected is said to be disconnected.
-    const named = c.req.query("disconnected");
-    const disconnected = named !== undefined && !agents.some((a) => a.clientId === named) ? await clientName(db, named) : undefined;
-    return c.html(<AccountPage login={c.get("person").login} agents={agents} disconnected={disconnected} />);
-  });
+  app.get("/account", (c) => c.html(<AccountPage login={c.get("person").login} />));
 
   app.get("/account/data.json", async (c) => {
     const person = c.get("person");
     return download(`rulark-${person.login}.json`, await personalData(db, { ...person, userId: person.userId! }, encryption));
-  });
-
-  app.post("/account/agents/:client/disconnect", async (c) => {
-    const userId = c.get("person").userId!;
-    const agent = (await listAgents(db, userId)).find((a) => a.clientId === c.req.param("client"));
-    if (agent) await disconnectAgent(db, userId, agent.clientId);
-    return c.redirect(`/account${agent ? `?${new URLSearchParams({ disconnected: agent.clientId })}` : ""}`, 303);
   });
 
   app.post("/sign-out", async (c) => {
@@ -141,16 +128,20 @@ async function pathToSignIn(req: HonoRequest): Promise<string> {
   if (!sentFrom) return "/sign-in";
   const form = await req.parseBody();
   const space = sentFrom.startsWith("/settings") && typeof form.space === "string" ? `?${new URLSearchParams({ space: form.space })}` : "";
-  return signInPath({ next: returnPath(space ? sentFrom + space : withQuery(sentFrom, readFilter(form))), unsaved: true });
+  const next = sentFrom.includes("?") || space ? sentFrom + space : withQuery(sentFrom, readFilter(form));
+  return signInPath({ next: returnPath(next), unsaved: true });
 }
 
 // The page that has the form sent to this path.
 function pageOfForm(path: string): string | undefined {
   if (path === "/archive") return "/";
-  if (path.startsWith("/account/")) return "/account";
   const product = /^(?:\/members\/[^/]+)?\/products\/([A-Za-z]{2,10})(?:\/|$)/.exec(path)?.[1];
   if (product) return `/settings/products/${product}`;
   if (path === "/products") return "/settings/new-product";
+  if (path === "/spaces") return "/spaces/new";
+  // The form that renames a space names it in its address.
+  const renamed = /^\/spaces\/(\d{1,9})\/name$/.exec(path)?.[1];
+  if (renamed) return `/settings/space?space=${renamed}`;
   if (/^\/(invites|members)\b/.test(path)) return "/settings/members";
   return /^\/join\b|^\/rules\/[^/]+(?=\/)/.exec(path)?.[0];
 }
@@ -163,7 +154,7 @@ function signInPath({ next, unsaved }: { next: string; unsaved?: boolean }): str
 // Anyone can write this address in a link, so it is rebuilt from what Rulark knows, the list or a Rule page with its
 // filter, a page of Settings or an invite: sign-in must not send the person to another site.
 function returnPath(next: unknown): string {
-  const [, path, query] = (typeof next === "string" && /^(\/|\/account|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
+  const [, path, query] = (typeof next === "string" && /^(\/|\/account|\/products|\/members|\/settings(?:\/members|\/space|\/new-product|\/products\/[A-Z]{2,10})?|\/spaces\/new|\/join|\/rules\/[A-Z]{2,10}-\d+)(?:\?(.*))?$/i.exec(next)) || [];
   if (!path) return "/";
   const params = new URLSearchParams(query);
   // A page of Settings keeps the space it was of.

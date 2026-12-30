@@ -40,8 +40,10 @@ summary::-webkit-details-marker { display: none; }
 .top { display: flex; align-items: center; gap: 16px; padding: 0 20px; height: 56px; border-bottom: 1px solid var(--line); flex: none; }
 .brand { display: flex; align-items: center; gap: 10px; flex: none; font: 500 19px/1 var(--title); letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
 .brand svg { width: 24px; height: 24px; }
+.space-name { font-size: 14px; max-width: 16ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stage { margin-left: -2px; border: 1px solid var(--edge); border-radius: 4px; padding: 3px 5px; font: 500 11px/1 var(--mono); letter-spacing: 0; color: var(--soft); }
 .find { flex: 0 1 420px; margin-inline: auto; }
+.find input:placeholder-shown::-webkit-search-cancel-button { display: none; }
 .find input { width: 100%; height: 36px; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 12px; }
 ::placeholder { color: var(--soft); opacity: 1; }
 .settings { flex: none; font-size: 14px; color: var(--soft); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
@@ -55,8 +57,6 @@ summary::-webkit-details-marker { display: none; }
 .menu > div { position: absolute; right: 0; top: calc(100% + 6px); z-index: 4; width: 220px; display: grid; gap: 12px; padding: 14px; background: var(--canvas); border: 1px solid var(--edge); border-radius: 8px; }
 .menu label { display: grid; gap: 4px; font-size: 14px; }
 .menu select { height: 36px; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 8px; }
-.agents { list-style: none; padding: 0; display: grid; gap: 20px; }
-.agents p { margin: 0 0 8px; }
 
 .button { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--edge); background: var(--canvas); color: var(--ink); border-radius: 6px; padding: 0 16px; min-height: 40px; font-weight: 500; text-decoration: none; cursor: pointer; }
 .button:hover { border-color: var(--ink); }
@@ -69,12 +69,22 @@ summary::-webkit-details-marker { display: none; }
 
 .app { height: 100dvh; display: flex; flex-direction: column; }
 .split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); }
-.index { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 24px; scrollbar-color: var(--edge) transparent; scroll-padding-top: 48px; }
-.filters { display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 20px 0; }
-ul.filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; list-style: none; }
-.filters a { display: inline-flex; gap: 8px; align-items: center; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); color: var(--ink); padding: 5px 12px; font-size: 14px; text-decoration: none; }
-.filters a[aria-current] { background: var(--tint); border-color: var(--accent); }
-.group > h2 { position: sticky; top: 0; z-index: 1; background: var(--surface); display: flex; justify-content: space-between; font: 600 14px/1.4 var(--sans); padding: 14px 20px 8px; }
+.index { background: var(--surface); border-right: 1px solid var(--line); overflow-y: auto; padding-bottom: 24px; scrollbar-color: var(--edge) transparent; scroll-padding-top: calc(var(--filters, 52px) + 48px); }
+.filterbar { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; min-height: 52px; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.chip { display: inline-flex; flex: none; gap: 6px; align-items: center; min-height: 34px; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); color: var(--ink); padding: 0 10px; font-size: 14px; text-decoration: none; white-space: nowrap; }
+.chip.on { background: var(--tint); border-color: var(--accent); }
+.picker > summary .icon { rotate: 90deg; flex: none; }
+.filterbar .area { overflow: hidden; text-overflow: ellipsis; }
+.filterbar > .chip { flex: 0 1 auto; max-width: 100%; }
+.picker .chosen { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
+/* No top offset, so it opens under its button on whichever line of the bar that is. */
+.picker > ul { position: absolute; left: 12px; width: min(300px, calc(100% - 24px)); max-height: min(420px, 60vh); overflow-y: auto; margin: 4px 0 0; padding: 6px; list-style: none; background: var(--canvas); border: 1px solid var(--edge); border-radius: 8px; }
+.picker a { display: flex; gap: 8px; align-items: center; min-height: 36px; padding: 4px 8px; border-radius: 6px; color: var(--ink); font-size: 14px; text-decoration: none; }
+.picker a:hover, .picker a[aria-current] { background: var(--tint); }
+.picker a[aria-current] { font-weight: 600; }
+.picker .count { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
+/* The script measures the bar, which takes a second line when the filters that are on do not fit in one. */
+.group > h2 { position: sticky; top: var(--filters, 52px); z-index: 1; background: var(--surface); display: flex; justify-content: space-between; font: 600 14px/1.4 var(--sans); padding: 14px 20px 8px; }
 .group > h2 span { color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
 .group > h3 { font: 400 13px/1.4 var(--sans); color: var(--soft); padding: 8px 20px 2px; }
 .group > p, .index > p.soft { font-size: 14px; color: var(--soft); padding: 2px 20px 4px; }
@@ -252,7 +262,18 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .split { grid-template-columns: minmax(0, 1fr); }
   /* One thing at a time: the list, or the Rule the person opened. */
   .split.listing .pane, .split.reading .index { display: none; }
+  /* Beside the list, a message about the space, such as after switching, goes above it. */
+  .split.listing:has(.pane .inner > .message) { grid-template-rows: auto 1fr; }
+  .split.listing .pane:has(.inner > .message) { display: block; order: -1; }
+  .split.listing .pane:has(.inner > .message) .read { padding-block: 12px; }
+  .split.listing .pane .inner > .message { margin: 0; }
+  .split.listing .pane:has(.inner > .message) :is(.bar, .inner > :not(.message)) { display: none; }
   .index { overflow: visible; border: 0; }
+  /* The search and the filters stay in view while the page scrolls the list. */
+  html:has(.split.listing) { scroll-padding-top: calc(var(--filters, 52px) + 108px); }
+  body:has(.split.listing) .top { position: sticky; top: 0; z-index: 5; background: var(--canvas); }
+  .filterbar { top: 56px; }
+  .group > h2 { top: calc(var(--filters, 52px) + 56px); }
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }
   .back { display: inline-flex; margin-bottom: 14px; }
@@ -265,9 +286,9 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .page { padding-top: 32px; }
   .columns { grid-template-columns: minmax(0, 1fr); }
 }
-@media (max-width: 420px) { .app .brand .name { display: none; } .priority span { flex-basis: 100%; } }
+@media (max-width: 420px) { .app .brand .name, .app .space-name { display: none; } .priority span { flex-basis: 100%; } }
 /* Zoomed in, a fixed bar would cover most of the text. */
-@media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read, .side, .content { overflow: visible; } .bar { position: static; } }
+@media (max-height: 480px) { html { scroll-padding-bottom: 76px; } .app { height: auto; } .index, .read, .side, .content { overflow: visible; } .bar, body:has(.split.listing) .top { position: static; } .filterbar { position: relative; top: auto; } .group > h2 { top: 0; } }
 @media (prefers-reduced-motion: no-preference) {
   /* The script marks a Rule that is not the one the person was reading. Only the new page moves, so it takes clicks
      all the while. */

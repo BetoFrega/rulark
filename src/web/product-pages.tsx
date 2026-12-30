@@ -88,11 +88,26 @@ export function ProductPage(props: ProductPageProps) {
   );
 }
 
-export function SpacePage({ viewer, list }: { viewer: SettingsViewer; list: MemberList }) {
+// renamed: the person just saved the name. refused: the name Rulark refused, and why.
+export function SpacePage({ viewer, list, renamed, refused }: { viewer: SettingsViewer; list: MemberList; renamed?: boolean; refused?: { typed: string; text: string } }) {
   return (
     <SettingsLayout title="Space" viewer={viewer} space={list} current={settingsPath.space(list.id)}>
       <h1>{list.space}</h1>
       <p class="soft">The name of this space. Its products and members are on the other pages.</p>
+      {renamed && <Outcome notice={{ text: `This space is now named ${list.space}.` }} url={settingsPath.space(list.id)} />}
+      {list.administers && viewer.spaces.length > 0 && (
+        <details open={refused !== undefined}>
+          <summary class="button small">Rename the space</summary>
+          <form class="fields" method="post" action={`/spaces/${list.id}/name`} autocomplete="off">
+            <TextInput id="space-name" name="name" label="Name of the space" value={refused?.typed ?? list.space} error={refused?.text} />
+            <div class="send">
+              <button type="submit" class="button main">
+                Save the name
+              </button>
+            </div>
+          </form>
+        </details>
+      )}
       {list.administers && (
         <>
           <h2>Data</h2>
@@ -351,7 +366,7 @@ function RepositoryForms({ product, label, refused }: { product: ProductPageProp
   );
 }
 
-function TextInput({ id, name, label, value, error, hint, capitals }: { id: string; name: string; label: string; value: string | undefined; error: string | undefined; hint?: Child; capitals?: boolean }) {
+export function TextInput({ id, name, label, value, error, hint, capitals }: { id: string; name: string; label: string; value: string | undefined; error: string | undefined; hint?: Child; capitals?: boolean }) {
   const described = [error && `${id}-error`, hint && `${id}-hint`].filter(Boolean).join(" ");
   return (
     <div>

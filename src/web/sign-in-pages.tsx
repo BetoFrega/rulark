@@ -49,7 +49,10 @@ export function NoSpacePage({ login, message }: { login: string; message: string
       <p>{message}</p>
       <p>You are signed in as {login}. If another GitHub account of yours is in a space, sign in with that one. Otherwise, ask someone who administers a space for an invite.</p>
       <p>
-        <a href="/account">Your data and agents</a>
+        You can also <a href="/spaces/new">create a space</a> of your own.
+      </p>
+      <p>
+        <a href="/account">Your data</a>
       </p>
       <div class="actions">
         <form method="post" action="/sign-in/github">

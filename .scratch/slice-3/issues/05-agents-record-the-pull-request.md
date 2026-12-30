@@ -18,4 +18,4 @@ Core and MCP tests on Node and inside the Workers runtime.
 01. RULARK-021 approved.
 
 ## Readiness
-Done. The marks of RULARK-001 to RULARK-027 read back on https://rulark.frega.workers.dev on 2026-12-23, after pull request 30.
+Done. The marks of RULARK-001 to RULARK-027 read back on Rulark Cloud on 2026-12-23, after pull request 30.

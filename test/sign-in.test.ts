@@ -306,21 +306,16 @@ describe("sign-in on the Workers entry", () => {
     expect(await (await browser.open(`/rules/${stored.id}`)).text()).toContain("Stored encrypted.");
   });
 
-  it("lets the person disconnect an agent, which is refused from its next request (RULARK-221), and download their data (RULARK-219)", async () => {
+  it("lets the person download their data, with the agents they allowed (RULARK-219)", async () => {
     const browser = await signedIn("Beto");
     const provider = new TestOAuthClient();
     const { page: consent, transport } = await startAuthorization(browser, provider);
     const agent = await allow(browser, consent, provider, transport);
     await agent.callTool({ name: "list_products", arguments: {} });
 
-    const account = await browser.open("/account");
-    expect(await account.clone().text()).toContain("Test Agent");
     const data = await browser.open("/account/data.json");
     expect(data.headers.get("content-disposition")).toBe('attachment; filename="rulark-Beto.json"');
     expect(await data.json()).toMatchObject({ profile: { githubLogin: "Beto" }, agents: [{ name: "Test Agent" }] });
-
-    expect(await (await browser.submit(account)).text()).toContain("Test Agent is disconnected.");
-    await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
   });
 
   it("sends the MCP client back with access_denied when the PO denies it", async () => {
@@ -400,6 +395,13 @@ describe("sign-in on the Workers entry", () => {
     browser.cookies.clear();
     await browser.submit(await browser.open("/products", { method: "POST", headers, body: "space=1&name=Mail&prefix=MAIL" }));
     expect(browser.url).toBe(`${origin}/settings/new-product?space=1`);
+
+    // So do the forms that rename and create a space.
+    for (const [form, back] of [["/spaces/1/name", "/settings/space?space=1"], ["/spaces", "/spaces/new"]] as const) {
+      browser.cookies.clear();
+      await browser.submit(await browser.open(form, { method: "POST", headers, body: "name=Acme" }));
+      expect(browser.url).toBe(`${origin}${back}`);
+    }
   });
 
   it("keeps an invite through GitHub's sign-in, without its token in an address or in the database (RULARK-046 v2)", async () => {

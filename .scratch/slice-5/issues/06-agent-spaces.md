@@ -14,7 +14,7 @@ The page where a person authorizes an agent lists their spaces, with none ticked
 Web and MCP tests on Node and inside the Workers runtime, with a real MCP client; axe on both pages. Better Auth's `consentReferenceId` is the candidate for keeping the choice; confirm it before building on it.
 
 ## References
-[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [029](https://rulark.frega.workers.dev/rules/RULARK-029).
+[Slice 5](../../../docs/slices/slice-5.md), [ADR 0005](../../../docs/adr/0005-spaces-in-separate-schemas.md). Rules [029](https://rulark.frega.dev/rules/RULARK-029).
 
 ## Prerequisites
 03. RULARK-029 approved.

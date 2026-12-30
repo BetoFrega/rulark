@@ -19,4 +19,5 @@ import "./invites.test";
 import "./account.test";
 import "./approval-withdrawal.test";
 import "./withdrawal-limit.test";
+import "./create-spaces.test";
 import "./product-access.test";
