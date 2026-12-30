@@ -68,7 +68,7 @@ summary::-webkit-details-marker { display: none; }
 .chip.trail { border-radius: 0 6px 6px 0; margin-left: -9px; }
 .picker > summary .icon { rotate: 90deg; flex: none; }
 .joined { display: flex; gap: 8px; }
-.filterbar .label { overflow: hidden; text-overflow: ellipsis; }
+.filterbar .area { overflow: hidden; text-overflow: ellipsis; }
 .filterbar > .chip { flex: 0 1 auto; max-width: 100%; }
 .picker .chosen { max-width: 140px; overflow: hidden; text-overflow: ellipsis; }
 /* No top offset, so it opens under its button on whichever line of the bar that is. */

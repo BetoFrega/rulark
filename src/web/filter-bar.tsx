@@ -49,7 +49,7 @@ export function FilterBar({ rules, products, filter }: { rules: Rule[]; products
       </Menu>
       {filter.area && (
         <a class="chip on" href={withQuery("/", { ...filter, area: "" })}>
-          <span class="label">Area {filter.area}</span>
+          <span class="area">Area {filter.area}</span>
           <RemoveMark />
         </a>
       )}
