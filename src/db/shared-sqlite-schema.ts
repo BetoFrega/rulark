@@ -11,7 +11,18 @@ export const spaces = sqliteTable("spaces", {
   // See spaces in schema.ts.
   textKey: text("text_key"),
   deletesAt: time("deletes_at"),
+  deletionCanceledBy: text("deletion_canceled_by"),
+  deletionCanceledAt: time("deletion_canceled_at"),
   createdAt: now("created_at"),
+});
+
+// See spaceDeletionLinks in schema.ts.
+export const spaceDeletionLinks = sqliteTable("space_deletion_links", {
+  tokenHash: text("token_hash").primaryKey(),
+  spaceId: integer("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  madeAt: now("made_at"),
 });
 
 // Which spaces each person is in.

@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from "jose";
 import { z } from "zod";
+import { SpaceFrozen } from "./core/frozen";
 import { acceptEvidence, InvalidProduct } from "./core/products";
 import { saveStatusReport } from "./core/status-report";
 import { spaceOfPrefix } from "./core/spaces";
@@ -43,6 +44,7 @@ export function createStatusEvidenceApp({ db, audience, keys }: { db: Db; audien
       });
     } catch (error) {
       if (error instanceof InvalidProduct && error.field === "repository") return c.text(error.message, 403);
+      if (error instanceof SpaceFrozen) return c.text(error.message, 409);
       throw error;
     }
     if (!ignored) {

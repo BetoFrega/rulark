@@ -16,6 +16,19 @@ export const spaces = pgTable("spaces", {
   // When the space is due to be erased: rulark_erase_space refuses any other.
   deletesAt: timestamp("deletes_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  // The last cancellation of a scheduled deletion (src/core/deletion.ts).
+  deletionCanceledBy: text("deletion_canceled_by"),
+  deletionCanceledAt: timestamp("deletion_canceled_at", { withTimezone: true }),
+});
+
+// The links that confirm the deletion of a space. Each one works once, for an hour, for the person who asked.
+export const spaceDeletionLinks = pgTable("space_deletion_links", {
+  // The SHA-256 of the token in the link.
+  tokenHash: text("token_hash").primaryKey(),
+  spaceId: integer("space_id").notNull().references(() => spaces.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind", { enum: ["schedule", "now"] }).notNull(),
+  madeAt: timestamp("made_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const spaceMembers = pgTable(
