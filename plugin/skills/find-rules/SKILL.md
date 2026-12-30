@@ -1,0 +1,61 @@
+---
+name: find-rules
+description: Use when a person wants the rules their code already follows written as Rules in Rulark, as when a product starts with an empty list, or asks what rules a repository, folder or feature has.
+---
+
+# Find the rules in the code
+
+The product already follows rules that nobody wrote down. Put the ones worth a person's approval in front of them, a few at a time. A person reads and decides each Rule, so ten they care about beat a hundred that are only true.
+
+Until the person picks, write nothing to Rulark.
+
+## Know what is already there
+
+Find the product with `list_products`, and ask when you cannot tell which one the repository is. Read its Rules with `list_rules` three times: active, and with `place` set to `icebox` and to `archived`. A Rule already there is not found again, and one set aside was already refused. Before you propose anything about a part, read its Rules with `get_rule`: their examples and reasons often settle what the sentence leaves out.
+
+Tell the person first where the code does something other than an approved Rule says. An approved Rule that the code has not started on is work still to build, not a disagreement; say so when you cannot tell which it is.
+
+## Take one part at a time
+
+Unless the person named a part, look at what people can do with the product (screens, endpoints, commands, emails, jobs) and name its parts in the words of its users, using the Areas the product already has. Start with the part where a silent change would cost the most, usually money, access, limits or deadlines. Do not wait for a go-ahead: show the parts and your pick in the same message as what you found there, and offer the next.
+
+## What counts as a rule
+
+A rule is behavior that somebody who uses or sells the product would notice if it changed, and could reasonably want otherwise: who may do what, what something costs, how many, how long, what happens next, what is refused.
+
+Leave out how the code works inside (retries, caching, indexes, batch sizes, types), what any product of this kind does (a required field, a password being hashed), and what a library does by default. When unsure, imagine the product owner reading the sentence: would they ever say "no, change that"?
+
+Tests, user-facing messages and documentation show which behavior somebody meant. Read them along with the code, and follow each candidate to where it takes effect: code nobody calls, a flag that is off or a value that configuration overrides is not how the product behaves. Say when configuration that is not in the repository could change what you found.
+
+## What to ask instead of state
+
+Code shows what happens, never that somebody wants it. Put a candidate among the questions when:
+
+- the code, its tests, its messages or its documentation disagree with each other;
+- a comment or commit calls it temporary, a workaround or a TODO, or dates it to an event that has passed;
+- it names one particular customer, person, id or date;
+- it looks like a mistake, such as a limit that one way in checks and another does not, or a blocked state with no way out;
+- terms, help or marketing pages promise it and no code does it.
+
+## Reasons
+
+Give a reason only when the repository states one, in a comment, a commit message, a decision record or a document, and say where. Otherwise the Rule has none: a plausible reason that you wrote would be approved as the product's own. Offer the person the chance to give it.
+
+## Show the list
+
+At most ten rules in one message, the costliest to get wrong first, numbered, each with:
+
+- one behavior in one sentence, so the person can accept or refuse it whole, in the language of the product's Rules, or of the person when it has none;
+- the file and line it comes from, and the reason if the repository states one.
+
+Then the questions, at most five, each with what you saw and where. Say how many more candidates the part holds. Ask the person which to store, which to reword and which to drop, and what they answer to the questions.
+
+## Store what they picked
+
+Create each picked rule with the [write-rules](../write-rules/SKILL.md) skill, in an Area named for the part of the product. A question the person answered becomes a Rule that says what they want, even when the code does something else; then tell them the code has to change. One they could not answer is not stored unless they ask.
+
+Rulark's Rules have no field for code, so the files stay in your message. When a create is refused for the space's limit, stop and tell the person which picked rules were not stored.
+
+## After they approve
+
+The product already does what these Rules say, but Rulark does not know it: an approved Rule shows as a Delta to build. Offer to name each approved version in the tests that check it, as [build-from-rules](../build-from-rules/SKILL.md) says, in a pull request whose description lists them under `Implements`. Rulark then shows them as Tested and Merged.
