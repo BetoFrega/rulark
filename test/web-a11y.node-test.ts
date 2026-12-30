@@ -1598,7 +1598,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await skip.isVisible()).toBe(false);
   });
 
-  it("keeps All Rules in view while a long Rule scrolls, on a narrow screen tall enough for it", async () => {
+  it("keeps All Rules in view while a long Rule scrolls, on a narrow screen tall enough for it (RULARK-225 v1)", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire.", examples: Array.from({ length: 30 }, (_, i) => `Given card ${i}, when a year passes, then it expires.`) });
     const back = page.getByRole("link", { name: "All Rules", exact: true });
     const scrolled = async (width: number, height: number) => {
