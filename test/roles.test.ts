@@ -251,7 +251,7 @@ describe("roles", () => {
     });
 
     it("keeps the last administrator (RULARK-043 v1)", async () => {
-      expect(await save(beto, beto, "writes")).toMatchObject({ status: 422, html: expect.stringContaining("Beto is the only person with the Administers role. Give it to someone else first.") });
+      expect(await save(beto, beto, "writes")).toMatchObject({ status: 422, html: expect.stringContaining("Beto is the only person with the Administers role. Give it to someone else first, or delete the space.") });
       await save(beto, ana, "administers");
       expect((await save(beto, beto, "writes")).status).toBe(303);
     });

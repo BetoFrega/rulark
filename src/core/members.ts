@@ -180,7 +180,7 @@ function isLastAdministrator(member: SpaceMember, members: SpaceMember[]): boole
 }
 
 function lastAdministratorText({ login }: SpaceMember): string {
-  return `${login} is the only person with the Administers role. Give it to someone else first.`;
+  return `${login} is the only person with the Administers role. Give it to someone else first, or delete the space.`;
 }
 
 // Their roles go with them.

@@ -590,7 +590,7 @@ describe("web app", () => {
     expect((await read("/")).list).toContain("Agent wrote unasked 2");
   });
 
-  it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {
+  it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v3, RULARK-078 v1)", async () => {
     const agent = await mcp();
     const ids: string[] = [];
     for (const sentence of ["Refunds.", "Gift cards.", "Taxes."]) ids.push((await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string);
