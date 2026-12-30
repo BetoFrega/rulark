@@ -3,6 +3,7 @@ import { countActive, ensureRoom, type RuleLimit } from "./limits";
 import { changeProduct, connectRepository, countRules, disconnectRepository, listProducts, type Product, registerProduct } from "./products";
 import { hasAny, missingRoleText, MissingRole, type Role, rolesToMove } from "./roles";
 import {
+  type Actor,
   answerQuestion,
   approveRule,
   archiveRules,
@@ -23,6 +24,7 @@ import {
   type Rule,
   type RuleChange,
   setPriority,
+  setRefinement,
   withdrawPending,
 } from "./rules";
 import type { SpaceTx } from "./texts";
@@ -30,6 +32,7 @@ import type { SpaceTx } from "./texts";
 // What a person is in one space.
 export interface Membership {
   login: string;
+  via: Actor["via"];
   roles: ReadonlySet<Role>;
   // Null when the space has no limit.
   ruleLimit: RuleLimit | null;
@@ -37,9 +40,10 @@ export interface Membership {
 
 export type SpaceActions = ReturnType<typeof spaceActions>;
 
-// Everything a person, or their agent, can do with the products and Rules of a space, signed with their login. The web app and
+// Everything a person, or their agent, can do with the products and Rules of a space, signed with their login and how the action came. The web app and
 // MCP get a space only as this, so each action says here which role it needs.
-export function spaceActions(tx: SpaceTx, { login: by, roles, ruleLimit }: Membership) {
+export function spaceActions(tx: SpaceTx, { login: by, via, roles, ruleLimit }: Membership) {
+  const actor: Actor = { by, via };
   const room: Room = (within, adding) => ensureRoom(within, ruleLimit, adding);
   const only = <A extends unknown[], T>(role: Role, action: string, run: (...args: A) => Promise<T>) => async (...args: A): Promise<T> => {
     if (!roles.has(role)) throw new MissingRole(missingRoleText([role], action));
@@ -59,24 +63,26 @@ export function spaceActions(tx: SpaceTx, { login: by, roles, ruleLimit }: Membe
     listAreas: (product: string | undefined) => listAreas(tx, product),
     listOpenQuestions: (product: string | undefined) => listOpenQuestions(tx, product),
     listUntakenDeltas: (product: string | undefined) => listUntakenDeltas(tx, product),
-    askQuestion: (id: string, input: { version: number; reason: string }) => askQuestion(tx, id, { ...input, by }),
+    askQuestion: (id: string, input: { version: number; reason: string }) => askQuestion(tx, id, { ...input, ...actor }),
 
     // How many active Rules the space has against its limit; undefined when it has none.
     ruleUsage: async () => (ruleLimit ? { active: await countActive(tx), ...ruleLimit } : undefined),
 
-    createRule: only("writes", "create a Rule", (input: NewRule) => createRule(tx, input, room)),
-    changeRule: only("writes", "change a Rule", (id: string, change: RuleChange) => changeRule(tx, id, change)),
-    withdrawPending: only("writes", "withdraw a change", (id: string, input: { reason: string; reviewed?: ReviewedVersion }) => withdrawPending(tx, id, { ...input, by })),
-    answerQuestion: only("writes", "answer a question", (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, by })),
+    createRule: only("writes", "create a Rule", (input: NewRule) => createRule(tx, input, actor, room)),
+    changeRule: only("writes", "change a Rule", (id: string, change: RuleChange) => changeRule(tx, id, change, actor)),
+    withdrawPending: only("writes", "withdraw a change", (id: string, input: { reason: string; reviewed?: ReviewedVersion }) => withdrawPending(tx, id, { ...input, ...actor })),
+    answerQuestion: only("writes", "answer a question", (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, ...actor })),
 
     approveRule: only("approves", "approve a version", (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
-    setPriority: only("approves", "set the priority of a Rule", (id: string, priority: Priority) => setPriority(tx, id, priority)),
-    moveRule: (id: string, kind: MoveKind, reason: string) => moveRule(tx, id, kind, { by, reason, refuse, room }),
-    archiveRules: (ids: string[], reason: string) => archiveRules(tx, ids, { by, reason, refuse }),
+    // Everybody, as a question: marking says that a Rule needs another look.
+    setRefinement: (id: string, marked: boolean) => setRefinement(tx, id, marked, actor),
+    setPriority: only("approves", "set the priority of a Rule", (id: string, priority: Priority) => setPriority(tx, id, priority, actor)),
+    moveRule: (id: string, kind: MoveKind, reason: string) => moveRule(tx, id, kind, { ...actor, reason, refuse, room }),
+    archiveRules: (ids: string[], reason: string) => archiveRules(tx, ids, { ...actor, reason, refuse }),
 
-    takeDelta: only("builds", "take a Delta", (id: string, version: number) => takeDelta(tx, id, { version, by })),
-    recordPullRequest: only("builds", "record a pull request", (id: string, input: { version: number; pullRequest: string }) => recordPullRequest(tx, id, input)),
-    releaseDelta: only("builds", "release a Delta", (id: string, input: { version: number; reason: string }) => releaseDelta(tx, id, { ...input, by })),
+    takeDelta: only("builds", "take a Delta", (id: string, version: number) => takeDelta(tx, id, { version, ...actor })),
+    recordPullRequest: only("builds", "record a pull request", (id: string, input: { version: number; pullRequest: string }) => recordPullRequest(tx, id, { ...input, ...actor })),
+    releaseDelta: only("builds", "release a Delta", (id: string, input: { version: number; reason: string }) => releaseDelta(tx, id, { ...input, ...actor })),
 
     registerProduct: only("administers", "register a product", (product: Product) => registerProduct(tx, product)),
     changeProduct: only("administers", "change a product", (prefix: string | undefined, change: Partial<Product>) => changeProduct(tx, prefix, change)),

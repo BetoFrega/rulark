@@ -2,7 +2,6 @@ import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
-import { SpaceNotice } from "../src/cloud/space-notice";
 import { type Person, reachOf } from "../src/core/spaces";
 import { validSpaceName } from "../src/core/space-name";
 import { spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
@@ -26,13 +25,13 @@ describe("creating spaces", () => {
   afterEach(() => close());
 
   // A browser of one person: it keeps the space they chose.
-  const browser = (person: Person, notice?: ReturnType<typeof SpaceNotice>) => {
+  const browser = (person: Person) => {
     const app = new Hono<WebEnv>();
     app.use(async (c, next) => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, undefined, { preferred }), log: failOnLog, canSignOut: true, spaceNotice: notice }));
+    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, "web", undefined, preferred), log: failOnLog, canSignOut: true }));
     let cookie = "";
     return async (path: string, fields?: Record<string, string>) => {
       const headers = { origin, cookie, "content-type": "application/x-www-form-urlencoded" };
@@ -42,12 +41,12 @@ describe("creating spaces", () => {
     };
   };
 
-  const mine = () => reachOf(db, ana).spaces.list();
+  const mine = () => reachOf(db, ana, "web").spaces.list();
 
   it("any signed-in person creates one, and is its only member with every role (RULARK-049 v3)", async () => {
     const visit = browser(ana);
     expect((await visit("/")).html).toContain('<a href="/spaces/new">create a space</a>');
-    expect(await visit("/spaces", { name: "Acme" })).toMatchObject({ status: 303, location: "/?created" });
+    expect(await visit("/spaces", { name: "Acme" })).toMatchObject({ status: 303, location: expect.stringMatching(/^\/\?created=\d+$/) });
     const [acme] = await mine();
     expect(await db.select({ user: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, acme!.id))).toEqual([{ user: "ana" }]);
     expect((await db.select({ role: spaceRoles.role }).from(spaceRoles).where(eq(spaceRoles.spaceId, acme!.id))).map((r) => r.role).sort()).toEqual(["administers", "approves", "builds", "writes"]);
@@ -67,7 +66,7 @@ describe("creating spaces", () => {
       await visit("/spaces", { name });
       const space = (await mine()).find((s) => s.name === name)!;
       await visit("/products", { space: String(space.id), name, prefix });
-      await reachOf(db, ana).at(prefix)((s) => s.createRule({ product: prefix, area: "A", sentence: `A Rule of ${name}.` }));
+      await reachOf(db, ana, "web").at(prefix)((s) => s.createRule({ product: prefix, area: "A", sentence: `A Rule of ${name}.` }));
     }
     const list = async () => (await visit("/")).html;
     expect(await list()).toContain("A Rule of Globex.");
@@ -111,18 +110,11 @@ describe("creating spaces", () => {
 
   it("takes only names without links or phone numbers (RULARK-059 v1)", () => {
     for (const name of ["Johnson & Filhos 2026", "O’Brien's-Team", "Ωμέγα हिन्दी 東京", "a".repeat(40)]) expect(validSpaceName(` ${name} `)).toBe(name.normalize("NFC"));
+    for (const blank of ["\u0301", "\u3164"]) expect(() => validSpaceName(blank)).toThrow("A name can have only");
     expect(() => validSpaceName("Buy now at example.com")).toThrow("only letters, digits, spaces, hyphens, apostrophes and ampersands");
     expect(() => validSpaceName("Refund 1 800 555 0199")).toThrow("at most 4 digits");
     expect(() => validSpaceName("a".repeat(41))).toThrow("at most 40 characters");
     expect(() => validSpaceName("   ")).toThrow("must not be blank");
   });
 
-  it("says what Rulark Cloud says before the button, and nothing on a hosted Rulark (RULARK-050 v2)", async () => {
-    const cloud = (await browser(ana, SpaceNotice())("/spaces/new")).html;
-    const notice = cloud.indexOf("We don&#39;t read them unless you ask us for help.");
-    expect(notice).toBeGreaterThan(0);
-    expect(notice).toBeLessThan(cloud.indexOf("Create the space"));
-    expect(cloud).toContain('<a href="https://github.com/BetoFrega/rulark#run-your-own-rulark">run your own Rulark</a>');
-    expect((await browser(ana)("/spaces/new")).html).not.toContain("encrypted");
-  });
 });

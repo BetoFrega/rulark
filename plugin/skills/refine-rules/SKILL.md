@@ -9,6 +9,8 @@ Goal: each Rule in the session reaches a wording the person will approve as writ
 
 ## Prepare
 
+When the person names no Rules, the scope is the ones marked for refinement: `list_rules` with `markedForRefinement: true`. When the session settles on keeping a marked wording, remove the mark with `set_refinement`.
+
 Read the Rules in scope with `list_rules`, passing the prefix of the product (`list_products` shows it), and `get_rule`, and the code and records they touch. List the gaps: a sentence a person could read two ways, two behaviors in one Rule, an edge case no Rule covers, Rules that contradict each other, a reason that only restates the sentence. Show the person the list of topics and how many questions it takes, and take their own points first.
 
 ## Ask
@@ -35,3 +37,7 @@ When the person leaves a doubt open, record it with `question_version`; when the
 ## Finish
 
 The session ends when every topic is decided or set aside by the person. List the Rules ready for approval, each linked, and the topics set aside.
+
+## Say why you act
+
+Each write takes `request`: follow "Say why you act" in the `write-rules` skill.

@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
-import type { Client } from "@modelcontextprotocol/client";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
+import { createApp } from "../src/app";
 import pg from "pg";
 import { createDb, type Db } from "../src/db/client";
 import { describeError, type Log } from "../src/log";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { clientConfig } from "#test-env";
 import { approvePending, withTestDb } from "./db";
-import { connectMcp, failOnLog } from "./mcp-client";
+import { connectMcp, declaring, failOnLog } from "./mcp-client";
 
 let db: SpaceDb;
 let close: () => Promise<void>;
@@ -52,6 +53,7 @@ describe("MCP", () => {
       "register_product",
       "release_delta",
       "set_priority",
+      "set_refinement",
       "take_delta",
       "take_out_of_icebox",
       "unarchive_rule",
@@ -61,6 +63,18 @@ describe("MCP", () => {
       expect(tool.name).not.toMatch(/approv/i);
       expect(Object.keys(tool.inputSchema.properties ?? {}).join(" ")).not.toMatch(/approv|status/i);
     }
+  });
+
+  it("tells an agent which of a given up and a postponed Rule is archived (RULARK-172 v1), and to ask when it cannot tell (RULARK-173 v1)", async () => {
+    const client = await connect();
+    const { tools } = await client.listTools();
+    const description = (name: string) => tools.find((t) => t.name === name)?.description;
+
+    expect(description("archive_rule")).toContain("Archive a Rule the person has given up on");
+    expect(description("archive_rule")).toContain("never archive a Rule they are only postponing");
+    expect(description("archive_rule")).toContain("Being told just to archive it is enough");
+    expect(description("put_in_icebox")).toContain("a Rule they have given up on goes to archive_rule");
+    for (const name of ["archive_rule", "put_in_icebox"]) expect(description(name)).toContain("ask before moving it");
   });
 
   it("creates a rule and reads it back", async () => {
@@ -92,7 +106,7 @@ describe("MCP", () => {
 
     expect(data(await client.callTool({ name: "list_areas", arguments: { product: "SHOP" } }))).toEqual({ areas: ["Rules"] });
     expect(data(await client.callTool({ name: "list_rules", arguments: { product: "SHOP", area: "Rules" } }))).toEqual({
-      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", priority: "normal", lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
+      rules: [{ id: created.id, area: "Rules", sentence: "An approved rule version never changes.", status: "pending", place: "active", priority: "normal", markedForRefinement: false, lastMove: null, marks: { merged: null, deployed: null, tested: null }, url: created.url }],
     });
   });
 
@@ -130,6 +144,9 @@ describe("MCP", () => {
       status: "approved",
       place: "active",
       priority: "normal",
+      priorityBy: null,
+      priorityVia: null,
+      refinement: null,
       approved: expect.objectContaining({ number: 1, reason: "Why." }),
       pending: null,
       moves: [],
@@ -140,6 +157,22 @@ describe("MCP", () => {
     const again = await client.callTool({ name: "withdraw_pending_change", arguments: { id, reason: "Again." } });
     expect(again.isError).toBe(true);
     expect(JSON.stringify(again.content)).toContain(`${id} has no pending change to withdraw.`);
+  });
+
+  it("refuses a call that changes something about a Rule without saying whether the person asked (RULARK-103 v2)", async () => {
+    // Without the declaration that the other tests get by default.
+    const transport = new StreamableHTTPClientTransport(new URL("http://rulark.test/mcp"), { fetch: async (input, init) => createApp({ db, log: failOnLog }).fetch(new Request(input, init)) });
+    const bare = new Client({ name: "test", version: "0.0.0" });
+    await bare.connect(transport);
+
+    const { tools } = await bare.listTools();
+    const declare = tools.filter((t) => (t.inputSchema.required ?? []).includes("request")).map((t) => t.name);
+    expect(declare.sort()).toEqual([...declaring].sort());
+
+    const refused = await bare.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence: "Undeclared." } });
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.content)).toContain("request is missing or unknown: say asked, step, unasked. Nothing was changed.");
+    expect((await bare.callTool({ name: "list_rules", arguments: { product: "SHOP" } })).structuredContent).toEqual({ rules: [] });
   });
 
   it("lists only the Rules that mention a text (RULARK-101 v1)", async () => {
@@ -168,7 +201,7 @@ describe("MCP", () => {
     const asked = (await call("question_version", { id, version: 1, reason: "After how long?" })) as { pending: { questions: { id: number }[] } };
     const question = asked.pending.questions[0]!.id;
     expect(await call("list_open_questions", { product: "SHOP" })).toEqual({
-      questions: [{ id: question, reason: "After how long?", askedBy: "local user", askedAt: expect.any(String), ruleId: id, area: "Rules", version: 1, url: `http://rulark.test/rules/${id}` }],
+      questions: [{ id: question, reason: "After how long?", askedBy: "local user", askedVia: "asked", askedAt: expect.any(String), ruleId: id, area: "Rules", version: 1, url: `http://rulark.test/rules/${id}` }],
     });
     const answered = await call("answer_question", { id, question, answer: "One year" });
     expect(answered).toMatchObject({ pending: { questions: [{ reason: "After how long?", askedBy: "local user", answer: "One year", answeredBy: "local user" }] } });
@@ -206,6 +239,31 @@ describe("MCP", () => {
     expect(await call("list_deltas", { product: "SHOP" })).toEqual({ deltas: [] });
     await call("release_delta", { id, version: 1, reason: "Later" });
     expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
+  });
+
+  it("marks Rules for refinement, lists only those, and removes the mark when the text changes or is approved (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1, RULARK-140 v1)", async () => {
+    const client = await connect();
+    const call = async (name: string, args: object) => data(await client.callTool({ name, arguments: { ...args } }));
+    const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })) as { id: string };
+    await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Gift cards." });
+    const marked = async () => ((await call("list_rules", { product: "SHOP", markedForRefinement: true })) as { rules: { id: string }[] }).rules.map((r) => r.id);
+    const mark = () => call("set_refinement", { id, marked: true });
+    expect(await marked()).toEqual([]);
+
+    expect(await mark()).toMatchObject({ status: "pending", refinement: { by: "local user", via: "asked" }, pending: { number: 1 } });
+    expect(await marked()).toEqual([id]);
+    expect(await call("set_refinement", { id, marked: false })).toMatchObject({ refinement: null });
+
+    await mark();
+    await approvePending(db, id);
+    expect(await marked()).toEqual([]);
+
+    await mark();
+    expect(await call("change_rule", { id, sentence: "Refunds are partial.", changeReason: "Partial ones exist." })).toMatchObject({ refinement: null, status: "pending" });
+
+    // A call that leaves the text as it was does not remove the mark.
+    await mark();
+    expect(await call("change_rule", { id, changeReason: "Customers asked." })).toMatchObject({ refinement: { by: "local user" } });
   });
 
   it("sets the priority of a Rule, which its Delta then has, also after a change (RULARK-096 v1)", async () => {

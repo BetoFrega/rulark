@@ -2,6 +2,7 @@ import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import { type Product, productLabel } from "../core/products";
 import type { Role } from "../core/roles";
+import type { Origin } from "../core/rules";
 import type { SpaceRef } from "../core/spaces";
 import { type Filter, filterFields, withQuery } from "./rule-index";
 import { pageScript, headScript } from "./script";
@@ -185,6 +186,19 @@ export function Time({ at }: { at: Date }) {
 }
 
 const iconPaths = {
+  person: (
+    <>
+      <circle cx="8" cy="5" r="2.8" />
+      <path d="M2.5 14c.6-3 2.8-4.3 5.5-4.3s4.9 1.3 5.5 4.3" />
+    </>
+  ),
+  agent: (
+    <>
+      <rect x="3" y="5" width="10" height="8" rx="2" />
+      <path d="M8 5V2.5M6 9h.01M10 9h.01" />
+    </>
+  ),
+  unrecorded: <circle cx="8" cy="8" r="5.5" stroke-dasharray="2 2" />,
   new: <circle cx="8" cy="8" r="5.5" />,
   change: (
     <>
@@ -196,6 +210,7 @@ const iconPaths = {
   icebox: <path d="M8 2v12M2.8 5l10.4 6M13.2 5 2.8 11" />,
   archived: <path d="M2.5 3.5h11v3h-11zM3.5 6.5v6.5h9V6.5M6.5 9h3" />,
   question: <path d="M2.5 3.5h11v7.5H8l-3 2.5V11H2.5z" />,
+  refine: <path d="M4 14.5v-13M4 2.5h8.5L10.5 5.5l2 3H4" />,
   chevron: <path d="m6 4 4 4-4 4" />,
   done: <path d="m3 8.5 3.2 3.2L13 5" />,
   outdated: <path d="M8 4.5V8l2.5 1.5M8 2.5a5.5 5.5 0 1 1-5.2 3.7M2.5 2.8v3.4h3.4" />,
@@ -203,6 +218,23 @@ const iconPaths = {
   build: <path d="M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4" />,
 };
 export type IconName = keyof typeof iconPaths;
+
+// How an action came, after the name of who did it (by). The web app is where only the person acts. Over MCP their agent does,
+// and why it did is only what the agent declared, so it is worded as that.
+export function Via({ via, by }: { via: Origin | null; by: string | null }) {
+  const [icon, text] =
+    via === null
+      ? (["unrecorded", "Origin not recorded"] as const)
+      : via === "web"
+        ? (["person", "In the web app"] as const)
+        : (["agent", `Agent · says ${{ asked: `${by} asked`, step: "it was a step of a request", unasked: "nobody asked" }[via]}`] as const);
+  return (
+    <span class={`via ${via ?? "unrecorded"}`}>
+      <Icon name={icon} />
+      {text}
+    </span>
+  );
+}
 
 export function Icon({ name, class: extra = "" }: { name: IconName; class?: string }) {
   return (
@@ -227,11 +259,12 @@ export function ProductFilter({ filter, products }: { filter: Filter; products: 
   );
 }
 
-export function FilterLink({ filter, count }: { filter: Filter; count: number }) {
+// A switch of the list: following it narrows the list to what it names, and following it again takes that narrowing off.
+export function FilterLink({ filter, by, icon, name, count }: { filter: Filter; by: "openQuestions" | "agentWrote" | "markedForRefinement"; icon: IconName; name: string; count: number }) {
   return (
-    <a href={withQuery("/", { ...filter, openQuestions: !filter.openQuestions })} aria-current={filter.openQuestions ? "true" : undefined}>
-      <Icon name="question" />
-      {filter.openQuestions ? `Open questions ${count} · Show all` : `Open questions ${count}`}
+    <a href={withQuery("/", { ...filter, [by]: !filter[by] })} aria-current={filter[by] ? "true" : undefined}>
+      <Icon name={icon} />
+      {filter[by] ? `${name} ${count} · Remove filter` : `${name} ${count}`}
     </a>
   );
 }

@@ -1,5 +1,4 @@
 import { type Context, type ErrorHandler, Hono } from "hono";
-import type { Child } from "hono/jsx";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
@@ -56,8 +55,7 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
 };
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-// spaceNotice: what an instance says on the page that creates a space (ADR 0008).
-export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail; spaceNotice?: Child }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -73,7 +71,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice 
   async function showRules(
     c: Context<WebEnv>,
     filter: Filter,
-    { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | { created: true } | Notice; selection?: Selection } = {},
+    { id, notice, selection }: { id?: string; notice?: { result: ActionResult; about: string } | { archived: string[] } | { created: number } | { switched: number } | Notice; selection?: Selection } = {},
   ) {
     const { records, products, roles, usage, space } = await atRule(c, id)(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), usage: await space.ruleUsage(), roles: space.roles, space: { id: space.id, name: space.name } }));
     const spaces = await c.get("reach").spaces.list();
@@ -92,10 +90,15 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice 
         viewer={{ login: c.get("person").login, canSignOut, roles, space, spaces }}
         selection={selection}
         usage={usage}
-        notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? { text: `${space.name} is created. You are its only member, with every role.` } : notice)}
+        notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? ofShown(notice.created, `${space.name} is created. You are its only member, with every role.`) : "switched" in notice ? ofShown(notice.switched, `You are in ${space.name} now.`) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
       />
     );
+
+    // The address names a space, which another tab may have left for a different one since.
+    function ofShown(id: number, text: string): Notice | undefined {
+      return id === space.id ? { text } : undefined;
+    }
 
     function archivedNotice(ids: string[]): Notice | undefined {
       const text = archivedText(rules, ids);
@@ -109,7 +112,11 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice 
     }
   }
 
-  web.get("/", async (c) => c.html(await showRules(c, filterInQuery(new URL(c.req.url).searchParams), { notice: c.req.query("created") === undefined ? undefined : { created: true } })));
+  web.get("/", async (c) => {
+    const { created, switched } = c.req.query();
+    const notice = created !== undefined ? { created: readSpace(created) } : switched !== undefined ? { switched: readSpace(switched) } : undefined;
+    return c.html(await showRules(c, filterInQuery(new URL(c.req.url).searchParams), { notice }));
+  });
 
   web.get("/rules/:id", async (c) => {
     const id = c.req.param("id");
@@ -144,6 +151,20 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice 
       if (!priority) throw new InvalidRule("Choose High, Normal or Low.");
       const rule = await atRule(c, id)((space) => space.setPriority(id, priority));
       return c.redirect(rulePath(rule.id, filter, { result: "priority" }), 303);
+    } catch (error) {
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { id, notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
+      throw error;
+    }
+  });
+
+  web.post("/rules/:id/refinement", async (c) => {
+    const form = await c.req.parseBody();
+    const filter = readFilter(form);
+    const id = c.req.param("id");
+    try {
+      if (form.marked !== "yes" && form.marked !== "no") throw new InvalidRule("Say whether to mark the Rule or remove the mark.");
+      const rule = await atRule(c, id)((space) => space.setRefinement(id, form.marked === "yes"));
+      return c.redirect(rulePath(rule.id, filter, { result: "refinement" }), 303);
     } catch (error) {
       if (isRefusal(error)) return c.html(await showRules(c, filter, { id, notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
       throw error;
@@ -257,16 +278,17 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice 
     setCookie(c, SPACE_COOKIE, String(space), { path: "/", httpOnly: true, sameSite: "Lax", secure: new URL(c.req.url).protocol === "https:", maxAge: 60 * 60 * 24 * 365 });
   }
 
-  web.get("/spaces/new", async (c) => c.html(<NewSpacePage notice={spaceNotice} plan={await c.get("reach").spaces.beforeCreating()} />));
+  web.get("/spaces/new", async (c) => c.html(<NewSpacePage plan={await c.get("reach").spaces.beforeCreating()} />));
 
   web.post("/spaces", async (c) => {
     const { name } = await c.req.parseBody();
     const typed = typeof name === "string" ? name : "";
     try {
-      rememberSpace(c, await c.get("reach").spaces.create(typed));
-      return c.redirect("/?created", 303);
+      const space = await c.get("reach").spaces.create(typed);
+      rememberSpace(c, space);
+      return c.redirect(`/?created=${space}`, 303);
     } catch (error) {
-      if (error instanceof SpaceRefused || error instanceof InvalidSpaceName) return c.html(<NewSpacePage notice={spaceNotice} plan={await c.get("reach").spaces.beforeCreating()} refused={{ typed, text: error.message }} />, 422);
+      if (error instanceof SpaceRefused || error instanceof InvalidSpaceName) return c.html(<NewSpacePage plan={await c.get("reach").spaces.beforeCreating()} refused={{ typed, text: error.message }} />, 422);
       if (error instanceof InvalidMember) return c.html(<MessagePage title="No space to create" message={error.message} />, 422);
       throw error;
     }
@@ -278,22 +300,30 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, spaceNotice 
       // Refuses a space that is not theirs.
       await c.get("reach").in(space)(async () => {});
       rememberSpace(c, space);
-      return c.redirect("/", 303);
+      return c.redirect(`/?switched=${space}`, 303);
     });
   });
 
   web.post("/spaces/:space{[0-9]{1,9}}/name", async (c) => {
     const space = Number(c.req.param("space"));
     const { name } = await c.req.parseBody();
+    const typed = typeof name === "string" ? name : "";
     return atMembers(c, space, async () => {
-      await c.get("reach").spaces.rename(space, typeof name === "string" ? name : "");
+      try {
+        await c.get("reach").spaces.rename(space, typed);
+      } catch (error) {
+        if (!(error instanceof InvalidSpaceName)) throw error;
+        const view = await c.get("reach").members.list(space);
+        return c.html(membersPage(c, view, { renameRefused: { typed, text: `Nothing was changed: ${error.message}` } }), 422);
+      }
       return c.redirect(`/members?${new URLSearchParams({ space: String(space), renamed: "" })}`, 303);
     });
   });
 
   type MembersView = Awaited<ReturnType<Reach["members"]["list"]>>;
 
-  function membersPage(c: Context<WebEnv>, { roles, ...view }: MembersView, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
+  function membersPage(c: Context<WebEnv>, { roles, ...view }: MembersView, outcome: Pick<MembersPageProps, "notice" | "refused" | "renameRefused"> = {}) {
+    rememberSpace(c, view.id);
     return <MembersPage {...view} you={c.get("person").userId} administers={roles.has("administers")} canEmail={sendEmail !== undefined} {...outcome} />;
   }
 

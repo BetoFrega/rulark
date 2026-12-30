@@ -6,8 +6,8 @@ import pg from "pg";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb, SpaceTx } from "../src/core/texts";
 import { clientConfig } from "#test-env";
-import { changeProduct, connectRepository, disconnectRepository, listProducts, registerProduct } from "../src/core/products";
-import { askQuestion, createRule, getRule, listRuleRecords, type Tx } from "../src/core/rules";
+import { acceptEvidence, changeProduct, connectRepository, disconnectRepository, listProducts, registerProduct } from "../src/core/products";
+import { getRule, listRuleRecords, type Tx } from "../src/core/rules";
 import { listInvites, makeInvite } from "../src/core/invites";
 import { roles } from "../src/core/roles";
 import { inSpace, type Person, reachOf } from "../src/core/spaces";
@@ -17,7 +17,8 @@ import { createMcpServer } from "../src/mcp/server";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { mail, merged, post, report, send, shop, token } from "./ci";
 import { approvePending, inReadableSpace, newSpace, withTestDb } from "./db";
-import { failOnLog } from "./mcp-client";
+import { failOnLog, declare } from "./mcp-client";
+import { askQuestion, createRule } from "./core";
 
 const origin = "http://rulark.test";
 
@@ -54,7 +55,7 @@ describe("spaces", () => {
   });
   afterEach(() => close());
 
-  const webApp = () => createWebApp({ reachOf: (person) => reachOf(db, person), log: failOnLog, canSignOut: true });
+  const webApp = () => createWebApp({ reachOf: (person) => reachOf(db, person, "web"), log: failOnLog, canSignOut: true });
   const web = async (person: Person, method: string, path: string, fields: Record<string, string> = {}) => {
     const app = new Hono<WebEnv>();
     app.use(async (c, next) => {
@@ -69,8 +70,8 @@ describe("spaces", () => {
 
   const agentOf = async (person: Person): Promise<Client> => {
     const fetch = async (input: string | URL | Request, init?: RequestInit) =>
-      createMcpHandler(() => createMcpServer({ reach: reachOf(db, person), log: failOnLog, webOrigin: origin })).fetch(new Request(input, init));
-    const client = new Client({ name: "test", version: "0.0.0" });
+      createMcpHandler(() => createMcpServer({ reachAs: (via) => reachOf(db, person, via), log: failOnLog, webOrigin: origin })).fetch(new Request(input, init));
+    const client = declare(new Client({ name: "test", version: "0.0.0" }));
     await client.connect(new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { fetch }));
     return client;
   };
@@ -94,7 +95,7 @@ describe("spaces", () => {
           const answer = await web(person, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", space: prefix === "SHOP" ? "1" : "999" });
           // What a new invite differs in from the one of the other request.
           await db.delete(spaceInvites).where(eq(spaceInvites.invitedBy, "ana"));
-          return answer.replace(/token=\w+|invites\/\d+|made on [\d: -]+|<time.*?<\/time>/g, "");
+          return answer.replace(/created=\d+|token=\w+|invites\/\d+|made on [\d: -]+|<time.*?<\/time>/g, "");
         };
         const before = await kept();
         const answer = await send(ana, "SHOP");
@@ -125,6 +126,7 @@ describe("spaces", () => {
         question_version: byRule({ version: 1, reason: "Why" }),
         answer_question: byRule({ question: 1, answer: "So" }),
         set_priority: byRule({ priority: "high" }),
+        set_refinement: byRule({ marked: true }),
         put_in_icebox: byRule({ reason: "Why" }),
         take_out_of_icebox: byRule({ reason: "Why" }),
         archive_rule: byRule({ reason: "Why" }),
@@ -179,26 +181,39 @@ describe("spaces", () => {
     expect((await inReadableSpace(db, globex, (tx) => getRule(tx, "MAIL-001"))).marks.merged).not.toBeNull();
   });
 
-  describe("a repository connects in one space (RULARK-053 v1)", () => {
+  describe("a repository connects in one space once its CI reached it (RULARK-053 v2)", () => {
     const refusal = "This repository is connected in another space. It has to be disconnected there first.";
     const inGlobex = (name: string) => inReadableSpace(db, globex, (tx) => connectRepository(tx, "MAIL", { repository: name, by: "Ana" }));
+    const globexHas = async () => (await inReadableSpace(db, globex, (tx) => listProducts(tx))).find((p) => p.prefix === "MAIL")!.repository?.name;
 
-    it("refuses the second space, in any letter case, without naming the first", async () => {
+    it("removes the name another space only typed once a run reaches a space (RULARK-143 v1)", async () => {
+      await inGlobex("Acme/SHOP");
+      await send(db, {});
+      expect(await globexHas()).toBeUndefined();
+    });
+
+    it("then refuses the second space, in any letter case, without naming the first", async () => {
+      await send(db, {});
       await expect(inGlobex("Acme/SHOP")).rejects.toThrow(refusal);
       expect(await web(ana, "POST", "/products/MAIL/repository", { repository: shop.name })).toContain(refusal);
       expect(await call(await agentOf(ana), "connect_repository", { product: "MAIL", repository: shop.name })).toContain(refusal);
     });
 
     it("takes it once the first space disconnects it, or connects another one", async () => {
+      await send(db, {});
       await connectRepository(db, "SHOP", { repository: "acme/other", by: "Beto" });
       await inGlobex(shop.name);
       await disconnectRepository(db, "SHOP");
       await inGlobex("acme/other");
     });
 
-    it("keeps it in the space while any of its products has it", async () => {
+    // The second product is connected before the run in one case, and after it in the other.
+    it.each(["before", "after"])("keeps it in the space while a second product has it, connected %s the run", async (when) => {
       await registerProduct(db, { name: "Gifts", prefix: "GIFT" });
-      await connectRepository(db, "GIFT", { repository: shop.name, by: "Beto" });
+      const second = () => connectRepository(db, "GIFT", { repository: shop.name, by: "Beto" });
+      if (when === "before") await second();
+      await send(db, {});
+      if (when === "after") await second();
       await disconnectRepository(db, "SHOP");
       await expect(inGlobex(shop.name)).rejects.toThrow(refusal);
     });
@@ -217,21 +232,21 @@ describe("spaces", () => {
       expect([response.status, await response.text()]).toEqual([403, refusal]);
     });
 
-    it("lets the space that proves it keep it through a rename, over one that only typed the new name", async () => {
+    it("keeps it through a rename to a name that another space had typed (RULARK-143 v1)", async () => {
       await send(db, {});
       await inGlobex("acme/books");
       await send(db, {}, { repository: { id: shop.id, name: "acme/books" } });
+      expect(await globexHas()).toBeUndefined();
     });
 
-    it("makes a second space that connects it at the same moment wait, and then refuses it", async () => {
-      await disconnectRepository(db, "SHOP");
+    it("makes a second space that connects it while the first run is saved wait, and then refuses it", async () => {
       const other = new pg.Client(clientConfig());
       await other.connect();
       try {
         let second: Promise<unknown>;
         await inSpace(db, 1, async (tx) => {
-          await connectRepository(tx, "SHOP", { repository: "acme/new", by: "Beto" });
-          second = inSpace(createDb(other), globex, (elsewhere) => connectRepository(elsewhere, "MAIL", { repository: "acme/new", by: "Ana" })).then(() => "connected", (error: Error) => error.message);
+          await acceptEvidence(tx, "SHOP", { githubId: Number(shop.id), name: shop.name });
+          second = inSpace(createDb(other), globex, (elsewhere) => connectRepository(elsewhere, "MAIL", { repository: shop.name, by: "Ana" })).then(() => "connected", (error: Error) => error.message);
           expect(await Promise.race([second, new Promise((resolve) => setTimeout(resolve, 200, "waiting"))])).toBe("waiting");
         });
         expect(await second!).toBe(refusal);
@@ -264,7 +279,7 @@ describe("spaces", () => {
 
   it("requests of one person at the same moment on one connection each stay in their space", async () => {
     await db.insert(spaceMembers).values({ spaceId: globex, userId: "beto" });
-    const reach = reachOf(db, beto);
+    const reach = reachOf(db, beto, "web");
     const names = await Promise.all(["SHOP", "MAIL", "SHOP", "MAIL"].map((prefix) => reach.at(prefix)(async (space) => (await space.listProducts()).map((p) => p.prefix).join())));
     expect(names).toEqual(["SHOP", "MAIL", "SHOP", "MAIL"]);
   });

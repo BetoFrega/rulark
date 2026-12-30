@@ -6,11 +6,11 @@ import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
+import * as rules from "../src/core/rules";
 import { createApp } from "../src/app";
-import { releaseDelta, takeDelta } from "../src/core/deltas";
 import { makeInvite } from "../src/core/invites";
 import { registerProduct } from "../src/core/products";
-import { answerQuestion, askQuestion, changeRule, createRule, getRule, listRules, moveRule, withdrawPending } from "../src/core/rules";
+import { getRule, listRules } from "../src/core/rules";
 import { users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
@@ -22,6 +22,7 @@ import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
+import { releaseDelta, takeDelta, answerQuestion, askQuestion, changeRule, createRule, moveRule, withdrawPending } from "./core";
 
 // ACCESSIBILITY.md §5: an axe check for each web page in each state, in a real browser so that
 // contrast and focus are checked too. Node only: the browser cannot run inside the Workers runtime.
@@ -58,6 +59,8 @@ async function expectAccessible(path: string, origin = base) {
 }
 
 async function expectNoViolations() {
+  // A Rule still fading in would be measured at a contrast it only passes through.
+  await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
@@ -137,7 +140,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>) {
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -178,6 +181,13 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const aside = { by: "Beto", reason: "Not now." };
     await moveRule(db, (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Later." })).id, "put_in_icebox", aside);
     await moveRule(db, (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Never." })).id, "archive", aside);
+    await rules.setRefinement(db, change.id, true, { by: "Beto", via: "asked" });
+    await expectAccessible("/?refinement=marked");
+    await expectAccessible(`/rules/${change.id}`);
+    const setAside = (await createRule(db, { product: "SHOP", area: "Rules", sentence: "Marked, then set aside." })).id;
+    await rules.setRefinement(db, setAside, true, { by: "Beto", via: "web" });
+    await moveRule(db, setAside, "archive", { by: "Beto", reason: "Not now." });
+    await expectAccessible(`/rules/${setAside}`);
     await expectAccessible("/");
     await openAll();
     await expectNoViolations();
@@ -185,6 +195,20 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/?q=nothing");
     await page.setViewportSize({ width: 375, height: 740 });
     await expectAccessible("/");
+  });
+
+  it("has no axe violations where actions of an agent, and actions with no origin recorded, show how they came (RULARK-104 v2)", async () => {
+    const written = (sentence: string, via: "step" | "unasked") => rules.createRule(db, { product: "SHOP", area: "Rules", sentence }, { by: "Beto", via });
+    const { id } = await written("Refunds take 5 days.", "unasked");
+    await rules.askQuestion(db, id, { version: 1, by: "Beto", via: "step", reason: "Working days?" });
+    await askQuestion(db, id, { version: 1, by: "Beto", reason: "Since when?" });
+    await db.execute(sql`update space_1.version_questions set asked_via = null where asked_via = 'web'`);
+    await rules.moveRule(db, (await written("Gift cards expire.", "step")).id, "put_in_icebox", { by: "Beto", via: "unasked", reason: "Later." });
+    await expectAccessible("/");
+    await expectAccessible(`/rules/${id}`);
+    await expectContrastInDark();
+    await page.setViewportSize({ width: 320, height: 740 });
+    await expectAccessible(`/rules/${id}`);
   });
 
   it("has no axe violations on the members, and changes roles with the keyboard alone", async () => {
@@ -425,7 +449,41 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const onRularkCloud = (run: (origin: string) => Promise<void>) =>
       withGitHub((request, origin) => cloud.fetch(request, { ...env, BETTER_AUTH_URL: origin }, { waitUntil: () => {} }), run);
 
-    it("creates, switches and renames spaces with the keyboard alone, after the notice (RULARK-049 v3, RULARK-050 v2, RULARK-051 v1)", () =>
+    it("keeps the picked Rules of a space to that space, and clears them on sign out (RULARK-051 v1)", () =>
+      onRularkCloud(async (origin) => {
+        const create = async (space: string) => {
+          await page.goto(`${origin}/spaces/new`);
+          await page.getByLabel("Name of the space").fill(space);
+          await page.getByRole("button", { name: "Create the space" }).click();
+          await expectOutcome(`${space} is created.`);
+        };
+        await page.goto(`${origin}/sign-in`);
+        await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+        await page.getByRole("link", { name: "create a space" }).waitFor();
+        await create("Acme");
+        const [ana] = await db.select({ id: users.id }).from(users);
+        const [acme] = await reachOf(db, { login: "ana", userId: ana!.id }, "web").spaces.list();
+        const mine = reachOf(db, { login: "ana", userId: ana!.id }, "web", { masterKey: "test-master-key-not-for-production", sealing: true }).in(acme!.id);
+        await mine((s) => s.registerProduct({ name: "Mail", prefix: "MAIL" }));
+        await mine((s) => s.createRule({ product: "MAIL", area: "A", sentence: "Mail is sent." }));
+        await page.goto(origin);
+        await page.getByRole("checkbox", { name: /MAIL-001/ }).check();
+        await create("Globex");
+        expect(await page.locator("#archive [name=id]").count()).toBe(0);
+        // On a narrow screen too, where the list takes the place of the open Rule.
+        await page.setViewportSize({ width: 320, height: 740 });
+        await page.locator(".menu summary").click();
+        await page.getByRole("button", { name: "Switch to Acme" }).click();
+        await expectOutcome("You are in Acme now.");
+        await expectNoViolations();
+        expect(new URL(page.url()).pathname).toBe("/");
+        await page.locator(".menu summary").click();
+        await page.getByRole("button", { name: "Sign out" }).click();
+        await page.getByRole("button", { name: "Sign in with GitHub" }).waitFor();
+        expect(await page.evaluate(() => sessionStorage.getItem("picks"))).toBeNull();
+      }));
+
+    it("creates, switches and renames spaces with the keyboard alone (RULARK-049 v3, RULARK-051 v1)", () =>
       onRularkCloud(async (origin) => {
         const press = async (control: Locator) => {
           await tabTo(control);
@@ -441,7 +499,6 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.goto(`${origin}/sign-in`);
         await page.getByRole("button", { name: "Sign in with GitHub" }).click();
         await page.getByRole("link", { name: "create a space" }).click();
-        await page.getByText("We don't read them unless you ask us for help.").waitFor();
         await expectNoViolations();
         await create("example.com");
         await page.getByText("A name can have only letters").waitFor();
@@ -464,7 +521,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await press(page.locator(".menu summary"));
         await expectNoViolations();
         await press(page.getByRole("button", { name: "Switch to Acme" }));
-        await page.getByRole("banner").getByText("Acme").first().waitFor();
+        await expectOutcome("You are in Acme now.");
         await page.goto(`${origin}/members`);
         await press(page.getByText("Rename the space"));
         await tabTo(name);
@@ -472,6 +529,10 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.keyboard.type("Acme & Co");
         await press(page.getByRole("button", { name: "Save the name" }));
         await expectOutcome("This space is now named Acme & Co.");
+        await page.getByText("Rename the space").click();
+        await name.fill("example.com");
+        await page.getByRole("button", { name: "Save the name" }).click();
+        await page.getByText("Nothing was changed: A name can have only letters").waitFor();
         await expectNoViolations();
         await page.setViewportSize({ width: 320, height: 740 });
         await expectAccessible("/spaces/new", origin);
@@ -625,6 +686,38 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("button", { name: `Archive: ${rule.id}` }));
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} is archived.`);
+  });
+
+  it("marks a Rule for refinement and filters the list with the keyboard (RULARK-126 v1, RULARK-139 v1)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.getByRole("button", { name: `Mark for refinement: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} is marked for refinement.`);
+    await page.goto(base);
+    await tabTo(page.getByRole("link", { name: "To refine 1" }));
+    await page.keyboard.press("Enter");
+    await page.getByRole("link", { name: "To refine 1 · Remove filter" }).waitFor();
+    await page.goto(`${base}/rules/${id}`);
+    await tabTo(page.getByRole("button", { name: `Remove refinement mark: ${id}` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${id} is not marked for refinement.`);
+  });
+
+  it("shows with the keyboard only the Rules an agent wrote without being asked, and then all again (RULARK-125 v1)", async () => {
+    const own = await rules.createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." }, { by: "local user", via: "unasked" });
+    const other = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take 5 days." });
+    const listed = (id: string) => page.locator(".row").filter({ hasText: id });
+    await page.goto(base);
+    await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1" }));
+    await page.keyboard.press("Enter");
+    await listed(other.id).waitFor({ state: "detached" });
+    await listed(own.id).waitFor();
+    await expectNoViolations();
+    await page.goto(`${base}/?written=agent`);
+    await tabTo(page.getByRole("link", { name: "Agent wrote unasked 1 · Remove filter" }));
+    await page.keyboard.press("Enter");
+    await listed(other.id).waitFor();
   });
 
   it("sets the priority of a Rule with the keyboard and moves focus to the announced outcome (RULARK-096 v1)", async () => {
@@ -820,7 +913,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     });
   });
 
-  it("asks and approves without the browser script", async () => {
+  it("asks and approves without the browser script (RULARK-162 v1)", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     page = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
     await page.goto(`${base}/rules/${rule.id}`);
@@ -828,7 +921,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.getByLabel("Your question").fill("When?");
     await page.getByRole("button", { name: `Ask: ${rule.id}` }).click();
     await page.getByText(`Your question is on ${rule.id}.`).waitFor();
-    const approve = page.getByRole("button", { name: `Approve ${rule.id} v1` });
+    const approve = page.getByRole("button", { name: `Approve ${rule.id} v1 humans only`, exact: true });
     // Without scripts, Playwright's click does not notice that the double-click guard ended.
     await expect.poll(() => approve.evaluate((b) => getComputedStyle(b).pointerEvents)).toBe("auto");
     await approve.click();
@@ -882,6 +975,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator(".row").allInnerTexts()).toEqual([expect.stringContaining("Refunds are free.")]);
     expect(await page.getByRole("heading", { level: 1 }).innerText()).toBe("Gift cards expire.");
     expect(new URL(page.url()).search).toBe("?q=refund");
+    // Its position is in the narrowed list too, which does not hold it.
+    expect(await page.locator(".position").innerText()).toBe("");
     // The next Rule comes from the narrowed list, which stays narrowed.
     expect(await page.getByRole("link", { name: `Next Rule: ${refunds.id}` }).getAttribute("href")).toBe(`/rules/${refunds.id}?q=refund`);
     await page.getByRole("button", { name: `Approve ${open.id} v1` }).click();
@@ -993,6 +1088,45 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       const samePlace = next.x < approve.x + approve.width && approve.x < next.x + next.width && next.y < approve.y + approve.height && approve.y < next.y + next.height;
       expect(samePlace, `at ${width}px`).toBe(false);
     }
+  });
+
+  it("says where the opened Rule stands among the ones waiting (RULARK-159 v1)", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const first = await create("Gift cards expire.");
+    const second = await create("Refunds are free.");
+    await page.goto(`${base}/rules/${first.id}`);
+    const region = page.getByRole("region", { name: second.id });
+    await page.getByRole("region", { name: first.id }).focus();
+    await tabTo(page.getByRole("link", { name: `Next Rule: ${second.id}` }));
+    await page.keyboard.press("Enter");
+    await region.getByText("2 of 2 waiting").waitFor();
+
+    await tabTo(page.getByRole("button", { name: `Approve ${second.id} v1` }));
+    await page.keyboard.press("Enter");
+    await expectOutcome(`${second.id} v1 is approved.`);
+    await page.getByRole("region", { name: first.id }).getByText("1 of 1 waiting").waitFor();
+  });
+
+  it("slides in another Rule without holding clicks, and not for someone who asked for less motion (RULARK-161 v1)", async () => {
+    const create = (sentence: string) => createRule(db, { product: "SHOP", area: "Rules", sentence });
+    const [first, second, third] = [await create("Gift cards expire."), await create("Refunds are free."), await create("Points never expire.")];
+    const moving = () => page.evaluate(() => document.getAnimations().some((a) => (a as CSSAnimation).animationName === "enter"));
+    const next = (to: string) => page.getByRole("link", { name: `Next Rule: ${to}` });
+    await page.goto(`${base}/rules/${first.id}`);
+    expect(await moving()).toBe(false);
+    await next(second.id).click();
+    await page.waitForURL(`${base}/rules/${second.id}`);
+    // Held at its first moment, the click still reaches the link.
+    expect(await page.evaluate(() => document.getAnimations().map((a) => (a.pause(), (a.currentTime = 0), (a as CSSAnimation).animationName)))).toContain("enter");
+    await next(third.id).click();
+    await page.waitForURL(`${base}/rules/${third.id}`);
+    // The same Rule, shown again, stays in place.
+    await page.reload();
+    expect(await moving()).toBe(false);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await next(first.id).click();
+    await page.waitForURL(`${base}/rules/${first.id}`);
+    expect(await moving()).toBe(false);
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {

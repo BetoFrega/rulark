@@ -4,15 +4,15 @@ import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
-import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer } from "./layout";
+import { FilterLink, HiddenFields, Icon, type IconName, ProductFilter, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
-import { type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, withQuery } from "./rule-index";
+import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, ofProduct, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
 import { wordDiff } from "./word-diff";
 
 const formActionNames = ["withdraw", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
-export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", ...formActionNames] as const;
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", "refinement", ...formActionNames] as const;
 export type ActionResult = (typeof actionResults)[number];
 
 // A form Rulark refused, with what the person typed, so they can send it again.
@@ -64,7 +64,7 @@ export function RulesPage(props: {
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0}>
-      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} roles={viewer.roles} usage={usage} />
+      <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} selection={selection} roles={viewer.roles} space={viewer.space.id} usage={usage} />
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
         <section id="rule" class="read" aria-label={open ? open.rule.id : "Rule"} tabindex={0} data-rule={open?.rule.id}>
@@ -74,8 +74,8 @@ export function RulesPage(props: {
                 All Rules
               </a>
             )}
-            {notice && <NoticeView notice={notice} context={context} open={open} />}
-            {open ? <RuleView {...open} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.roles} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
+            {notice && <NoticeView notice={notice} context={context} open={reading ? open : undefined} />}
+            {open ? <RuleView {...open} position={waitingPosition(rules, open.rule.id, filter)} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.roles} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
           </div>
         </section>
         {open && (
@@ -124,8 +124,8 @@ function UsageLine({ usage: { active, plan, bonus } }: { usage: Usage }) {
   );
 }
 
-export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; roles: ReadonlySet<Role>; usage?: Usage }) {
-  const { rules, products, filter, openId, reading, selection, roles, usage } = props;
+export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: Filter; openId: string | undefined; reading: boolean; selection: Selection | undefined; roles: ReadonlySet<Role>; space: number; usage?: Usage }) {
+  const { rules, products, filter, openId, reading, selection, roles, space, usage } = props;
   const found = rules.filter((r) => matches(r, filter));
   const filtered = products.find((p) => p.prefix === filter.product);
   const productName = filtered ? productLabel(filtered, products) : filter.product;
@@ -137,7 +137,9 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       {usage && <UsageLine usage={usage} />}
       {products.length > 1 && <ProductFilter filter={filter} products={products} />}
       <p class="filters">
-        <FilterLink filter={filter} count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r).length, 0)} />
+        <FilterLink filter={filter} by="openQuestions" icon="question" name="Open questions" count={rules.filter((r) => ofProduct(r, filter)).reduce((n, r) => n + openQuestions(r).length, 0)} />{" "}
+        <FilterLink filter={filter} by="agentWrote" icon="agent" name="Agent wrote unasked" count={rules.filter((r) => ofProduct(r, filter) && agentWrote(r)).length} />{" "}
+        <FilterLink filter={filter} by="markedForRefinement" icon="refine" name="To refine" count={rules.filter((r) => ofProduct(r, filter) && r.refinement).length} />
       </p>
       {found.length === 0 && isFiltering(filter) && (
         <p class="soft">
@@ -178,14 +180,14 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
           </section>
         );
       })}
-      <ArchiveSelected rules={rules} roles={roles} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
+      <ArchiveSelected space={space} rules={rules} roles={roles} filter={filter} selection={selection} cancel={reading && openId ? rulePath(openId, filter) : withQuery("/", filter)} />
     </nav>
   );
 }
 
 // Shown while a Rule in the list is picked (styles.ts): a bar that stays in view, and the form it leads to at the end of
 // the list. The script counts the picked Rules and keeps them between pages.
-function ArchiveSelected({ rules, roles, filter, selection, cancel }: { rules: Rule[]; roles: ReadonlySet<Role>; filter: Filter; selection: Selection | undefined; cancel: string }) {
+function ArchiveSelected({ space, rules, roles, filter, selection, cancel }: { space: number; rules: Rule[]; roles: ReadonlySet<Role>; filter: Filter; selection: Selection | undefined; cancel: string }) {
   const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
   const archivable = ids(rules.filter((r) => canMove(r, "archive", roles)));
   // With these two, the script unpicks what the person can no longer archive because they lost a role.
@@ -204,7 +206,7 @@ function ArchiveSelected({ rules, roles, filter, selection, cancel }: { rules: R
         </a>
       </p>
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
-      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-archivable={archivable} data-roles={own} data-barred={barred}>
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-space={space} data-archivable={archivable} data-roles={own} data-barred={barred}>
         <HiddenFields fields={filterFields(filter)} />
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
@@ -238,11 +240,19 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
     icebox: "",
     archived: "",
   }[group.id];
+  const taken = group.id === "in-effect" && !pending ? holder(rule) : undefined;
   return (
     <a class="row" href={rulePath(rule.id, filter)} aria-current={open ? "page" : undefined}>
       <span class="state">
         <Icon name={inEffect ? "in-effect" : stateIcon(rule)} class="state-icon" />
         <span class="id">{rule.id}</span> <PriorityText rule={rule} /> {state && <span>{state}</span>}{" "}
+        {taken && <Via via={taken.takenVia} by={taken.takenBy} />}{" "}
+        {rule.refinement && (
+          <>
+            <Icon name="refine" />
+            <span>To refine</span> <Via via={rule.refinement.via} by={rule.refinement.by} />{" "}
+          </>
+        )}
         {questions > 0 && (
           <span class="questions">
             <Icon name="question" />
@@ -252,9 +262,15 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
         )}
       </span>{" "}
       <span class="sentence">{(inEffect ? approved! : currentVersions(rule)[0]!).sentence}</span>{" "}
+      {/* The mark goes with the text it is about: a row that shows the version in effect while another waits has none. */}
+      {agentWrote(rule) && !(inEffect && pending) && (
+        <span class="wrote">
+          <Writer version={currentVersions(rule)[0]!} />
+        </span>
+      )}{" "}
       {rule.place !== "active" && (
         <span class="moved">
-          {rule.moves.at(-1)!.movedBy}: {rule.moves.at(-1)!.reason}
+          {rule.moves.at(-1)!.movedBy}: {rule.moves.at(-1)!.reason} <Via via={rule.moves.at(-1)!.movedVia} by={rule.moves.at(-1)!.movedBy} />
         </span>
       )}
     </a>
@@ -302,7 +318,7 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
   const lost = typeof refused === "object" && open && !allows(open.rule, refused.action, context.roles, openQuestionIn(open.versions, refused.target)) ? refused.text.trim() : "";
   return (
     // Focus moves here after an action, so the outcome is read out first.
-    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open && rulePath(open.rule.id, context.filter)}>
+    <div class={`message ${refused ? "refused" : ""}`} role="status" tabindex={-1} autofocus data-url={open ? rulePath(open.rule.id, context.filter) : withQuery("/", context.filter)}>
       <Icon name={refused ? "refused" : "done"} />
       <div>
         <p>
@@ -319,15 +335,19 @@ function NoticeView({ notice: { text, refused, about }, context, open }: { notic
   );
 }
 
-export function RuleView({ rule, history, context }: { rule: Rule; history: HistoryEntry[]; context: Context }) {
+export function RuleView({ rule, history, position, context }: { rule: Rule; history: HistoryEntry[]; position?: string; context: Context }) {
   const canPrioritize = rule.place === "active" && context.roles.has("approves");
   const { pending, approved } = rule;
   const version = (pending ?? approved)!;
   const changes = pending && approved ? delta(approved, pending) : null;
   return (
     <>
+      <p class="opened">
+        <span class="id">{rule.id}</span> <span class="position">{position}</span>
+      </p>
       <p class="meta">
-        <span class="id">{rule.id}</span> <span>{areaName(rule, context.products)}</span> <State rule={rule} /> {!canPrioritize && <PriorityText rule={rule} />}
+        <span>{areaName(rule, context.products)}</span> <State rule={rule} /> {!canPrioritize && <PriorityText rule={rule} />}
+        {!canPrioritize && <PrioritySetter rule={rule} />}
       </p>
       <MarksView rule={rule} />
       <h1 class="rule">
@@ -338,6 +358,7 @@ export function RuleView({ rule, history, context }: { rule: Rule; history: Hist
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
+      {rule.place === "active" ? <RefinementForm rule={rule} context={context} /> : rule.refinement && <p class="refinement"><Refinement rule={rule} /></p>}
       <History rule={rule} history={history} context={context} />
     </>
   );
@@ -350,7 +371,18 @@ function PriorityText({ rule: { priority } }: { rule: Rule }) {
   return priority === "high" ? <b>{text}</b> : <span>{text}</span>;
 }
 
-function PriorityForm({ rule: { id, priority }, context }: { rule: Rule; context: Context }) {
+// Nothing to say of the priority every Rule starts with, until someone sets one.
+function PrioritySetter({ rule: { priority, priorityBy, priorityVia } }: { rule: Rule }) {
+  if (priorityBy === null && priority === "normal") return null;
+  return (
+    <span class="soft">
+      {priorityBy === null ? "Priority set" : `Priority set by ${priorityBy}`} <Via via={priorityVia} by={priorityBy} />
+    </span>
+  );
+}
+
+function PriorityForm({ rule, context }: { rule: Rule; context: Context }) {
+  const { id, priority } = rule;
   return (
     <form class="priority" method="post" action={`/rules/${id}/priority`}>
       <HiddenFields fields={filterFields(context.filter)} />
@@ -361,6 +393,30 @@ function PriorityForm({ rule: { id, priority }, context }: { rule: Rule; context
           {priorityNames[p]}
         </button>
       ))}
+      <PrioritySetter rule={rule} />
+    </form>
+  );
+}
+
+function Refinement({ rule: { refinement } }: { rule: Rule }) {
+  if (!refinement) return null;
+  return (
+    <span class="soft">
+      Marked for refinement by {refinement.by} <Via via={refinement.via} by={refinement.by} />
+    </span>
+  );
+}
+
+function RefinementForm({ rule, context }: { rule: Rule; context: Context }) {
+  const { id, refinement } = rule;
+  return (
+    <form class="refinement" method="post" action={`/rules/${id}/refinement`}>
+      <HiddenFields fields={filterFields(context.filter)} />
+      <button type="submit" class="button small" name="marked" value={refinement ? "no" : "yes"} aria-label={`${refinement ? "Remove refinement mark" : "Mark for refinement"}: ${id}`}>
+        <Icon name="refine" />
+        {refinement ? "Remove refinement mark" : "Mark for refinement"}
+      </button>
+      <Refinement rule={rule} />
     </form>
   );
 }
@@ -374,8 +430,9 @@ function State({ rule }: { rule: Rule }) {
       <>
         {icon} <b>{place === "icebox" ? "In the icebox" : "Archived"}</b>{" "}
         <span>
-          by {move.movedBy} on <Time at={move.movedAt} />: {move.reason}
-        </span>
+          by {move.movedBy} <Via via={move.movedVia} by={move.movedBy} /> on <Time at={move.movedAt} />: {move.reason}
+        </span>{" "}
+        {pending && <Writer version={pending} />}
       </>
     );
   }
@@ -384,7 +441,7 @@ function State({ rule }: { rule: Rule }) {
       <>
         {icon} <b>v{approved!.number} in effect</b>{" "}
         <span>
-          approved by {approved!.approvedBy ?? "unknown"} on <Time at={approved!.approvedAt!} />
+          approved by {approved!.approvedBy ?? "unknown"} <Via via="web" by={approved!.approvedBy} /> on <Time at={approved!.approvedAt!} />
         </span>
       </>
     );
@@ -395,8 +452,17 @@ function State({ rule }: { rule: Rule }) {
       <span>
         since <Time at={pending.createdAt} />
       </span>{" "}
+      <Writer version={pending} />{" "}
       <span>{approved ? `v${approved.number} stays in effect until then` : "New Rule"}</span>
     </>
+  );
+}
+
+function Writer({ version: { createdBy, createdVia } }: { version: RuleVersion }) {
+  return (
+    <span>
+      {createdBy === null ? "Written" : `Written by ${createdBy}`} <Via via={createdVia} by={createdBy} />
+    </span>
   );
 }
 
@@ -524,18 +590,18 @@ function Questions({ rule, context }: { rule: Rule; context: Context }) {
 }
 
 function QuestionView({ rule, version, question, context }: { rule: Rule; version: RuleVersion; question: Question; context: Context }) {
-  const { id, reason, askedBy, askedAt, answer, answeredBy, answeredAt } = question;
+  const { id, reason, askedBy, askedVia, askedAt, answer, answeredBy, answeredVia, answeredAt } = question;
   return (
     <div class="question">
       <p>{reason}</p>
       <p class="soft">
-        {askedBy} asked about v{version.number} on <Time at={askedAt} />
+        {askedBy} <Via via={askedVia} by={askedBy} /> asked about v{version.number} on <Time at={askedAt} />
       </p>
       {answeredAt ? (
         <>
           <p>{answer}</p>
           <p class="soft">
-            {answeredBy} answered on <Time at={answeredAt} />
+            {answeredBy} <Via via={answeredVia} by={answeredBy} /> answered on <Time at={answeredAt} />
           </p>
         </>
       ) : rule.place !== "active" ? (
@@ -561,7 +627,7 @@ function Build({ rule }: { rule: Rule }) {
           </>
         ) : (
           <>
-            {take!.takenBy} took v{take!.toVersion} to build{" "}
+            {take!.takenBy} <Via via={take!.takenVia} by={take!.takenBy} /> took v{take!.toVersion} to build{" "}
             <span class="soft">
               on <Time at={take!.takenAt} />
             </span>
@@ -590,7 +656,7 @@ function History({ rule, history, context }: { rule: Rule; history: HistoryEntry
       line(
         m.movedAt,
         <>
-          {moved[m.to]} by {m.movedBy} on <Time at={m.movedAt} />: {m.reason}
+          {moved[m.to]} by {m.movedBy} <Via via={m.movedVia} by={m.movedBy} /> on <Time at={m.movedAt} />: {m.reason}
         </>,
       ),
     ),
@@ -600,7 +666,7 @@ function History({ rule, history, context }: { rule: Rule; history: HistoryEntry
             line(
               t.releasedAt,
               <>
-                {t.releasedBy} released {range(t.fromVersion, t.toVersion)} on <Time at={t.releasedAt} />: {t.releaseReason}
+                {t.releasedBy} <Via via={t.releasedVia} by={t.releasedBy} /> released {range(t.fromVersion, t.toVersion)} on <Time at={t.releasedAt} />: {t.releaseReason}
               </>,
             ),
           ]
@@ -608,7 +674,12 @@ function History({ rule, history, context }: { rule: Rule; history: HistoryEntry
       line(
         t.takenAt,
         <>
-          {t.takenBy} took {range(t.fromVersion, t.toVersion)} on <Time at={t.takenAt} />
+          {t.takenBy} <Via via={t.takenVia} by={t.takenBy} /> took {range(t.fromVersion, t.toVersion)} on <Time at={t.takenAt} />
+          {t.pullRequest !== null && (
+            <>
+              . {t.pullRequestBy === null ? "Pull request recorded" : `Pull request recorded by ${t.pullRequestBy}`} <Via via={t.pullRequestVia} by={t.pullRequestBy} />
+            </>
+          )}
         </>,
       ),
     ]),
@@ -634,7 +705,7 @@ function endOf(version: RuleVersion): Date {
 }
 
 function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }, context }: { rule: Rule; entry: HistoryEntry; context: Context }) {
-  const { number, approvedAt, approvedBy, withdrawnAt, withdrawnBy, withdrawnReason } = version;
+  const { number, approvedAt, approvedBy, withdrawnAt, withdrawnBy, withdrawnVia, withdrawnReason } = version;
   const ended = approvedAt
     ? `Approved by ${approvedBy ?? "unknown"}`
     : withdrawnAt
@@ -646,11 +717,14 @@ function HistoryVersion({ rule, entry: { version, comparedWith, delta: changes }
         <Icon name="chevron" />
         <span class="id">v{number}</span>
         <span>
-          {ended} on <Time at={endOf(version)} />
+          {ended} {(approvedAt || withdrawnAt) && <Via via={approvedAt ? "web" : withdrawnVia} by={approvedAt ? approvedBy : withdrawnBy} />} on <Time at={endOf(version)} />
           {withdrawnReason && `: ${withdrawnReason}`}
         </span>
       </summary>
       <div class="version">
+        <p class="soft">
+          <Writer version={version} />
+        </p>
         {changes && <p class="soft">{approvedAt ? `What it changed in v${comparedWith}:` : `What it would have changed in v${comparedWith}. It never took effect.`}</p>}
         <p>
           <Text text={version.sentence} change={changes?.sentence} />
@@ -713,7 +787,8 @@ function Actions({ rule, next, context }: { rule: Rule; next: Rule | undefined; 
           <Reviewed version={pending} />
           <HiddenFields fields={filterFields(context.filter)} />
           <button type="submit" class="button main">
-            Approve {id} v{pending.number}
+            {/* Read by an agent that drives the person's browser: approval is a person's decision. */}
+            Approve {id} v{pending.number} <small>humans only</small>
           </button>
         </form>
       )}
@@ -823,6 +898,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return approved && !pending ? `${id} v${approved.number} was already approved, so there was nothing left to approve.` : undefined;
     case "priority":
       return `${id} has ${priorityNames[rule.priority]} priority.`;
+    case "refinement":
+      return rule.refinement ? `${id} is marked for refinement.` : `${id} is not marked for refinement.`;
     case "withdraw":
       return approved && versions.some((v) => v.withdrawnAt) ? `The change to ${id} is withdrawn. v${approved.number} stays in effect.${nowWaiting}` : undefined;
     case "question":

@@ -47,3 +47,7 @@ After that confirmation, take these steps in order. Read the Rule with `get_rule
 ## Finish
 
 Read the changed Rules once more and report, each Rule linked: the questions answered, the versions that wait for the person's approval, and the questions still open.
+
+## Say why you act
+
+Each write takes `request`: follow "Say why you act" in the `write-rules` skill.

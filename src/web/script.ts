@@ -41,7 +41,7 @@ export const pageScript = `(() => {
       $("summary", menu).focus();
     });
     // What someone typed stays in this browser tab only until they sign out.
-    $("form", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
+    $("form[action='/sign-out']", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
   }
 
   // The outcome was shown; reloading the page or sharing its address must not show it again.
@@ -84,6 +84,17 @@ export const pageScript = `(() => {
     if (key === sent) for (let el = details; el; el = el.parentElement.closest("details")) el.open = true;
   }
 
+  // Every Rule's page has the same shape, so another one than the last read in this tab slides in. The narrow list
+  // hides the Rule, which then was not read.
+  const rule = $("#rule");
+  if (rule?.dataset.rule && rule.offsetParent) {
+    const last = store.get("rule");
+    if (last && last !== rule.dataset.rule) rule.classList.add("entered");
+    store.set("rule", rule.dataset.rule);
+    // Going back can show a page without running this again.
+    addEventListener("pageshow", (event) => { if (event.persisted) store.set("rule", rule.dataset.rule); });
+  }
+
   const index = $("#index");
   if (!index) return;
   index.scrollTop = Number(store.get("index-scroll"));
@@ -104,7 +115,7 @@ export const pageScript = `(() => {
     $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
   const keepPicks = () => {
-    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen }));
+    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen, space: several().dataset.space }));
     showCount();
   };
   const rolesNow = () => several().dataset.roles.split(" ");
@@ -151,7 +162,8 @@ export const pageScript = `(() => {
     keepPicks();
   };
   const keptPicks = () => JSON.parse(store.get("picks"));
-  const stored = keptPicks();
+  // Picks of another space stay out: this list has none of those Rules, and they would be archived from here.
+  const stored = keptPicks()?.space === several().dataset.space ? keptPicks() : null;
   // A Rule just archived with the form on its own page is no longer picked.
   if (stored && saved) stored.ids = stored.ids.filter((id) => sent !== "draft:/rules/" + id + "/archive:");
   if (stored) {
@@ -215,6 +227,8 @@ export const pageScript = `(() => {
           if (fields.has("q")) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "q", value: fields.get("q") }));
         }
         for (const back of all(".back")) back.href = $(".back", page)?.href ?? back.href;
+        const position = $(".position");
+        if (position) position.textContent = $(".position", page)?.textContent ?? "";
         // Updated in place, so it keeps the focus of who already moved on to it.
         const next = $(".next");
         const nextFound = $(".next", page);

@@ -4,11 +4,12 @@ import type pg from "pg";
 import { createApp } from "../src/app";
 import { listUntakenDeltas } from "../src/core/deltas";
 import { changeProduct, connectRepository, listProducts, registerProduct } from "../src/core/products";
-import { createRule, getRule, listAreas, listRules, moveRule } from "../src/core/rules";
+import { getRule, listAreas, listRules } from "../src/core/rules";
 import { createDb } from "../src/db/client";
 import { connect } from "./ci";
 import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
+import { createRule, moveRule } from "./core";
 
 // A block of its own: in the Workers runtime every test file shares one top level, and so its hooks.
 describe("products", () => {

@@ -161,7 +161,7 @@ async function savingPrefix(prefix: string, save: () => PromiseLike<unknown>): P
   await refusedAs("space_prefixes_pkey", new InvalidProduct(`The prefix ${prefix} is taken. Choose another one.`, "prefix"), save);
 }
 
-// The database refuses a repository that another space has connected, by its name or by GitHub's id.
+// The database refuses a repository that another space has proven, by its name or by GitHub's id.
 function savingRepository<T>(save: () => PromiseLike<T>): Promise<T> {
   return refusedAs("space_repositories_one_space", new InvalidProduct("This repository is connected in another space. It has to be disconnected there first.", "repository"), save);
 }

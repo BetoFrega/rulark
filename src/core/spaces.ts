@@ -6,7 +6,7 @@ import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, t
 import { administer, InvalidMember, leaveSpace, listMembers, removeMember, setRoles, type SpaceMember } from "./members";
 import { type Role, roles } from "./roles";
 import { validSpaceName } from "./space-name";
-import type { Tx } from "./rules";
+import type { Origin, Tx } from "./rules";
 import { type SpaceActions, spaceActions } from "./space-actions";
 import { type Encryption, textsOf, withTexts } from "./texts";
 
@@ -29,7 +29,7 @@ export interface Reach {
   // The space that has the product with this prefix. When the person is not in it, or nobody has it, the work runs in their own
   // space, which does not have it either: the person gets the same answer in both cases.
   at(prefix: string | undefined): Run;
-  // The space they chose last, or else the one they were in first.
+  // The space they chose last, or else the oldest space they are in.
   own: Run;
   // One space, by its id: for a form, which names the space its page showed. Throws NotInSpace when the person is not in it.
   in(space: number): Run;
@@ -80,13 +80,15 @@ interface Space {
   roles: ReadonlySet<Role>;
 }
 
-export interface ReachOptions {
-  // The space the person chose last, which may not be theirs anymore.
-  preferred?: number;
-  limits?: Limits;
+// via: where the request comes from, which every action records.
+// preferred: the space the person chose last, which may not be theirs anymore.
+export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption, preferred?: number, limits?: Limits): Reach {
+  return reachesOf(db, person, encryption, preferred, limits)(via);
 }
 
-export function reachOf(db: Db, person: Person, encryption?: Encryption, { preferred, limits }: ReachOptions = {}): Reach {
+// The same, for a request whose actions come in different ways: over MCP, each tool call declares its own. All of them share the
+// request's one database connection.
+export function reachesOf(db: Db, person: Person, encryption?: Encryption, preferred?: number, limits?: Limits): (via: Origin) => Reach {
   // On Workers a request has one database connection. Its transactions take turns, or two of them would share a space.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -95,7 +97,7 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption, { prefe
     return result;
   };
   const signedIn = () => {
-    if (person.userId === null) throw new InvalidMember("Nobody signs in to this Rulark, so nobody can join or leave its space.");
+    if (person.userId === null) throw new InvalidMember("Nobody signs in to this Rulark, so nobody can create, join or leave a space.");
     return person.userId;
   };
   const enter = <T>(wanted: Wanted, work: (space: Space) => Promise<T>): Promise<T> =>
@@ -105,18 +107,17 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption, { prefe
       if (space === undefined) throw new NoSpace();
       return work(space);
     });
-  const run = (wanted: Wanted): Run => (work) =>
+  const runAs = (via: Origin) => (wanted: Wanted): Run => (work) =>
     enter(wanted, async ({ id, name, roles, textKey }) => {
       const texts = await textsOf(db, id, textKey, encryption);
       // Read before the space opens, because its role does not reach the shared tables.
       const ruleLimit = limits ? await limits.activeRules(db, id) : null;
-      return inSpace(db, id, (tx) => work({ id, name, roles, ...spaceActions(withTexts(tx, texts), { login: person.login, roles, ruleLimit }) }));
+      return inSpace(db, id, (tx) => work({ id, name, roles, ...spaceActions(withTexts(tx, texts), { login: person.login, via, roles, ruleLimit }) }));
     });
-  const at = (prefix: string | undefined): Run => run({ prefix });
-  return {
-    at,
-    own: at(undefined),
-    in: (space) => run({ id: space }),
+  return (via) => ({
+    at: (prefix) => runAs(via)({ prefix }),
+    own: runAs(via)({}),
+    in: (space) => runAs(via)({ id: space }),
     spaces: {
       list: () => inTurn(async () => (person.userId === null ? [] : listSpaces(db, person.userId))),
       beforeCreating: () => inTurn(async () => (person.userId === null ? undefined : limits?.beforeSpace(db, person.userId))),
@@ -141,7 +142,7 @@ export function reachOf(db: Db, person: Person, encryption?: Encryption, { prefe
       read: () => inTurn(async () => readInvitation(db, token, signedIn())),
       accept: () => inTurn(async () => acceptInvite(db, token, signedIn())),
     }),
-  };
+  });
 }
 
 async function firstSpace(db: Db): Promise<Omit<Space, "roles">> {
