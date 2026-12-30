@@ -62,7 +62,7 @@ describe("invites", () => {
   const membersOf = async (space = 1) => (await db.select({ id: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, space))).map((m) => m.id).sort();
   const NOT_VALID = "This invite is no longer valid.";
 
-  it("by email, the person joins with the roles of the invite, given by who made it (RULARK-044 v1)", async () => {
+  it("by email, the person joins with the roles of the invite, given by who made it, who can also copy the link (RULARK-044 v1, RULARK-045 v2)", async () => {
     const made = await invite(ana, ["builds"], " lead@example.com ");
     expect(made.html).toContain("The invite is on its way to lead@example.com.");
     expect(sent.map((e) => e.to)).toEqual(["lead@example.com"]);
@@ -84,7 +84,7 @@ describe("invites", () => {
     expect((await db.execute(sql`select asked_by from version_questions`)).rows).toEqual([{ asked_by: "Bruno" }]);
   });
 
-  it("without an email service, the page offers only the link to copy", async () => {
+  it("without an email service, the page offers only the link to copy (RULARK-045 v2)", async () => {
     expect((await web(ana, "GET", "/settings/members")).html).toContain('type="email"');
     sendEmail = undefined;
     expect((await web(ana, "GET", "/settings/members")).html).not.toContain('type="email"');
@@ -209,7 +209,7 @@ describe("invites", () => {
     expect(await db.select().from(spaceInvites).where(sql`closed_at is null`)).toEqual([]);
   });
 
-  it("a member adds the roles of an invite to theirs, and one with nothing new for them stays open (RULARK-112 v1)", async () => {
+  it("a member adds the roles of an invite to theirs, and one with nothing new for them stays open (RULARK-112 v2)", async () => {
     await join(bruno, tokenIn((await invite(ana, ["writes"])).html));
     const same = tokenIn((await invite(ana, ["writes"])).html);
     const more = tokenIn((await invite(ana, ["writes", "approves"])).html);

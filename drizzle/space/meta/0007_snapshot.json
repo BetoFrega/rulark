@@ -1,5 +1,5 @@
 {
-  "id": "03b3961f-e816-4ee9-9332-697f411bc6e9",
+  "id": "d5f41e11-6ae8-411f-b101-b164e54334a5",
   "prevId": "50ddd842-69b9-4888-b25c-a0c69f626ff2",
   "version": "7",
   "dialect": "postgresql",
@@ -106,9 +106,9 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "delta_takes_one_holder": {
           "name": "delta_takes_one_holder",
@@ -127,25 +127,25 @@
             }
           ],
           "isUnique": true,
-          "where": "\"delta_takes\".\"released_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"delta_takes\".\"released_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "delta_takes_rule_id_rules_id_fk": {
           "name": "delta_takes_rule_id_rules_id_fk",
           "tableFrom": "delta_takes",
-          "tableTo": "rules",
           "columnsFrom": [
             "rule_id"
           ],
+          "tableTo": "rules",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -181,15 +181,15 @@
         "former_prefixes_product_id_products_id_fk": {
           "name": "former_prefixes_product_id_products_id_fk",
           "tableFrom": "former_prefixes",
-          "tableTo": "products",
           "columnsFrom": [
             "product_id"
           ],
+          "tableTo": "products",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -239,15 +239,15 @@
         "product_repositories_product_id_products_id_fk": {
           "name": "product_repositories_product_id_products_id_fk",
           "tableFrom": "product_repositories",
-          "tableTo": "products",
           "columnsFrom": [
             "product_id"
           ],
+          "tableTo": "products",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -278,13 +278,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "restricted": {
-          "name": "restricted",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -299,10 +292,10 @@
       "uniqueConstraints": {
         "products_prefix_unique": {
           "name": "products_prefix_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "prefix"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -378,24 +371,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "rule_moves_rule_id_rules_id_fk": {
           "name": "rule_moves_rule_id_rules_id_fk",
           "tableFrom": "rule_moves",
-          "tableTo": "rules",
           "columnsFrom": [
             "rule_id"
           ],
+          "tableTo": "rules",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -531,9 +524,9 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         },
         "rule_versions_one_pending": {
           "name": "rule_versions_one_pending",
@@ -546,25 +539,25 @@
             }
           ],
           "isUnique": true,
-          "where": "\"rule_versions\".\"approved_at\" is null and \"rule_versions\".\"withdrawn_at\" is null and \"rule_versions\".\"replaced_at\" is null",
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "where": "\"rule_versions\".\"approved_at\" is null and \"rule_versions\".\"withdrawn_at\" is null and \"rule_versions\".\"replaced_at\" is null",
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "rule_versions_rule_id_rules_id_fk": {
           "name": "rule_versions_rule_id_rules_id_fk",
           "tableFrom": "rule_versions",
-          "tableTo": "rules",
           "columnsFrom": [
             "rule_id"
           ],
+          "tableTo": "rules",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -681,34 +674,34 @@
             }
           ],
           "isUnique": true,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "rules_product_id_products_id_fk": {
           "name": "rules_product_id_products_id_fk",
           "tableFrom": "rules",
-          "tableTo": "products",
           "columnsFrom": [
             "product_id"
           ],
+          "tableTo": "products",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
         "rules_idempotency_key_unique": {
           "name": "rules_idempotency_key_unique",
-          "nullsNotDistinct": false,
           "columns": [
             "idempotency_key"
-          ]
+          ],
+          "nullsNotDistinct": false
         }
       },
       "policies": {},
@@ -810,24 +803,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "status_evidence_product_id_products_id_fk": {
           "name": "status_evidence_product_id_products_id_fk",
           "tableFrom": "status_evidence",
-          "tableTo": "products",
           "columnsFrom": [
             "product_id"
           ],
+          "tableTo": "products",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -914,24 +907,24 @@
             }
           ],
           "isUnique": false,
-          "concurrently": false,
+          "with": {},
           "method": "btree",
-          "with": {}
+          "concurrently": false
         }
       },
       "foreignKeys": {
         "version_questions_version_id_rule_versions_id_fk": {
           "name": "version_questions_version_id_rule_versions_id_fk",
           "tableFrom": "version_questions",
-          "tableTo": "rule_versions",
           "columnsFrom": [
             "version_id"
           ],
+          "tableTo": "rule_versions",
           "columnsTo": [
             "id"
           ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
+          "onUpdate": "no action",
+          "onDelete": "no action"
         }
       },
       "compositePrimaryKeys": {},
@@ -948,10 +941,10 @@
   },
   "enums": {},
   "schemas": {},
+  "views": {},
   "sequences": {},
   "roles": {},
   "policies": {},
-  "views": {},
   "_meta": {
     "columns": {},
     "schemas": {},

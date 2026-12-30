@@ -269,7 +269,7 @@ describe("access to some products", () => {
   });
 
   describe("an invite to one product", () => {
-    it("gives access to it and to nothing else, and its email names the space and not the product (RULARK-042 v1, RULARK-045 v1, RULARK-048 v3)", async () => {
+    it("gives access to it and to nothing else, and its email names the space and not the product (RULARK-042 v1, RULARK-045 v2, RULARK-048 v3)", async () => {
       const made = await inviteTo(beto, ["SHOP"], ["builds"], "ana@example.com");
       expect(made.html).toMatch(/Builds\s*, only on Bookshop\. Made by/);
       expect(sent[0]!.text).toMatch(/to the space Acme on Rulark[^]*In some products of this space you will be able to:[^]*take changes to build/);
@@ -284,6 +284,14 @@ describe("access to some products", () => {
       const agent = await connectAs(db, ana);
       expect(JSON.stringify(await agent.callTool({ name: "get_rule", arguments: { id: "TOYS-001" } }))).toContain("TOYS-001 does not exist.");
       expect(await db.select().from(productRoles)).toMatchObject([{ userId: "ana", role: "builds", givenBy: "Beto" }]);
+    });
+
+    it("includes a member of the whole space who sees the product and was not included, and is used up (RULARK-112 v2)", async () => {
+      await join(ana, []);
+      const token = tokenIn((await inviteTo(beto, ["SHOP"])).html);
+      expect((await accept(ana, token)).status).toBe(200);
+      expect(await db.select().from(productMembers)).toMatchObject([{ userId: "ana" }]);
+      expect((await accept(bruno, token)).status).toBe(404);
     });
 
     it("adds to what a member has, and one to the whole space opens it to who was only in a product", async () => {
