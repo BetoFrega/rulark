@@ -16,7 +16,7 @@ export function JoinPage({ failed }: { failed: boolean }) {
         </p>
       )}
       <p>Rulark Cloud opens to people in groups. Join with your GitHub account to take a place in the queue.</p>
-      <p>Rulark Cloud keeps your GitHub id and username, the date you joined, whose link you came from and an email address that you confirm next.</p>
+      <p>Rulark Cloud keeps your GitHub id and username, the date you joined, whose link you came from, the email address GitHub verified for you and the one you confirm next.</p>
       <AddressUse />
       <form method="post" action="/waitlist/join">
         <button type="submit" class="button main">
@@ -97,6 +97,7 @@ export function EmailPage({ next, github, confirmed, pending, canSend, problem, 
           We write to <b>{confirmed}</b>. <a href={next}>Keep it</a>
         </p>
       )}
+      {next === "/waitlist" && !confirmed && <p>You take your place on the waitlist once you confirm an address.</p>}
       <AddressUse />
       {github && github !== confirmed && (
         <form method="post" action="/email/accept">

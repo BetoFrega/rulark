@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { newToken } from "../core/tokens";
 import type { Db } from "../db/client";
-import { waitlist } from "./schema";
+import { emails, waitlist } from "./schema";
 
 // What an account needs for its joining to count as a point (CLOUD-022).
 export const COUNTS_AFTER_DAYS = 90;
@@ -39,9 +39,10 @@ export async function join(db: Db, account: Account, linkCode: string | undefine
     .onConflictDoUpdate({ target: waitlist.githubId, set: { githubLogin: account.githubLogin, githubEmail: account.githubEmail } });
 }
 
-// Everyone still waiting, in queue order (CLOUD-023).
+// Everyone still waiting, in queue order (CLOUD-023). Joining with GitHub takes a place, and counts for the person who
+// brought them, only once an address is confirmed.
 export async function queue(db: Db): Promise<Waiting[]> {
-  const points = sql<number>`(select count(*)::int from cloud_waitlist b where b.brought_by = cloud_waitlist.github_id and b.counted)`;
+  const points = sql<number>`(select count(*)::int from cloud_waitlist b join cloud_emails e on e.github_id = b.github_id where b.brought_by = cloud_waitlist.github_id and b.counted and e.confirmed is not null)`;
   const rows = await db
     .select({
       githubId: waitlist.githubId,
@@ -52,6 +53,7 @@ export async function queue(db: Db): Promise<Waiting[]> {
       broughtBy: sql<string | null>`(select b.github_login from cloud_waitlist b where b.github_id = cloud_waitlist.brought_by)`,
     })
     .from(waitlist)
+    .innerJoin(emails, and(eq(emails.githubId, waitlist.githubId), isNotNull(emails.confirmed)))
     .where(isNull(waitlist.letInAt))
     .orderBy(desc(sql`points`), asc(waitlist.joinedAt), asc(waitlist.githubId));
   return rows;

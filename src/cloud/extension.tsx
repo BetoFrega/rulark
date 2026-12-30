@@ -62,7 +62,7 @@ function openRoutes(context: ExtensionContext): Hono {
     const ref = c.req.query("ref");
     if (ref !== undefined && /^[0-9a-f]{16}$/.test(ref)) {
       // Long enough to think about it and come back to the link.
-      setCookie(c, BROUGHT, ref, cookie(c, 7 * DAY));
+      setCookie(c, BROUGHT, ref, cookie(c, 30 * DAY));
       return c.redirect("/waitlist", 303);
     }
     const githubId = await getSignedCookie(c, signIn.secret, WAITING);
@@ -137,7 +137,7 @@ function openRoutes(context: ExtensionContext): Hono {
     const address = z.email().max(254).safeParse(typed);
     if (!address.success) return emailPage(c, person, next, { problem: "That is not an email address.", status: 400, typed });
     const token = await newLink(db, person.githubId, address.data);
-    if (!token) return emailPage(c, person, next, { problem: "We sent you enough links for now. Wait a minute, or until tomorrow after five links in a day.", status: 429, typed });
+    if (!token) return emailPage(c, person, next, { problem: "We sent you five links in the last day. Try again tomorrow.", status: 429, typed });
     try {
       await sendEmail(confirmationEmail(address.data, `${signIn.baseUrl}/email/confirm?${new URLSearchParams({ token, next })}`));
     } catch (error) {
@@ -203,14 +203,14 @@ function operatorRoutes({ db, log, signIn, sendEmail, session }: ExtensionContex
       // Read before letting in, so that nothing but the email stands between being let in and being told.
       const person = await entry(db, githubId);
       const address = (await addressOf(db, githubId))?.confirmed;
-      if (!person || !(await letIn(db, githubId))) continue;
+      // Without an address they are not on the waitlist yet, and nothing could tell them.
+      if (!person || !address || !(await letIn(db, githubId))) continue;
       count++;
       const failed = (why: object) => {
         log("email.send_failed", { kind: "let_in", githubId, ...why });
         unsent.push(person.githubLogin);
       };
-      if (!address) failed({ reason: "no confirmed address" });
-      else if (!sendEmail) failed({ reason: "no email service" });
+      if (!sendEmail) failed({ reason: "no email service" });
       else await sendEmail(letInEmail(address, `${signIn.baseUrl}/sign-in`)).catch((error) => failed({ error: describeEmailError(error) }));
     }
     return page(c, `Let in ${count}.${unsent.length ? ` No email reached ${unsent.join(", ")}: they can sign in, so tell them.` : ""}`);

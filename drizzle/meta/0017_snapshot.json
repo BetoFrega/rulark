@@ -1,9 +1,148 @@
 {
-  "id": "a4cb5ca1-cc51-417a-b32f-aa1cc628861b",
+  "id": "8c883625-d184-4ea9-9886-9b359c72f63b",
   "prevId": "c4edd258-f886-4bac-938b-8878c48bdc5d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
+    "public.product_members": {
+      "name": "product_members",
+      "schema": "",
+      "columns": {
+        "space_id": {
+          "name": "space_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "product_members_member_fk": {
+          "name": "product_members_member_fk",
+          "tableFrom": "product_members",
+          "tableTo": "space_members",
+          "columnsFrom": [
+            "space_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "space_id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "product_members_space_id_user_id_product_id_pk": {
+          "name": "product_members_space_id_user_id_product_id_pk",
+          "columns": [
+            "space_id",
+            "user_id",
+            "product_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.product_roles": {
+      "name": "product_roles",
+      "schema": "",
+      "columns": {
+        "space_id": {
+          "name": "space_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "given_by": {
+          "name": "given_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "given_at": {
+          "name": "given_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "product_roles_member_fk": {
+          "name": "product_roles_member_fk",
+          "tableFrom": "product_roles",
+          "tableTo": "product_members",
+          "columnsFrom": [
+            "space_id",
+            "user_id",
+            "product_id"
+          ],
+          "columnsTo": [
+            "space_id",
+            "user_id",
+            "product_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "product_roles_space_id_user_id_product_id_role_pk": {
+          "name": "product_roles_space_id_user_id_product_id_role_pk",
+          "columns": [
+            "space_id",
+            "user_id",
+            "product_id",
+            "role"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "product_roles_role": {
+          "name": "product_roles_role",
+          "value": "\"product_roles\".\"role\" in ('writes', 'approves', 'builds', 'administers')"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.space_invites": {
       "name": "space_invites",
       "schema": "",
@@ -31,6 +170,12 @@
           "type": "text[]",
           "primaryKey": false,
           "notNull": true
+        },
+        "product_ids": {
+          "name": "product_ids",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "email": {
           "name": "email",
@@ -116,6 +261,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "whole": {
+          "name": "whole",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "joined_at": {
           "name": "joined_at",
@@ -1985,149 +2137,6 @@
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.cloud_emails": {
-      "name": "cloud_emails",
-      "schema": "",
-      "columns": {
-        "github_id": {
-          "name": "github_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "confirmed": {
-          "name": "confirmed",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "pending": {
-          "name": "pending",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sent_at": {
-          "name": "sent_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sent_since": {
-          "name": "sent_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sent_count": {
-          "name": "sent_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.cloud_waitlist": {
-      "name": "cloud_waitlist",
-      "schema": "",
-      "columns": {
-        "github_id": {
-          "name": "github_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "github_login": {
-          "name": "github_login",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "github_email": {
-          "name": "github_email",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "link_code": {
-          "name": "link_code",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "joined_at": {
-          "name": "joined_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "brought_by": {
-          "name": "brought_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "counted": {
-          "name": "counted",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "let_in_at": {
-          "name": "let_in_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "cloud_waitlist_brought_by_idx": {
-          "name": "cloud_waitlist_brought_by_idx",
-          "columns": [
-            {
-              "expression": "brought_by",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "cloud_waitlist_link_code_unique": {
-          "name": "cloud_waitlist_link_code_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "link_code"
-          ]
-        }
-      },
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false

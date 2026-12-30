@@ -146,7 +146,7 @@ describe("Rulark Cloud", () => {
       expect(await queue(db)).toEqual([]);
 
       await browser.post("/waitlist/join");
-      expect((await queue(db)).map((w) => w.githubLogin)).toEqual(["bruno"]);
+      expect((await db.select().from(waitlist)).map((w) => w.githubLogin)).toEqual(["bruno"]);
       await browser.open("/rules/SHOP-001");
       expect(browser.url).toContain("/sign-in");
     });
@@ -198,6 +198,34 @@ describe("Rulark Cloud", () => {
       // Already on the list, so opening the link gives nothing.
       await joined("first", 2, ana);
       expect((await queue(db)).map((w) => [w.githubLogin, w.points])).toEqual([["ana", 1], ["first", 0], ["real", 0], ["new", 0], ["empty", 0]]);
+    });
+
+    it("gives a place, and the point of who brought them, only once an address is confirmed (CLOUD-032 v1)", async () => {
+      await joined("ana", 2);
+      github("bruno", 3);
+      const bruno = new Browser();
+      await bruno.open(`/waitlist?ref=${await codeOf("2")}`);
+      expect((await bruno.post("/waitlist/join")).html).toContain("once you confirm an address");
+      expect((await queue(db)).map((w) => [w.githubLogin, w.points])).toEqual([["ana", 0]]);
+      const beto = await operator();
+      await beto.post("/operator/let-in", { id: "3" });
+      expect(await isLetIn(db, "3")).toBe(false);
+      await bruno.post("/email/accept", { next: "/waitlist" });
+      expect((await queue(db)).map((w) => [w.githubLogin, w.points])).toEqual([["ana", 1], ["bruno", 0]]);
+    });
+
+    it("counts for the last link opened, and keeps it for 30 days (CLOUD-033 v1)", async () => {
+      await joined("ana", 2);
+      await joined("carla", 4);
+      github("bruno", 3);
+      const bruno = new Browser();
+      await bruno.open(`/waitlist?ref=${await codeOf("2")}`);
+      await bruno.open(`/waitlist?ref=${await codeOf("4")}`);
+      await bruno.post("/waitlist/join");
+      expect((await db.select().from(waitlist).where(eq(waitlist.githubId, "3")))[0]!.broughtBy).toBe("4");
+
+      const opened = await app(new Request(`${origin}/waitlist?ref=${await codeOf("2")}`));
+      expect(opened.headers.get("set-cookie")).toContain("Max-Age=2592000");
     });
 
     it("gives no point for a person's own link (CLOUD-022 v1)", async () => {
@@ -272,7 +300,7 @@ describe("Rulark Cloud", () => {
       expect((await browser.post("/email/accept", { next: "/waitlist" })).status).toBe(400);
     });
 
-    it("takes a typed address only once its link is confirmed (CLOUD-030 v1)", async () => {
+    it("takes a typed address only once its link is confirmed (CLOUD-030 v2)", async () => {
       const browser = new Browser();
       await browser.post("/waitlist/join");
       await browser.post("/email", { next: "/waitlist", address: "bruno@work.example" });
@@ -288,7 +316,7 @@ describe("Rulark Cloud", () => {
       expect((await browser.open("/waitlist")).html).toContain("bruno@work.example");
     });
 
-    it("refuses a link after a day (CLOUD-030 v1)", async () => {
+    it("refuses a link after a day (CLOUD-030 v2)", async () => {
       const browser = new Browser();
       await browser.post("/waitlist/join");
       await browser.post("/email", { next: "/waitlist", address: "bruno@work.example" });
@@ -297,22 +325,21 @@ describe("Rulark Cloud", () => {
       expect((await new Browser().open(link.pathname + link.search)).status).toBe(410);
     });
 
-    it("sends a person only a few links", async () => {
+    it("sends a person only five links a day (CLOUD-034 v1)", async () => {
       const browser = new Browser();
       await browser.post("/waitlist/join");
       for (let i = 0; i <= LINKS_A_DAY; i++) {
         await browser.post("/email", { next: "/waitlist", address: "someone@work.example" });
-        await db.update(emails).set({ sentAt: new Date(Date.now() - 61_000) });
       }
       expect(sent).toHaveLength(LINKS_A_DAY);
     });
 
-    it("sends one link for requests made at the same moment", async () => {
+    it("keeps the daily limit for requests made at the same moment (CLOUD-034 v1)", async () => {
       const browser = new Browser();
       await browser.post("/waitlist/join");
       const send = () => browser.post("/email", { next: "/waitlist", address: "someone@work.example" });
-      await Promise.all([send(), send(), send()]);
-      expect(sent).toHaveLength(1);
+      await Promise.all(Array.from({ length: LINKS_A_DAY + 3 }, send));
+      expect(sent).toHaveLength(LINKS_A_DAY);
     });
 
     it("does not stop a person who allows an agent (CLOUD-028 v1)", async () => {

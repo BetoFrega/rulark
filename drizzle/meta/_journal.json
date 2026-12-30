@@ -124,8 +124,15 @@
     {
       "idx": 17,
       "version": "7",
-      "when": 1798597314492,
-      "tag": "0017_waitlist",
+      "when": 1798596824010,
+      "tag": "0017_product_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798599443940,
+      "tag": "0018_waitlist",
       "breakpoints": true
     }
   ]

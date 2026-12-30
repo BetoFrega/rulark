@@ -6,7 +6,6 @@ import { emails } from "./schema";
 
 export const LINK_HOURS = 24;
 // Anyone with a GitHub account can have Rulark write to an address they type, so a person gets few links.
-const SECONDS_BETWEEN_LINKS = 60;
 export const LINKS_A_DAY = 5;
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -36,7 +35,7 @@ export async function newLink(db: Db, githubId: string, address: string, now = n
         sentSince: sql`case when ${sameDay} then ${emails.sentSince} else ${now.toISOString()}::timestamptz end`,
         sentCount: sql`case when ${sameDay} then ${emails.sentCount} + 1 else 1 end`,
       },
-      setWhere: sql`(${emails.sentAt} is null or ${emails.sentAt} <= ${new Date(now.getTime() - SECONDS_BETWEEN_LINKS * 1000).toISOString()}::timestamptz) and not (coalesce(${sameDay}, false) and ${emails.sentCount} >= ${LINKS_A_DAY})`,
+      setWhere: sql`not (coalesce(${sameDay}, false) and ${emails.sentCount} >= ${LINKS_A_DAY})`,
     })
     .returning({ githubId: emails.githubId });
   return rows.length ? token : undefined;
