@@ -4,6 +4,7 @@ import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server"
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
+import type { MemberLimit } from "./core/limits";
 import { type Person, reachesOf, reachOf } from "./core/spaces";
 import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
@@ -38,8 +39,8 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 // encryption: how the text of each space is encrypted; without it, every text is stored readable (ADR 0006).
 // sendEmail: sends the invites; without it, an administrator can only copy the link.
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail }): Hono<WebEnv> {
-  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail } = options;
+export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; memberLimit?: MemberLimit }): Hono<WebEnv> {
+  const { db, log, signIn, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, memberLimit } = options;
   // only: the spaces that the person ticked for this agent; without it, the agent is on localhost and reaches what there is.
   const serveMcp = async (request: Request, person: Person, only?: number[]) => {
     const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, undefined, only), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
@@ -100,7 +101,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred), log, canSignOut: signIn !== undefined, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, memberLimit), log, canSignOut: signIn !== undefined, sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

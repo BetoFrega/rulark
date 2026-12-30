@@ -4,7 +4,15 @@ import { HiddenFields, SinglePage } from "./layout";
 
 // token: sent back by the form, so the person joins the space this page names, whatever link they opened since.
 export function JoinPage({ invitation, login, token }: { invitation: Invitation; login: string; token: string }) {
-  const { space, invitedBy, member } = invitation;
+  const { space, invitedBy, member, full } = invitation;
+  if (full) {
+    return (
+      <SinglePage title={`Join ${space}`} heading={`You cannot join ${space} now`}>
+        <p>{full}</p>
+        <p>Ask {invitedBy}, who invited you, to make room. This invite is not used up.</p>
+      </SinglePage>
+    );
+  }
   const title = member ? `Add to your roles in ${space}` : `Join ${space}`;
   return (
     <SinglePage title={title} heading={member ? `${title}?` : `Join the space ${space}?`}>

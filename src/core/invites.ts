@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
-import { administer, includeInProducts, loginOf } from "./members";
+import { type MemberLimit, spaceFullText } from "./limits";
+import { administer, includeInProducts, InvalidMember, loginOf } from "./members";
 import type { Role } from "./roles";
 import type { Tx } from "./rules";
 
@@ -25,6 +26,8 @@ export interface Invitation {
   invitedBy: string;
   member: boolean;
   complete: boolean;
+  // Why they cannot join, when the space takes no more people.
+  full: string | null;
 }
 
 export class InvalidInvite extends Error {}
@@ -78,19 +81,24 @@ export async function cancelInvite(db: Db, space: number, input: { invite: numbe
   });
 }
 
-export async function readInvitation(db: Db, token: string, userId: string): Promise<Invitation> {
+export async function readInvitation(db: Db, token: string, userId: string, memberLimit?: MemberLimit): Promise<Invitation> {
   const found = await findInvite(db, token, userId);
-  return { space: found.space, partial: found.productIds !== null, roles: found.roles, invitedBy: found.invitedBy, member: found.member, complete: found.complete };
+  const full = found.complete ? null : await whyFull(db, found.spaceId, userId, memberLimit?.(found.spaceId) ?? null);
+  return { space: found.space, partial: found.productIds !== null, roles: found.roles, invitedBy: found.invitedBy, member: found.member, complete: found.complete, full };
 }
 
 // Puts the person in the space or the products of the invite, with its roles, besides what they had. Returns the name of the space.
-export async function acceptInvite(db: Db, token: string, userId: string): Promise<string> {
+export async function acceptInvite(db: Db, token: string, userId: string, memberLimit?: MemberLimit): Promise<string> {
   return atomically(db, async (tx) => {
     const { id, space, spaceId, roles, productIds, invitedBy, complete } = await findInvite(tx, token, userId);
     // An invite with nothing new for the person stays open.
     if (complete) return space;
     // The space first and then the invite, as every change to its members does, or the two could wait for each other.
-    await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for("key share");
+    // With a limit, those who join the space take turns, so that two cannot both take the last place.
+    const most = memberLimit?.(spaceId) ?? null;
+    await tx.select({ id: spaces.id }).from(spaces).where(eq(spaces.id, spaceId)).for(most === null ? "key share" : "no key update");
+    const full = await whyFull(tx, spaceId, userId, most);
+    if (full) throw new InvalidMember(full);
     // Of two who join with it at the same moment, the second one waits here and then finds it closed: refused, unless it is the same person.
     if (!(await close(tx, eq(spaceInvites.id, id)))) return (await findInvite(tx, token, userId)).space;
     const joining = tx.insert(spaceMembers).values({ spaceId, userId, whole: productIds === null });
@@ -103,6 +111,13 @@ export async function acceptInvite(db: Db, token: string, userId: string): Promi
     if (roles.length > 0) await tx.insert(spaceRoles).values(roles.map((role) => ({ spaceId, userId, role, givenBy: invitedBy }))).onConflictDoNothing();
     return space;
   });
+}
+
+// Someone who is in the space already takes no new place.
+async function whyFull(q: Db | Tx, space: number, userId: string, most: number | null): Promise<string | null> {
+  if (most === null) return null;
+  const members = await q.select({ userId: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, space));
+  return members.length >= most && !members.some((m) => m.userId === userId) ? spaceFullText(most) : null;
 }
 
 // A closed invite still answers to who has all that it gave, so that sending the form twice does not look like a failure.
