@@ -3,6 +3,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { InstanceData } from "../src/core/account";
 import { eraseDueSpaces } from "../src/core/deletion";
 import { eraseSpace } from "../src/core/erase-space";
 import { SpaceFrozen } from "../src/core/frozen";
@@ -28,6 +29,7 @@ describe("deleting a space", () => {
   let close: () => Promise<void>;
   let sent: Email[];
   let sendEmail: SendEmail | undefined;
+  let instance: InstanceData | undefined;
   let log: Log;
   // Ana and Bruno administer Acme, where Carla writes. Ana also administers Globex.
   let acme: number;
@@ -60,6 +62,7 @@ describe("deleting a space", () => {
     sent = [];
     sendEmail = async (email) => void sent.push(email);
     log = failOnLog;
+    instance = undefined;
   });
   afterEach(() => close());
 
@@ -69,7 +72,7 @@ describe("deleting a space", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, "web", undefined, preferred), log, canSignOut: true, sendEmail }));
+    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, "web", undefined, preferred), log, canSignOut: true, sendEmail, instance }));
     const headers = { origin, cookie, "content-type": "application/x-www-form-urlencoded" };
     const response = await app.fetch(new Request(origin + path, method === "POST" ? { method, headers, body: new URLSearchParams(fields).toString() } : { headers: { cookie } }));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&") };
@@ -109,6 +112,16 @@ describe("deleting a space", () => {
     const schema = await db.execute(sql`select 1 from pg_namespace where nspname = ${`space_${space}`}`);
     return schema.rows.length > 0 ? [...left, "schema"] : left;
   };
+
+  it("writes to the address the instance confirmed, the link and the notice to the administrators alike (RULARK-056 v1)", async () => {
+    await db.update(users).set({ githubId: "7" }).where(eq(users.id, "ana"));
+    instance = { data: async () => ({}), erase: async () => {}, address: async (_db, githubId) => (githubId === "7" ? "ana@acme.example" : undefined) };
+    const token = await ask();
+    expect(sent.map((e) => e.to)).toEqual(["ana@acme.example"]);
+    sent = [];
+    await confirm(ana, token);
+    expect(sent.map((e) => e.to).sort()).toEqual(["ana@acme.example", "bruno@example.com"]);
+  });
 
   it("schedules nothing until the person who asked confirms the link, once (RULARK-054 v3)", async () => {
     const token = await ask();

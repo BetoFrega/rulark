@@ -3,6 +3,7 @@ import { atomically, type Db } from "../db/client";
 import { products } from "../db/space-schema";
 import { productMembers, productRoles, spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
 import { type Access, type RolesIn, rolesInProducts, seesProduct, visibleTo } from "./access";
+import type { InstanceData } from "./account";
 import { askDeletion, cancelDeletion, type Confirmed, confirmDeletion, type DeletionLink, type LinkKind, readDeletionLink } from "./deletion";
 import { eraseSpace } from "./erase-space";
 import { SpaceFrozen } from "./frozen";
@@ -61,9 +62,9 @@ export interface Reach {
   };
   // Deleting a space, which each confirmation link of an administrator takes one step further.
   deletion: {
-    ask(space: number, input: { kind: LinkKind; typedName?: string }): Promise<{ token: string; name: string; email: string }>;
+    ask(space: number, input: { kind: LinkKind; typedName?: string }, instance?: InstanceData): Promise<{ token: string; name: string; email: string }>;
     read(token: string): Promise<DeletionLink>;
-    confirm(token: string): Promise<Confirmed>;
+    confirm(token: string, instance?: InstanceData): Promise<Confirmed>;
     cancel(space: number): Promise<void>;
   };
   // The space that an invite link leads to, which the person may not be in.
@@ -191,11 +192,11 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
       cancelInvite: (space, invite) => enter({ id: space }, ({ id }) => cancelInvite(db, id, { invite, by: signedIn() })),
     },
     deletion: {
-      ask: (space, input) => enter({ id: space }, ({ id }) => askDeletion(db, id, { ...input, by: signedIn() })),
+      ask: (space, input, instance) => enter({ id: space }, ({ id }) => askDeletion(db, id, { ...input, by: signedIn() }, instance)),
       read: (token) => inTurn(async () => readDeletionLink(db, token, signedIn())),
-      confirm: (token) =>
+      confirm: (token, instance) =>
         inTurn(async () => {
-          const confirmed = await confirmDeletion(db, token, signedIn());
+          const confirmed = await confirmDeletion(db, token, signedIn(), instance);
           if (confirmed.deletesAt) return confirmed;
           // A failure leaves the space due, and the next run erases it.
           return eraseSpace(db, confirmed.space).then(

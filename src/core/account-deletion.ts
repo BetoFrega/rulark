@@ -3,7 +3,7 @@
 import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { spaceInvites, spaceMembers, spaces, users, verifications } from "../db/schema";
-import type { InstanceData } from "./account";
+import { addressOf, type InstanceData } from "./account";
 import { eraseSpace } from "./erase-space";
 import { InvalidMember, listMembers } from "./members";
 import type { Tx } from "./rules";
@@ -55,8 +55,7 @@ export async function askAccountDeletion(db: Db, userId: string, instance?: Inst
     await tx.delete(verifications).where(and(like(verifications.identifier, "delete-account:%"), eq(verifications.value, userId)));
     await tx.insert(verifications).values({ id: identifier, identifier, value: userId, expiresAt: sql`now() + make_interval(hours => ${DELETION_LINK_HOURS})` });
     const [asker] = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, userId));
-    const confirmed = instance && asker!.githubId ? await instance.address(tx, asker!.githubId) : undefined;
-    return { token, email: confirmed ?? asker!.email };
+    return { token, email: await addressOf(tx, asker!, instance) };
   });
 }
 
@@ -100,5 +99,5 @@ export async function deleteAccount(db: Db, token: string, userId: string, insta
 }
 
 export function blockedText(spaces: string[]): string {
-  return `Your account was not deleted: only you administer ${new Intl.ListFormat("en").format(spaces)}, which other people are in. Give the Administers role to someone else there first.`;
+  return `Your account was not deleted: only you administer ${new Intl.ListFormat("en").format(spaces)}, which other people are in. Give the Administers role to someone else there, or delete the space. A space that is being deleted takes no changes: cancel its deletion first, or wait until it is erased.`;
 }

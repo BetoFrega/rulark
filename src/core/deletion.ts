@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { spaceDeletionLinks, spaces, users } from "../db/schema";
+import { addressOf, type InstanceData } from "./account";
 import { eraseSpace } from "./erase-space";
 import { hashOf, newToken } from "./tokens";
 import { administer, InvalidMember, loginOf } from "./members";
@@ -31,7 +32,7 @@ const NO_LONGER_VALID = "This link is no longer valid. It works once, for one ho
 const recent = sql`${spaceDeletionLinks.madeAt} > now() - make_interval(hours => ${LINK_HOURS})`;
 
 // Returns the token of the link and where to send it: the email of who asks.
-export async function askDeletion(db: Db, space: number, input: { kind: LinkKind; by: string; typedName?: string }): Promise<{ token: string; name: string; email: string }> {
+export async function askDeletion(db: Db, space: number, input: { kind: LinkKind; by: string; typedName?: string }, instance?: InstanceData): Promise<{ token: string; name: string; email: string }> {
   const token = newToken();
   return administer(db, space, { by: input.by, action: "delete the space", evenFrozen: true }, async (tx, { name, deletesAt }) => {
     if (input.kind === "schedule" && deletesAt) throw new InvalidMember("The deletion of this space is scheduled already.");
@@ -41,8 +42,8 @@ export async function askDeletion(db: Db, space: number, input: { kind: LinkKind
     }
     await tx.delete(spaceDeletionLinks).where(sql`not ${recent}`);
     await tx.insert(spaceDeletionLinks).values({ tokenHash: await hashOf(token), spaceId: space, userId: input.by, kind: input.kind });
-    const [asker] = await tx.select({ email: users.email }).from(users).where(eq(users.id, input.by));
-    return { token, name, email: asker!.email };
+    const [asker] = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, input.by));
+    return { token, name, email: await addressOf(tx, asker!, instance) };
   });
 }
 
@@ -57,7 +58,7 @@ export async function readDeletionLink(db: Db, token: string, userId: string): P
 }
 
 // Uses the link up and does what it was made for. Deleting now only makes the space due: eraseSpace then erases it.
-export async function confirmDeletion(db: Db, token: string, userId: string): Promise<Confirmed> {
+export async function confirmDeletion(db: Db, token: string, userId: string, instance?: InstanceData): Promise<Confirmed> {
   const link = await readDeletionLink(db, token, userId);
   return administer(db, link.space, { by: userId, action: "delete the space", evenFrozen: true }, async (tx, { members, deletesAt }) => {
     const used = await tx.delete(spaceDeletionLinks).where(and(eq(spaceDeletionLinks.tokenHash, await hashOf(token)), recent)).returning({ kind: spaceDeletionLinks.kind });
@@ -69,8 +70,10 @@ export async function confirmDeletion(db: Db, token: string, userId: string): Pr
       .where(eq(spaces.id, link.space))
       .returning({ deletesAt: spaces.deletesAt });
     const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers")).map((m) => m.userId);
-    const emails = await tx.select({ email: users.email }).from(users).where(inArray(users.id, administrators));
-    return { ...link, deletesAt: link.kind === "now" ? null : scheduled!.deletesAt, administrators: emails.map((e) => e.email) };
+    const told = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(inArray(users.id, administrators));
+    const emails: string[] = [];
+    for (const administrator of told) emails.push(await addressOf(tx, administrator, instance));
+    return { ...link, deletesAt: link.kind === "now" ? null : scheduled!.deletesAt, administrators: emails };
   });
 }
 

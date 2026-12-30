@@ -38,9 +38,6 @@ export interface MembersPageProps extends MemberList {
   you: string | null;
   // Whether this Rulark can send the link itself.
   canEmail: boolean;
-  // Set while the deletion of the space is scheduled, and then nothing else can change.
-  deletesAt: Date | null;
-  canceled: { by: string; at: Date } | null;
   notice?: MembersNotice;
   refused?: RefusedMembersForm;
 }

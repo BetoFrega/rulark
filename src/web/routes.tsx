@@ -5,6 +5,7 @@ import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
+import type { InstanceData } from "../core/account";
 import type { LinkKind } from "../core/deletion";
 import { SpaceFrozen } from "../core/frozen";
 import { InvalidInvite } from "../core/invites";
@@ -65,7 +66,7 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
 };
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail; instance?: InstanceData }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -461,9 +462,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   async function askToDelete(c: Context<WebEnv>, space: number, input: { kind: LinkKind; typedName?: string }) {
     return atSpace(c, space, async () => {
       if (!sendEmail) throw new InvalidMember("This Rulark sends no email, so its operator deletes spaces.");
-      const { token, name, email } = await c.get("reach").deletion.ask(space, input);
+      const { token, name, email } = await c.get("reach").deletion.ask(space, input, instance);
       const link = `${new URL(c.req.url).origin}/delete-space?${new URLSearchParams({ token })}`;
-      if (!(await trySending(sendEmail, confirmDeletionEmail({ to: email, space: name, kind: input.kind, link }), "deletion.email_failed"))) {
+      if (!(await trySending(sendEmail, confirmDeletionEmail({ to: email, space: name, kind: input.kind, link }), "deletion.email_failed", { space }))) {
         return changedSpace(c, space, { text: "Rulark could not send the confirmation email, so nothing changed. Try again later.", refused: true });
       }
       return changedSpace(c, space, { text: `Rulark sent a link to ${email}. Open it within an hour to confirm; nothing changes until you do.` });
@@ -496,7 +497,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   web.post("/delete-space", (c) =>
     confirmation(c, async () => {
       const { token } = await c.req.parseBody();
-      const { space, name, deletesAt, administrators, failure } = await c.get("reach").deletion.confirm(typeof token === "string" ? token : "");
+      const { space, name, deletesAt, administrators, failure } = await c.get("reach").deletion.confirm(typeof token === "string" ? token : "", instance);
       deleteCookie(c, DELETION_COOKIE, { path: "/delete-space" });
       if (failure) {
         log("space.erasure_failed", { space, error: describeError(failure) });
@@ -508,7 +509,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       }
       const link = `${new URL(c.req.url).origin}${settingsPath.space(space)}`;
       if (sendEmail) {
-        for (const to of administrators) await trySending(sendEmail, scheduledDeletionEmail({ to, space: name, by: c.get("person").login, deletesAt, link }), "deletion.email_failed");
+        for (const to of administrators) await trySending(sendEmail, scheduledDeletionEmail({ to, space: name, by: c.get("person").login, deletesAt, link }), "deletion.email_failed", { space });
       }
       return c.html(<OutcomePage title={`${name} will be deleted`} message={`${name} takes no changes now, and everything in it is erased after ${deletesAt.toISOString().slice(0, 10)}. Who administers it can cancel until then.`} />);
     }),
@@ -524,12 +525,12 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   }
 
   // Says whether the email went. The log gets no message, which can quote the address (OBSERVABILITY.md §4).
-  async function trySending(send: SendEmail, email: Email, event: string): Promise<boolean> {
+  async function trySending(send: SendEmail, email: Email, event: string, context: { space?: number } = {}): Promise<boolean> {
     try {
       await send(email);
       return true;
     } catch (error) {
-      log(event, { error: describeEmailError(error) });
+      log(event, { ...context, error: describeEmailError(error) });
       return false;
     }
   }
