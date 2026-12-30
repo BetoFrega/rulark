@@ -13,7 +13,7 @@ When the person only asked what the rules are, answer and offer to store them.
 
 Find the product with `list_products`, and ask when you cannot tell which one the repository is. Read its Rules with `list_rules` three times: active, and with `place` set to `icebox` and to `archived`. A Rule already there is not found again, and one set aside was already refused. Before you propose anything about a part, read its Rules with `get_rule`: their examples and reasons often settle what the sentence leaves out.
 
-Tell the person first where the code does something other than an approved Rule says. An approved Rule that the code has not started on is work still to build, not a disagreement; say so when you cannot tell which it is.
+Tell the person first where the code does something other than an approved Rule says, and store no Rule for what the code does there. An approved Rule that the code has not started on is work still to build, not a disagreement; say so when you cannot tell which it is.
 
 ## Take one part at a time
 
@@ -45,7 +45,7 @@ Give a reason only when the repository states one, in a comment, a commit messag
 
 ## Store them
 
-Store every rule of the part with the [write-rules](../write-rules/SKILL.md) skill, the costliest to get wrong first, in an Area named for the part of the product. Each sentence holds one behavior, so the person can accept or refuse it whole, in the language of the product's Rules, or of the person when it has none. When a create is refused for the space's limit, stop.
+Store every rule of the part with the [write-rules](../write-rules/SKILL.md) skill, the costliest to get wrong first, in an Area named for the part of the product. Each sentence holds one behavior, so the person can accept or refuse it whole, in the language of the product's Rules, or of the person when it has none. Do not stop to ask before storing: where write-rules would ask the person about a found rule, store it and record that question on it. When a create is refused for the space's limit, stop.
 
 ## Report
 
@@ -58,4 +58,4 @@ Tell the person, in one message:
 
 ## After they approve
 
-The product already does what these Rules say, but Rulark does not know it: an approved Rule shows as a Delta to build. Offer to name each approved version in the tests that check it, as [build-from-rules](../build-from-rules/SKILL.md) says, in a pull request whose description lists them under `Implements`. Rulark then shows them as Tested and Merged. A Rule that promises what no code does is still to build.
+The product already does what these Rules say, but Rulark does not know it: an approved Rule shows as a Delta to build. Offer to close that gap as [build-from-rules](../build-from-rules/SKILL.md) says: take each Delta, name its version in the tests that check it, and record a pull request that lists the versions on an `Implements` line. Rulark shows them as Merged and Tested when the repository is connected and its CI reports the status. A Rule that promises what no code does is still to build.
