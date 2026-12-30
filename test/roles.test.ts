@@ -129,7 +129,7 @@ describe("roles", () => {
   describe("moving a Rule", () => {
     const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", roles: new Set(own) })));
 
-    it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v2)", async () => {
+    it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v3)", async () => {
       const id = await approved();
       await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow("You need the Approves role");
       await as(["approves"], (s) => s.moveRule(id, "archive", "Why"));
@@ -153,7 +153,7 @@ describe("roles", () => {
       await expect(as(["writes"], (s) => s.moveRule(id, "archive", "Why"))).rejects.toThrow(`${id} is in the icebox. You need the Approves role`);
     });
 
-    it("together with others archives none when one of them needs another role, and names it (RULARK-062 v2)", async () => {
+    it("together with others archives none when one of them needs another role, and names it (RULARK-062 v3)", async () => {
       const [mine, decided] = [await draft(), await approved("Totals include tax.")];
       await expect(as(["writes"], (s) => s.archiveRules([mine, decided], "Why"))).rejects.toThrow(new RegExp(`^${decided} has an approved version. You need the Approves role`));
       expect((await getRule(db, mine)).place).toBe("active");

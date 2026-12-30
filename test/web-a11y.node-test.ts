@@ -790,7 +790,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.getByLabel(`Select ${other.id} to archive`).isChecked()).toBe(true);
   });
 
-  it("unpicks what a person lost the role to archive, and says so (RULARK-062 v2)", async () => {
+  it("unpicks what a person lost the role to archive, and says so (RULARK-062 v3)", async () => {
     const mine = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." });
     const theirs = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." });
     await approvePending(db, theirs.id);
@@ -835,7 +835,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     });
   });
 
-  it("still sends a picked Rule that someone approved meanwhile, so none is archived (RULARK-062 v2, RULARK-078 v1)", async () => {
+  it("still sends a picked Rule that someone approved meanwhile, so none is archived (RULARK-062 v3, RULARK-078 v1)", async () => {
     const [mine, theirs] = [await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." }), await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." })];
     await asAna(["writes"], async (origin) => {
       await page.goto(origin);
