@@ -52,7 +52,10 @@ export const pageScript = `(() => {
   const watchFilters = () => {
     filterSize.disconnect();
     const bar = $(".filterbar");
-    if (bar) filterSize.observe(bar);
+    if (!bar) return;
+    // Set at once, so a link to a Rule in the list scrolls it clear of a bar that takes two lines.
+    document.documentElement.style.setProperty("--filters", bar.offsetHeight + "px");
+    filterSize.observe(bar);
   };
   watchFilters();
 

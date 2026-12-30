@@ -78,7 +78,7 @@ export function RulesPage(props: {
         <section id="rule" class="read" aria-label={open ? open.rule.id : waiting ? "Waiting for approval" : "Rule"} tabindex={0} data-rule={open?.rule.id}>
           <div class="inner">
             {reading && (
-              <a class="button small back" href={withQuery("/", filter)}>
+              <a class="button small back" href={`${withQuery("/", filter)}${open ? `#at-${open.rule.id}` : ""}`}>
                 All Rules
               </a>
             )}
@@ -161,19 +161,22 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
               <>
                 <h3>{areaName(inArea[0]!, filter.product ? [] : products)}</h3>
                 <ul>
-                  {inArea.map((r) => (
-                    <li class="item">
-                      <Row rule={r} group={group} filter={filter} open={r.id === openId} />
-                      {/* A Rule with a change waiting is listed twice, and can be picked where it waits. */}
-                      {canMove(r, "archive", rolesIn) && !(group.id === "in-effect" && r.pending) && (
-                        <label class="pick">
-                          <input type="checkbox" name="id" value={r.id} form="archive" checked={selection?.ids.includes(r.id)} />
-                          <span class="hidden-text">Select {r.id} to archive</span>
-                        </label>
-                      )}
-                      {group.id === "in-effect" && <MarksView rule={r} />}
-                    </li>
-                  ))}
+                  {inArea.map((r) => {
+                    // A Rule with a change waiting is listed twice. "All Rules" returns to it, and it is picked, where it waits.
+                    const again = group.id === "in-effect" && r.pending !== null;
+                    return (
+                      <li class="item" id={again ? undefined : `at-${r.id}`}>
+                        <Row rule={r} group={group} filter={filter} open={r.id === openId} />
+                        {canMove(r, "archive", rolesIn) && !again && (
+                          <label class="pick">
+                            <input type="checkbox" name="id" value={r.id} form="archive" checked={selection?.ids.includes(r.id)} />
+                            <span class="hidden-text">Select {r.id} to archive</span>
+                          </label>
+                        )}
+                        {group.id === "in-effect" && <MarksView rule={r} />}
+                      </li>
+                    );
+                  })}
                 </ul>
               </>
             ))}
