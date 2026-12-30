@@ -27,7 +27,7 @@ export function isFiltering(filter: Filter): boolean {
   return filter.text !== "" || filter.openQuestions || filter.agentWrote || filter.markedForRefinement || filter.product !== "";
 }
 
-export function ofProduct(rule: Rule, { product }: Filter): boolean {
+function ofProduct(rule: Rule, { product }: Filter): boolean {
   return product === "" || rule.product.prefix === product;
 }
 

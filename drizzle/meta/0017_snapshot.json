@@ -1,33 +1,101 @@
 {
-  "id": "4e35f40d-a6f1-47a0-85be-2c5b8a388e30",
+  "id": "8c883625-d184-4ea9-9886-9b359c72f63b",
   "prevId": "c4edd258-f886-4bac-938b-8878c48bdc5d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
-    "public.person_bonuses": {
-      "name": "person_bonuses",
+    "public.product_members": {
+      "name": "product_members",
       "schema": "",
       "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "rules": {
-          "name": "rules",
+        "space_id": {
+          "name": "space_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true
         },
-        "reason": {
-          "name": "reason",
+        "user_id": {
+          "name": "user_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "set_at": {
-          "name": "set_at",
+        "product_id": {
+          "name": "product_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "product_members_member_fk": {
+          "name": "product_members_member_fk",
+          "tableFrom": "product_members",
+          "tableTo": "space_members",
+          "columnsFrom": [
+            "space_id",
+            "user_id"
+          ],
+          "columnsTo": [
+            "space_id",
+            "user_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "product_members_space_id_user_id_product_id_pk": {
+          "name": "product_members_space_id_user_id_product_id_pk",
+          "columns": [
+            "space_id",
+            "user_id",
+            "product_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.product_roles": {
+      "name": "product_roles",
+      "schema": "",
+      "columns": {
+        "space_id": {
+          "name": "space_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "product_id": {
+          "name": "product_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "given_by": {
+          "name": "given_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "given_at": {
+          "name": "given_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
@@ -36,24 +104,43 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "person_bonuses_user_id_users_id_fk": {
-          "name": "person_bonuses_user_id_users_id_fk",
-          "tableFrom": "person_bonuses",
-          "tableTo": "users",
+        "product_roles_member_fk": {
+          "name": "product_roles_member_fk",
+          "tableFrom": "product_roles",
+          "tableTo": "product_members",
           "columnsFrom": [
-            "user_id"
+            "space_id",
+            "user_id",
+            "product_id"
           ],
           "columnsTo": [
-            "id"
+            "space_id",
+            "user_id",
+            "product_id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
-      "compositePrimaryKeys": {},
+      "compositePrimaryKeys": {
+        "product_roles_space_id_user_id_product_id_role_pk": {
+          "name": "product_roles_space_id_user_id_product_id_role_pk",
+          "columns": [
+            "space_id",
+            "user_id",
+            "product_id",
+            "role"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "product_roles_role": {
+          "name": "product_roles_role",
+          "value": "\"product_roles\".\"role\" in ('writes', 'approves', 'builds', 'administers')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.space_invites": {
@@ -83,6 +170,12 @@
           "type": "text[]",
           "primaryKey": false,
           "notNull": true
+        },
+        "product_ids": {
+          "name": "product_ids",
+          "type": "integer[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "email": {
           "name": "email",
@@ -168,6 +261,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "whole": {
+          "name": "whole",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "joined_at": {
           "name": "joined_at",
@@ -448,52 +548,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.space_trials": {
-      "name": "space_trials",
-      "schema": "",
-      "columns": {
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "space_id": {
-          "name": "space_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "started_at": {
-          "name": "started_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "space_trials_user_id_users_id_fk": {
-          "name": "space_trials_user_id_users_id_fk",
-          "tableFrom": "space_trials",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.spaces": {
       "name": "spaces",
       "schema": "",
@@ -529,30 +583,10 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {},
-      "foreignKeys": {
-        "spaces_created_by_users_id_fk": {
-          "name": "spaces_created_by_users_id_fk",
-          "tableFrom": "spaces",
-          "tableTo": "users",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
+      "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},

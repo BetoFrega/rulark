@@ -16,3 +16,4 @@ import "./encryption.test";
 import "./invites.test";
 import "./create-spaces.test";
 import "./plans.test";
+import "./product-access.test";
