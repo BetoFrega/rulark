@@ -3,6 +3,7 @@ import { isMerged, marksOf } from "../src/core/marks";
 
 // Every page of the web app works out the marks of every Rule in the space, so one Rule's share of the work must stay small however
 // many pull requests a repository has reported. Production had about 600 Rules and 700 pull requests on 2026-12-31.
+// A Node test: inside the Workers runtime the clock does not move while code runs.
 describe("how long the marks take", () => {
   it("works out the marks of 1,000 Rules over 1,000 merged pull requests in under 250 ms", () => {
     const pullRequests = Array.from({ length: 1000 }, (_, i) => ({ number: i + 1, mergedAt: "2026-01-01T00:00:00Z", implements: [{ rule: i + 1, version: 1 }] }));
