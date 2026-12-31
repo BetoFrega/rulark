@@ -5,8 +5,8 @@ import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import { type InstanceData, personalData } from "../core/account";
 import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
-import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
-import { isPersonBlocked, PERSON_BLOCKED } from "../core/blocks";
+import { type Accounts, askAccountDeletion, checkDeletionLink, deletionPlan } from "../core/account-deletion";
+import { PERSON_BLOCKED } from "../core/blocks";
 import { InvalidMember } from "../core/members";
 import type { Person, Reach } from "../core/reach";
 import type { Db } from "../db/client";
@@ -75,7 +75,7 @@ export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hon
 }
 
 // The pages about the person's own sign-in: the consent an MCP client's authorization request lands on, and signing out.
-export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person: Person) => Reach, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
+export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person: Person) => Reach, accounts: Accounts, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -140,15 +140,15 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
   });
 
   // Signed-in people only, so userId is never null here.
-  app.get("/account", (c) => c.html(<AccountPage login={c.get("person").login} />));
+  app.get("/account", (c) => c.html(<AccountPage login={c.get("person").login} blocked={c.get("blocked")} />));
 
   app.get("/account/data.json", async (c) => {
     const person = c.get("person");
     return download(`rulark-${person.login}.json`, await personalData(db, reachOf(person), { ...person, userId: person.userId! }, instance));
   });
 
-  const deletionPage = async (userId: string, status: 200 | 422 | 502 = 200, refused?: string) =>
-    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, userId)} canEmail={sendEmail !== undefined} refused={refused} />), {
+  const deletionPage = async (c: Context<WebEnv>, status: 200 | 422 | 502 = 200, refused?: string) =>
+    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, accounts.standingIn, c.get("person").userId!)} canEmail={sendEmail !== undefined} refused={refused} />), {
       status,
       headers: { "content-type": "text/html; charset=UTF-8" },
     });
@@ -157,33 +157,33 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
   app.get("/account/delete", async (c) => {
     const userId = c.get("person").userId!;
     const token = c.req.query("token");
-    if (token === undefined) return deletionPage(userId);
+    if (token === undefined) return deletionPage(c);
     try {
       await checkDeletionLink(db, token, userId);
     } catch (error) {
       if (!(error instanceof InvalidMember)) throw error;
-      return deletionPage(userId, 422, error.message);
+      return deletionPage(c, 422, error.message);
     }
-    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, userId)} token={token} />);
+    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, accounts.standingIn, userId)} token={token} />);
   });
 
   app.post("/account/delete", async (c) => {
     const { login, userId } = c.get("person");
-    if (!sendEmail) return deletionPage(userId!, 422);
+    if (!sendEmail) return deletionPage(c, 422);
     try {
-      const { token, email } = await askAccountDeletion(db, userId!, instance);
+      const { token, email } = await askAccountDeletion(db, accounts.standingIn, userId!, instance);
       const link = `${new URL(c.req.url).origin}/account/delete?${new URLSearchParams({ token })}`;
       try {
         await sendEmail(deletionEmail({ to: email, login, link }));
       } catch (error) {
         // Without the message, which can quote the address (OBSERVABILITY.md §4).
         log("account.deletion_email_failed", { error: { code: error instanceof Error && "code" in error ? error.code : undefined, name: error instanceof Error ? error.name : typeof error } });
-        return deletionPage(userId!, 502, "Rulark could not send the email, so nothing was changed. Try again later.");
+        return deletionPage(c, 502, "Rulark could not send the email, so nothing was changed. Try again later.");
       }
       return c.html(<DeletionLinkSentPage email={email} />);
     } catch (error) {
       if (!(error instanceof InvalidMember)) throw error;
-      return deletionPage(userId!, 422, error.message);
+      return deletionPage(c, 422, error.message);
     }
   });
 
@@ -191,11 +191,11 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
     const userId = c.get("person").userId!;
     const { token } = await c.req.parseBody();
     try {
-      const { erasedSpaces } = await deleteAccount(db, typeof token === "string" ? token : "", userId, instance);
-      log("account.deleted", { erasedSpaces });
+      await accounts.erase(typeof token === "string" ? token : "", userId, instance);
+      log("account.deleted", {});
     } catch (error) {
       if (!(error instanceof InvalidMember)) throw error;
-      return deletionPage(userId, 422, error.message);
+      return deletionPage(c, 422, error.message);
     }
     // The session went with the account; this clears its cookie.
     const response = await auth.api.signOut({ headers: c.req.raw.headers, asResponse: true });
@@ -210,17 +210,32 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
   return app;
 }
 
-export const blockedAccount = (c: Context) => c.html(<RefusalPage title="Account blocked" message={PERSON_BLOCKED} sent={c.req.method === "POST"} />, 403);
+export const blockedAccount = (c: Context) =>
+  c.html(
+    <RefusalPage title="Account blocked" message={PERSON_BLOCKED} sent={c.req.method === "POST"}>
+      <p>
+        <a href="/account/data.json">Download my data</a>
+      </p>
+      <p>
+        <a href="/account/delete">Delete my account</a>
+      </p>
+    </RefusalPage>,
+    403,
+  );
+
+// What takes a person's data and account out of Rulark, and signing out, which matters on a shared browser.
+const OPEN_TO_BLOCKED = ["/sign-out", "/account", "/account/data.json", "/account/delete", "/account/delete/confirm"];
 
 // Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
-export function requireSignIn(auth: Auth, db: Db, config: SignInConfig): MiddlewareHandler<WebEnv> {
+export function requireSignIn(auth: Auth, isBlocked: (userId: string) => Promise<boolean>, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
     const login = await allowedLogin(config, session.user);
     if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
-    // Signing out stays open to a blocked person, who may be on a shared browser.
-    if (c.req.path !== "/sign-out" && (await isPersonBlocked(db, session.user.id))) return blockedAccount(c);
+    const blocked = await isBlocked(session.user.id);
+    if (blocked && !OPEN_TO_BLOCKED.includes(c.req.path)) return blockedAccount(c);
+    c.set("blocked", blocked);
     c.set("person", { login, userId: session.user.id });
     await next();
   };

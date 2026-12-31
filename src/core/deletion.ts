@@ -1,6 +1,6 @@
-import { and, eq, gt, inArray, isNotNull, isNull, lte, not } from "drizzle-orm";
+import { and, eq, gt, isNotNull, isNull, lte, not } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { fromNow, now } from "#store";
+import { among, fromNow, now } from "#store";
 import { spaceDeletionLinks, spaces, users } from "#shared-tables";
 import { addressOf, type InstanceData } from "./account";
 import { eraseSpace } from "./erase-space";
@@ -66,7 +66,7 @@ export async function confirmDeletion(db: Db, token: string, userId: string, ins
     // Read before anything is written: a write to D1 stays when a later step fails, and a frozen space whose administrators were
     // not told must not exist.
     const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers")).map((m) => m.userId);
-    const told = await shared.select({ email: users.email, githubId: users.githubId }).from(users).where(inArray(users.id, administrators));
+    const told = await shared.select({ email: users.email, githubId: users.githubId }).from(users).where(among(users.id, administrators));
     const emails: string[] = [];
     for (const administrator of told) emails.push(await addressOf(shared, administrator, instance));
     const used = await shared.delete(spaceDeletionLinks).where(and(eq(spaceDeletionLinks.tokenHash, await hashOf(token)), recent())).returning({ kind: spaceDeletionLinks.kind });
