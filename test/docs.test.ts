@@ -8,12 +8,15 @@ const addresses = Object.keys(pages).map((name) => (name === "README" ? "/docs" 
 const signIn = { baseUrl: "https://rulark.test", secret: "s".repeat(32), github: { clientId: "id", clientSecret: "secret" }, allowedGithubIds: new Set(["1"]) };
 
 describe("documentation", () => {
-  it("opens every page without signing in (RULARK-273 v1)", async () => {
+  it("opens a page without signing in, and leaves the database free (RULARK-273 v1)", async () => {
     const { db, close } = await withTestDb();
-    // Better Auth logs when the test closes the database under its startup.
-    const app = createApp({ db, log: () => {}, signIn });
-    for (const address of addresses) expect((await app.request(signIn.baseUrl + address)).status, address).toBe(200);
+    const logged: unknown[] = [];
+    const app = createApp({ db, log: (...entry) => void logged.push(entry), signIn });
+    expect((await app.request(signIn.baseUrl + "/docs")).status).toBe(200);
+    // The Workers entry closes the connection once it has the response: Better Auth must be done with the database by then.
     await close();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(logged).toEqual([]);
   });
 
   it("gives each page as Markdown at its address ending in .md (RULARK-274 v1)", async () => {

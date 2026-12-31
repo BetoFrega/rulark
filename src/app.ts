@@ -57,8 +57,6 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     return isLegacy && response.body ? new Response(await response.text(), response) : response;
   };
   const app = new Hono<WebEnv>();
-  // Before sign-in and the database: anyone reads the documentation.
-  app.route("/", createDocsApp());
   if (signIn) {
     const auth = createAuth(authDatabase(db, "pg", authSchema), signIn, log);
     // Better Auth starts reading the database as soon as it is created. Every request waits for that, so it never
@@ -67,6 +65,9 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await auth.$context;
       await next();
     });
+    // Before sign-in, because anyone reads the documentation, and after the wait above: the Workers entry closes the
+    // database connection once it has the response.
+    app.route("/", createDocsApp());
     // Before Better Auth's routes, so a refused request writes nothing.
     if (limitOpenRoutes) {
       for (const pattern of [...OPEN_ROUTE_PATTERNS, ...(extension?.limitedPaths ?? [])]) {
@@ -117,6 +118,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     if (extension) app.route("/", extension.signedInRoutes(context));
     app.route("/", createSignedInApp(auth, db, log, encryption, sendEmail, extension?.account));
   } else {
+    app.route("/", createDocsApp());
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
     app.use(async (c, next) => {
