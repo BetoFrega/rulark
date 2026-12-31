@@ -54,7 +54,8 @@ const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: 
 type FormInput = { text: string; target: number; reviewed: ReviewedVersion | undefined; seen: string; textSeen: string };
 
 // The forms that ask for a text: the reason, the question or the answer. target is the version questioned or the
-// question answered, reviewed the pending version the page showed, and seen what it said about the approval.
+// question answered, reviewed the pending version the page showed, seen what it said about the approval, and textSeen what it
+// showed of the text (questionSeen, archiveSeen).
 const formActions: Record<FormAction, (space: Calls, id: string, input: FormInput) => Call<Rule>> = {
   withdraw: (space, id, { text, reviewed }) => space.withdrawPending(id, { reason: text, reviewed: reviewed ?? NOTHING_REVIEWED }),
   withdraw_approval: (space, id, { text, target, seen }) => space.withdrawApproval(id, { version: target, reason: text, seen }),

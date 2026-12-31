@@ -181,7 +181,6 @@ export const pageScript = `(() => {
     const count = picks().length;
     $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
-  // What the list showed of each picked Rule, so that Rulark refuses when one that left the list changed meanwhile.
   const markOf = (id) => all("[name=textSeen]", index).find((input) => input.value.startsWith(id + ":"));
   const seenOf = (ids) => ids.flatMap((id) => markOf(id)?.value ?? []);
   const keepPicks = () => {
