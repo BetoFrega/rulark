@@ -34,7 +34,7 @@ In scope: the HTTP server, the MCP endpoint, the web app, sign-in, database acce
 - A product, or a Rule of a product, that the person cannot see gets the same answer as one that does not exist, so the refusal cannot tell which it was. To tell them apart, read `products.restricted`, `space_members.whole` and `product_members`.
 - An invite email that could not be sent is logged as `invite.email_failed` with the error's code and name only, because its message can quote the person's address.
 - Erasing a space, by the daily run or right away, logs `space.erased` with the space's id, or `space.erasure_failed` with the id and the error; the space then stays due for the next run.
-- The same daily run erases expired sessions, confirmations and invite addresses, and logs `expired_records.erasure_failed` with the error when it cannot.
+- The same daily run erases expired sessions, confirmations and invite addresses, cancels the access of idle agents and erases registrations nobody authorized, and logs `expired_records.erasure_failed` with the error when it cannot.
 - A deletion email that could not be sent is logged as `deletion.email_failed`, with the id of the space and the same fields as `invite.email_failed`.
 - A deleted account is logged as `account.deleted`, with no login or id. An email that could not be sent for it is logged as `account.deletion_email_failed`, like the invite's.
 - Rulark Cloud logs a confirmation or a let-in email that could not be sent as `email.send_failed`, also with the code and name only. The link that confirms an address has its token as the invite link does, so Workers Logs hides it too.

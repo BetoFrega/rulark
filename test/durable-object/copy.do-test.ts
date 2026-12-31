@@ -52,6 +52,8 @@ async function seed(db: Awaited<ReturnType<typeof withTestDb>>["db"]) {
   await db.insert(pg.spaceMembers).values({ spaceId: 1, userId: "beto" });
   await db.insert(pg.spaceRoles).values({ spaceId: 1, userId: "beto", role: "administers" });
   await db.insert(pg.agentSpaces).values({ userId: "beto", clientId: "agent", spaceId: 1 });
+  await db.insert(pg.agentUses).values({ userId: "beto", clientId: "agent", countedFrom: "2026-01-01", lastRequest: "2026-01-02" });
+  await db.insert(pg.authorizedClients).values({ clientId: "agent" });
   await db.insert(pg.spaceDeletionLinks).values({ tokenHash: "h", spaceId: 1, userId: "beto", kind: "schedule" });
   await db.insert(emails).values({ githubId: "1", confirmed: "beto@example.com" });
   await db.insert(waitlist).values({ githubId: "2", githubLogin: "new", linkCode: "code" });

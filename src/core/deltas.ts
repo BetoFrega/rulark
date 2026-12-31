@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { deltaTakes, productRepositories, rules } from "#space-tables";
 import { now } from "#store";
 import { findProduct } from "./products";
-import { type Actor, type Delta, delta, InvalidRule, load, loadAll, priorities, type Priority, releasePlace, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
+import { type Actor, type Delta, delta, InvalidRule, load, loadAll, priorities, type Priority, releasePlace, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take, bounded, LONG_TEXT } from "./rules";
 import { type SpaceDb, transaction } from "./texts";
 
 // The approved change of a Rule that nobody has taken, which someone still has to build.
@@ -117,7 +117,7 @@ function heldTake(row: number, toVersion: number) {
 // The person who releases a Delta need not be the one who took it. The latest one goes first: an earlier one alone would leave a gap
 // that the Delta up to the latest approved version cannot cover.
 export async function releaseDelta(db: SpaceDb, id: string, input: Actor & { version: number; reason: string }): Promise<Rule> {
-  const reason = required(input.reason, "reason");
+  const reason = bounded(input.reason, "reason", LONG_TEXT);
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
     if (!held(rule).some((t) => t.toVersion === input.version)) {

@@ -4,7 +4,8 @@ import { Client } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
 import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
 import type { Email } from "../src/web/invite-email";
-import { agentAllowed, reachedSpaces } from "../src/core/agents";
+import { agentConsent, reachedSpaces } from "../src/core/agents";
+import { eraseExpiredRecords } from "../src/core/expired-records";
 import { removeMember } from "../src/core/members";
 import type { SignInConfig } from "../src/auth";
 import { sql } from "drizzle-orm";
@@ -703,8 +704,63 @@ describe("the spaces an agent reaches", () => {
     await agentWith(await signedIn("Ana"), [1]);
     const [consent] = (await db.execute<{ user: string; client: string }>(sql`select user_id as user, client_id as client from oauth_consents`)).rows;
     const now = Math.floor(Date.now() / 1000);
-    expect(await agentAllowed(db, consent!.user, consent!.client, now)).toBe(true);
-    expect(await agentAllowed(db, consent!.user, consent!.client, now - 60)).toBe(false);
+    expect(await agentConsent(db, consent!.user, consent!.client, now)).toBeDefined();
+    expect(await agentConsent(db, consent!.user, consent!.client, now - 60)).toBeUndefined();
+  });
+
+  const DAY = 86_400_000;
+  const daysFromNow = (days: number) => new Date(Date.now() + days * DAY);
+  const day = (at: Date) => at.toISOString().slice(0, 10);
+  const agentsPage = async (browser: Browser) => (await browser.open("/agents")).text();
+  // The daily run of a later day also erases the sessions that expired by then, so the person signs in again.
+  const agentsPageLater = async () => agentsPage(await signedIn("Ana"));
+  const count = async (table: string) => (await db.execute(sql.raw(`select 1 from ${table}`))).rows.length;
+
+  it("shows the day an agent last made a request (RULARK-300 v1)", async () => {
+    const ana = await signedIn("Ana");
+    const { client } = await agentWith(ana, [1]);
+    await client.callTool({ name: "list_products", arguments: {} });
+    expect(await agentsPage(ana)).toContain(`Last request on <time datetime="${day(new Date())}">${day(new Date())}</time>`);
+    await db.execute(sql`update agent_uses set last_request = '2026-01-02'`);
+    await client.callTool({ name: "list_products", arguments: {} });
+    expect(await agentsPage(ana)).toContain(`Last request on <time datetime="${day(new Date())}">`);
+  });
+
+  it("keeps the permission of an agent that made a request within 90 days (RULARK-299 v1)", async () => {
+    const ana = await signedIn("Ana");
+    const { client } = await agentWith(ana, [1]);
+    await client.callTool({ name: "list_products", arguments: {} });
+    await eraseExpiredRecords(db, undefined, daysFromNow(90));
+    expect(await agentsPageLater()).toContain("Test Agent");
+  });
+
+  it("cancels the permission of an agent idle for 91 days, which then asks again, and keeps its registration and Rules (RULARK-299 v1)", async () => {
+    const ana = await signedIn("Ana");
+    const { client } = await agentWith(ana, [1]);
+    await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days.", request: "asked" } });
+    await eraseExpiredRecords(db, undefined, daysFromNow(91));
+    const page = await agentsPageLater();
+    expect(page).toContain("Agents you authorized");
+    expect(page).not.toContain("Test Agent");
+    await expect(client.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
+    expect(await count("oauth_clients")).toBe(1);
+    expect(await count("rules")).toBe(1);
+  });
+
+  it("erases a registration that nobody authorized after 7 days, and no earlier (RULARK-301 v1)", async () => {
+    await startAuthorization(await signedIn("Ana"), new TestOAuthClient());
+    await eraseExpiredRecords(db, undefined, daysFromNow(6));
+    expect(await count("oauth_clients")).toBe(1);
+    await eraseExpiredRecords(db, undefined, daysFromNow(8));
+    expect(await count("oauth_clients")).toBe(0);
+  });
+
+  it("keeps a registration authorized before it was 7 days old (RULARK-301 v1)", async () => {
+    const ana = await signedIn("Ana");
+    await agentWith(ana, [1]);
+    await ana.submit(await ana.open("/agents"), undefined);
+    await eraseExpiredRecords(db, undefined, daysFromNow(8));
+    expect(await count("oauth_clients")).toBe(1);
   });
 
   it("refuses the next call of a canceled agent, and of one authorized before spaces were ticked", async () => {

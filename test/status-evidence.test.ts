@@ -38,6 +38,14 @@ describe("status evidence", () => {
   });
   afterEach(() => close());
 
+  it("takes a report of up to 5 MB, and refuses a larger one saying so, changing no mark (RULARK-298 v1)", async () => {
+    const sized = (bytes: number) => ({ product: "SHOP", pullRequests: [merged(12, `Implements ${id} v1\n${"a".repeat(bytes)}`)], deployment: null });
+    const refused = await post(db, await token(), sized(6_000_000));
+    expect([refused.status, await refused.text()]).toEqual([413, "Rulark takes a request of at most 5 MB here, and this one is larger."]);
+    expect(await marks()).toEqual(none);
+    expect((await post(db, await token(), sized(1_500_000))).status).toBe(200);
+  });
+
   describe("Merged, from an Implements line", () => {
     it("names the version and links the pull request (RULARK-020 v2, RULARK-025 v1)", async () => {
       expect(await send(db, { pullRequests: [implementsV1()] })).toEqual([]);

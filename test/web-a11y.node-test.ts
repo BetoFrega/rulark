@@ -709,7 +709,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       NotAllowedPage({ next: "/" }),
       RefusalPage({ sent: true, title: "Space blocked", message: "The operator of this Rulark blocked the space Acme. Nothing was deleted." }),
       ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x", spaces: [{ id: 1, name: "Acme" }, { id: 2, name: "Globex" }], unticked: true }),
-      AgentsPage({ agents: [{ clientId: "a", name: "Claude Code", since: new Date(0), spaces: [{ id: 1, name: "Acme" }] }], canceled: "Claude Code" }),
+      AgentsPage({ agents: [{ clientId: "a", name: "Claude Code", lastRequest: "2026-12-31", since: new Date(0), spaces: [{ id: 1, name: "Acme" }] }], canceled: "Claude Code" }),
       AgentsPage({ agents: [] }),
       ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x", spaces: [] }),
     ]) {
@@ -1167,7 +1167,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("takes the outcome away when the person scrolls by keyboard or by the scrollbar (RULARK-223 v1)", async () => {
-    const examples = Array.from({ length: 40 }, (_, i) => `Given case ${i}, when the PO reads it, then the page needs scrolling.`);
+    const examples = Array.from({ length: 20 }, (_, i) => `Given case ${i}, when the PO reads it, then ${"the page needs scrolling, ".repeat(8)}and more.`);
     const ids: string[] = [];
     for (let i = 0; i < 2; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples })).id);
     const toast = page.locator(".toast");

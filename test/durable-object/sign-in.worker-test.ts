@@ -106,3 +106,20 @@ test("the daily run erases the spaces that are due and the sessions that expired
   expect(await db.select().from(shared.sessions)).toEqual([]);
   expect(logged).toEqual(["space.erased"]);
 });
+
+test("the daily run cancels an idle agent's permission and erases a registration nobody authorized (RULARK-299 v1, RULARK-301 v1)", async () => {
+  const { agent } = await withAgent("ana", 1, "IDLE");
+  await agent.callTool({ name: "list_products", arguments: {} });
+  await startAuthorization(await signedIn("ana", 1), new TestOAuthClient());
+  const clients = async () => (await db.select().from(shared.oauthClients)).length;
+  const registered = await clients();
+
+  vi.setSystemTime(new Date(Date.now() + 91 * 86_400_000));
+  await worker.scheduled({}, bindings);
+  vi.useRealTimers();
+
+  expect(logged).toEqual([]);
+  expect(await db.select().from(shared.agentUses)).toEqual([]);
+  expect(await db.select().from(shared.oauthConsents)).toEqual([]);
+  expect(await clients()).toBe(registered - 1);
+});

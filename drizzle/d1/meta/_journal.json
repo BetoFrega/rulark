@@ -29,6 +29,13 @@
       "when": 1798726451466,
       "tag": "0003_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798746932742,
+      "tag": "0004_agent_uses",
+      "breakpoints": true
     }
   ]
 }

@@ -43,6 +43,8 @@ export const sharedTables: Pair[] = [
   [shared.spaceInvites, sharedLite.inviteTokens],
   [shared.spaceDeletionLinks, sharedLite.spaceDeletionLinks],
   [shared.agentSpaces, sharedLite.agentSpaces],
+  [shared.agentUses, sharedLite.agentUses],
+  [shared.authorizedClients, sharedLite.authorizedClients],
   [shared.spacePrefixes, sharedLite.spacePrefixes],
   [shared.spaceRepositories, sharedLite.spaceRepositories],
 ];
