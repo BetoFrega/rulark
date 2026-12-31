@@ -168,7 +168,7 @@ export interface RuleChange {
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
 // approvalWithdrawals: only how many there are counts, so a page loaded before one is refused though the text is the same.
-export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null };
+export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null; lastQuestion?: number };
 
 // What changed from one version to another; null where a field is unchanged. Examples are an
 // ordered list (ADR 0002), so a reorder is a change too.
@@ -196,6 +196,11 @@ export class RuleNotFound extends Error {
 export class PendingChanged extends Error {
   constructor(readonly ruleId: string) {
     super(`The pending version of ${ruleId} changed after it was reviewed`);
+  }
+}
+export class QuestionAsked extends Error {
+  constructor(readonly ruleId: string) {
+    super(`A question was asked on ${ruleId} after it was reviewed`);
   }
 }
 export class MarkedForRefinement extends Error {
@@ -841,6 +846,37 @@ function approvalMoved(rule: Rule, reviewed: ReviewedVersion): boolean {
   return reviewed.approved !== undefined && reviewed.approved !== (latestApproved(rule)?.number ?? null);
 }
 
+// Question ids only grow, so a page that shows a lower one than this was loaded before a question.
+export function lastQuestion(rule: Rule): number {
+  return Math.max(0, ...currentVersions(rule).flatMap((v) => v.questions.map((q) => q.id)));
+}
+
+// A short mark of what a page showed, to tell that it changed since. It guards against accidents only: the person who
+// sends it could as well load the page again.
+function fingerprint(value: unknown): string {
+  let hash = 0x811c9dc5;
+  for (const char of JSON.stringify(value)) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0;
+  return hash.toString(36);
+}
+
+const written = (v: RuleVersion) => [v.number, v.sentence, v.examples, v.reason, v.changeReason];
+
+// What the form to ask a question says the page showed of each version it can ask about.
+export function questionSeen(rule: Rule): string {
+  return currentVersions(rule).map((v) => `${v.number}:${fingerprint(written(v))}`).join(",");
+}
+
+// What a form to archive says the page showed of a Rule: its text and its approval.
+export function archiveSeen({ id, approved, waiting, pending }: Rule): string {
+  return `${id}:${fingerprint([approved && [written(approved), approved.approvedAt], pending && written(pending), ...(waiting ? [written(waiting), waiting.approvedAt] : [])])}`;
+}
+
+export class OutdatedPage extends InvalidRule {
+  constructor(readonly ruleIds: string[]) {
+    super(`${ruleIds.join(", ")} changed after you opened this page. Read ${ruleIds.length === 1 ? "it" : "them"} again, then decide.`);
+  }
+}
+
 // Approval happens only in the web app; no MCP tool calls this. The approver passes the content
 // they reviewed, so a pending version replaced after they opened it is not approved in their name.
 export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { by: string; reviewed: ReviewedVersion | undefined }): Promise<Rule> {
@@ -850,6 +886,7 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     requireActive(rule);
     if (!rule.pending) throw new NothingToApprove(rule.id);
     if (!reviewed || approvalMoved(rule, reviewed) || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
+    if (reviewed.lastQuestion !== undefined && lastQuestion(rule) > reviewed.lastQuestion) throw new QuestionAsked(rule.id);
     if (rule.refinement) throw new MarkedForRefinement(rule.id);
     // Waits for whoever writes a citation or approves in this product.
     await findProduct(tx, rule.product.prefix, { lock: true });
@@ -940,12 +977,15 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
 }
 
 // Records a doubt about the pending version or the approved one in effect, without changing its status.
-export async function askQuestion(db: SpaceDb, id: string, input: Actor & { version: number; reason: string }): Promise<Rule> {
+// seen: questionSeen of the page they asked from.
+export async function askQuestion(db: SpaceDb, id: string, input: Actor & { version: number; reason: string; seen?: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
     const version = currentVersions(rule).find((v) => v.number === input.version);
+    const shown = input.seen?.split(",").find((entry) => entry.startsWith(`${input.version}:`));
+    if (shown && !questionSeen(rule).split(",").includes(shown)) throw new OutdatedPage([rule.id]);
     if (!version) {
       const current = [rule.approved && `approved v${rule.approved.number}`, rule.waiting && `waiting v${rule.waiting.number}`, rule.pending && `pending v${rule.pending.number}`].filter(Boolean).join(" and ");
       throw new InvalidRule(`v${input.version} of ${rule.id} is neither pending nor in effect. ${rule.id} has ${current}.`);
@@ -1032,6 +1072,8 @@ export function moveRefusal(rule: Rule, kind: MoveKind): string | null {
 interface MoveInput extends Actor {
   reason: string;
   refuse?: (rule: Rule, kind: MoveKind) => string | null;
+  // archiveSeen of each Rule on the page the person archived from.
+  seen?: string[];
 }
 
 export async function moveRule(db: SpaceDb, id: string, kind: MoveKind, input: MoveInput): Promise<Rule> {
@@ -1070,8 +1112,11 @@ export async function archiveRules(db: SpaceDb, ids: string[], input: MoveInput)
 }
 
 // Moves all the Rules, or none when any of them cannot move. Callers hold their locks.
-async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, via, reason, refuse }: MoveInput, refusals: string[] = []): Promise<void> {
+async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, via, reason, refuse, seen = [] }: MoveInput, refusals: string[] = []): Promise<void> {
   const { to } = moveKinds[kind];
+  // Ahead of the other refusals, which would speak of a Rule the person has not read.
+  const changed = found.filter(({ rule }) => seen.some((entry) => entry.startsWith(`${rule.id}:`) && entry !== archiveSeen(rule)));
+  if (kind === "archive" && changed.length > 0) throw new OutdatedPage(changed.map(({ rule }) => rule.id));
   // The same move again, as a double click or a retry sends it, changes nothing.
   const moving = found.filter(({ rule }) => {
     const last = rule.moves.at(-1);

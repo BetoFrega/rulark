@@ -704,6 +704,17 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
+  it("has no axe violations in the documentation, which a keyboard reaches from the list (RULARK-275 v1)", async () => {
+    await expectAccessible("/");
+    const link = page.locator(".top > .docs");
+    await tabTo(link);
+    const [docs] = await Promise.all([page.context().waitForEvent("page"), page.keyboard.press("Enter")]);
+    await docs.waitForURL(/\/docs$/);
+    await docs.close();
+    await expectAccessible("/docs");
+    await expectAccessible("/docs/how-to/see-what-is-built");
+  });
+
   describe("waitlist of Rulark Cloud", () => {
     const sent: { text: string }[] = [];
     const env = {
@@ -1511,6 +1522,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.getByRole("button", { name: "Archive selected" }).click();
       await expectOutcome(theirs.id);
       expect((await listRules(db, { product: "SHOP" })).map((r) => r.id).sort()).toEqual([mine.id, theirs.id]);
+    });
+  });
+
+  it("archives no picked Rule whose text changed, though the list loaded again since (RULARK-258 v1)", async () => {
+    const [mine, theirs] = [await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." }), await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." })];
+    await asAna(["writes"], async (origin) => {
+      await page.goto(origin);
+      for (const { id } of [mine, theirs]) await page.getByLabel(`Select ${id} to archive`).check();
+      await changeRule(db, theirs.id, { examples: ["Given points, when a year passes, then they stay."] });
+      await page.reload();
+      await page.getByLabel(/^Why archive the/).fill("We gave up");
+      await page.getByRole("button", { name: "Archive selected" }).click();
+      await page.getByText(`Nothing was changed: ${theirs.id} changed after you opened this page.`).waitFor();
+      expect((await listRules(db, { product: "SHOP" })).map((r) => r.id).sort()).toEqual([mine.id, theirs.id]);
+      // Told once, the person can archive both.
+      await page.getByRole("button", { name: "Archive selected" }).click();
+      await expect.poll(() => listRules(db, { product: "SHOP" })).toEqual([]);
     });
   });
 

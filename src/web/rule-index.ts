@@ -75,10 +75,14 @@ export function waitingPosition(rules: Rule[], id: string, filter: Filter): stri
   return at < 0 ? undefined : `${at + 1} of ${waiting.length} waiting`;
 }
 
-// The next Rule to review after this one, decided or not: the first one waiting below it in the list, or else from the top.
-export function nextWaiting(rules: Rule[], id: string, filter: Filter): Rule | undefined {
+// The next Rule to review after this one, decided or not (RULARK-295): one of its Area while another waits there, so a
+// person finishes a subject before changing to another. Either way the first below it in the list, or else from the top.
+// After an approval, one marked for refinement is passed over, since it cannot be approved.
+export function nextWaiting(rules: Rule[], id: string, filter: Filter, approved = false): Rule | undefined {
   const at = rules.findIndex((r) => r.id === id);
-  return [...rules.slice(at + 1), ...rules.slice(0, at)].find((r) => groups[0].holds(r) && matches(r, filter));
+  const open = rules[at];
+  const waiting = [...rules.slice(at + 1), ...rules.slice(0, at)].filter((r) => groups[0].holds(r) && matches(r, filter) && !(approved && r.refinement));
+  return waiting.find((r) => r.product.prefix === open?.product.prefix && r.area === open.area) ?? waiting[0];
 }
 
 export function rulePath(id: string, filter: Filter, extra: Record<string, string> = {}): string {

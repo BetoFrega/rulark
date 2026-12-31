@@ -57,11 +57,12 @@ type Built = { row: number; versions: RuleVersion[]; takes: Take[] };
 function builtBy(rule: Built, { url, pullRequests }: Evidence, version: RuleVersion) {
   const withdrawn = new Set(version.approvalWithdrawals.map((w) => w.withdrawnAt.getTime()));
   const recorded = new Set(
-    rule.takes.filter((t) => t.toVersion === version.number && (t.releasedAt === null || withdrawn.has(t.releasedAt.getTime()))).map((t) => t.pullRequest?.toLowerCase()),
+    rule.takes.filter((t) => t.toVersion === version.number && (t.releasedAt === null || withdrawn.has(t.releasedAt.getTime()))).flatMap((t) => t.pullRequest?.toLowerCase() ?? []),
   );
+  // Filtered before anything is built from a pull request: this runs for every version of every Rule of the space.
   return pullRequests
-    .map((pr) => ({ ...pr, url: `${url}/pull/${pr.number}` }))
-    .filter((pr) => recorded.has(pr.url.toLowerCase()) || pr.implements.some((i) => i.rule === rule.row && i.version === version.number));
+    .filter((pr) => pr.implements.some((i) => i.rule === rule.row && i.version === version.number) || (recorded.size > 0 && recorded.has(`${url}/pull/${pr.number}`.toLowerCase())))
+    .map((pr) => ({ ...pr, url: `${url}/pull/${pr.number}` }));
 }
 
 export function isMerged(rule: Built, evidence: Evidence | undefined, version: RuleVersion): boolean {

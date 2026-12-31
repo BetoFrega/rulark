@@ -7,7 +7,7 @@ ${fonts.map((f) => `@font-face { font-family: "${f.family}"; src: url(/fonts/${f
 :root {
   color-scheme: light dark;
   --canvas: light-dark(#fff, #0d0f14); --surface: light-dark(#f8fafc, #161a22); --line: light-dark(#e2e8f0, #262c38); --edge: light-dark(#7b8494, #6b7485);
-  --ink: light-dark(#111318, #f4f6fa); --soft: light-dark(#575b5f, #9ca3af);
+  --ink: light-dark(#111318, #f4f6fa); --soft: light-dark(#575b5f, #9ca3af); --old: light-dark(#6e7379, #7d8593);
   --accent: light-dark(#274bdb, #5b7cfa); --on-accent: light-dark(#fff, #0d0f14); --link: light-dark(#274bdb, #8fa6ff);
   --tint: light-dark(#e6ebfd, #222c4f); --selected: light-dark(#eef2ff, #1b2236);
   --sans: Inter, system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace; --title: "Space Grotesk", Inter, system-ui, sans-serif;
@@ -49,7 +49,13 @@ summary::-webkit-details-marker { display: none; }
 .settings { flex: none; font-size: 14px; color: var(--soft); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
 .settings:hover { color: var(--ink); }
 .settings[aria-current] { color: var(--ink); background: var(--selected); }
-.find + .settings { margin-right: -8px; }
+.find ~ .settings { margin-right: -8px; }
+.docs { flex: none; margin-left: auto; font-size: 14px; color: var(--soft); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
+.docs:hover { color: var(--ink); }
+.page-foot { max-width: 560px; margin: 0 auto; padding: 0 14px 24px; }
+.find ~ .docs { margin: 0 -8px 0 0; }
+.menu .docs { display: none; }
+@media (max-width: 480px) { .top > .docs { display: none; } .menu .docs { display: block; margin: 0; padding-inline: 0; } }
 .menu { position: relative; flex: none; }
 .menu > summary { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; font-size: 14px; color: var(--soft); }
 .menu > summary:hover { color: var(--ink); }
@@ -158,6 +164,7 @@ h1.rule, p.rule { font: 500 23px/1.42 var(--sans); letter-spacing: -.011em; marg
 .views label:has(:checked) { background: var(--tint); border-color: var(--accent); font-weight: 600; z-index: 1; }
 .views label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 2; }
 .as-before, .as-after { display: none; }
+.as-before .rule, .as-before .examples, .as-before .columns p { color: var(--old); }
 .as-before > .label, .as-after > .label { margin: 16px 0 0; }
 .as-before > .label + .rule, .as-after > .label + .rule { margin-top: 4px; }
 .only-both { display: none; }
@@ -186,7 +193,7 @@ a.cite[aria-expanded=true] { background: var(--tint); }
 .examples { list-style: none; padding: 0; display: grid; gap: 12px; }
 .columns li, .columns p { max-width: 68ch; text-wrap: pretty; }
 .columns p.note { color: var(--soft); font-size: 14px; margin-bottom: 8px; }
-del { color: var(--soft); text-decoration: line-through; text-decoration-thickness: 1px; }
+del { color: var(--old); text-decoration: line-through; text-decoration-thickness: 1px; }
 ins { background: var(--tint); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; border-radius: 2px; }
 .questions-list { margin-top: 28px; }
 .question { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 12px 16px; display: grid; gap: 4px; }
@@ -243,6 +250,18 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .page h1 { font: 500 28px/1.25 var(--title); letter-spacing: -.02em; text-wrap: balance; }
 .page :is(h2, h3) { font: 600 15px/1.4 var(--sans); margin-bottom: 4px; }
 .page .message { margin: 0; }
+.page.doc { max-width: 720px; padding-top: 32px; }
+.doc ol { padding-left: 20px; }
+/* 24 px between the centers of links in a list (WCAG 2.5.8). */
+.doc li + li { margin-top: 4px; }
+.doc li a { display: inline-block; min-height: 24px; }
+.doc pre { overflow-x: auto; padding: 12px 16px; border: 1px solid var(--edge); border-radius: 8px; }
+.doc code { font: 13px/1.6 var(--mono); }
+.doc .wide { overflow-x: auto; }
+.doc :is(th, td):first-child { white-space: nowrap; }
+.doc table { border-collapse: collapse; }
+.doc :is(th, td) { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); }
+.doc blockquote { border-left: 3px solid var(--edge); padding-left: 12px; }
 .page ul { padding-left: 20px; }
 .page form { display: flex; flex-wrap: wrap; gap: 10px; }
 .page form.fields { display: grid; gap: 14px; }

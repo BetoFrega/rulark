@@ -31,6 +31,9 @@ export const pageScript = `(() => {
   const theme = $("[name=theme]");
   if (theme) theme.value = document.documentElement.dataset.theme || "system";
 
+  // What someone typed, and what they chose, stay in this browser only until they sign out, from whichever page.
+  $("form[action='/sign-out']")?.addEventListener("submit", () => { try { sessionStorage.clear(); localStorage.removeItem("theme"); localStorage.removeItem("dates"); } catch {} });
+
   const menu = $(".menu");
   if (menu) {
     document.addEventListener("click", (event) => { if (!menu.contains(event.target)) menu.open = false; });
@@ -39,8 +42,6 @@ export const pageScript = `(() => {
       menu.open = false;
       $("summary", menu).focus();
     });
-    // What someone typed, and what they chose, stay in this browser only until they sign out.
-    $("form[action='/sign-out']", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); localStorage.removeItem("theme"); localStorage.removeItem("dates"); } catch {} });
   }
 
   // A menu of the filters closes like the settings menu. The list's contents are replaced while the person searches.
@@ -393,8 +394,10 @@ export const pageScript = `(() => {
     const count = picks().length;
     $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
+  const markOf = (id) => all("[name=textSeen]", index).find((input) => input.value.startsWith(id + ":"));
+  const seenOf = (ids) => ids.flatMap((id) => markOf(id)?.value ?? []);
   const keepPicks = () => {
-    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen, space: several().dataset.space }));
+    store.set("picks", JSON.stringify({ ids: picks(), seen: seenOf(picks()), text: $("textarea", several()).value, roles: rolesThen, space: several().dataset.space }));
     showCount();
   };
   const rolesNow = () => several().dataset.roles.split(" ");
@@ -423,7 +426,7 @@ export const pageScript = `(() => {
     $("#found").textContent = $("[data-unpicked]", index).textContent;
     return ids.filter((id) => !lost.includes(id));
   };
-  const restorePicks = ({ ids: before, text }) => {
+  const restorePicks = ({ ids: before, seen = [], text }) => {
     const form = several();
     const ids = withoutLost(before);
     for (const box of all("[name=id]", index)) box.checked = ids.includes(box.value);
@@ -436,6 +439,18 @@ export const pageScript = `(() => {
       const wrap = Object.assign(document.createElement("span"), { className: "pick", hidden: true });
       wrap.append(Object.assign(document.createElement("input"), { type: "checkbox", name: "id", value: id, checked: true }));
       form.append(wrap);
+    }
+    // A picked Rule keeps the mark of when it was picked, however often the list loads, until a refusal names it.
+    const told = (form.dataset.changed ?? "").split(" ");
+    for (const mark of seen) {
+      const id = mark.slice(0, mark.indexOf(":"));
+      if (!kept.includes(id) || told.includes(id)) continue;
+      const input = markOf(id);
+      if (!input) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "textSeen", value: mark }));
+      else {
+        input.dataset.loaded ??= input.value;
+        input.value = mark;
+      }
     }
     $("textarea", form).value = text;
     keepPicks();
@@ -451,6 +466,10 @@ export const pageScript = `(() => {
   }
   else showCount();
   index.addEventListener("input", (event) => {
+    // Picked again, a Rule counts as read as the list shows it now.
+    const { name, checked, value } = event.target;
+    const mark = name === "id" && !checked ? markOf(value) : undefined;
+    if (mark?.dataset.loaded) mark.value = mark.dataset.loaded;
     keepPicks();
     // The bar is hidden until a Rule is picked, and a screen reader announces only a region that was already there.
     if (event.target.name === "id") $("#found").textContent = $("[data-count]", index).textContent + " to archive";
@@ -490,7 +509,7 @@ export const pageScript = `(() => {
         const found = $("#index", page);
         // Without a list, as when the session ended, the page the server wants to show takes over.
         if (!found) return location.assign(url);
-        const picked = { ids: picks(), text: $("textarea", several()).value };
+        const picked = { ids: picks(), seen: seenOf(picks()), text: $("textarea", several()).value };
         const said = $("[data-unpicked]", index).textContent;
         index.replaceChildren(...found.childNodes);
         watchFilters();
