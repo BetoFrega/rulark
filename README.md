@@ -166,6 +166,18 @@ The marks Merged, Deployed and Tested of a product's Rules come from the GitHub 
 
 A mark needs a merged pull request with a line such as `Implements SHOP-005 v1, SHOP-006 v2` in its description, or one recorded over MCP with `record_pull_request`; for Tested, tests with `SHOP-005 v1` in their names. The CI log lists the Implements lines Rulark cannot use.
 
+### Checking pull requests
+
+A GitHub App of your own adds a check named Rulark to the pull requests into `main` of a connected repository ([ADR 0009](docs/adr/0009-github-app-checks-pull-requests.md)). The check fails when a pull request names a Rule version that no person approved, or one older than the newest approved version. On the Settings page of a product, who administers it can let older versions pass with a warning, or make a pull request that names no Rule fail. To block the merge, require that check in the branch protection of the repository. A repository gets checks once a run of its CI has [reached Rulark](#connecting-a-repository).
+
+1. [Register a GitHub App](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app) with the webhook URL `https://<your Rulark>/github-webhook`, content type `application/json` and a webhook secret. Give it these repository permissions: **Checks**, read and write; **Pull requests**, read-only. Subscribe it to the events **Pull request** and **Check run**.
+2. Generate a private key for the app, and set the secrets `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` (the whole `.pem` file) and `GITHUB_APP_WEBHOOK_SECRET`. The checks start once all three are set.
+3. Install the app in the repositories you connected.
+
+A pull request that was already open gets its check at its next push or description change, or after a change to a Rule of the product.
+
+GitHub must reach the webhook: a bot challenge in front of the domain stops its deliveries. The app's settings page lists each delivery and can send it again.
+
 ### Deploying Rulark Cloud
 
 Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev. Its former workers.dev URL (`FORMER_URL` above, set in `wrangler.jsonc`) still answers agents and CI runs that were set up with it; write it nowhere else. Workers Builds, connected to this repository, runs `npm run deploy` on every push to `main`: it applies pending migrations to Neon with the build secret `DATABASE_URL` (Neon's direct connection string), then publishes the Worker of [src/cloud](src/cloud) with `wrangler.jsonc`. Workers Builds then runs its own deploy command, `npx wrangler deploy`, which publishes the same Worker again. Code that only Rulark Cloud runs is in that folder, and `npm run build:worker` fails when the Worker of a hosted Rulark contains any of it ([ADR 0008](docs/adr/0008-cloud-code-in-its-own-folder.md)). A failed migration stops the deploy. The Worker reaches Neon through the Hyperdrive configuration named in `wrangler.jsonc`, with query caching off (ADR 0003), and writes its logs to Workers Logs ([OBSERVABILITY.md](OBSERVABILITY.md)). Claude Code reaches its MCP tools through the plugin below.

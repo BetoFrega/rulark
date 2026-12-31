@@ -19,6 +19,8 @@ export const products = sqliteTable(
     prefix: text("prefix").notNull().unique(),
     restricted: integer("restricted", { mode: "boolean" }).notNull().default(false),
     withdrawUntil: text("withdraw_until", { enum: withdrawalLimits }).notNull().default("merged"),
+    checkPassesOlderVersions: integer("check_passes_older_versions", { mode: "boolean" }).notNull().default(false),
+    checkFailsWithoutRule: integer("check_fails_without_rule", { mode: "boolean" }).notNull().default(false),
     createdAt: now("created_at"),
   },
   (t) => [

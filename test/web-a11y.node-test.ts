@@ -21,7 +21,7 @@ import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import type { SendEmail } from "../src/web/invite-email";
-import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
+import { createWebApp, INVITE_COOKIE, LOCAL_PERSON, type WebEnv } from "../src/web/routes";
 import { RefusalPage } from "../src/web/layout";
 import { setSpaceBlocked } from "../src/core/blocks";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
@@ -1864,6 +1864,35 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await next(first.id).click();
     await page.waitForURL(`${base}/rules/${first.id}`);
     expect(await moving()).toBe(false);
+  });
+
+  it("has no axe violations on the choices of the pull request check, open (RULARK-204 v1, RULARK-212 v1)", async () => {
+    const app = new Hono<WebEnv>();
+    app.use(async (c, next) => {
+      c.set("person", LOCAL_PERSON);
+      await next();
+    });
+    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: false, checksPullRequests: true }));
+    const server = serve({ fetch: app.fetch, port: 0, hostname: "127.0.0.1" });
+    await new Promise((resolve) => server.once("listening", resolve));
+    try {
+      await connect(db);
+      await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/settings/products/SHOP`);
+      await page.getByLabel("Change the pull request check of").click();
+      await expectNoViolations();
+      await expectContrastInDark();
+      await page.reload();
+      await tabTo(page.getByLabel("Change the pull request check of"));
+      await page.keyboard.press("Enter");
+      await tabTo(page.getByRole("radio", { name: "Fails" }).first());
+      await page.keyboard.press("ArrowDown");
+      await tabTo(page.getByRole("button", { name: "Save the pull request check of" }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("The pull request check of Bookshop is saved.");
+      await expectNoViolations();
+    } finally {
+      server.close();
+    }
   });
 
   it("approves with the keyboard and moves focus to the announced outcome", async () => {

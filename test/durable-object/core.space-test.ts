@@ -2,7 +2,8 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { expect, test } from "vitest";
-import { acceptEvidence, connectRepository, findProduct, registerProduct } from "../../src/core/products";
+import { judge, loadCheckData } from "../../src/core/pr-check";
+import { acceptEvidence, chooseChecks, connectRepository, findProduct, registerProduct } from "../../src/core/products";
 import { getRule, listRules } from "../../src/core/rules";
 import { saveStatusReport } from "../../src/core/status-report";
 import { readableTexts, type SpaceDb, viewOf } from "../../src/core/texts";
@@ -57,5 +58,12 @@ test("the core registers a product and writes, approves, changes and lists a Rul
     const unbuilt = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Kept once.", examples: ["a"] });
     await moveRule(db, unbuilt.id, "archive", { by: "ana", reason: "Old.", refuse: () => null });
     expect((await listRules(db, { product: "SHOP" })).map((r) => r.id)).toEqual([id, other.id]);
+
+    // The check of a pull request reads the same records, with the product's choices.
+    await chooseChecks(db as never, "SHOP", { checkPassesOlderVersions: false, checkFailsWithoutRule: true });
+    const data = await loadCheckData(db as never, { githubId: 1, name: "acme/shop" });
+    const judged = (description: string) => judge(data, { url: "https://github.com/acme/shop/pull/2", description }, "/rules/").summary;
+    expect(judged("")).toContain("approval of this version was withdrawn");
+    expect(judge(data, { url: "https://github.com/acme/shop/pull/3", description: "" }, "/rules/").conclusion).toBe("failure");
   });
 });

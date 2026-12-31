@@ -6,6 +6,7 @@ import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
 import type { Email } from "../src/web/invite-email";
 import { agentAllowed, reachedSpaces } from "../src/core/agents";
 import { removeMember } from "../src/core/members";
+import { createPrChecks } from "../src/pr-checks";
 import type { SignInConfig } from "../src/auth";
 import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
@@ -19,7 +20,7 @@ import { makeInvite } from "../src/core/invites";
 import { reachOf } from "../src/core/spaces";
 import cloud from "../src/cloud/worker";
 import { confirm } from "../src/cloud/email";
-import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
+import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, githubAppConfig, rateLimitKey, signInConfig } from "../src/entry/worker";
 import { INVITE_COOKIE } from "../src/web/routes";
 import { inReadableSpace, newSpace, withTestDb } from "./db";
 import { failOnLog, declare } from "./mcp-client";
@@ -219,10 +220,13 @@ async function tool(client: Client, name: string, args: Record<string, unknown>)
   return (await client.callTool({ name, arguments: args })).structuredContent as Record<string, unknown>;
 }
 
+// An app that must never get as far as GitHub.
+const prChecks = createPrChecks({ app: { id: "1", privateKey: "unused", webhookSecret: "hook-secret" }, origin: "https://rulark.test", later: () => {}, log: failOnLog });
+
 describe("sign-in on the Workers entry", () => {
   it("refuses every route to a request without a session or token, except the sign-in routes (fitness function)", async () => {
     const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Pending." });
-    const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config, githubActionsKeys }).routes.map((r) => `${r.method} ${r.path}`))];
+    const routes = [...new Set(createApp({ db, log: failOnLog, signIn: config, githubActionsKeys, prChecks }).routes.map((r) => `${r.method} ${r.path}`))];
     // Every other route, including any added later, must refuse. A route that may answer anyone joins this list.
     const open = [
       "GET /sign-in",
@@ -239,9 +243,10 @@ describe("sign-in on the Workers entry", () => {
     for (const route of routes.filter((r) => !open.includes(r))) {
       const [method, path] = route.split(" ") as [string, string];
       for (const m of method === "ALL" ? ["GET", "POST"] : [method]) {
-        const response = await hosted(new Request(origin + path.replace(":id", id).replaceAll("*", "anything"), { method: m, headers: { origin }, redirect: "manual" }));
+        const request = new Request(origin + path.replace(":id", id).replaceAll("*", "anything"), { method: m, headers: { origin }, redirect: "manual" });
+        const response = path === "/github-webhook" ? await createApp({ db, log: failOnLog, signIn: config, prChecks }).fetch(request) : await hosted(request);
         const refusal = { route: `${m} ${path}`, status: response.status, location: response.headers.get("location")?.split("?")[0], challenge: response.headers.get("www-authenticate") };
-        if (path === "/status-evidence") {
+        if (path === "/status-evidence" || path === "/github-webhook") {
           expect(refusal).toEqual({ ...refusal, status: 401, location: undefined });
         } else if (path === "/mcp") {
           expect(refusal).toEqual({ ...refusal, status: 401, challenge: `Bearer resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp"` });
@@ -882,6 +887,11 @@ describe("Workers entry configuration", () => {
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
     ALLOWED_GITHUB_IDS: " 1234, 5678 ,",
   };
+
+  it("turns the checks of pull requests on only with all three settings of the GitHub App", () => {
+    expect(githubAppConfig({ ...env, GITHUB_APP_ID: "7" })).toBeUndefined();
+    expect(githubAppConfig({ ...env, GITHUB_APP_ID: "7", GITHUB_APP_PRIVATE_KEY: "pem", GITHUB_APP_WEBHOOK_SECRET: "secret" })).toEqual({ id: "7", privateKey: "pem", webhookSecret: "secret" });
+  });
 
   it("reads the allowlist of account ids and the URL without its trailing slash", () => {
     expect(signInConfig(env)).toEqual({

@@ -1,7 +1,7 @@
 import { and, asc, DrizzleQueryError, eq, inArray, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { products } from "../db/space-schema";
-import { productMembers, productRoles, spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
+import { productMembers, productRoles, spaceMembers, spacePrefixes, spaceRepositories, spaceRoles, spaces } from "../db/schema";
 import { type Access, type RolesIn, rolesInProducts, seesProduct, visibleTo } from "./access";
 import type { InstanceData } from "./account";
 import { askDeletion, cancelDeletion, type Confirmed, confirmDeletion, type DeletionLink, type LinkKind, readDeletionLink } from "./deletion";
@@ -121,16 +121,19 @@ interface Space {
   deletesAt: Date | null;
 }
 
+// Called with the space and the prefixes of the products whose pull requests an action there can change the check of.
+export type ChecksStale = (space: number, prefixes: string[]) => void;
+
 // via: where the request comes from, which every action records.
 // preferred: the space the person chose last, which may not be theirs anymore.
-export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption, preferred?: number, memberLimit?: MemberLimit): Reach {
-  return reachesOf(db, person, encryption, preferred, undefined, memberLimit)(via);
+export function reachOf(db: Db, person: Person, via: Origin, encryption?: Encryption, preferred?: number, memberLimit?: MemberLimit, checksStale?: ChecksStale): Reach {
+  return reachesOf(db, person, encryption, preferred, undefined, memberLimit, checksStale)(via);
 }
 
 // The same, for a request whose actions come in different ways: over MCP, each tool call declares its own. All of them share the
 // request's one database connection.
 // only: for an agent, the only spaces it reaches, among those of the person.
-export function reachesOf(db: Db, person: Person, encryption?: Encryption, preferred?: number, only?: readonly number[], memberLimit?: MemberLimit): (via: Origin) => Reach {
+export function reachesOf(db: Db, person: Person, encryption?: Encryption, preferred?: number, only?: readonly number[], memberLimit?: MemberLimit, checksStale?: ChecksStale): (via: Origin) => Reach {
   // On Workers a request has one database connection. Its transactions take turns, or two of them would share a space.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
@@ -151,15 +154,20 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
       return work(space);
     });
   const runAs = (via: Origin) => (wanted: Wanted): Run => async (work) => {
+    const changed: string[] = [];
+    let space: number | undefined;
     const found = await enter(wanted, async ({ id, name, access, textKey, byPrefix, deletesAt }) => {
       const texts = await textsOf(db, id, textKey, encryption);
+      space = id;
       return inSpace(db, id, async (plain) => {
         const tx = viewOf(plain, { texts, visible: visibleTo(access) });
         if (byPrefix && tx.visible && !(await seesProduct(tx, wanted.prefix!))) return undefined;
         const rolesIn = await rolesInProducts(tx, access);
-        return { result: await work({ spaceId: id, name, deletesAt, rolesIn, ...spaceActions(tx, { login: person.login, via, rolesIn }) }) };
+        return { result: await work({ spaceId: id, name, deletesAt, rolesIn, ...spaceActions(tx, { login: person.login, via, rolesIn }, (prefixes) => changed.push(...prefixes)) }) };
       });
     });
+    // Only once the transaction committed.
+    if (changed.length > 0) checksStale?.(space!, changed);
     return found ? found.result : runAs(via)({})(work);
   };
   return (via) => ({
@@ -324,6 +332,12 @@ export async function spaceOfPrefix(db: Db, prefix: string): Promise<{ blocked: 
     .innerJoin(spaces, eq(spaces.id, spacePrefixes.spaceId))
     .where(eq(spacePrefixes.prefix, prefix.trim().toUpperCase()));
   return found && { blocked: found.blockedAt ? new SpaceBlocked(found.name) : undefined, run: (work) => inSpace(db, found.id, work) };
+}
+
+// The space that a CI run proved the repository for, by GitHub's id. Only one space can (RULARK-053).
+export async function spaceOfRepository(db: Db, githubId: number): Promise<number | undefined> {
+  const [found] = await db.select({ id: spaceRepositories.spaceId }).from(spaceRepositories).where(eq(spaceRepositories.githubId, githubId)).limit(1);
+  return found?.id;
 }
 
 // The only place that knows where a space is. The role cannot read the shared tables, and the setting shows it the rows of this

@@ -6,13 +6,16 @@ import type { InstanceData } from "../core/account";
 import { eraseExpiredRecords } from "../core/expired-records";
 import type { Extension } from "../extension";
 import { type Encryption, moveSpaceKeys } from "../core/texts";
-import { createDb } from "../db/client";
+import { createDb, type Db } from "../db/client";
+import type { GitHubAppConfig } from "../github-app";
 import { describeError, logToStderr } from "../log";
+import { createPrChecks } from "../pr-checks";
 import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
 import type { Email, SendEmail } from "../web/invite-email";
 
-// Variables and secrets of a Rulark on Workers (README, "Sign-in on the Workers entry"). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET, RULARK_MASTER_KEY.
+// Variables and secrets of a Rulark on Workers (README, "Sign-in on the Workers entry"). Secrets: BETTER_AUTH_SECRET, GITHUB_CLIENT_SECRET, RULARK_MASTER_KEY,
+// GITHUB_APP_PRIVATE_KEY, GITHUB_APP_WEBHOOK_SECRET.
 export interface Env {
   HYPERDRIVE: { connectionString: string };
   // Public URL of the Worker, for example https://rulark.example.com.
@@ -34,6 +37,19 @@ export interface Env {
   EMAIL_FROM?: string;
   // Comma-separated numeric ids of the GitHub accounts that may sign in (https://api.github.com/users/<login> shows one).
   ALLOWED_GITHUB_IDS: string;
+  // The GitHub App that checks pull requests (README, "Checking pull requests"). All three, or none.
+  GITHUB_APP_ID?: string;
+  GITHUB_APP_PRIVATE_KEY?: string;
+  GITHUB_APP_WEBHOOK_SECRET?: string;
+}
+
+// A set that is not complete, as while someone adds the secrets one by one, leaves the checks off and the rest of Rulark up.
+export function githubAppConfig(env: Env): GitHubAppConfig | undefined {
+  const names = ["GITHUB_APP_ID", "GITHUB_APP_PRIVATE_KEY", "GITHUB_APP_WEBHOOK_SECRET"] as const;
+  const missing = names.filter((name) => !env[name]?.trim());
+  if (missing.length === 0) return { id: env.GITHUB_APP_ID!.trim(), privateKey: env.GITHUB_APP_PRIVATE_KEY!, webhookSecret: env.GITHUB_APP_WEBHOOK_SECRET! };
+  if (missing.length < names.length) logToStderr("pr_check.not_configured", { missing });
+  return undefined;
 }
 
 export function signInConfig(env: Env): SignInConfig {
@@ -131,6 +147,17 @@ export function rateLimitKey(ip: string | null): string {
   return `${groups.slice(0, 4).map((group) => group.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
+// For work that goes on after the response, when the connection of the request is closing.
+async function onOwnConnection(connectionString: string, work: (db: Db) => Promise<void>): Promise<void> {
+  const client = new pg.Client({ connectionString });
+  try {
+    await client.connect();
+    await work(createDb(client));
+  } finally {
+    await client.end();
+  }
+}
+
 // The daily run of the cron trigger (the Wrangler configuration, "triggers"): erases the spaces whose deletion is due, and what expired. What
 // fails stays due for the next run.
 async function eraseDue(connectionString: string, instance?: InstanceData): Promise<void> {
@@ -171,8 +198,10 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
     return handle(request, signIn, async () => {
       const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
       await client.connect();
+      const app = githubAppConfig(env);
+      const prChecks = app && createPrChecks({ app, origin: configured.baseUrl, log: logToStderr, later: (work, failed) => ctx.waitUntil(onOwnConnection(env.HYPERDRIVE.connectionString, work).catch(failed)) });
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
+      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), extension: extend?.(env), prChecks }).fetch(request);
       ctx.waitUntil(client.end());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(moveKeys(env, encryption));

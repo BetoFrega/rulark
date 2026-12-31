@@ -70,7 +70,7 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
 const LAST_PRODUCT = "last_product";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail; instance?: InstanceData }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance, checksPullRequests = false }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail; instance?: InstanceData; checksPullRequests?: boolean }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -251,19 +251,24 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   // depend on what the space has now.
   async function productPage(c: Context<WebEnv>, prefix: string, said: (found: { product: ProductPageProps["product"]; label: string; list: MemberList }) => ProductOutcome) {
     const wanted = prefix.toUpperCase();
-    const { spaceId, products, rules, administers } = await c.get("reach").at(wanted)(async (space) => ({
-      spaceId: space.spaceId,
-      products: await space.listProducts(),
-      rules: await space.countRules(),
-      administers: space.rolesIn(wanted).has("administers"),
-    }));
+    const { spaceId, products, choices, rules, administers } = await c.get("reach").at(wanted)(async (space) => {
+      const listed = await space.listProducts();
+      return {
+        spaceId: space.spaceId,
+        products: listed,
+        choices: listed.some((p) => p.prefix === wanted) ? await space.getCheckChoices(wanted) : undefined,
+        rules: await space.countRules(),
+        administers: space.rolesIn(wanted).has("administers"),
+      };
+    });
     const found = products.find((p) => p.prefix === wanted);
-    if (!found) return undefined;
-    const product = { ...found, rules: rules.get(wanted) ?? 0 };
+    if (!found || !choices) return undefined;
+    const product = { ...found, ...choices, rules: rules.get(wanted) ?? 0 };
     const list = await c.get("reach").members.list(spaceId);
     rememberSpace(c, spaceId);
     const outcome = said({ product, label: productLabel(product, products), list });
-    return <ProductPage viewer={await viewer(c)} list={list} product={product} administers={administers} origin={new URL(c.req.url).origin} you={c.get("person").userId} {...outcome} />;
+    const sharing = products.filter((p) => p.prefix !== wanted && product.repository && p.repository?.name.toLowerCase() === product.repository.name.toLowerCase());
+    return <ProductPage viewer={await viewer(c)} list={list} product={product} administers={administers} checks={checksPullRequests ? { sharing: sharing.map((p) => productLabel(p, products)) } : undefined} origin={new URL(c.req.url).origin} you={c.get("person").userId} {...outcome} />;
   }
 
   const productNotFound = (c: Context<WebEnv>, message: string) => c.html(<MessagePage title="Product not found" message={message} />, 404);
@@ -297,7 +302,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
 
   web.get("/settings/products/:product", async (c) => {
     const prefix = c.req.param("product");
-    const { saved, repository, restriction, withdrawal, people } = c.req.query();
+    const { saved, repository, restriction, check, withdrawal, people } = c.req.query();
     const page = await productPage(c, prefix, ({ product, label, list }) => {
       // The address reports what was saved, so it is said only of this product and of a member.
       const member = list.members.find((m) => m.userId === people);
@@ -312,6 +317,8 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
               ? product.restricted
                 ? `${label} is restricted: only the people included in it, and whoever administers the whole space, see it.`
                 : `Everyone in the whole space sees ${label}.`
+              : check === product.prefix
+                ? `The pull request check of ${label} is saved.${product.repository ? ` Within a minute, the checks of open pull requests of ${product.repository.name} follow it.` : ""}`
               : withdrawal === product.prefix
                 ? withdrawalText(label, product.withdrawUntil)
                 : member && `The roles of ${member.login} are saved.`;
@@ -364,6 +371,20 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
     try {
       const { prefix } = await c.get("reach").at(c.req.param("product"))((space) => space.restrictProduct(c.req.param("product"), restricted === "yes"));
       return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ restriction: prefix })}`, 303);
+    } catch (error) {
+      if (error instanceof InvalidProduct) return productNotFound(c, error.message);
+      throw error;
+    }
+  });
+
+  web.post("/products/:product/check", async (c) => {
+    const { olderVersion, noRule } = await c.req.parseBody();
+    const said = (value: unknown) => value === "pass" || value === "fail";
+    if (!said(olderVersion) || !said(noRule)) return c.html(<MessagePage title="Nothing was changed" message="The form did not say what the check has to do." />, 422);
+    try {
+      const choices = { checkPassesOlderVersions: olderVersion === "pass", checkFailsWithoutRule: noRule === "fail" };
+      const { prefix } = await c.get("reach").at(c.req.param("product"))((space) => space.chooseChecks(c.req.param("product"), choices));
+      return c.redirect(`${settingsPath.product(prefix)}?${new URLSearchParams({ check: prefix })}`, 303);
     } catch (error) {
       if (error instanceof InvalidProduct) return productNotFound(c, error.message);
       throw error;

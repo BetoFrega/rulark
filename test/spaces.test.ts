@@ -118,7 +118,7 @@ describe("spaces", () => {
           const member = person() !== ana || prefix === "SHOP" ? "beto" : "nobody";
           const filled = path.replace(":id", `${prefix}-001`).replace(":product", prefix).replace(":member", member).replace(":space{[0-9]{1,9}}", person() !== ana || prefix === "SHOP" ? "1" : "999").replace(":invite{[0-9]{1,9}}", prefix === "SHOP" ? String(invite) : "0").replace("?", "");
           if (filled.includes(":")) throw new Error(`Say what to send in the new parameter of ${route}.`);
-          const answer = await web(by, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", restricted: "yes", until: "always", access: "whole", space: person() !== ana || prefix === "SHOP" ? "1" : "999" });
+          const answer = await web(by, method, filled, { id: `${prefix}-001`, target: "1", text: "Why", name: "Books", repository: "acme/books", priority: "high", reviewed: "{}", restricted: "yes", until: "always", olderVersion: "pass", noRule: "fail", access: "whole", space: person() !== ana || prefix === "SHOP" ? "1" : "999" });
           // What a new invite differs in from the one of the other request.
           await db.delete(spaceInvites).where(ne(spaceInvites.invitedBy, "beto"));
           await reenter();

@@ -1,0 +1,2 @@
+ALTER TABLE "products" ADD COLUMN "check_passes_older_versions" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "products" ADD COLUMN "check_fails_without_rule" boolean DEFAULT false NOT NULL;

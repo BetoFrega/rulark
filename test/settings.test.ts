@@ -51,13 +51,15 @@ describe("Settings", () => {
     await db.insert(productMembers).values(row);
     for (const role of own) await db.insert(productRoles).values({ ...row, role, givenBy: "Beto" });
   };
+  // False on a Rulark without the GitHub App.
+  let checksPullRequests = true;
   const web = async (person: Person, method: string, path: string, fields: [string, string][] = []) => {
     const app = new Hono<WebEnv>();
     app.use(async (c, next) => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true }));
+    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log: failOnLog, canSignOut: true, checksPullRequests }));
     const form = { method, headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() };
     const response = await app.fetch(new Request(origin + path, method === "GET" ? {} : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&"), location: response.headers.get("location") };
@@ -204,6 +206,40 @@ describe("Settings", () => {
       await include(carla, "SHOP", "administers");
       expect(forms(await page(carla, "/settings/products/SHOP"))).toEqual(expect.arrayContaining(["/products/SHOP", "/products/SHOP/repository", "/products/SHOP/restriction", "/members/bruno/products/SHOP"]));
       expect(await listed(carla)).toEqual(["Rules", "Members and invites", "Space", "Bookshop"]);
+    });
+  });
+
+  describe("the pull request check (RULARK-204 v1, RULARK-212 v1)", () => {
+    const save = (person: Person, olderVersion: string, noRule: string) => web(person, "POST", "/products/SHOP/check", [["olderVersion", olderVersion], ["noRule", noRule]]);
+
+    it("shows what it does until someone chooses, and then the choice", async () => {
+      await connectRepository(db, "SHOP", { repository: "acme/shop", by: "Beto" });
+      expect(await page(bruno, "/settings/products/SHOP")).toMatch(/older than the newest approved one fails\.[^]*names no Rule passes\./);
+      const sent = await save(beto, "pass", "fail");
+      expect(sent.location).toBe("/settings/products/SHOP?check=SHOP");
+      expect(await page(beto, sent.location!)).toMatch(/Within a minute[^]*passes with a warning\.[^]*names no Rule fails\./);
+    });
+
+    it("says next to the choice that failing reaches the other products of the repository", async () => {
+      for (const prefix of ["SHOP", "BILL"]) await connectRepository(db, prefix, { repository: "acme/shop", by: "Beto" });
+      expect(await page(beto, "/settings/products/SHOP")).toContain("every pull request of acme/shop, those of Billing included.");
+    });
+
+    it("lets only who administers the product choose", async () => {
+      expect(forms(await page(bruno, "/settings/products/SHOP"))).toEqual([]);
+      await expect(save(bruno, "pass", "fail")).resolves.toMatchObject({ status: 403 });
+      expect(await page(beto, "/settings/products/SHOP")).toContain("names no Rule passes.");
+    });
+
+    it("changes nothing for a form that does not say both choices", async () => {
+      expect(await web(beto, "POST", "/products/SHOP/check", [["olderVersion", "pass"]])).toMatchObject({ status: 422 });
+      expect(await page(beto, "/settings/products/SHOP")).toContain("approved one fails.");
+    });
+
+    it("says nothing about a check on a Rulark that has none", async () => {
+      checksPullRequests = false;
+      expect(await page(beto, "/settings/products/SHOP")).not.toContain("Pull request check");
+      checksPullRequests = true;
     });
   });
 

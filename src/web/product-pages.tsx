@@ -1,6 +1,6 @@
 import { type WithdrawalLimit, withdrawalLimits } from "../db/space-schema";
 import type { Child } from "hono/jsx";
-import { type Product, productLabel, type ProductWithRepository } from "../core/products";
+import { type CheckChoices, type Product, productLabel, type ProductWithRepository } from "../core/products";
 import { FROZEN_DAYS } from "../core/deletion";
 import { memberSees } from "../core/access";
 import { type Role, roleNames, roles } from "../core/roles";
@@ -27,9 +27,12 @@ export interface RefusedRepository {
 export interface ProductPageProps {
   viewer: SettingsViewer;
   list: MemberList;
-  product: ProductWithRepository & { rules: number };
+  product: ProductWithRepository & CheckChoices & { rules: number };
   // Whether the person can change this product.
   administers: boolean;
+  // What the page says about the check of pull requests; undefined on a Rulark that checks none. sharing: the other products
+  // the person sees that have the same repository.
+  checks: { sharing: string[] } | undefined;
   // The address of this Rulark, as the person reached it.
   origin: string;
   // The user id of the person who reads the page, or null when nobody signs in to this Rulark.
@@ -41,7 +44,7 @@ export interface ProductPageProps {
 }
 
 export function ProductPage(props: ProductPageProps) {
-  const { viewer, list, product, administers, origin, notice, refused, refusedRepository } = props;
+  const { viewer, list, product, administers, checks, origin, notice, refused, refusedRepository } = props;
   const { prefix, repository, restricted, rules } = product;
   const label = productLabel(product, list.products);
   return (
@@ -74,6 +77,7 @@ export function ProductPage(props: ProductPageProps) {
         {administers && <RepositoryForms product={product} label={label} refused={refusedRepository} />}
         {repository && <Autolink repository={repository.name} prefix={prefix} origin={origin} />}
       </section>
+      {checks && <PullRequestCheck product={product} label={label} administers={administers} sharing={checks.sharing} />}
       <section class="part" aria-labelledby="visibility">
         <h2 id="visibility">Who sees it</h2>
         <p>{restricted ? "Restricted: only the people included in it, and whoever administers the whole space, see it." : "Everyone in the whole space sees it."}</p>
@@ -332,6 +336,55 @@ function AddPersonForm({ spaceId, others, prefix, label, refused }: { spaceId: n
         </div>
       </form>
     </details>
+  );
+}
+
+// The two cases in which a team chooses what the check does (RULARK-204, RULARK-212).
+function PullRequestCheck({ product, label, administers, sharing }: { product: ProductPageProps["product"]; label: string; administers: boolean; sharing: string[] }) {
+  const { prefix, repository, checkPassesOlderVersions: passesOlder, checkFailsWithoutRule: failsWithoutRule } = product;
+  const choice = (name: string, value: string, text: string, chosen: boolean, describedBy?: string) => (
+    <label class="tick">
+      <input type="radio" name={name} value={value} checked={chosen} aria-describedby={describedBy} />
+      <span>{text}</span>
+    </label>
+  );
+  return (
+    <section class="part" aria-labelledby="check">
+      <h2 id="check">Pull request check</h2>
+      {!repository && <p>Without a repository, no pull request is checked for {label}.</p>}
+      <p>A pull request that builds a version older than the newest approved one {passesOlder ? "passes with a warning" : "fails"}.</p>
+      <p>A pull request that names no Rule {failsWithoutRule ? "fails" : "passes"}.</p>
+      {administers && (
+        <details>
+          <summary class="button small" aria-label={`Change the pull request check of ${label}`}>
+            Change
+          </summary>
+          <form class="fields" method="post" action={`/products/${prefix}/check`} autocomplete="off">
+            <fieldset class="ticks">
+              <legend>A version older than the newest approved one</legend>
+              {choice("olderVersion", "fail", "Fails", !passesOlder)}
+              {choice("olderVersion", "pass", "Passes with a warning", passesOlder)}
+            </fieldset>
+            <fieldset class="ticks">
+              <legend>A pull request that names no Rule</legend>
+              {choice("noRule", "pass", "Passes", !failsWithoutRule)}
+              {choice("noRule", "fail", "Fails", failsWithoutRule, repository ? "check-reach" : undefined)}
+              {repository && (
+                <p class="soft" id="check-reach">
+                  Fails applies to every pull request of {repository.name}
+                  {sharing.length > 0 && `, those of ${sharing.join(" and ")} included`}.
+                </p>
+              )}
+            </fieldset>
+            <div class="send">
+              <button type="submit" class="button main" aria-label={`Save the pull request check of ${label}`}>
+                Save
+              </button>
+            </div>
+          </form>
+        </details>
+      )}
+    </section>
   );
 }
 

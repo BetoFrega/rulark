@@ -23,7 +23,7 @@ export function declare(client: Client): Client {
   return client;
 }
 
-export function connectMcp(app: { db: Db; log: Log }): Promise<Client> {
+export function connectMcp(app: Parameters<typeof createApp>[0]): Promise<Client> {
   return connect((request) => createApp(app).fetch(request));
 }
 

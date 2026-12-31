@@ -10,7 +10,9 @@ import { type Person, reachesOf, reachOf } from "./core/spaces";
 import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
+import { createGitHubWebhookApp } from "./github-webhook";
 import { createMcpServer } from "./mcp/server";
+import type { PrChecks } from "./pr-checks";
 import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence";
 import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
@@ -37,17 +39,20 @@ export type RequestLimit = (request: Request) => Promise<boolean>;
 
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in GitHub login that the instance lets in (the allowlist, or its extension), except the sign-in pages, the extension's open pages, Better Auth's endpoints
-// (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
+// (ADR 0003), the route for the evidence of connected repositories, which checks their token (ADR 0004), and the webhook of the
+// GitHub App, which checks its signature (ADR 0009).
 // encryption: how the text of each space is encrypted; without it, every text is stored readable (ADR 0006).
 // sendEmail: sends the invites; without it, an administrator can only copy the link.
 // extension: what one instance adds (ADR 0008), for a Rulark that requires sign-in.
+// prChecks: the GitHub App that checks pull requests (ADR 0009); without it, Rulark has no webhook route.
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension }): Hono<WebEnv> {
-  const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, extension } = options;
+export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension; prChecks?: PrChecks }): Hono<WebEnv> {
+  const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, extension, prChecks } = options;
+  const checksStale = prChecks?.refreshProducts;
   const signIn = options.signIn && extension ? { ...options.signIn, admits: (id: string) => extension.admits(db, id), refusedPath: extension.refusedPath } : options.signIn;
   // only: the spaces that the person ticked for this agent; without it, the agent is on localhost and reaches what there is.
   const serveMcp = async (request: Request, person: Person, only?: number[]) => {
-    const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, undefined, only), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
+    const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, undefined, only, undefined, checksStale), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
     const response = await handler.fetch(request);
     // To a client of a protocol before 2026-07-28, the SDK answers with a stream before the tool runs, and the Workers entry
@@ -94,6 +99,9 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       { resource: mcpResource(signIn) },
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
+    // Before the sign-in routes, whose check of where a form comes from would refuse a delivery sent as a form. Not rate limited:
+    // GitHub delivers in bursts, and an unsigned delivery is refused before any query of this route (ADR 0009).
+    if (prChecks) app.route("/", createGitHubWebhookApp({ db, checks: prChecks, log }));
     app.route("/", createSignInApp(auth, log, signIn.refusedPath));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
     const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
@@ -120,7 +128,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, extension?.memberLimit), log, canSignOut: signIn !== undefined, sendEmail, instance: extension?.account }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, extension?.memberLimit, checksStale), log, canSignOut: signIn !== undefined, sendEmail, instance: extension?.account, checksPullRequests: prChecks !== undefined }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));
