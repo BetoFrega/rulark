@@ -1,6 +1,6 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { productRepositories, statusEvidence, type StatusEvidence } from "../db/space-schema";
+import { productRepositories, statusEvidence, type StatusEvidence } from "#space-tables";
 import type { RuleVersion, Take, Tx } from "./rules";
 
 export const markNames = ["merged", "deployed", "tested"] as const;
@@ -30,11 +30,12 @@ export interface Evidence {
 export async function loadEvidence(q: Db | Tx): Promise<Map<number, Evidence>> {
   const { repositoryId, repository, runId, kind, sequence, id, content } = statusEvidence;
   const { productId } = productRepositories;
-  const rows = await q
-    .selectDistinctOn([productId, kind], { productId, repository, runId, content })
+  const ranked = q
+    .select({ productId, repository, runId, kind, content, place: sql<number>`row_number() over (partition by ${productId}, ${kind} order by ${sequence} desc, ${id} desc)`.as("place") })
     .from(statusEvidence)
     .innerJoin(productRepositories, and(eq(productRepositories.githubId, repositoryId), eq(statusEvidence.productId, productId)))
-    .orderBy(desc(productId), desc(kind), desc(sequence), desc(id));
+    .as("ranked");
+  const rows = await q.select({ productId: ranked.productId, repository: ranked.repository, runId: ranked.runId, content: ranked.content }).from(ranked).where(eq(ranked.place, 1)).orderBy(desc(ranked.productId), desc(ranked.kind));
   const byProduct = new Map<number, Evidence>();
   for (const [product, own] of Map.groupBy(rows, (r) => r.productId)) {
     const evidence: Evidence = { url: `https://github.com/${own[0]!.repository}`, pullRequests: [], deployed: new Set(), tests: undefined };

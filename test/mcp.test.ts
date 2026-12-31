@@ -41,6 +41,7 @@ describe("MCP", () => {
       "connect_repository",
       "create_rule",
       "disconnect_repository",
+      "get_repository_setup",
       "get_rule",
       "get_rules",
       "list_areas",
@@ -69,6 +70,7 @@ describe("MCP", () => {
   it("RULARK-202 v1: marks as read-only each tool that only reads, and no other", async () => {
     const { tools } = await (await connect()).listTools();
     expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort()).toEqual([
+      "get_repository_setup",
       "get_rule",
       "get_rules",
       "list_areas",
@@ -77,6 +79,47 @@ describe("MCP", () => {
       "list_products",
       "list_rules",
     ]);
+  });
+
+  describe("repository setup", () => {
+    async function setup(products: string[]) {
+      const client = await connect();
+      for (const [name, prefix] of [["Bookshop", "SHOP"], ["Mail", "MAIL"]]) {
+        await client.callTool({ name: "register_product", arguments: { name, prefix } });
+      }
+      return data(await client.callTool({ name: "get_repository_setup", arguments: { products } })) as { block: string; instructions: string };
+    }
+
+    it("gives one marked block with each product asked for and the address of this Rulark (RULARK-239 v1)", async () => {
+      const { block, instructions } = await setup(["shop", "MAIL"]);
+
+      expect(block.match(/<!-- rulark:start -->[^]*<!-- rulark:end -->/g)).toEqual([block]);
+      expect(block).toContain("Bookshop (prefix SHOP), Mail (prefix MAIL)");
+      expect(block).toMatch(/at http:\/\/\S+\/mcp \(MCP\)/);
+      expect(instructions).toContain("creating the file if there is none");
+    });
+
+    it("says to replace only the block, to import AGENTS.md, to wait for a yes and how to remove it (RULARK-240 v1, RULARK-241 v1, RULARK-244 v1, RULARK-245 v2)", async () => {
+      const { instructions } = await setup(["SHOP"]);
+
+      expect(instructions).toContain("replace only that block");
+      expect(instructions).toContain("add one import");
+      expect(instructions).toContain("change no file until they say yes");
+      expect(instructions).toContain("delete the block from AGENTS.md");
+      expect(instructions).toContain("BetoFrega/rulark/send-status");
+      expect(instructions).toContain("disconnect_repository");
+      expect(instructions).toContain("neither change a file nor disconnect anything until they say yes");
+    });
+
+    it("tells an agent what to do with Rules while it builds (RULARK-242 v1, RULARK-243 v1, RULARK-246 v1, RULARK-247 v1, RULARK-248 v1)", async () => {
+      const { block } = await setup(["SHOP"]);
+
+      expect(block).toContain("Build only the approved version");
+      expect(block).toContain("When you cannot reach Rulark, say so");
+      expect(block).toContain("the Rule versions the change implements that nobody approved yet");
+      expect(block).toContain("record the open choice on it");
+      expect(block).toContain("Build their answer, and store it as a pending Rule");
+    });
   });
 
   it("tells an agent which of a given up and a postponed Rule is archived (RULARK-172 v1), and to ask when it cannot tell (RULARK-173 v1)", async () => {

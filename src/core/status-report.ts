@@ -1,6 +1,6 @@
 import { and, eq, ne } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { productRepositories, products, rules, ruleVersions, statusEvidence, type StatusEvidence } from "../db/space-schema";
+import { productRepositories, products, rules, ruleVersions, statusEvidence, type StatusEvidence } from "#space-tables";
 import { connectedTo, type Product } from "./products";
 import { formatRuleId, type Tx } from "./rules";
 

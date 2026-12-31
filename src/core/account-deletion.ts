@@ -1,9 +1,10 @@
 // A person deletes their own account (RULARK-218). They ask, confirm with a link sent to their email, and what Rulark
 // keeps about them goes in one transaction. What they did in a space keeps their GitHub login.
-import { and, asc, eq, inArray, like, or, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
+import { fromNow, now } from "#store";
 import { spaceInvites, spaceMembers, spaces, users, verifications } from "../db/schema";
-import type { InstanceData } from "./account";
+import { addressOf, type InstanceData } from "./account";
 import { eraseSpace } from "./erase-space";
 import { InvalidMember, listMembers } from "./members";
 import type { Tx } from "./rules";
@@ -53,14 +54,13 @@ export async function askAccountDeletion(db: Db, userId: string, instance?: Inst
     const { blocking } = await deletionPlan(tx, userId);
     if (blocking.length > 0) throw new InvalidMember(blockedText(blocking));
     await tx.delete(verifications).where(and(like(verifications.identifier, "delete-account:%"), eq(verifications.value, userId)));
-    await tx.insert(verifications).values({ id: identifier, identifier, value: userId, expiresAt: sql`now() + make_interval(hours => ${DELETION_LINK_HOURS})` });
+    await tx.insert(verifications).values({ id: identifier, identifier, value: userId, expiresAt: fromNow(DELETION_LINK_HOURS * 3_600_000) });
     const [asker] = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, userId));
-    const confirmed = instance && asker!.githubId ? await instance.address(tx, asker!.githubId) : undefined;
-    return { token, email: confirmed ?? asker!.email };
+    return { token, email: await addressOf(tx, asker!, instance) };
   });
 }
 
-const liveLink = async (token: string, userId: string) => and(eq(verifications.identifier, await identifierOf(token)), eq(verifications.value, userId), sql`${verifications.expiresAt} > now()`);
+const liveLink = async (token: string, userId: string) => and(eq(verifications.identifier, await identifierOf(token)), eq(verifications.value, userId), gt(verifications.expiresAt, now()));
 
 export async function checkDeletionLink(db: Db, token: string, userId: string): Promise<void> {
   const [found] = await db.select({ id: verifications.id }).from(verifications).where(await liveLink(token, userId));
@@ -80,7 +80,7 @@ export async function deleteAccount(db: Db, token: string, userId: string, insta
     const { blocking, erasedIds } = await deletionPlan(tx, userId);
     if (blocking.length > 0) throw new InvalidMember(blockedText(blocking));
     for (const id of erasedIds) {
-      await tx.update(spaces).set({ deletesAt: sql`now()` }).where(eq(spaces.id, id));
+      await tx.update(spaces).set({ deletesAt: now() }).where(eq(spaces.id, id));
       await eraseSpace(tx, id);
     }
     const [gone] = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, userId));
@@ -90,7 +90,9 @@ export async function deleteAccount(db: Db, token: string, userId: string, insta
       if (confirmed) addresses.push(confirmed);
       await instance.erase(tx, gone!.githubId);
     }
-    await tx.update(spaceInvites).set({ closedAt: sql`coalesce(${spaceInvites.closedAt}, now())`, email: null }).where(inArray(sql`lower(${spaceInvites.email})`, addresses.map((a) => a.toLowerCase())));
+    const theirs = inArray(sql`lower(${spaceInvites.email})`, addresses.map((a) => a.toLowerCase()));
+    await tx.update(spaceInvites).set({ closedAt: now() }).where(and(theirs, isNull(spaceInvites.closedAt)));
+    await tx.update(spaceInvites).set({ email: null }).where(theirs);
     // Other deletion links, and the authorization codes of agents not yet exchanged, which name the person with no foreign key.
     await tx.delete(verifications).where(or(eq(verifications.value, userId), like(verifications.value, `%"userId":${JSON.stringify(userId)}%`)));
     // Sign-ins, sessions, agents, memberships, roles and the invites they made go with the person.
@@ -100,5 +102,5 @@ export async function deleteAccount(db: Db, token: string, userId: string, insta
 }
 
 export function blockedText(spaces: string[]): string {
-  return `You cannot delete your account yet: only you administer ${new Intl.ListFormat("en").format(spaces)}, which other people are in. Give the Administers role to someone else there first.`;
+  return `You cannot delete your account yet: only you administer ${new Intl.ListFormat("en").format(spaces)}, which other people are in. Give the Administers role to someone else there, or delete the space. A space that is being deleted takes no changes: cancel its deletion first, or wait until it is erased.`;
 }
