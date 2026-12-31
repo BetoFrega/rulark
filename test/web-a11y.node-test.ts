@@ -1525,6 +1525,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await expectNoViolations();
       await expectContrastInDark();
 
+      // Opening another Rule, which loads no page, says it too.
+      await giveAna("approves");
+      await pickBoth();
+      await db.execute(sql`delete from space_roles where role = 'approves'`);
+      await page.locator("#index a.row", { hasText: mine.id }).first().click();
+      await unpicked(`it: ${theirs.id}`);
+      await bar("1 selected Rule").waitFor();
+
       await db.execute(sql`delete from space_roles`);
       await page.getByRole("searchbox").fill("points");
       await unpicked(`it: ${mine.id}`);

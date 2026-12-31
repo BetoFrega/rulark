@@ -344,36 +344,18 @@ export const pageScript = `(() => {
       // when that changes, because a moved list scrolls back to its top.
       const after = main.classList.contains("home");
       if (after !== (pane.nextElementSibling === index)) main.insertBefore(index, after ? null : pane);
-      // The row of the Rule shows it as it is now. Marked again, since a search may have replaced the list meanwhile.
-      let marked = markCurrent(path);
-      // A Rule can have a row in two groups, each with its own text.
-      const rowsIn = (list) => all(".row", list).filter((row) => new URL(row.getAttribute("href"), url).pathname === path);
-      const groups = (rows) => rows.map((row) => row.closest(".group").classList[1]).join();
+      // The list comes with the Rule, as the two are now: rows, groups, marks and what the person may archive.
+      const held = index.contains(document.activeElement) ? document.activeElement : null;
+      const top = index.scrollTop;
       const list = $("#index", page);
-      // Someone else may have moved it to another group, as with an approval: then the whole list is the fetched one.
-      if (groups(marked) !== groups(rowsIn(list))) {
-        const top = index.scrollTop;
-        replaceList(list, location.pathname + location.search);
-        index.scrollTop = top;
-        marked = markCurrent(path);
-      } else {
-        rowsIn(list).forEach((found, i) => {
-          writeTimes(found.parentElement);
-          marked[i].replaceChildren(...found.childNodes);
-          // The marks stand beside the row's link, not inside it.
-          $(".marks", marked[i].parentElement)?.remove();
-          marked[i].parentElement.append(...all(".marks", found.parentElement));
-        });
-        $("[data-clear]", index)?.setAttribute("href", location.pathname + location.search);
-      }
-      // The row now shows the Rule as it is, so picking it to archive counts as reading that. One picked before keeps its mark.
-      const id = $("#rule").dataset.rule;
-      const seen = all("[name=textSeen]", page).find((input) => input.value.startsWith(id + ":"));
-      const kept = markOf(id);
-      if (kept && seen && picks().includes(id)) kept.dataset.loaded = seen.value;
-      else if (kept && seen) {
-        kept.value = seen.value;
-        delete kept.dataset.loaded;
+      writeTimes(list);
+      replaceList(list, location.pathname + location.search);
+      index.scrollTop = top;
+      const marked = markCurrent(path);
+      // The list's new elements are not the ones that had the focus.
+      if (held) {
+        const same = held.matches("a") ? '[href="' + held.getAttribute("href") + '"]' : held.id ? "#" + held.id : '[name="' + held.name + '"][value="' + held.value + '"]';
+        $(same, index)?.focus({ preventScroll: true });
       }
       // How a change that waits opens is what the fetched page says.
       const view = page.documentElement.dataset.changeView;
