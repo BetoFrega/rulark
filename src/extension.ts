@@ -13,7 +13,7 @@ export interface ExtensionContext {
   signIn: SignInConfig;
   sendEmail?: SendEmail;
   // The user of the request's session, when it has one.
-  session(headers: Headers): Promise<object | undefined>;
+  session(headers: Headers): Promise<{ id: string } | undefined>;
 }
 
 // What one instance adds to a Rulark that requires sign-in. The Worker entry passes it in, so the code of an instance

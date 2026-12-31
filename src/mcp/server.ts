@@ -4,9 +4,11 @@ import { z } from "zod";
 import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
 import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
-import { NoSpace, type Reach } from "../core/spaces";
+import { NoSpace } from "../core/no-space";
+import type { Reach } from "../core/spaces";
 import { withdrawalOutcomes } from "../db/space-schema";
 import { describeError, type Log } from "../log";
+import { repositorySetup } from "./repository-setup";
 import { readFilter, withQuery } from "../web/rule-index";
 
 const viaField = z
@@ -248,6 +250,23 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
       outputSchema: z.object({ products: z.array(productWithRepositoryShape) }),
     },
     () => respond("list_products", undefined, async () => ({ products: await reach.own((space) => space.listProducts()) })),
+  );
+
+  server.registerTool(
+    "get_repository_setup",
+    {
+      annotations: readOnly,
+      description:
+        "Call this when the person asks to set up a repository for Rulark, to update that setup, or to remove Rulark from a repository. " +
+        "Returns the block for the repository's AGENTS.md and how to write it.",
+      inputSchema: z.object({ products: z.array(z.string()).min(1).describe("The prefixes of the products the repository is for, from list_products. When the repository has a block, include every product it names. If you cannot tell which, ask the person.") }),
+      outputSchema: z.object({ block: z.string(), instructions: z.string() }),
+    },
+    ({ products }) =>
+      respond("get_repository_setup", undefined, async () => {
+        const named = await Promise.all(products.map((prefix) => reach.at(prefix)((space) => space.findProduct(prefix))));
+        return repositorySetup(named, `${webOrigin}/mcp`);
+      }),
   );
 
   server.registerTool(

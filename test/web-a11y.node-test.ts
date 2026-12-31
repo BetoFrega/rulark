@@ -15,13 +15,15 @@ import { getRule, listRules } from "../src/core/rules";
 import { spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
-import { waitlist } from "../src/cloud/schema";
+import { emails, waitlist } from "../src/cloud/schema";
 import { confirm } from "../src/cloud/email";
 import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
 import type { SendEmail } from "../src/web/invite-email";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
+import { RefusalPage } from "../src/web/layout";
+import { setSpaceBlocked } from "../src/core/blocks";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
@@ -662,12 +664,35 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await broken.stop();
   });
 
+  it("announces that the space is blocked after a form, with a way out by keyboard (RULARK-035 v3)", async () => {
+    await asAna(["administers"], async (origin) => {
+      await expectAccessible("/settings/space", origin);
+      await setSpaceBlocked(db, "1", true);
+      try {
+        await tabTo(page.getByText("Rename the space", { exact: true }));
+        await page.keyboard.press("Enter");
+        await page.getByLabel("Name of the space").fill("Other");
+        await page.keyboard.press("Enter");
+        await expectOutcome("blocked the space");
+        await expectNoViolations();
+        // The announcement has the focus, and the way home comes before it.
+        await page.keyboard.press("Shift+Tab");
+        expect(await page.getByRole("link", { name: "Rulark alpha: all Rules" }).evaluate((el) => el === document.activeElement)).toBe(true);
+        await page.keyboard.press("Enter");
+        await page.getByRole("heading", { name: "Space blocked" }).waitFor();
+      } finally {
+        await setSpaceBlocked(db, "1", false);
+      }
+    });
+  });
+
   it("has no axe violations on the sign-in pages of the Workers entry", async () => {
     // The Node server has no sign-in, so these pages are rendered on their own.
     for (const html of [
       SignInPage({ oauthQuery: undefined, next: "/", notice: undefined }),
       SignInPage({ oauthQuery: "sig=x", next: "/", notice: "failed" }),
       NotAllowedPage({ next: "/" }),
+      RefusalPage({ sent: true, title: "Space blocked", message: "The operator of this Rulark blocked the space Acme. Nothing was deleted." }),
       ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x", spaces: [{ id: 1, name: "Acme" }, { id: 2, name: "Globex" }], unticked: true }),
       AgentsPage({ agents: [{ clientId: "a", name: "Claude Code", since: new Date(0), spaces: [{ id: 1, name: "Acme" }] }], canceled: "Claude Code" }),
       AgentsPage({ agents: [] }),
@@ -754,13 +779,15 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await check();
       }));
 
-    it("erases once a day, with the database the Worker is given, what is due of the waitlist and of the spaces (CLOUD-042 v1, RULARK-055 v1)", async () => {
+    it("erases once a day, with the database the Worker is given, what is due of the waitlist, the spaces and the expired records (CLOUD-042 v1, RULARK-055 v1, RULARK-222 v1)", async () => {
       const { id } = await newSpace(db, "Globex", "globex-founder");
       await db.update(spaces).set({ deletesAt: new Date(0) }).where(eq(spaces.id, id));
       await db.insert(waitlist).values({ githubId: "9", githubLogin: "old", linkCode: "old", joinedAt: new Date(0) });
+      await db.insert(emails).values({ githubId: "8", pending: "unopened@example.com", tokenHash: "unopened", sentAt: new Date(0) });
       await cloud.scheduled(undefined, { ...env, BETTER_AUTH_URL: "https://rulark.test" });
       expect(await db.select().from(waitlist)).toEqual([]);
       expect(await db.select().from(spaces).where(eq(spaces.id, id))).toEqual([]);
+      expect(await db.select().from(emails).where(eq(emails.pending, "unopened@example.com"))).toEqual([]);
     });
 
     it("lets a person in by keyboard, with no violation on any page on the way", () =>

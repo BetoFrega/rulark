@@ -1,6 +1,8 @@
 import { and, arrayContained, arrayContains, asc, eq, isNull, not, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
+import { now } from "#store";
 import { SpaceFrozen } from "./frozen";
+import { SpaceBlocked } from "./no-space";
 import { agentSpaces, productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { missingRoleText, MissingRole, type Role } from "./roles";
 import type { Tx } from "./rules";
@@ -67,7 +69,8 @@ interface LockedSpace {
 // evenFrozen: for what deletes the space or cancels that; every other change is refused while it is frozen.
 async function changeSpace<T>(db: Db, space: number, work: (tx: Tx, locked: LockedSpace) => Promise<T>, evenFrozen = false): Promise<T> {
   return atomically(db, async (tx) => {
-    const [locked] = await tx.select({ name: spaces.name, deletesAt: spaces.deletesAt }).from(spaces).where(eq(spaces.id, space)).for("update");
+    const [locked] = await tx.select({ name: spaces.name, deletesAt: spaces.deletesAt, blockedAt: spaces.blockedAt }).from(spaces).where(eq(spaces.id, space)).for("update");
+    if (locked!.blockedAt) throw new SpaceBlocked(locked!.name);
     if (locked!.deletesAt && !evenFrozen) throw new SpaceFrozen(locked!.deletesAt);
     return work(tx, { ...locked!, members: await listMembers(tx, space) });
   });
@@ -196,6 +199,6 @@ async function deleteMember(tx: Tx, space: number, member: SpaceMember): Promise
 async function closeInvitesOf(tx: Tx, space: number, { userId }: SpaceMember, which?: SQL): Promise<void> {
   await tx
     .update(spaceInvites)
-    .set({ closedAt: sql`now()`, email: null })
+    .set({ closedAt: now(), email: null })
     .where(and(eq(spaceInvites.spaceId, space), eq(spaceInvites.invitedBy, userId), isNull(spaceInvites.closedAt), which));
 }
