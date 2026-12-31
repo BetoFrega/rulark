@@ -330,7 +330,7 @@ describe("spaces", () => {
   it("requests of one person at the same moment on one connection each stay in their space", async () => {
     await db.insert(spaceMembers).values({ spaceId: globex, userId: "beto" });
     const reach = reachOf(db, beto, "web");
-    const names = await Promise.all(["SHOP", "MAIL", "SHOP", "MAIL"].map((prefix) => reach.at(prefix)(async (space) => (await space.listProducts()).map((p) => p.prefix).join())));
+    const names = await Promise.all(["SHOP", "MAIL", "SHOP", "MAIL"].map((prefix) => reach.at(prefix)((space) => space.listProducts()).then((all) => all.map((p) => p.prefix).join())));
     expect(names).toEqual(["SHOP", "MAIL", "SHOP", "MAIL"]);
   });
 

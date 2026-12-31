@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type Person, reachOf } from "../src/core/spaces";
 import { type Encryption, moveSpaceKeys, type SpaceDb } from "../src/core/texts";
 import { spaces } from "../src/db/schema";
+import { stepsIn } from "./core";
 import { newSpace, withTestDb } from "./db";
 
 const [former, next] = ["former-master-key-not-for-production", "next-master-key-not-for-production"];
@@ -27,12 +28,12 @@ describe("replacing the master key", () => {
   });
   afterEach(() => close());
 
-  const names = (who: Person, encryption: Encryption) => reachOf(db, who, "web", encryption).own((space) => space.listRuleRecords()).then((records) => records.map((r) => r.rule.id));
-  const write = (who: Person, prefix: string, encryption: Encryption) =>
-    reachOf(db, who, "web", encryption).own(async (space) => {
-      await space.registerProduct({ name: prefix, prefix });
-      await space.createRule({ product: prefix, area: "Sending", sentence: "A mail is sent." });
-    });
+  const names = (who: Person, encryption: Encryption) => reachOf(db, who, "web", encryption).own((space) => space.overview()).then(({ records }) => records.map((r) => r.rule.id));
+  const write = async (who: Person, prefix: string, encryption: Encryption) => {
+    const space = stepsIn(reachOf(db, who, "web", encryption).own);
+    await space.registerProduct({ name: prefix, prefix });
+    await space.createRule({ product: prefix, area: "Sending", sentence: "A mail is sent." });
+  };
   const storedKeys = () => db.select({ id: spaces.id, textKey: spaces.textKey }).from(spaces).orderBy(spaces.id);
   const open = async (encryption: Encryption) => {
     for (const [i, who] of people.entries()) expect(await names(who, encryption)).toEqual([`${prefixes[i]}-001`]);

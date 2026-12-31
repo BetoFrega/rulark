@@ -1,12 +1,13 @@
 import { eq, sql } from "drizzle-orm";
 import type pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { type Person, reachOf } from "../src/core/spaces";
-import { type Encryption, isSealed, type SpaceDb, textsOf } from "../src/core/texts";
+import { listRuleRecords } from "../src/core/rules";
+import { inSpace, type Person, reachOf } from "../src/core/spaces";
+import { type Encryption, isSealed, type SpaceDb, textsOf, viewOf } from "../src/core/texts";
 import { createDb } from "../src/db/client";
 import { spaces } from "../src/db/schema";
 import { connectInFirstSpace, newSpace, withTestDb } from "./db";
-import { createRule } from "./core";
+import { createRule, stepsIn } from "./core";
 
 const secret = "Zanzibar";
 const sealing: Encryption = { masterKey: "test-master-key-not-for-production", sealing: true };
@@ -26,33 +27,33 @@ describe("the text of a space", () => {
   const own = (encryption?: Encryption) => reachOf(db, ana, "web", encryption).own;
 
   // Writes the secret in every field where people write, in a Rule with an approved, a withdrawn, a replaced and a pending version.
-  const writeEverywhere = (encryption?: Encryption) =>
-    own(encryption)(async (space) => {
-      await space.registerProduct({ name: "Mail", prefix: "MAIL" });
-      const input = { product: "MAIL", area: "Sending", sentence: `${secret} 1`, examples: [`${secret} 2`, "ação ✅"], reason: `${secret} 3`, idempotencyKey: `${secret} 4` };
-      const { id, pending } = await space.createRule(input);
-      await space.approveRule(id, pending!);
-      await space.changeRule(id, { sentence: `${secret} 5`, changeReason: `${secret} 6` });
-      await space.withdrawPending(id, { reason: `${secret} 7` });
-      await space.changeRule(id, { examples: [], changeReason: `${secret} 8` });
-      const asked = await space.askQuestion(id, { version: 3, reason: `${secret} 9` });
-      await space.answerQuestion(id, { question: asked.pending!.questions[0]!.id, answer: `${secret} 10` });
-      await space.changeRule(id, { reason: null, changeReason: `${secret} 11` });
-      await space.takeDelta(id, 1);
-      await space.releaseDelta(id, { version: 1, reason: `${secret} 12` });
-      const other = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13` });
-      await space.moveRule(other.id, "put_in_icebox", `${secret} 14`);
-      // Both reasons of a withdrawn approval: its own, and the one that withdraws the version that waits again.
-      const third = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 16`, reason: `${secret} 21` });
-      await space.approveRule(third.id, third.pending!);
-      const changed = await space.changeRule(third.id, { sentence: `${secret} 17`, changeReason: `${secret} 18` });
-      await space.approveRule(third.id, changed.pending!);
-      await space.withdrawApproval(third.id, { version: 2, reason: `${secret} 19` });
-      await space.withdrawPending(third.id, { reason: `${secret} 20` });
-      return input;
-    });
+  const writeEverywhere = async (encryption?: Encryption) => {
+    const space = stepsIn(own(encryption));
+    await space.registerProduct({ name: "Mail", prefix: "MAIL" });
+    const input = { product: "MAIL", area: "Sending", sentence: `${secret} 1`, examples: [`${secret} 2`, "ação ✅"], reason: `${secret} 3`, idempotencyKey: `${secret} 4` };
+    const { id, pending } = await space.createRule(input);
+    await space.approveRule(id, pending!);
+    await space.changeRule(id, { sentence: `${secret} 5`, changeReason: `${secret} 6` });
+    await space.withdrawPending(id, { reason: `${secret} 7` });
+    await space.changeRule(id, { examples: [], changeReason: `${secret} 8` });
+    const asked = await space.askQuestion(id, { version: 3, reason: `${secret} 9` });
+    await space.answerQuestion(id, { question: asked.pending!.questions[0]!.id, answer: `${secret} 10` });
+    await space.changeRule(id, { reason: null, changeReason: `${secret} 11` });
+    await space.takeDelta(id, 1);
+    await space.releaseDelta(id, { version: 1, reason: `${secret} 12` });
+    const other = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13` });
+    await space.moveRule(other.id, "put_in_icebox", `${secret} 14`);
+    // Both reasons of a withdrawn approval: its own, and the one that withdraws the version that waits again.
+    const third = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 16`, reason: `${secret} 21` });
+    await space.approveRule(third.id, third.pending!);
+    const changed = await space.changeRule(third.id, { sentence: `${secret} 17`, changeReason: `${secret} 18` });
+    await space.approveRule(third.id, changed.pending!);
+    await space.withdrawApproval(third.id, { version: 2, reason: `${secret} 19` });
+    await space.withdrawPending(third.id, { reason: `${secret} 20` });
+    return input;
+  };
 
-  const read = (encryption?: Encryption) => own(encryption)((space) => space.listRuleRecords());
+  const read = (encryption?: Encryption) => own(encryption)((space) => space.overview()).then((o) => o.records);
 
   // Every column that can hold text, with its values, read directly in the database.
   const columns = async () => {
@@ -138,10 +139,9 @@ describe("the text of a space", () => {
     const client = await connectInFirstSpace();
     try {
       await own()((space) => space.registerProduct({ name: "Mail", prefix: "MAIL" }));
-      const found = await own({ ...sealing, sealing: false })(async (space) => {
-        await reachOf(createDb(client), ana, "web", sealing).own((other) => other.createRule({ product: "MAIL", area: "Sending", sentence: secret, examples: [secret] }));
-        return space.listRuleRecords();
-      });
+      const texts = await textsOf(db, globex, null, { ...sealing, sealing: false });
+      await reachOf(createDb(client), ana, "web", sealing).own((other) => other.createRule({ product: "MAIL", area: "Sending", sentence: secret, examples: [secret] }));
+      const found = await inSpace(db, globex, (tx) => listRuleRecords(viewOf(tx, { texts, visible: undefined })));
       expect(found).toMatchObject([{ rule: { pending: { sentence: secret, examples: [secret] } } }]);
     } finally {
       await client.end();

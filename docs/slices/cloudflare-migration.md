@@ -7,7 +7,7 @@ Status: slice 2 of 5 under way. Beto Frega decided on 2026-12-30 to run Rulark o
 
 ## Target
 
-- One SQLite Durable Object per space: its products, Rules, versions, questions, moves, Deltas, evidence, members, roles and invites. The core's work on a space runs inside it.
+- One SQLite Durable Object per space: its products, Rules, versions, questions, moves, Deltas, evidence, members, roles and invites. The core's work on a space runs inside it. The object offers the actions of a space (`src/core/space-actions.ts`), each in one transaction; pages and MCP run in the Worker and ask for an action as data (Beto Frega, 2026-12-31). Running whole requests in the object would leave MCP a second way in, because one agent request can reach several spaces.
 - One D1 database for what is shared: people, sign-in, agent tokens, which space has each member, product prefix, repository and invite token, and when each person made invites, because the daily invite limit counts across spaces.
 - Sign-in, sessions and agent tokens are checked in D1 on every request, so ending a session or revoking an agent takes effect at once.
 - The Worker is placed next to the database, so a request crosses from Brazil once. Each further crossing costs 120 to 150 ms. About 450 ms per request is the estimate; 414–710 ms was measured with 3 D1 queries and one object call.

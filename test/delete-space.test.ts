@@ -18,6 +18,7 @@ import { createMcpServer } from "../src/mcp/server";
 import type { Email, SendEmail } from "../src/web/invite-email";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { merged, post, report, shop, token } from "./ci";
+import { stepsIn } from "./core";
 import { connectInFirstSpace, newSpace, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
@@ -54,11 +55,10 @@ describe("deleting a space", () => {
     await add(acme, carla, ["writes", "approves"]);
     await add(globex, ana, roles);
     for (const [space, name, prefix] of [[acme, "Checkout", "CHECKOUT"], [globex, "Maps", "MAPS"]] as const) {
-      await reachOf(db, ana, "web").in(space)(async (s) => {
-        await s.registerProduct({ name, prefix });
-        await s.createRule({ product: prefix, area: "A", sentence: `A Rule of ${name}.` });
-        await s.askQuestion(`${prefix}-001`, { version: 1, reason: "Really?" });
-      });
+      const s = stepsIn(reachOf(db, ana, "web").in(space));
+      await s.registerProduct({ name, prefix });
+      await s.createRule({ product: prefix, area: "A", sentence: `A Rule of ${name}.` });
+      await s.askQuestion(`${prefix}-001`, { version: 1, reason: "Really?" });
     }
     sent = [];
     sendEmail = async (email) => void sent.push(email);

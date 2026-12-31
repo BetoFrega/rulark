@@ -2,7 +2,7 @@ import { and, asc, DrizzleQueryError, eq, inArray, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { products } from "../db/space-schema";
 import { productMembers, productRoles, spaceMembers, spacePrefixes, spaceRoles, spaces } from "../db/schema";
-import { type Access, type RolesIn, rolesInProducts, seesProduct, visibleTo } from "./access";
+import { type Access, rolesByProduct, seesProduct, visibleTo } from "./access";
 import type { InstanceData } from "./account";
 import { askDeletion, cancelDeletion, type Confirmed, confirmDeletion, type DeletionLink, type LinkKind, readDeletionLink } from "./deletion";
 import { eraseSpace } from "./erase-space";
@@ -15,7 +15,7 @@ import type { Product } from "./products";
 import { type Role, roles } from "./roles";
 import { validSpaceName } from "./space-name";
 import type { Origin, Tx } from "./rules";
-import { type SpaceActions, spaceActions } from "./space-actions";
+import { type Call, type Calls, calls, perform, spaceActions } from "./space-actions";
 import { type Encryption, textsOf, viewOf } from "./texts";
 
 // Who a request speaks for. userId is null on the Node entries, where nobody signs in and all work is in the first space.
@@ -29,10 +29,8 @@ export interface SpaceRef {
   name: string;
 }
 
-// Runs the work on one space, in one transaction. space: which one it is, what the person can do there, and the roles that let them.
-// deletesAt is set while the deletion of the space is scheduled; it is then read-only.
-export type Entered = SpaceActions & { spaceId: number; name: string; deletesAt: Date | null; rolesIn: RolesIn };
-export type Run = <T>(work: (space: Entered) => Promise<T>) => Promise<T>;
+// Runs one action on one space, in one transaction, as (space) => space.getRule(id).
+export type Run = <T>(ask: (space: Calls) => Call<T>) => Promise<T>;
 
 // The spaces that a person reaches.
 export interface Reach {
@@ -150,17 +148,17 @@ export function reachesOf(db: Db, person: Person, encryption?: Encryption, prefe
       if (space.blocked) throw new SpaceBlocked(space.name);
       return work(space);
     });
-  const runAs = (via: Origin) => (wanted: Wanted): Run => async (work) => {
+  const runAs = (via: Origin) => (wanted: Wanted): Run => async (ask) => {
     const found = await enter(wanted, async ({ id, name, access, textKey, byPrefix, deletesAt }) => {
       const texts = await textsOf(db, id, textKey, encryption);
       return inSpace(db, id, async (plain) => {
         const tx = viewOf(plain, { texts, visible: visibleTo(access) });
         if (byPrefix && tx.visible && !(await seesProduct(tx, wanted.prefix!))) return undefined;
-        const rolesIn = await rolesInProducts(tx, access);
-        return { result: await work({ spaceId: id, name, deletesAt, rolesIn, ...spaceActions(tx, { login: person.login, via, rolesIn }) }) };
+        const roles = await rolesByProduct(tx, access);
+        return { result: await perform(spaceActions(tx, { id, name, deletesAt }, { login: person.login, via, roles }), ask(calls)) };
       });
     });
-    return found ? found.result : runAs(via)({})(work);
+    return found ? found.result : runAs(via)({})(ask);
   };
   return (via) => ({
     at: (prefix) => runAs(via)({ prefix }),

@@ -1,6 +1,8 @@
 // The core functions that record who did an action and how, for tests that do not care: they act as a person in the web app.
 import * as deltas from "../src/core/deltas";
 import * as rules from "../src/core/rules";
+import type { Calls, SpaceActions } from "../src/core/space-actions";
+import type { Run } from "../src/core/spaces";
 
 const actor: rules.Actor = { by: "local user", via: "web" };
 type Db = Parameters<typeof rules.createRule>[0];
@@ -19,3 +21,6 @@ export const archiveRules = (db: Db, ids: string[], input: Input<typeof rules.ar
 export const takeDelta = (db: Db, id: string, input: Omit<Parameters<typeof deltas.takeDelta>[2], "via">) => deltas.takeDelta(db, id, { ...input, via: "asked" });
 export const recordPullRequest = (db: Db, id: string, input: Omit<Parameters<typeof deltas.recordPullRequest>[2], "via" | "by">) => deltas.recordPullRequest(db, id, { ...input, by: "local user", via: "asked" });
 export const releaseDelta = (db: Db, id: string, input: Omit<Parameters<typeof deltas.releaseDelta>[2], "via">) => deltas.releaseDelta(db, id, { ...input, via: "asked" });
+
+// The actions of a space, each asked on its own, for a test that takes several steps.
+export const stepsIn = (run: Run) => new Proxy({} as SpaceActions, { get: (_, name: keyof Calls) => (...args: never[]) => run((space) => (space[name] as (...args: never[]) => never)(...args)) });

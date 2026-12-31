@@ -53,7 +53,7 @@ export async function personalData(db: Db, person: Person & { userId: string }, 
     }
     const { members } = await reach.members.list(id);
     const own = members.find((m) => m.userId === userId)!;
-    const { records, listed } = await reach.in(id)(async (s) => ({ records: await s.listRuleRecords(), listed: await s.listProducts() }));
+    const { records, products: listed } = await reach.in(id)((s) => s.overview());
     inSpaces.push({
       space,
       joinedAt,

@@ -16,6 +16,8 @@ import { approvePending, connectInFirstSpace, withTestDb } from "./db";
 import { connectAs, failOnLog } from "./mcp-client";
 import { takeDelta, changeRule, createRule } from "./core";
 
+const acme = { id: 1, name: "Acme", deletesAt: null };
+
 const origin = "http://rulark.test";
 
 // A block of its own: in the Workers runtime every test file shares one top level, and so its hooks.
@@ -66,9 +68,11 @@ describe("roles", () => {
     const actions: { [A in keyof SpaceActions]: [Role[] | "everybody", (space: SpaceActions) => Promise<unknown>] } = {
       listProducts: ["everybody", (s) => s.listProducts()],
       findProduct: ["everybody", (s) => s.findProduct("SHOP")],
-      countRules: ["everybody", (s) => s.countRules()],
+      whichSpace: ["everybody", (s) => s.whichSpace()],
+      overview: ["everybody", (s) => s.overview()],
+      listCountedProducts: ["everybody", (s) => s.listCountedProducts()],
       getRule: ["everybody", (s) => s.getRule(pending)],
-      listRuleRecords: ["everybody", (s) => s.listRuleRecords()],
+      listApprovable: ["everybody", (s) => s.listApprovable(pending)],
       listRules: ["everybody", (s) => s.listRules({ product: "SHOP" })],
       listOpenQuestions: ["everybody", (s) => s.listOpenQuestions("SHOP")],
       listAreas: ["everybody", (s) => s.listAreas("SHOP")],
@@ -96,15 +100,15 @@ describe("roles", () => {
       connectRepository: [["administers"], (s) => s.connectRepository("SHOP", "acme/shop")],
       disconnectRepository: [["administers"], (s) => s.disconnectRepository("SHOP")],
     };
-    const membership = (own: Role[]): Membership => ({ login: "Ana", via: "web", rolesIn: () => new Set(own) });
-    expect(await transaction(db, async (tx) => Object.keys(spaceActions(tx, membership([]))).sort())).toEqual(Object.keys(actions).sort());
+    const membership = (own: Role[]): Membership => ({ login: "Ana", via: "web", roles: { space: new Set(own), products: new Map() } });
+    expect(await transaction(db, async (tx) => Object.keys(spaceActions(tx, acme, membership([]))).sort())).toEqual(Object.keys(actions).sort());
 
     const undo = new Error("undo");
-    // Runs the action and takes back what it did.
+    // Runs the action and takes back what it did. What it answers has to be only data (Call in src/core/space-actions.ts).
     const outcome = async (run: (space: SpaceActions) => Promise<unknown>, own: Role[]) => {
       let result = "done";
       await transaction(db, async (tx) => {
-        await run(spaceActions(tx, membership(own))).catch((error: Error) => (result = error.message));
+        await run(spaceActions(tx, acme, membership(own))).then(structuredClone).catch((error: Error) => (result = error.message));
         throw undo;
       }).catch((error) => {
         if (error !== undo) throw error;
@@ -131,7 +135,7 @@ describe("roles", () => {
   });
 
   describe("moving a Rule", () => {
-    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, { login: "Ana", via: "web", rolesIn: () => new Set(own) })));
+    const as = <T>(own: Role[], run: (space: SpaceActions) => Promise<T>) => transaction(db, (tx) => run(spaceActions(tx, acme, { login: "Ana", via: "web", roles: { space: new Set(own), products: new Map() } })));
 
     it("out of the active ones and back belongs to who approves, once it was approved (RULARK-062 v3)", async () => {
       const id = await approved();
