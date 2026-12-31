@@ -387,6 +387,22 @@ describe("sign-in on the Workers entry", () => {
     expect(sent).toEqual([]);
   });
 
+  it("refuses at the confirmation a person who became the only administrator of a shared space since asking (RULARK-218 v2)", async () => {
+    const browser = await signedIn("Beto");
+    await db.execute(sql`insert into users (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
+    await joinFirstSpace();
+    await browser.submit(await browser.open("/account/delete"));
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    const confirm = await browser.open(link.pathname + link.search);
+    await db.execute(sql`delete from space_roles where user_id = 'ana'`);
+
+    const refused = await (await browser.submit(confirm)).text();
+
+    expect(refused).toContain("Give the Administers role to someone else in Rulark, or delete the space.");
+    expect(refused).toContain('href="/settings/space?space=1"');
+    expect(await db.select().from(users)).toHaveLength(2);
+  });
+
   it("sends the MCP client back with access_denied when the PO denies it", async () => {
     const browser = await signedIn("Beto");
     const { page: consent } = await startAuthorization(browser, new TestOAuthClient());

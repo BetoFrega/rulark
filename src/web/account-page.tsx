@@ -11,7 +11,13 @@ export function AccountPage({ login, blocked }: { login: string; blocked?: boole
       <p>
         <a href="/account/delete">Delete my account</a>
       </p>
-      {!blocked && (
+      {blocked ? (
+        <form method="post" action="/sign-out">
+          <button type="submit" class="button">
+            Sign out
+          </button>
+        </form>
+      ) : (
         <p>
           <a href="/">All Rules</a>
         </p>

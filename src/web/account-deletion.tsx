@@ -46,11 +46,14 @@ export function DeleteAccountPage({ plan, canEmail, refused }: { plan: DeletionP
   return (
     <SinglePage title="Delete your account">
       {(refused ?? waits) && <Refused message={(refused ?? waits)!} />}
-      {waits && !plan.personBlocked && (
-        <p>
-          <a href="/settings/space">Open the settings of your space</a>
-        </p>
-      )}
+      {!plan.personBlocked &&
+        plan.blocking
+          .filter(({ why }) => why !== "blocked")
+          .map(({ id, name }) => (
+            <p>
+              <a href={`/settings/space?space=${id}`}>Open the settings of {name}</a>
+            </p>
+          ))}
       {!waits && (
         <>
           <Consequences {...plan} />

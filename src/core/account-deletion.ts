@@ -17,7 +17,7 @@ const NO_LONGER_VALID = "This link is no longer valid. It works once, for one ho
 // What deleting the account would do to each of the person's spaces.
 export interface DeletionPlan {
   // Where only they administer: the account is not deleted while there is one. why says what stands between them and that.
-  blocking: { name: string; why: "blocked" | "scheduled" | "alone" | "shared" }[];
+  blocking: { id: number; name: string; why: "blocked" | "scheduled" | "alone" | "shared" }[];
   // The ones they leave.
   left: string[];
   // The operator blocked the person, who then can neither hand a space over nor delete it.
@@ -37,7 +37,7 @@ export async function deletionPlan(db: Db | Tx, userId: string): Promise<Deletio
     const members = await listMembers(db, id);
     const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers"));
     if (administrators.length !== 1 || administrators[0]!.userId !== userId) plan.left.push(name);
-    else plan.blocking.push({ name, why: blockedAt ? "blocked" : deletesAt ? "scheduled" : members.length === 1 ? "alone" : "shared" });
+    else plan.blocking.push({ id, name, why: blockedAt ? "blocked" : deletesAt ? "scheduled" : members.length === 1 ? "alone" : "shared" });
   }
   return plan;
 }

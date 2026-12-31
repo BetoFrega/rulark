@@ -23,7 +23,7 @@ import { reachOf } from "../src/core/spaces";
 import type { SendEmail } from "../src/web/invite-email";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
 import { RefusalPage } from "../src/web/layout";
-import { setSpaceBlocked } from "../src/core/blocks";
+import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
@@ -190,7 +190,14 @@ const account = () => {
       await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'other', 'administers')`);
       await expectAccessible(`/account/delete?token=${"0".repeat(64)}`, origin);
       await page.getByRole("alert").filter({ hasText: "no longer valid" }).waitFor();
-      await expectAccessible("/account/delete", origin);
+      // A blocked person deletes the account from the page that refuses them everything else.
+      await setPersonBlocked(db, "Beto", true);
+      await expectAccessible("/account", origin);
+      await expectAccessible("/", origin);
+      await tabTo(page.getByRole("link", { name: "Delete my account" }));
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Email me the link to delete my account" }).waitFor();
+      await expectNoViolations();
       await tabTo(page.getByRole("button", { name: "Email me the link to delete my account" }));
       await page.keyboard.press("Enter");
       await expectOutcome("Rulark sent a link");
