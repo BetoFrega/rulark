@@ -147,6 +147,8 @@ describe("opening another Rule", () => {
     await page.goBack();
     await opened(1);
     await expect.poll(() => page.locator("#index a.row").count()).toBe(30);
+    expect(await samePage()).toBe(true);
+    expect(await page.getByRole("searchbox").inputValue()).toBe("");
   });
 
   it("offers Skip to the Rule once one is open beside the list (RULARK-170 v1)", async () => {

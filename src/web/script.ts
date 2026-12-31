@@ -1,7 +1,8 @@
 // Runs in the browser, on every page. Every journey also works without it.
 
-// In the head, before the first paint: the theme the person chose, and that the page can count on the script.
-export const headScript = `document.documentElement.classList.add("scripted"); try { document.documentElement.dataset.theme = localStorage.theme || ""; } catch {}`;
+// In the head, before the first paint: the theme and dates the person chose, and that the page can count on the script.
+// A page that says neither, such as the sign-in page, takes the ones of the last page that did.
+export const headScript = `document.documentElement.classList.add("scripted"); try { const { dataset } = document.documentElement; for (const key of ["theme", "dates"]) { if (dataset[key] === undefined) dataset[key] = localStorage[key] || ""; else localStorage[key] = dataset[key]; } } catch {}`;
 
 export const pageScript = `(() => {
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -13,32 +14,35 @@ export const pageScript = `(() => {
     remove: (key) => { try { sessionStorage.removeItem(key); } catch {} },
   };
 
-  const format = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
+  const format = new Intl.DateTimeFormat(document.documentElement.dataset.dates === "browser" ? undefined : "en", { dateStyle: "medium", timeStyle: "short" });
   const writeTimes = (root) => { for (const time of all("time[datetime]", root)) time.textContent = format.format(new Date(time.dateTime)); };
   writeTimes();
 
-  // The way this person reads the pending change on this page.
+  // The way this person reads the pending change on this page, kept as the last one they used.
+  // One write at a time, so that the last choice is the one kept. One that could not be kept still holds on this page.
+  let kept = Promise.resolve();
   document.addEventListener("change", (event) => {
-    if (event.target.name === "change-view") document.documentElement.dataset.changeView = event.target.value;
+    const { name, value } = event.target;
+    if (name !== "change-view") return;
+    document.documentElement.dataset.changeView = value;
+    kept = kept.then(() => fetch("/preferences/last-change-view", { method: "POST", body: new URLSearchParams({ lastChangeView: value }), keepalive: true }).catch(() => {}));
   });
+
+  // A theme chosen in this browser before it was kept as a preference shows as chosen.
+  const theme = $("[name=theme]");
+  if (theme) theme.value = document.documentElement.dataset.theme || "system";
+
+  // What someone typed, and what they chose, stay in this browser only until they sign out, from whichever page.
+  $("form[action='/sign-out']")?.addEventListener("submit", () => { try { sessionStorage.clear(); localStorage.removeItem("theme"); localStorage.removeItem("dates"); } catch {} });
 
   const menu = $(".menu");
   if (menu) {
-    const theme = $("[name=theme]", menu);
-    theme.closest("label").hidden = false;
-    try { theme.value = localStorage.theme || ""; } catch {}
-    theme.addEventListener("change", () => {
-      document.documentElement.dataset.theme = theme.value;
-      try { localStorage.theme = theme.value; } catch {}
-    });
     document.addEventListener("click", (event) => { if (!menu.contains(event.target)) menu.open = false; });
     menu.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
       menu.open = false;
       $("summary", menu).focus();
     });
-    // What someone typed stays in this browser tab only until they sign out.
-    $("form[action='/sign-out']", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
   }
 
   // A menu of the filters closes like the settings menu. The list's contents are replaced while the person searches.
@@ -347,7 +351,10 @@ export const pageScript = `(() => {
         kept.value = seen.value;
         delete kept.dataset.loaded;
       }
-      delete document.documentElement.dataset.changeView;
+      // How a change that waits opens is what the fetched page says.
+      const view = page.documentElement.dataset.changeView;
+      if (view) document.documentElement.dataset.changeView = view;
+      else delete document.documentElement.dataset.changeView;
       keepDrafts(pane);
       slideIn();
       scrollTo(0, scroll);
@@ -355,16 +362,19 @@ export const pageScript = `(() => {
       // The button that was pressed, as Next Rule, is gone: the Rule takes the focus, and Tab goes on from its start.
       if (document.activeElement === document.body) $("#rule").focus({ preventScroll: true });
       $("#found").textContent = $("#rule").getAttribute("aria-label") + " opened";
-      searchAgain(href);
+      searchAgain();
     } catch (error) {
       if (error.name !== "AbortError") leave(href, push);
     }
   };
   // A search still under way would put its own Rule's address back.
   const stopSearch = () => { clearTimeout(waiting); request?.abort(); };
-  // Asked again when what was typed is not what the address says.
-  const searchAgain = (href) => {
-    if (box.value.trim() !== (new URL(href).searchParams.get("q") ?? "").trim()) box.dispatchEvent(new Event("input"));
+  // What the list was last searched for. Asked again when the box says something else than the list or the address.
+  const queryOf = (url) => new URL(url).searchParams.get("q") ?? "";
+  let searched = queryOf(location.href);
+  const searchAgain = () => {
+    const typed = box.value.trim();
+    if (typed !== searched.trim() || typed !== queryOf(location.href).trim()) box.dispatchEvent(new Event("input"));
   };
   // On Back and Forward the address is already the one to show, so it is loaded again.
   const leave = (href, push) => (push ? location.assign(href) : location.reload());
@@ -393,12 +403,12 @@ export const pageScript = `(() => {
         opening.asked.abort();
         opening = undefined;
         markCurrent(location.pathname);
-        searchAgain(location.href);
+        searchAgain();
       }
       return;
     }
-    // The list on the page was narrowed another way, so the page is loaded whole.
-    if (location.search !== new URL(shown, location).search) return location.reload();
+    // Back past a search: the box says what the address says, and the list is searched again once the Rule shows.
+    box.value = queryOf(location.href);
     show(location.href, { push: false, scroll: event.state?.scroll });
   });
 
@@ -457,6 +467,7 @@ export const pageScript = `(() => {
           if (next === document.activeElement) box.focus();
           next.remove();
         }
+        searched = queryOf(url);
         history.replaceState(history.state, "", url);
         shown = location.pathname + location.search;
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;

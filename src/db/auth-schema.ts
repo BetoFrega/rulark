@@ -14,6 +14,12 @@ export const users = pgTable("users", {
   githubLogin: text("github_login"),
   // Set by the operator, who refuses the person and their agents until it is null again (src/core/blocks.ts).
   blockedAt: timestamp("blocked_at", { withTimezone: true }),
+  // What this person chose (src/core/preferences.ts, which validates each value). Null until they choose.
+  changeView: text("change_view"),
+  lastChangeView: text("last_change_view"),
+  theme: text("theme"),
+  afterApproval: text("after_approval"),
+  dateFormat: text("date_format"),
 });
 
 export const sessions = pgTable("sessions", {

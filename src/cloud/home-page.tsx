@@ -48,6 +48,9 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
               <a href="#cloud" class="wide">
                 Get started
               </a>
+              <a href="/docs" class="wide">
+                Docs
+              </a>
               <a href={REPOSITORY}>GitHub</a>
               <a href="/sign-in">Sign in</a>
             </nav>
@@ -65,6 +68,7 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
             <nav aria-label="Footer">
               <a href={REPOSITORY}>GitHub</a>
               <a href={`${REPOSITORY}/tree/main/docs/adr`}>Architecture decisions</a>
+              <a href="/docs">Docs</a>
               <a href="/sign-in">Sign in</a>
             </nav>
           </footer>
