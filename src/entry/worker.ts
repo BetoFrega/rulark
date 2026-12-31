@@ -1,6 +1,10 @@
 import pg from "pg";
 import { createApp } from "../app";
 import type { SignInConfig } from "../auth";
+import { eraseDueSpaces } from "../core/deletion";
+import type { InstanceData } from "../core/account";
+import { eraseExpiredRecords } from "../core/expired-records";
+import type { Extension } from "../extension";
 import { type Encryption, moveSpaceKeys } from "../core/texts";
 import { createDb, type Db } from "../db/client";
 import type { GitHubAppConfig } from "../github-app";
@@ -154,15 +158,35 @@ async function onOwnConnection(connectionString: string, work: (db: Db) => Promi
   }
 }
 
-interface Worker {
+// The daily run of the cron trigger (the Wrangler configuration, "triggers"): erases the spaces whose deletion is due, and what expired. What
+// fails stays due for the next run.
+async function eraseDue(connectionString: string, instance?: InstanceData): Promise<void> {
+  const client = new pg.Client({ connectionString });
+  try {
+    await client.connect();
+    // First, and on its own, so that neither erasure stops the other.
+    await eraseExpiredRecords(createDb(client), instance).catch((error: unknown) => logToStderr("expired_records.erasure_failed", { error: describeError(error) }));
+    const { erased, failures } = await eraseDueSpaces(createDb(client));
+    for (const space of erased) logToStderr("space.erased", { space });
+    for (const { space, error } of failures) logToStderr("space.erasure_failed", { space, error: describeError(error) });
+  } finally {
+    await client.end();
+  }
+}
+
+export interface Worker {
   fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
+  // What the cron trigger runs once a day.
+  scheduled(event: unknown, env: Env): Promise<void>;
 }
 
 // What an instance does with a request after the redirect from the former URL. answer() connects to the database and
 // lets the app answer.
 type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
 
-export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer()): Worker => ({
+// extend: what this instance adds to the app, from its variables (ADR 0008).
+export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer(), extend?: (env: Env) => Extension): Worker => ({
+  scheduled: (_event, env) => eraseDue(env.HYPERDRIVE.connectionString, extend?.(env).account),
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
@@ -177,7 +201,7 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
       const app = githubAppConfig(env);
       const prChecks = app && createPrChecks({ app, origin: configured.baseUrl, log: logToStderr, later: (work, failed) => ctx.waitUntil(onOwnConnection(env.HYPERDRIVE.connectionString, work).catch(failed)) });
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), prChecks }).fetch(request);
+      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), extension: extend?.(env), prChecks }).fetch(request);
       ctx.waitUntil(client.end());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(moveKeys(env, encryption));

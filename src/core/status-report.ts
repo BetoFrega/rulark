@@ -1,6 +1,6 @@
 import { and, eq, ne } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { productRepositories, products, rules, ruleVersions, statusEvidence, type StatusEvidence } from "../db/space-schema";
+import { productRepositories, products, rules, ruleVersions, statusEvidence, type StatusEvidence } from "#space-tables";
 import { connectedTo, type Product } from "./products";
 import { formatRuleId, type Tx } from "./rules";
 
@@ -87,10 +87,11 @@ function withoutCodeBlocks(lines: string[]): string[] {
   });
 }
 
-// Each version named by a test, which passed when every test that names it did. ruleOf: the row of the Rule with an id.
+// Each version named by a test, with underscores allowed for the hyphen and the space, as test tools and method names
+// need them. It passed when every test that names it did. ruleOf: the row of the Rule with an id.
 function testedVersions(tests: { name: string; passed: boolean }[], ruleOf: (id: string) => number | undefined) {
   const named = tests.flatMap(({ name, passed }) =>
-    [...name.matchAll(/\b([A-Z]{2,10})-(\d+) v(\d+)\b/gi)].flatMap(([, prefix, number, version]) => {
+    [...name.matchAll(/(?<![A-Z0-9])([A-Z]{2,10})[-_](\d+)[ _]v(\d+)(?![A-Z0-9])/gi)].flatMap(([, prefix, number, version]) => {
       const rule = ruleOf(idOf(prefix!, number!));
       return rule === undefined ? [] : [{ rule, version: Number(version), passed }];
     }),

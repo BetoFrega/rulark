@@ -197,7 +197,7 @@ describe("access to some products", () => {
   });
 
   describe("the members page", () => {
-    it("shows the roles on a product only to who sees it, and nobody who is only in the others (RULARK-042 v1, RULARK-044 v1, RULARK-117 v1)", async () => {
+    it("shows the roles on a product only to who sees it, and nobody who is only in the others (RULARK-042 v1, RULARK-044 v2, RULARK-117 v1)", async () => {
       await join(ana, [], false);
       await include(ana, "TOYS", "builds");
       await join(bruno, [], false);

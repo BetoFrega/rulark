@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?><testsuites name="pytest tests"><testsuite name="pytest" errors="1" failures="1" skipped="2" tests="9" time="0.028" timestamp="2026-12-30T00:23:39.419628+00:00" hostname="ci"><testcase classname="test_a" name="test_refunds_SHOP_004_v1" time="0.000" /><testcase classname="test_a" name="test_param[SHOP-004 v1]" time="0.000"><failure message="assert 0">x = 1
+
+    @pytest.mark.parametrize("x",[1], ids=["SHOP-004 v1"])
+&gt;   def test_param(x): assert 0
+                       ^^^^^^^^
+E   assert 0
+
+test_a.py:4: AssertionError</failure></testcase><testcase classname="test_a" name="test_skipped" time="0.000"><skipped type="pytest.skip" message="unconditional skip">/work/py/test_a.py:5: unconditional skip</skipped></testcase><testcase classname="test_a" name="test_xfail" time="0.000"><skipped type="pytest.xfail" message="" /></testcase><testcase classname="test_a" name="test_doc" time="0.000" /><testcase classname="test_a" name="test_prop" time="0.001"><properties><property name="rule" value="SHOP-010 v1" /></properties></testcase><testcase classname="test_a" name="test_flaky" time="0.000" /><testcase classname="test_a" name="test_flaky" time="0.000" /><testcase classname="test_a" name="test_teardown" time="0.000"><error message="failed on teardown with &quot;RuntimeError: teardown&quot;">@pytest.fixture
+    def bad():
+&gt;       yield; raise RuntimeError("teardown")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+E       RuntimeError: teardown
+
+test_a.py:18: RuntimeError</error></testcase><testcase classname="test_a.TestRefunds" name="test_x" time="0.000" /></testsuite></testsuites>

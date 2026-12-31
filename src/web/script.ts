@@ -52,13 +52,40 @@ export const pageScript = `(() => {
   const watchFilters = () => {
     filterSize.disconnect();
     const bar = $(".filterbar");
-    if (bar) filterSize.observe(bar);
+    if (!bar) return;
+    // Set at once, so a link to a Rule in the list scrolls it clear of a bar that takes two lines.
+    document.documentElement.style.setProperty("--filters", bar.offsetHeight + "px");
+    filterSize.observe(bar);
   };
   watchFilters();
 
   // The outcome was shown; reloading the page or sharing its address must not show it again.
   const message = $(".message[data-url]");
   if (message) history.replaceState(null, "", message.dataset.url);
+
+  // An outcome stays until the person does something else. No time limit, so there is as long as they need to read it.
+  const toast = $(".toast");
+  if (toast) {
+    const dismiss = $(".dismiss", toast);
+    const listening = new AbortController();
+    const close = () => {
+      listening.abort();
+      // Removing what has the focus would send the keyboard back to the top of the page.
+      if (toast.contains(document.activeElement)) $("#rule")?.focus({ preventScroll: true });
+      toast.remove();
+    };
+    const elsewhere = (event) => { if (!toast.contains(event.target)) close(); };
+    // A wheel or swipe counts even on a page with nothing to scroll.
+    for (const type of ["pointerdown", "focusin", "wheel", "touchmove"]) document.addEventListener(type, elsewhere, { signal: listening.signal, passive: true });
+    // The other ways of scrolling, keys and the scrollbar, end here. Two frames on, past the scrolls of the page's own arrival.
+    requestAnimationFrame(() => requestAnimationFrame(() => document.addEventListener("scroll", elsewhere, { signal: listening.signal, capture: true, passive: true })));
+    dismiss.hidden = false;
+    dismiss.addEventListener("click", close);
+    // A scroll key moves nothing while the outcome, which is over the page, has the focus. Closing hands the focus to
+    // the Rule, which that same press then scrolls.
+    const closing = ["Escape", "PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"];
+    toast.addEventListener("keydown", (event) => { if (closing.includes(event.key) || (event.key === " " && !dismiss.contains(event.target))) close(); });
+  }
 
   // What was typed in a Rule's form stays until it is saved, so an expired session or a closed form does not lose it.
   const draftKey = (form) => "draft:" + new URL(form.action).pathname + ":" + (form.dataset.question || "");

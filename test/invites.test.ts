@@ -2,10 +2,12 @@ import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setSpaceBlocked } from "../src/core/blocks";
 import { acceptInvite, InvalidInvite, makeInvite } from "../src/core/invites";
 import { type Role, roles } from "../src/core/roles";
 import { createRule } from "./core";
 import { type Person, reachOf } from "../src/core/spaces";
+import type { MemberLimit } from "../src/core/limits";
 import type { SpaceDb } from "../src/core/texts";
 import { createDb } from "../src/db/client";
 import { spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
@@ -24,6 +26,8 @@ describe("invites", () => {
   let sent: Email[];
   let sendEmail: SendEmail | undefined;
   let log: Log;
+  // What Rulark Cloud passes in; a team that hosts Rulark passes none.
+  let memberLimit: MemberLimit | undefined;
   // Ana administers Acme, the first space. Bruno and Carla signed in and are in no space.
   const ana: Person = { login: "ana-dev", userId: "ana" };
   const bruno: Person = { login: "Bruno", userId: "bruno" };
@@ -38,6 +42,7 @@ describe("invites", () => {
     sent = [];
     sendEmail = async (email) => void sent.push(email);
     log = failOnLog;
+    memberLimit = undefined;
   });
   afterEach(async () => {
     await db.update(spaces).set({ name: "Rulark" });
@@ -50,7 +55,7 @@ describe("invites", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web"), log, canSignOut: true, sendEmail }));
+    app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log, canSignOut: true, sendEmail }));
     const form = { method, headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams([["space", String(space)], ...fields]).toString() };
     const response = await app.fetch(new Request(origin + path, method === "GET" ? { headers: { cookie } } : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&") };
@@ -62,7 +67,7 @@ describe("invites", () => {
   const membersOf = async (space = 1) => (await db.select({ id: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, space))).map((m) => m.id).sort();
   const NOT_VALID = "This invite is no longer valid.";
 
-  it("by email, the person joins with the roles of the invite, given by who made it, who can also copy the link (RULARK-044 v1, RULARK-045 v2)", async () => {
+  it("by email, the person joins with the roles of the invite, given by who made it, who can also copy the link (RULARK-044 v2, RULARK-045 v2)", async () => {
     const made = await invite(ana, ["builds"], " lead@example.com ");
     expect(made.html).toContain("The invite is on its way to lead@example.com.");
     expect(sent.map((e) => e.to)).toEqual(["lead@example.com"]);
@@ -131,6 +136,15 @@ describe("invites", () => {
       await join(bruno, token);
       await expectNotValid(carla, token);
       expect((await join(bruno, token)).html).toContain("You joined Acme");
+    });
+
+    it("while the operator blocks the space (RULARK-035 v3)", async () => {
+      const token = tokenIn((await invite(ana, [])).html);
+      await setSpaceBlocked(db, "SHOP", true);
+      const refused = await open(bruno, token);
+      expect({ status: refused.status, html: refused.html }).toEqual({ status: 403, html: expect.stringContaining("blocked the space") });
+      await setSpaceBlocked(db, "SHOP", false);
+      expect((await open(bruno, token)).status).toBe(200);
     });
 
     it("once an administrator cancels it (RULARK-046 v2)", async () => {
@@ -349,4 +363,70 @@ describe("invites", () => {
     expect((await web(LOCAL_PERSON, "POST", "/invites")).status).toBe(422);
     expect((await web(LOCAL_PERSON, "GET", "/join")).status).toBe(422);
   });
+
+  describe("with a limit of members", () => {
+    const limitOf = (most: number): MemberLimit => () => ({ most, more: "More people need the paid plan." });
+    const dora: Person = { login: "Dora", userId: "dora" };
+    const members = async () => (await web(ana, "GET", "/settings/members")).html;
+    const newInvite = async () => tokenIn((await invite(ana, [])).html);
+
+    beforeEach(async () => {
+      await db.insert(users).values({ id: "dora", name: "Dora", email: "dora@example.com", githubLogin: "Dora" });
+      memberLimit = limitOf(3);
+    });
+
+    it("takes a third person and refuses a fourth, who is told why (CLOUD-035, CLOUD-036)", async () => {
+      await join(bruno, await newInvite());
+      // Invites not yet accepted do not count.
+      await newInvite();
+      expect((await join(carla, await newInvite())).html).toContain("You joined Acme");
+      const token = await newInvite();
+      const why = "This space is full: it takes at most 3 people. More people need the paid plan";
+      const page = await open(dora, token);
+      expect(page.html).toContain(why);
+      expect(page.html).not.toContain('action="/join"');
+      const refused = await join(dora, token);
+      expect(refused.status).toBe(422);
+      expect(refused.html).toContain("<h1>You cannot join now</h1>");
+      expect(refused.html).toContain(why);
+      expect(await membersOf()).toEqual(["ana", "bruno", "carla"]);
+      // The invite was not used up, so it works once there is room.
+      memberLimit = limitOf(4);
+      expect((await join(dora, token)).html).toContain("You joined Acme");
+    });
+
+    it("lets a member of a full space gain more from another invite (CLOUD-035)", async () => {
+      await join(bruno, await newInvite());
+      await join(carla, await newInvite());
+      expect((await join(bruno, tokenIn((await invite(ana, ["builds"])).html))).html).toContain("You are in Acme");
+    });
+
+    it("does not let two people take the last place at the same moment (CLOUD-035)", async () => {
+      await join(bruno, await newInvite());
+      const tokens = [await newInvite(), await newInvite()];
+      const other = await connectInFirstSpace();
+      try {
+        const results = await Promise.allSettled([acceptInvite(db, tokens[0]!, "carla", memberLimit), acceptInvite(createDb(other), tokens[1]!, "dora", memberLimit)]);
+        expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+        expect(await membersOf()).toHaveLength(3);
+      } finally {
+        await other.end();
+      }
+    });
+
+    it("shows the count and the limit to who administers the whole space, and to nobody else (CLOUD-016)", async () => {
+      expect(await members()).toContain("1 of 3 people");
+      await join(bruno, await newInvite());
+      expect(await members()).toContain("2 of 3 people");
+      expect((await web(bruno, "GET", "/settings/members")).html).not.toMatch(/of 3 people|\d people/);
+      await join(carla, await newInvite());
+      expect(await members()).toMatch(/3 of 3 people[^<]*More people need the paid plan/);
+      memberLimit = () => ({ most: null });
+      expect(await members()).toContain("3 people");
+      expect(await members()).not.toContain(" of 3 people");
+      memberLimit = undefined;
+      expect(await members()).not.toContain("3 people");
+    });
+  });
+
 });

@@ -1,5 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
-import { approvalWithdrawals, deltaTakes, productRepositories, products, ruleMoves, rules, ruleVersions } from "../db/space-schema";
+import { approvalWithdrawals, deltaTakes, productRepositories, products, ruleMoves, rules, ruleVersions } from "#space-tables";
 import { connectedTo } from "./products";
 import { formatRuleId, type Tx } from "./rules";
 import { implementsLines } from "./status-report";
@@ -43,22 +43,27 @@ export async function loadCheckData(tx: Tx, repository: { githubId: number; name
     .innerJoin(productRepositories, eq(productRepositories.productId, products.id))
     .where(connectedTo(repository))
     .orderBy(products.prefix);
-  const rows = await tx.select({ row: rules.id, number: rules.number, productId: rules.productId }).from(rules).where(inArray(rules.productId, connected.map((p) => p.id)));
-  const ids = rows.map((r) => r.row);
+  // By a join and not by the ids of the Rules: SQLite takes 100 parameters in a query, and a product can have more Rules.
+  const ofConnected = inArray(rules.productId, connected.map((p) => p.id));
+  const rows = await tx.select({ row: rules.id, number: rules.number, productId: rules.productId }).from(rules).where(ofConnected);
   const versions = await tx
     .select({ id: ruleVersions.id, row: ruleVersions.ruleId, number: ruleVersions.number, approvedAt: ruleVersions.approvedAt, withdrawnAt: ruleVersions.withdrawnAt, replacedAt: ruleVersions.replacedAt })
     .from(ruleVersions)
-    .where(inArray(ruleVersions.ruleId, ids));
-  const moves = await tx.select({ row: ruleMoves.ruleId, to: ruleMoves.to }).from(ruleMoves).where(inArray(ruleMoves.ruleId, ids)).orderBy(ruleMoves.id);
+    .innerJoin(rules, eq(rules.id, ruleVersions.ruleId))
+    .where(ofConnected);
+  const moves = await tx.select({ row: ruleMoves.ruleId, to: ruleMoves.to }).from(ruleMoves).innerJoin(rules, eq(rules.id, ruleMoves.ruleId)).where(ofConnected).orderBy(ruleMoves.id);
   const takes = await tx
     .select({ row: deltaTakes.ruleId, toVersion: deltaTakes.toVersion, releasedAt: deltaTakes.releasedAt, pullRequest: deltaTakes.pullRequest })
     .from(deltaTakes)
-    .where(inArray(deltaTakes.ruleId, ids));
+    .innerJoin(rules, eq(rules.id, deltaTakes.ruleId))
+    .where(ofConnected);
   // A version's own row keeps its approval (ADR 0002); what withdrew it is recorded apart.
   const withdrawals = await tx
     .select({ version: approvalWithdrawals.versionId, at: approvalWithdrawals.withdrawnAt, outcome: approvalWithdrawals.outcome })
     .from(approvalWithdrawals)
-    .where(inArray(approvalWithdrawals.versionId, versions.map((v) => v.id)))
+    .innerJoin(ruleVersions, eq(ruleVersions.id, approvalWithdrawals.versionId))
+    .innerJoin(rules, eq(rules.id, ruleVersions.ruleId))
+    .where(ofConnected)
     .orderBy(approvalWithdrawals.id);
   const withdrawalsOf = Map.groupBy(withdrawals, (w) => w.version);
   const versionsOf = Map.groupBy(

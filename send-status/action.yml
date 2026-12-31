@@ -8,7 +8,7 @@ inputs:
     description: The prefix of the product that this repository is connected to, such as SHOP. Run the action once for each product of the repository.
     required: true
   test-reports:
-    description: The paths of the JSON reports of Vitest or Playwright, one per line. Leave it out in a job that runs after a deployment, not after the tests.
+    description: "The paths of the test reports, one per line: JSON of Vitest, Jest or Playwright, or JUnit XML. A path may be a pattern, such as TEST-*.xml. Leave it out in a job that runs after a deployment, not after the tests."
   github-token:
     description: Reads the pull requests and deployments of this repository.
     default: ${{ github.token }}

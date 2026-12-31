@@ -1,5 +1,5 @@
 import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
-import { products } from "../db/space-schema";
+import { products } from "#space-tables";
 import type { Role } from "./roles";
 import type { SpaceDb } from "./texts";
 

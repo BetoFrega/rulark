@@ -1,10 +1,11 @@
 import { type WithdrawalLimit, withdrawalLimits } from "../db/space-schema";
 import type { Child } from "hono/jsx";
 import { type CheckChoices, type Product, productLabel, type ProductWithRepository } from "../core/products";
+import { FROZEN_DAYS } from "../core/deletion";
 import { memberSees } from "../core/access";
 import { type Role, roleNames, roles } from "../core/roles";
 import type { MemberList, SeenMember } from "../core/spaces";
-import { HiddenFields, Icon } from "./layout";
+import { HiddenFields, Icon, Time } from "./layout";
 import { Refusal, type RefusedMembersForm, RoleTicks } from "./member-page";
 import { noFilter, withQuery } from "./rule-index";
 import { Outcome, SettingsLayout, type SettingsNotice, settingsPath, type SettingsViewer } from "./settings-layout";
@@ -92,18 +93,28 @@ export function ProductPage(props: ProductPageProps) {
   );
 }
 
-// renamed: the person just saved the name. refused: the name Rulark refused, and why.
-export function SpacePage({ viewer, list, renamed, refused }: { viewer: SettingsViewer; list: MemberList; renamed?: boolean; refused?: { typed: string; text: string } }) {
+// renamed: the person just saved the name. refused: the name Rulark refused, and why. canEmail: whether this Rulark can send
+// the links that confirm a deletion. notice: the outcome of a step of the deletion.
+export function SpacePage({ viewer, list, canEmail, renamed, refused, notice }: { viewer: SettingsViewer; list: MemberList; canEmail: boolean; renamed?: boolean; refused?: { typed: string; text: string }; notice?: SettingsNotice }) {
+  const { id, space, deletesAt, canceled } = list;
+  // A Rulark where nobody signs in has no member to email.
+  const signedIn = viewer.spaces.length > 0;
   return (
-    <SettingsLayout title="Space" viewer={viewer} space={list} current={settingsPath.space(list.id)}>
-      <h1>{list.space}</h1>
+    <SettingsLayout title="Space" viewer={viewer} space={list} current={settingsPath.space(id)}>
+      <h1>{space}</h1>
       <p class="soft">The name of this space. Its products and members are on the other pages.</p>
-      {renamed && <Outcome notice={{ text: `This space is now named ${list.space}.` }} url={settingsPath.space(list.id)} />}
-      {list.administers && viewer.spaces.length > 0 && (
+      {renamed && <Outcome notice={{ text: `This space is now named ${space}.` }} url={settingsPath.space(id)} />}
+      {notice && <Outcome notice={notice} url={settingsPath.space(id)} />}
+      {!deletesAt && canceled && (
+        <p class="soft">
+          {canceled.by} canceled the deletion of this space on <Time at={canceled.at} />.
+        </p>
+      )}
+      {list.administers && signedIn && (
         <details open={refused !== undefined}>
           <summary class="button small">Rename the space</summary>
-          <form class="fields" method="post" action={`/spaces/${list.id}/name`} autocomplete="off">
-            <TextInput id="space-name" name="name" label="Name of the space" value={refused?.typed ?? list.space} error={refused?.text} />
+          <form class="fields" method="post" action={`/spaces/${id}/name`} autocomplete="off">
+            <TextInput id="space-name" name="name" label="Name of the space" value={refused?.typed ?? space} error={refused?.text} />
             <div class="send">
               <button type="submit" class="button main">
                 Save the name
@@ -112,7 +123,72 @@ export function SpacePage({ viewer, list, renamed, refused }: { viewer: Settings
           </form>
         </details>
       )}
+      {list.deletes && (
+        <>
+          <h2>Data</h2>
+          <p>A JSON file with every product and Rule of this space, with their history.</p>
+          <p>
+            <a href={`/settings/space/data.json?space=${list.id}`}>
+              Download this space
+            </a>
+          </p>
+        </>
+      )}
+      {list.deletes && signedIn && (deletesAt ? <FrozenActions spaceId={id} space={space} canEmail={canEmail} /> : <DeleteForm spaceId={id} space={space} canEmail={canEmail} />)}
     </SettingsLayout>
+  );
+}
+
+function DeleteForm({ spaceId, space, canEmail }: { spaceId: number; space: string; canEmail: boolean }) {
+  return (
+    <section class="part" aria-labelledby="delete">
+      <h2 id="delete">Delete the space</h2>
+      {canEmail ? (
+        <details>
+          <summary class="button small">Delete {space}</summary>
+          <form method="post" action={`/spaces/${spaceId}/delete`} data-once>
+            <p>
+              Rulark emails you a link to confirm. Then the space takes no changes for {FROZEN_DAYS} days, everyone who administers it is told, and then its products, Rules, members and invites are erased. The prefixes of its products stay
+              reserved.
+            </p>
+            <button type="submit" class="button main">
+              Email me the link to delete {space}
+            </button>
+          </form>
+        </details>
+      ) : (
+        <p>This Rulark sends no email, so {space} cannot be deleted from this page. Ask whoever operates this Rulark to delete it.</p>
+      )}
+    </section>
+  );
+}
+
+function FrozenActions({ spaceId, space, canEmail }: { spaceId: number; space: string; canEmail: boolean }) {
+  return (
+    <>
+      <form method="post" action={`/spaces/${spaceId}/keep`} data-once>
+        <button type="submit" class="button main">
+          Cancel the deletion
+        </button>
+      </form>
+      {canEmail && (
+        <details>
+          <summary class="button small">Delete now, without waiting</summary>
+          <form class="fields" method="post" action={`/spaces/${spaceId}/delete-now`} autocomplete="off" data-once>
+            <label>
+              Type {space} to delete it now
+              <input type="text" name="name" required />
+            </label>
+            <p class="soft">Rulark emails you a second link. Opening it and confirming erases the space at once.</p>
+            <div class="send">
+              <button type="submit" class="button main">
+                Email me the link
+              </button>
+            </div>
+          </form>
+        </details>
+      )}
+    </>
   );
 }
 

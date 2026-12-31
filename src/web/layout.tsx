@@ -3,6 +3,7 @@ import type { Child } from "hono/jsx";
 import type { RolesIn } from "../core/access";
 import type { Origin } from "../core/rules";
 import type { SpaceRef } from "../core/spaces";
+import { FrozenNotice } from "./deletion-pages";
 import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
@@ -15,6 +16,8 @@ export interface Viewer {
   rolesIn: RolesIn;
   // The space on the page.
   spaceId: number;
+  // Set while the deletion of that space is scheduled.
+  deletesAt: Date | null;
   // All the spaces of the person. None on the Node entries.
   spaces: SpaceRef[];
 }
@@ -78,6 +81,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
           <p class="soft">
             {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
           </p>
+          {viewer.canSignOut && <a href="/account">Your data</a>}
           {viewer.spaces.length > 0 && <p class="soft">Space: {nameOf(space)}</p>}
           {viewer.canSignOut && (
             <>
@@ -116,19 +120,20 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
 }
 
 // The page with the list of Rules beside the open one. reading: the person opened this Rule, so on a narrow screen it
-// takes the place of the list.
-export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; children: Child }) {
-  const { title, viewer, filter, reading, children } = props;
+// takes the place of the list. hasRule: a Rule shows in the pane beside the list.
+export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; hasRule: boolean; home?: boolean; children: Child }) {
+  const { title, viewer, filter, reading, hasRule, home, children } = props;
   return (
     <Document title={title}>
       <div class="app">
-        {reading && (
+        {hasRule && (
           <a class="skip" href="#rule">
             Skip to the Rule
           </a>
         )}
         <TopBar viewer={viewer} filter={filter} space={viewer.spaceId} />
-        <main class={`split ${reading ? "reading" : "listing"}`}>{children}</main>
+        {viewer.deletesAt && <FrozenNotice space={viewer.spaceId} deletesAt={viewer.deletesAt} />}
+        <main class={`split ${home ? "home" : reading ? "reading" : "listing"}`}>{children}</main>
       </div>
     </Document>
   );
@@ -176,6 +181,23 @@ export function OutcomePage({ title, message, refused = false }: { title: string
       <p>
         <a href="/">All Rules</a>
       </p>
+    </SinglePage>
+  );
+}
+
+// Why the operator refuses a signed-in person, or a space, with the way out. After a form, it is announced.
+export function RefusalPage({ title, message, sent }: { title: string; message: string; sent: boolean }) {
+  return (
+    <SinglePage title={title}>
+      <div class="message refused" {...(sent && { role: "status", tabindex: -1, autofocus: true })}>
+        <Icon name="refused" />
+        <p>{message}</p>
+      </div>
+      <form method="post" action="/sign-out">
+        <button type="submit" class="button">
+          Sign out
+        </button>
+      </form>
     </SinglePage>
   );
 }

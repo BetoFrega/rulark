@@ -1,6 +1,6 @@
 # Migration: all of Rulark on Cloudflare
 
-Status: slice 1 of 5. Beto Frega decided on 2026-12-30 to run Rulark only on Cloudflare, with Durable Objects and D1 ([ADR 0010](../adr/0010-only-cloudflare.md)).
+Status: slice 2 of 5 under way. Beto Frega decided on 2026-12-30 to run Rulark only on Cloudflare, with Durable Objects and D1 ([ADR 0010](../adr/0010-only-cloudflare.md)).
 
 **Benefit:** one provider, no monthly compute quota that stops every space, and a database per space that grows without a bigger server. This holds on Workers Paid, which Rulark Cloud uses; on Workers Free, D1 refuses queries after a daily limit until midnight UTC.
 **Baseline:** 39 CU-hours from 12-12 to 12-29 on Neon Free, about 69 of the 100 a month.
@@ -41,9 +41,9 @@ Today's page costs about 6 database round trips without sign-in and more with it
 A push to `main` deploys Rulark Cloud. Until the switch, the new store has its own Worker entry and Wrangler configuration, which that deploy does not publish, and production keeps running on PostgreSQL with the same bindings.
 
 1. `atomically` in `src/db/client.ts` is the core's one interface for transactions, still on PostgreSQL. Gate: lint refuses any other `.transaction(` in `src`.
-2. SQLite schema and the space's object. Gate: the suite passes on the Workers runtime, including the rollback and the approved-version trigger.
-3. D1 for the shared data, the Worker placed next to it, and a local entry without sign-in. Gate: the Rule list measured end to end on a deployed preview, from GRU.
-4. Copy and check tool, rehearsed on a Neon branch copy. Gate: see below.
+2. SQLite schema and the space's object. The tables of a space, its members' roles and invites included, exist (`src/db/space-sqlite-schema.ts`); a test fails when a PostgreSQL one gains a table, column, index, check or foreign key that they lack. It does not compare triggers. The core's operations on products, Rules, Deltas and evidence run on both stores: `#space-tables` and `#store` in `package.json` name the PostgreSQL tables and queries, and the `space-core` test project swaps in the SQLite ones. The queries that join shared and space tables, creating, erasing and entering a space, and the prefix and repository claims that PostgreSQL makes with triggers are still PostgreSQL ones. Gate: the suite passes on the Workers runtime, including the rollback and the approved-version trigger.
+3. D1 for the shared data, the Worker placed next to it, and a local entry without sign-in. The tables of D1 exist (`src/db/shared-sqlite-schema.ts`, `drizzle/d1`), under the same drift test, and a test signs in and registers an agent on them through Better Auth. Gate: the Rule list measured end to end on a deployed preview, from GRU.
+4. Copy and check tool, rehearsed on a Neon branch copy. The copy and the row comparison exist (`src/migration/copy.ts`), run by a test on a local PostgreSQL; refusing writes, running it on the deployed Workers, the comparison over MCP, opening each encrypted text and the way back do not. Gate: see below.
 5. Switch, only on Beto's word. After acceptance, remove PostgreSQL, the Node entries and the Docker image.
 
 ## What promises Node, Docker, Kubernetes or PostgreSQL
@@ -62,23 +62,14 @@ Decision records, replaced by ADR 0010: 0001 (Node server, PostgreSQL), 0002 dec
 
 Documents and code, changed by the slice that makes each one true: README (requirements, local run, hosted setup, deploying Rulark Cloud, master key, first member in SQL), CONTEXT.md (hosted Rulark), OBSERVABILITY.md (where it runs), AGENTS.md (tests on Node), ADR 0004 (a local Rulark serves no evidence route), the Hyperdrive settings of both Wrangler files, `scripts/check-bundles.ts`, `scripts/migrate*.ts`, `eslint.config.js`, `npm start`, `dev` and `db:*`, the home page's "run it on your machine" section, `npm run local`, `Dockerfile`, `docker-compose.yml`, the Docker build in CI, the Node run of the test suite, and `deploy`/`deploy:hosted`. The `*.node-test.ts` files include the accessibility gate (`test/web-a11y.node-test.ts`), which starts the Node entry: slice 3 MUST move them to the local entry before the Node entries go.
 
-## Open pull requests that change the database
+## Work in flight
 
-| Pull request | Recommendation |
-| --- | --- |
-| #71 repository in one space | Land before. |
-| #63 and #65 settings and access per product | Land before: they rewrite members, invites and spaces, which the port also rewrites. |
-| #73 withdraw an approval | Land before if its Rules are approved soon; otherwise build on the new store. |
-| Create-spaces (not opened), #85 waitlist, #81 limits and bonus | Land before, in that order after #71: #81 carries the create-spaces commits and needs the operator page of the waitlist work. All three are built on PostgreSQL. |
-| #70 database quota warning | Close at the switch: the quota it warns about goes away. |
-| #76–#80, #82–#84, #87–#91 | No schema changes: unaffected. |
-
-Every new shared migration takes number 0016 and every space migration 0007 today, so whoever merges second renumbers.
+No open pull request blocks a slice that only adds files. Whatever production has at the switch, the new store and the copy tool carry. Converting the core's queries to SQLite touches what every change to the core touches, so it needs a short stop on changes to the core and the schema. The public Rule pages of Rulark Cloud are built after the switch.
 
 ## Data copy, check and way back
 
 - **Copy:** Rulark refuses writes, the tool reads PostgreSQL and writes D1 and each space's object, keeping every id. Encrypted text is bound to its space, row and version, so it is copied as stored and the master key does not change. Sessions and agent tokens are copied, so nobody signs in again.
-- **Check:** per table, the same row count and the same hash of the rows in a canonical form; every encrypted text opens in the new store; the Rule list and each Rule read the same over MCP before and after.
+- **Check:** per table, the same row count and the same rows in a canonical form, times to the millisecond, and the same next id; every encrypted text opens in the new store; the Rule list and each Rule read the same over MCP before and after.
 - **Read-only time:** expected under 10 minutes for 14 MB. The rehearsal measures it.
 - **Way back:** Neon stays untouched until Beto accepts the migration. Going back is a new deploy of the PostgreSQL code that still exports the Durable Object class, because Cloudflare refuses a rollback across a change of classes. After the first write on the new store, the writes exist only on Cloudflare: the tool MUST first copy them to a new Neon branch, leaving the production branch as it was, and the rehearsal covers that direction. Pointing Rulark at that branch needs Beto's word.
 - **Release:** an update MUST NOT lose Rules or approvals. The same tool and check serve anyone who runs Rulark with data in PostgreSQL, hosted or local.

@@ -54,7 +54,7 @@ describe("spaces", () => {
   });
   afterEach(() => close());
 
-  const webApp = () => createWebApp({ reachOf: (person) => reachOf(db, person, "web"), log: failOnLog, canSignOut: true });
+  const webApp = () => createWebApp({ reachOf: (person) => reachOf(db, person, "web"), log: failOnLog, canSignOut: true, sendEmail: async () => {} });
   const web = async (person: Person, method: string, path: string, fields: Record<string, string> = {}) => {
     const app = new Hono<WebEnv>();
     app.use(async (c, next) => {
@@ -89,7 +89,7 @@ describe("spaces", () => {
   };
 
   // Everything the first space keeps.
-  const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db), await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "beto")), await listInvites(db, 1)]);
+  const kept = async () => JSON.stringify([await listRuleRecords(db), await listProducts(db), await db.select().from(spaceRoles).where(eq(spaceRoles.userId, "beto")).orderBy(spaceRoles.spaceId, spaceRoles.role), await listInvites(db, 1)]);
   // The old addresses, which answer with a page of Settings.
   const redirects: Record<string, RegExp> = { "/settings": /^302 \/settings\/members\n/, "/members": /^302 \/settings\/members\n/, "/products": /^302 \/settings\/products\/SHOP\n/ };
   // The same answer for a Rule or product that is in the other space and for one that nobody has.
@@ -132,7 +132,7 @@ describe("spaces", () => {
         if (person() === ana) expect(answer).not.toMatch(/roles of Beto|<h2>Beto/);
         // The same request reaches the Rule or the product of a member, so the comparison above can fail.
         if (/:(id|product)|archive/.test(path) || (path.includes(":") && person() === ana)) expect({ route, answer: await send(beto, "SHOP") }).not.toEqual({ route, answer: sameName(await send(beto, "NOBODY")) });
-        else if (method === "GET" && path !== "/join" && path !== "/spaces/new") expect(await send(beto, "SHOP")).toMatch(path === "/settings/members" ? /Change roles of Beto/ : redirects[path] ?? /secret|Bookshop/);
+        else if (method === "GET" && path !== "/join" && path !== "/delete-space" && path !== "/spaces/new") expect(await send(beto, "SHOP")).toMatch(path === "/settings/members" ? /Change roles of Beto/ : redirects[path] ?? /secret|Bookshop/);
       }
     });
 
@@ -170,6 +170,7 @@ describe("spaces", () => {
         release_delta: byRule({ version: 1, reason: "Why" }),
         get_rule: byRule(),
         list_areas: byProduct(),
+        get_repository_setup: (prefix) => ({ products: [prefix] }),
         list_open_questions: byProduct(),
         list_rules: byProduct(),
       };
