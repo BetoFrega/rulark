@@ -571,6 +571,24 @@ export function requireActive(rule: Rule): void {
   if (rule.place === "archived") throw new InvalidRule(`${rule.id} is archived. Unarchive it first.`);
 }
 
+// The Rules with these ids that the person sees, in one read. An id of none is left to the caller to tell apart.
+// A space's SQLite database takes at most 100 bound values in a query, and each id binds two, so they are read in groups.
+export async function getRuleRecords(db: SpaceDb, ids: string[]): Promise<RuleRecord[]> {
+  const records: RuleRecord[] = [];
+  for (let start = 0; start < ids.length; start += IDS_PER_QUERY) {
+    records.push(...(await loadAll(db, or(...ids.slice(start, start + IDS_PER_QUERY).map(idIs)))));
+  }
+  return records;
+}
+
+const IDS_PER_QUERY = 20;
+
+// Those with a take, held or released, that recorded this pull request.
+export async function listRuleRecordsOfPullRequest(db: SpaceDb, address: string): Promise<RuleRecord[]> {
+  const taken = db.select({ rule: deltaTakes.ruleId }).from(deltaTakes).where(sql`lower(${deltaTakes.pullRequest}) = ${address.toLowerCase()}`);
+  return loadAll(db, inArray(rules.id, taken));
+}
+
 export async function getRule(db: SpaceDb, id: string): Promise<Rule> {
   return (await load(db, id)).rule;
 }

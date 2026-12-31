@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { expect, test } from "vitest";
 import { acceptEvidence, connectRepository, findProduct, registerProduct } from "../../src/core/products";
-import { getRule, listRules } from "../../src/core/rules";
+import { getRule, getRuleRecords, listRuleRecordsOfPullRequest, listRules } from "../../src/core/rules";
 import { saveStatusReport } from "../../src/core/status-report";
 import { readableTexts, type SpaceDb, viewOf } from "../../src/core/texts";
 import { openSpaceDatabase } from "../../src/db/space-sqlite";
@@ -57,5 +57,10 @@ test("the core registers a product and writes, approves, changes and lists a Rul
     const unbuilt = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Kept once.", examples: ["a"] });
     await moveRule(db, unbuilt.id, "archive", { by: "ana", reason: "Old.", refuse: () => null });
     expect((await listRules(db, { product: "SHOP" })).map((r) => r.id)).toEqual([id, other.id]);
+
+    // More ids than one query takes (RULARK-234 v1), and the Rules of a pull request (RULARK-238 v1).
+    const ids = Array.from({ length: 120 }, (_, i) => `SHOP-${i + 1}`);
+    expect((await getRuleRecords(db, ids)).map((r) => r.rule.id)).toEqual(["SHOP-001", "SHOP-002", "SHOP-003"]);
+    expect((await listRuleRecordsOfPullRequest(db, "https://github.com/Acme/shop/pull/2")).map((r) => r.rule.id)).toEqual([other.id]);
   });
 });

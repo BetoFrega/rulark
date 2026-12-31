@@ -3,7 +3,8 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
-import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
+import { readRuleBatch } from "../core/rule-batch";
+import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses, type RuleVersion } from "../core/rules";
 import { NoSpace } from "../core/no-space";
 import type { Reach } from "../core/spaces";
 import { withdrawalOutcomes } from "../db/space-schema";
@@ -165,7 +166,7 @@ const deltaShape = z.object({
 });
 
 // Agents must not mistake a pending version, or a Rule set aside, for the rule in effect.
-function withNote(rule: Rule): Rule & { note?: string } {
+function withNote<T extends Pick<Rule, "place" | "wasApproved"> & { approved: { number: number } | null; pending: { number: number } | null }>(rule: T): T & { note?: string } {
   if (rule.place !== "active") {
     return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : rule.wasApproved ? " and has no approved version" : " and was never approved"}. Do not build it.` };
   }
@@ -174,6 +175,42 @@ function withNote(rule: Rule): Rule & { note?: string } {
     ...rule,
     note: `v${rule.approved.number} is approved and in effect. v${rule.pending.number} is pending until a person approves it in the Rulark web app.`,
   };
+}
+
+const versionTextShape = z.object({
+  number: z.number(),
+  sentence: z.string(),
+  examples: z.array(z.string()),
+  reason: z.string().nullable(),
+  changeReason: z.string().nullable().describe("Why this version changes the approved one before it."),
+});
+
+const batchRuleShape = z.object({
+  id: z.string(),
+  area: z.string(),
+  status: z.enum(ruleStatuses),
+  place: placeField,
+  approved: versionTextShape.nullable(),
+  pending: versionTextShape.nullable().describe("Beside an approved version, a change to it that waits; alone, a Rule that is not approved."),
+  url: urlField,
+  note: ruleShape.shape.note,
+});
+
+// The characters of Rules that one answer of get_rules holds, about 15,000 tokens: agents refuse a tool result over 25,000.
+const BATCH_LIMIT = 50_000;
+
+function versionText(version: RuleVersion | null) {
+  if (!version) return null;
+  const { number, sentence, examples, reason, changeReason } = version;
+  return { number, sentence, examples, reason, changeReason };
+}
+
+// Whole Rules in the order given, as many as fit, and always the first one.
+function upToLimit<T extends { id: string }>(all: T[]): { rules: T[]; leftOut: string[] } {
+  let size = 0;
+  const over = all.findIndex((rule, i) => (size += JSON.stringify(rule).length) > BATCH_LIMIT && i > 0);
+  const rules = over === -1 ? all : all.slice(0, over);
+  return { rules, leftOut: all.slice(rules.length).map((r) => r.id) };
 }
 
 const summaryShape = z.object({
@@ -552,6 +589,40 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
       outputSchema: ruleShape,
     },
     ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await reach.at(prefixOf(id))((space) => space.getRule(id))))),
+  );
+
+  server.registerTool(
+    "get_rules",
+    {
+      annotations: readOnly,
+      description:
+        "Read several Rules in one call, each with the sentence, examples and reason of its approved and pending versions: use it instead of one get_rule per Rule. " +
+        "Give their ids, or a pull request: its address finds the versions an agent recorded it as building, its description the ones on its Implements lines, " +
+        "and named then says of each version whether a person approved it. get_rule has what this leaves out: questions, marks, takes and history.",
+      inputSchema: z.object({
+        ids: z.array(z.string()).optional().describe("Rule ids, e.g. SHOP-042."),
+        pullRequest: z.string().optional().describe("The address of a pull request, e.g. https://github.com/owner/name/pull/12."),
+        description: z.string().optional().describe("The description of the pull request, as GitHub has it."),
+      }),
+      outputSchema: z.object({
+        named: z
+          .array(z.object({ id: z.string(), version: z.number().nullable().describe("null when the description names no version."), approved: z.boolean() }))
+          .optional()
+          .describe("Present for a pull request: each Rule version it names or builds. Complete, also when Rules are left out."),
+        rules: z.array(batchRuleShape),
+        notFound: z.array(z.string()).describe("Ids of no Rule that you can read."),
+        leftOut: z.array(z.string()).describe("Ids of the Rules that did not fit in this answer. Call again with them."),
+      }),
+    },
+    (input) =>
+      respond("get_rules", input.ids?.join(", ") ?? input.pullRequest, async () => {
+        const { records, named, notFound } = await readRuleBatch(reach, input);
+        const all = records.map(({ rule }) => {
+          const { id, area, status, place, approved, pending, note } = withNote(rule);
+          return { id, area, status, place, approved: versionText(approved), pending: versionText(pending), url: ruleUrl(id), note };
+        });
+        return { ...(named && { named }), ...upToLimit(all), notFound };
+      }),
   );
 
   server.registerTool(

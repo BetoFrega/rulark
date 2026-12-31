@@ -43,6 +43,7 @@ describe("MCP", () => {
       "disconnect_repository",
       "get_repository_setup",
       "get_rule",
+      "get_rules",
       "list_areas",
       "list_deltas",
       "list_open_questions",
@@ -71,6 +72,7 @@ describe("MCP", () => {
     expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort()).toEqual([
       "get_repository_setup",
       "get_rule",
+      "get_rules",
       "list_areas",
       "list_deltas",
       "list_open_questions",
@@ -298,6 +300,61 @@ describe("MCP", () => {
     expect(await call("list_deltas", { product: "SHOP" })).toEqual({ deltas: [] });
     await call("release_delta", { id, version: 1, reason: "Later" });
     expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
+  });
+
+  it("reads several Rules in one call, each with its approved and pending text (RULARK-234 v1)", async () => {
+    const client = await connect();
+    const call = async (name: string, args: Record<string, unknown>) => data(await client.callTool({ name, arguments: args }));
+    const create = async (sentence: string) => ((await call("create_rule", { product: "SHOP", area: "Rules", sentence, examples: [`Given ${sentence}`] })) as { id: string }).id;
+    const [changed, added] = [await create("Refunds."), await create("Returns.")];
+    await approvePending(db, changed);
+    await call("change_rule", { id: changed, sentence: "Partial refunds.", changeReason: "Asked for" });
+
+    expect(await call("get_rules", { ids: [added, "shop-999", "SHOP-1x", "SHOP-99999999999", changed.toLowerCase()] })).toEqual({
+      rules: [
+        expect.objectContaining({ id: added, approved: null, pending: expect.objectContaining({ number: 1, sentence: "Returns.", examples: ["Given Returns."], reason: null }) }),
+        expect.objectContaining({ id: changed, approved: expect.objectContaining({ number: 1, sentence: "Refunds." }), pending: expect.objectContaining({ number: 2, sentence: "Partial refunds.", changeReason: "Asked for" }) }),
+      ],
+      notFound: ["SHOP-999", "SHOP-1x", "SHOP-99999999999"],
+      leftOut: [],
+    });
+    expect((await client.callTool({ name: "get_rules", arguments: { ids: [] } })).isError).toBe(true);
+  });
+
+  it("holds whole Rules up to a limit and names the ones left out (RULARK-236 v1)", async () => {
+    const client = await connect();
+    const create = async (sentence: string, length: number) =>
+      (data(await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Rules", sentence, reason: "x".repeat(length) } })) as { id: string }).id;
+    const ids = [await create("A.", 60_000), await create("B.", 30_000), await create("C.", 30_000)];
+    const read = async (wanted: string[]) => {
+      const { rules, leftOut } = data(await client.callTool({ name: "get_rules", arguments: { ids: wanted } })) as { rules: { id: string }[]; leftOut: string[] };
+      return { read: rules.map((r) => r.id), leftOut };
+    };
+
+    expect(await read(ids)).toEqual({ read: [ids[0]], leftOut: [ids[1], ids[2]] });
+    expect(await read([ids[1]!, ids[2]!])).toEqual({ read: [ids[1]], leftOut: [ids[2]] });
+  });
+
+  it("says of each version a pull request names or builds whether it is approved (RULARK-238 v1)", async () => {
+    const client = await connect();
+    const call = async (name: string, args: Record<string, unknown>) => data(await client.callTool({ name, arguments: args }));
+    const create = async (sentence: string) => ((await call("create_rule", { product: "SHOP", area: "Rules", sentence })) as { id: string }).id;
+    const [recorded, named] = [await create("Refunds."), await create("Returns.")];
+    await approvePending(db, recorded);
+    await call("take_delta", { id: recorded, version: 1 });
+    const pullRequest = "https://github.com/acme/shop/pull/12";
+    await call("record_pull_request", { id: recorded, version: 1, pullRequest });
+
+    expect(await call("get_rules", { pullRequest: "https://github.com/Acme/Shop/pull/12/files", description: `Implements ${named} v1` })).toMatchObject({
+      named: [
+        { id: named, version: 1, approved: false },
+        { id: recorded, version: 1, approved: true },
+      ],
+      rules: [{ id: named }, { id: recorded }],
+    });
+    expect(await call("get_rules", { pullRequest: "https://github.com/acme/shop/pull/13" })).toMatchObject({ named: [], rules: [] });
+    await call("release_delta", { id: recorded, version: 1, reason: "Later" });
+    expect(await call("get_rules", { pullRequest })).toMatchObject({ named: [], rules: [] });
   });
 
   it("marks Rules for refinement, lists only those, and removes the mark when the text changes (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1)", async () => {
