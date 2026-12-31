@@ -78,9 +78,11 @@ export function RulesPage(props: {
         <section id="rule" class="read" aria-label={open ? open.rule.id : waiting ? "Waiting for approval" : "Rule"} tabindex={0} data-rule={open?.rule.id}>
           <div class="inner">
             {reading && (
-              <a class="button small back" href={`${withQuery("/", filter)}${open ? `#at-${open.rule.id}` : ""}`}>
-                All Rules
-              </a>
+              <div class="leave">
+                <a class="button small back" href={`${withQuery("/", filter)}${open ? `#at-${open.rule.id}` : ""}`}>
+                  All Rules
+                </a>
+              </div>
             )}
             {notice && <NoticeView notice={notice} context={context} open={reading ? open : undefined} />}
             {waiting ? <WaitingPane rules={rules} products={products} rolesIn={viewer.rolesIn} /> : open ? <RuleView {...open} position={waitingPosition(rules, open.rule.id, filter)} context={context} /> : rules.length === 0 ? <FirstSteps registered={products.length > 0} roles={viewer.rolesIn(products[0]?.prefix)} mcpUrl={mcpUrl} /> : <p class="soft">No Rule matches. Change the search, or show all Rules.</p>}
