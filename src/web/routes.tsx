@@ -159,7 +159,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       const inSpace = atRule(c, c.req.param("id"));
       const { id } = await inSpace((space) => space.approveRule(c.req.param("id"), readReviewed(form.reviewed)));
       const waiting = await inSpace((space) => space.listApprovable(id));
-      const next = nextWaiting(waiting, id, filter);
+      const next = nextWaiting(waiting, id, filter, true);
       return c.redirect(next ? rulePath(next.id, filter, { result: "approved", about: id }) : rulePath(id, filter, { result: "approved" }), 303);
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
