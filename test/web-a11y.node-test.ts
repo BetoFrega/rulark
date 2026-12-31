@@ -1522,7 +1522,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.reload();
       await page.getByLabel(/^Why archive the/).fill("We gave up");
       await page.getByRole("button", { name: "Archive selected" }).click();
-      await page.getByText(`Nothing was done: ${theirs.id} changed after you opened this page.`).waitFor();
+      await page.getByText(`Nothing was changed: ${theirs.id} changed after you opened this page.`).waitFor();
       expect((await listRules(db, { product: "SHOP" })).map((r) => r.id).sort()).toEqual([mine.id, theirs.id]);
       // Told once, the person can archive both.
       await page.getByRole("button", { name: "Archive selected" }).click();

@@ -730,7 +730,7 @@ export function archiveSeen({ id, approved, pending }: Rule): string {
 
 export class OutdatedPage extends InvalidRule {
   constructor(readonly ruleIds: string[]) {
-    super(`Nothing was done: ${ruleIds.join(", ")} changed after you opened this page. Read ${ruleIds.length === 1 ? "it" : "them"} again, then decide.`);
+    super(`${ruleIds.join(", ")} changed after you opened this page. Read ${ruleIds.length === 1 ? "it" : "them"} again, then decide.`);
   }
 }
 

@@ -844,7 +844,7 @@ describe("actions from a page that is out of date", () => {
     await change(id, { examples: ["New example."] });
     const refused = await postForm(id, "question", { target: "1", text: "Why old?", textSeen: seen });
     const html = await refused.text();
-    expect(html).toContain(`Nothing was done: ${id} changed after you opened this page.`);
+    expect(html).toContain(`Nothing was changed: ${id} changed after you opened this page.`);
     expect(html).toContain("Why old?</textarea>");
     expect((await rule(id)).pending!.questions).toEqual([]);
   });
@@ -883,7 +883,7 @@ describe("actions from a page that is out of date", () => {
       headers: { "content-type": "application/x-www-form-urlencoded", origin },
       body: new URLSearchParams([["id", same], ["id", changed], ["text", "Useless."], ...seen.map((s) => ["textSeen", s])]).toString(),
     });
-    expect(await refused.text()).toContain(`Nothing was done: ${changed} changed after you opened this page.`);
+    expect(await refused.text()).toContain(`Nothing was changed: ${changed} changed after you opened this page.`);
     expect([(await rule(same)).place, (await rule(changed)).place]).toEqual(["active", "active"]);
   });
 
