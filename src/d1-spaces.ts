@@ -13,6 +13,7 @@ import type { Origin } from "./core/rules";
 import { hashOf } from "./core/tokens";
 import type { Db } from "./db/client";
 import * as shared from "./db/shared-sqlite-schema";
+import { among } from "./db/sqlite-store";
 import { describeError } from "./log";
 import type { Outcome, SpaceEnv } from "./space-object";
 
@@ -35,7 +36,7 @@ const answerOf = (outcome: Exclude<Outcome, { absent: true }>): never => {
 // among those of the person.
 export function d1ReachesOf(env: SpaceEnv, person: Person, { preferred, only }: { preferred?: number; only?: readonly number[] } = {}): (via: Origin) => Reach {
   const db = drizzle(env.DB);
-  const mine = and(eq(directory.userId, person.userId ?? ""), only && inArray(directory.spaceId, [...only]));
+  const mine = and(eq(directory.userId, person.userId ?? ""), only && among(directory.spaceId, only));
 
   async function locate({ id, prefix }: Wanted): Promise<{ space: SpaceRow; byPrefix: boolean } | undefined> {
     if (person.userId === null) {

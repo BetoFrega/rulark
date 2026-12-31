@@ -29,10 +29,28 @@ A throwaway Worker placed near São Paulo (`aws:sa-east-1`, ran in GRU), a Durab
 
 Today's page costs about 6 database round trips without sign-in and more with it, so about 50 ms of database time (estimated from the TCP figure, not measured).
 
+## Page time, measured on 2026-12-31
+
+A throwaway copy of Rulark on D1 with about 300 invented Rules in one product, asked by a Worker in São Paulo (GRU). D1 was served from ORD. Times are from the request to the last byte of a page of about 340 KB.
+
+| Page | Median | 90th percentile |
+| --- | --- | --- |
+| A Rule, Worker placed in `aws:us-east-1` (63 requests) | 1,183 ms | 1,598 ms |
+| The list, same Worker | 1,069 ms | 1,341 ms |
+| A Rule, Worker in São Paulo and one call to the space's object (42 requests) | 322 ms | 669 ms |
+| The list, same Worker | 301 ms | 615 ms |
+
+In the second arrangement the object read the session, the space and the person's spaces in one D1 batch (about 40 ms), ran the action and returned the data; the Worker drew the page. It was a prototype: it did not renew sessions or read preferences.
+
+For comparison, production on PostgreSQL answers a Rule in 329 ms (median) and 424 ms (90th percentile), measured in the Worker with its real Rules, without the way to the browser.
+
+In the first arrangement the Worker runs about 600 ms: each D1 query takes about 40 ms and they run one after another. The rest is the way to the placed Worker and the page coming back. A page without data already takes 362 ms there, against 30 ms for a Worker in São Paulo.
+
 ## Constraints found
 
 - Neither D1 nor Durable Objects run in South America.
 - Drizzle's `transaction()` on a Durable Object keeps the writes of an async operation that throws. `ctx.storage.transaction()` undoes them. `test/durable-object/transactions.do-test.ts` proves both. The core MUST use the second.
+- A statement binds at most 100 values, on D1 and on a Durable Object. A list of ids goes as one value, through `among` in `#store`.
 - D1 has no interactive transaction. A rule about one space that reads, decides and writes ("a space keeps an administrator") MUST run in the space's object. A rule about one person across spaces (the daily invite limit) MUST be one D1 batch that checks and writes.
 - What is one transaction today across the shared schema and a space (create a space, reserve a prefix, claim a repository, accept an invite, remove or leave a member) becomes two steps. Each needs an order that leaves no half state on failure.
 
