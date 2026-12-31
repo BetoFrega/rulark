@@ -1,5 +1,5 @@
 import { AxeBuilder } from "@axe-core/playwright";
-import { changeViewStore } from "../src/core/change-view";
+import { preferenceStore } from "../src/core/preferences";
 import { serve } from "@hono/node-server";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -155,7 +155,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>, sendEm
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log, canSignOut: true, changeViews: changeViewStore(db), sendEmail }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log, canSignOut: true, preferences: preferenceStore(db), sendEmail }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -1638,18 +1638,6 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator(".row .id").allInnerTexts()).toEqual(["SHOP-001", "MAIL-001"]);
   });
 
-  it("keeps the theme the person chose", async () => {
-    await page.goto(base);
-    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    const light = await background();
-    await page.locator("summary", { hasText: "Your account" }).click();
-    await page.getByLabel("Theme").selectOption("dark");
-    const dark = await background();
-    expect(dark).not.toBe(light);
-    await page.reload();
-    expect(await background()).toBe(dark);
-  });
-
   it("shows a pending change in the way the person chooses, with no axe violations (RULARK-250 v1)", { timeout: 30_000 }, async () => {
     const rules = [];
     for (const what of ["Refunds", "Returns"]) {
@@ -1678,49 +1666,54 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(new Set(tops).size, "the three choices stay on one line on a small phone").toBe(1);
   });
 
-  it("keeps on the account how a person reads a pending change (RULARK-252 v1)", { timeout: 40_000 }, async () => {
+  it("keeps on the account what a person chooses on the preferences page (RULARK-252 v1, RULARK-253 v1, RULARK-254 v1, RULARK-255 v1)", { timeout: 40_000 }, async () => {
     const rules: string[] = [];
-    for (const what of ["Refunds", "Returns"]) {
+    for (const what of ["Refunds", "Returns", "Gifts"]) {
       const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `${what} take five days.` });
       await approvePending(db, id, "Beto");
       await changeRule(db, id, { changeReason: "Because.", sentence: `${what} take two days.` });
       rules.push(id);
     }
-    await asAna(["writes"], async (origin) => {
+    await asAna(["writes", "approves"], async (origin) => {
+      const shown = () => page.locator(".views input:checked").getAttribute("value");
       const open = async (id: string) => {
         await page.goto(`${origin}/rules/${id}`);
-        return page.locator(".views input:checked").getAttribute("value");
+        return shown();
       };
-      const choose = async (name: "New only") => {
-        await tabTo(page.locator(".views input:checked"));
-        const radio = page.getByRole("radio", { name });
-        while (!(await radio.isChecked())) await Promise.all([page.waitForResponse("**/account/change-view"), page.keyboard.press("ArrowRight")]);
-      };
-      const prefer = async (label: string) => {
-        await tabTo(page.locator(".menu summary"));
+      const theme = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      // A closed list takes the letters of the option typed, which all start differently.
+      const save = async (choices: Record<string, string>) => {
+        await page.goto(`${origin}/preferences`);
+        for (const [label, option] of Object.entries(choices)) {
+          await tabTo(page.getByLabel(label));
+          await page.keyboard.type(option);
+        }
+        await tabTo(page.getByRole("button", { name: "Save" }));
         await page.keyboard.press("Enter");
-        const select = page.getByLabel("Pending changes open as");
-        await tabTo(select);
-        // A closed list takes the letters of the option typed, which all start differently.
-        await Promise.all([page.waitForResponse("**/account/change-view"), page.keyboard.type(label)]);
-        await expect.poll(() => select.locator("option:checked").innerText()).toBe(label);
-        await expectNoViolations();
+        await page.getByRole("status").filter({ hasText: "saved" }).waitFor();
       };
       expect(await open(rules[0]!)).toBe("diff");
-      await choose("New only");
-      // Another device of the same person has nothing of this browser.
-      page = await (await browser.newContext()).newPage();
+      const light = await theme();
+      const approved = await page.locator("time").first().innerText();
+      await tabTo(page.locator(".views input:checked"));
+      for (let i = 0; i < 2; i++) await Promise.all([page.waitForResponse("**/preferences/last-change-view"), page.keyboard.press("ArrowRight")]);
+      // Another device of the same person, in another language, has nothing of this browser.
+      page = await (await browser.newContext({ locale: "pt-BR" })).newPage();
       expect(await open(rules[1]!)).toBe("new");
-      expect(await page.locator(".change").innerText()).not.toContain("five");
-      await prefer("Before and after");
-      expect(await page.locator(".views input:checked").getAttribute("value")).toBe("both");
-      await choose("New only");
-      expect(await open(rules[0]!)).toBe("both");
-      await prefer("The last one I used");
-      expect(await open(rules[1]!)).toBe("new");
-      await page.route("**/account/change-view", (route) => route.fulfill({ status: 500 }));
-      await prefer("Differences");
-      await page.getByRole("alert").filter({ hasText: "Not saved" }).waitFor();
+      expect(await page.locator("time").first().innerText()).toBe(approved);
+      await save({ Theme: "Dark", "Pending changes open as": "Before and after", "After approving a Rule": "Stay", "Dates and times": "As" });
+      await expectNoViolations();
+      expect(await theme()).not.toBe(light);
+      expect(await open(rules[1]!)).toBe("both");
+      expect(await theme()).not.toBe(light);
+      expect(await page.locator("time").first().innerText()).toContain("de ");
+      await tabTo(page.getByRole("button", { name: /^Approve / }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("approved");
+      expect(new URL(page.url()).pathname).toBe(`/rules/${rules[1]}`);
+      // A page that is not the person's own keeps the theme.
+      await page.goto(`${origin}/rules/NOPE-1`);
+      expect(await theme()).not.toBe(light);
     });
   });
 

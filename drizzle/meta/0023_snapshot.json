@@ -1,5 +1,5 @@
 {
-  "id": "fa49ba48-b95f-4756-948a-5cd20e503c66",
+  "id": "b7f6effa-aebd-4d4e-975f-0df267a77c44",
   "prevId": "4d7fcbd3-4e2d-4cc9-8ab4-b349ccbe4cea",
   "version": "7",
   "dialect": "postgresql",
@@ -2246,6 +2246,24 @@
         },
         "last_change_view": {
           "name": "last_change_view",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "theme": {
+          "name": "theme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "after_approval": {
+          "name": "after_approval",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "date_format": {
+          "name": "date_format",
           "type": "text",
           "primaryKey": false,
           "notNull": false

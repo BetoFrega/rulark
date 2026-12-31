@@ -823,3 +823,14 @@ describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
     expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect");
   });
 });
+
+describe("preferences without sign-in", () => {
+  it("keeps them in a cookie of the browser (RULARK-252 v1, RULARK-253 v1)", async () => {
+    const save = (path: string, fields: Record<string, string>, cookie = "") => request(path, { method: "POST", headers: { origin, cookie }, body: new URLSearchParams(fields) });
+    const cookieOf = (response: Response) => response.headers.get("set-cookie")!.split(";")[0]!;
+    const chosen = cookieOf(await save("/preferences", { theme: "dark" }));
+    const both = cookieOf(await save("/preferences/last-change-view", { lastChangeView: "both" }, chosen));
+    const page = await (await request("/preferences", { headers: { cookie: both } })).text();
+    expect(page).toMatch(/<html lang="en" data-theme="dark" data-change-view="both">/);
+  });
+});

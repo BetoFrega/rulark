@@ -1,12 +1,13 @@
 import type { Child } from "hono/jsx";
-import { type ChangeView, changeViews } from "../core/change-view";
+import { type ChangeView, changeViews, openView } from "../core/preferences";
 import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { type ApprovalWithdrawal, approvalSeen, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
-import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via, changeViewNames } from "./layout";
+import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via } from "./layout";
+import { changeViewNames } from "./preferences-page";
 import { exampleDiff } from "./example-diff";
 import { FilterBar } from "./filter-bar";
 import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, noFilter, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
@@ -69,7 +70,7 @@ export function RulesPage(props: {
   mcpUrl: string;
 }) {
   const { rules, products, open, reading, home, filter, viewer, notice, selection, mcpUrl } = props;
-  const context = { filter, products, changeView: viewer.change?.open, rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
+  const context = { filter, products, changeView: openView(viewer.preferences), rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const waiting = home && rules.length > 0;
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;

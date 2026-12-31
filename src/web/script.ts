@@ -1,7 +1,8 @@
 // Runs in the browser, on every page. Every journey also works without it.
 
-// In the head, before the first paint: the theme the person chose, and that the page can count on the script.
-export const headScript = `document.documentElement.classList.add("scripted"); try { document.documentElement.dataset.theme = localStorage.theme || ""; } catch {}`;
+// In the head, before the first paint: the theme and dates the person chose, and that the page can count on the script.
+// A page that says neither, such as the sign-in page, takes the ones of the last page that did.
+export const headScript = `document.documentElement.classList.add("scripted"); try { const { dataset } = document.documentElement; for (const key of ["theme", "dates"]) { if (dataset[key] === undefined) dataset[key] = localStorage[key] || ""; else localStorage[key] = dataset[key]; } } catch {}`;
 
 export const pageScript = `(() => {
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -13,46 +14,25 @@ export const pageScript = `(() => {
     remove: (key) => { try { sessionStorage.removeItem(key); } catch {} },
   };
 
-  const format = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
+  const format = new Intl.DateTimeFormat(document.documentElement.dataset.dates === "browser" ? undefined : "en", { dateStyle: "medium", timeStyle: "short" });
   for (const time of all("time[datetime]")) time.textContent = format.format(new Date(time.dateTime));
 
-  // How this person reads a pending change: the choice on the page, and the one in the menu of their account, which
-  // is kept on the account. A choice that could not be kept still holds on this page.
-  // One write at a time, so that the last choice is the one kept. An ended session answers with a redirect.
+  // The way this person reads the pending change on this page, kept as the last one they used.
+  // One write at a time, so that the last choice is the one kept. One that could not be kept still holds on this page.
   let kept = Promise.resolve();
-  const keep = (values) => (kept = kept.then(() =>
-    fetch("/account/change-view", { method: "POST", body: new URLSearchParams(values), keepalive: true })
-      .then((response) => response.ok && !response.redirected, () => false)));
-  const show = (view) => {
-    document.documentElement.dataset.changeView = view;
-    const choice = all(".views input").find((input) => input.value === view);
-    if (choice) choice.checked = true;
-  };
-  const preference = $("[name=change-preference]");
-  if (preference) preference.closest("label").hidden = false;
   document.addEventListener("change", (event) => {
     const { name, value } = event.target;
-    if (name === "change-view") {
-      show(value);
-      if (preference) keep({ used: value });
-    } else if (name === "change-preference") {
-      if (value !== "last") show(value);
-      // The menu's choice is a setting, so the person hears when it was not saved. A Rule's page only remembers.
-      const unsaved = $("#unsaved");
-      unsaved.textContent = "";
-      keep({ preference: value }).then((saved) => { if (!saved) unsaved.textContent = "Not saved. Reload the page and choose again."; });
-    }
+    if (name !== "change-view") return;
+    document.documentElement.dataset.changeView = value;
+    kept = kept.then(() => fetch("/preferences/last-change-view", { method: "POST", body: new URLSearchParams({ lastChangeView: value }), keepalive: true }).catch(() => {}));
   });
+
+  // A theme chosen in this browser before it was kept as a preference shows as chosen.
+  const theme = $("[name=theme]");
+  if (theme) theme.value = document.documentElement.dataset.theme || "system";
 
   const menu = $(".menu");
   if (menu) {
-    const theme = $("[name=theme]", menu);
-    theme.closest("label").hidden = false;
-    try { theme.value = localStorage.theme || ""; } catch {}
-    theme.addEventListener("change", () => {
-      document.documentElement.dataset.theme = theme.value;
-      try { localStorage.theme = theme.value; } catch {}
-    });
     document.addEventListener("click", (event) => { if (!menu.contains(event.target)) menu.open = false; });
     menu.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;

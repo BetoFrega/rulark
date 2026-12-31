@@ -1,5 +1,5 @@
 import { withdrawalLimits } from "../db/space-schema";
-import { changePreferences, changeViews, type ChangeViewStore } from "../core/change-view";
+import { type Preferences, type PreferenceStore, readPreferences } from "../core/preferences";
 import { type Context, type ErrorHandler, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
@@ -28,6 +28,7 @@ import { download } from "./download";
 import { NoSpacePage } from "./sign-in-pages";
 import { NewSpacePage } from "./space-pages";
 import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
+import { PreferencesPage } from "./preferences-page";
 import { type Filter, filterInQuery, firstListed, isFiltering, matches, nextWaiting, oneProduct, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 import { settingsPath, type SettingsNotice } from "./settings-layout";
@@ -69,9 +70,10 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
 
 // The product of the last Rule the person had open in this browser.
 const LAST_PRODUCT = "last_product";
+const PREFERENCES_COOKIE = "preferences";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, changeViews: views, sendEmail, instance }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; changeViews?: ChangeViewStore; sendEmail?: SendEmail; instance?: InstanceData }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, preferences: store, sendEmail, instance }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; preferences?: PreferenceStore; sendEmail?: SendEmail; instance?: InstanceData }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -80,21 +82,36 @@ export function createWebApp({ reachOf, log, canSignOut, changeViews: views, sen
     await next();
   });
 
-  // Without sign-in there is no account to keep a choice on.
-  const viewer = async (c: Context<WebEnv>) => {
-    const { login, userId } = c.get("person");
-    const [spaces, change] = await Promise.all([c.get("reach").spaces.list(), userId === null ? undefined : views?.read(userId)]);
-    return { login, canSignOut, spaces, change };
+  // Without sign-in there is no account, so the choices stay in a cookie of the browser.
+  const preferencesOf = async (c: Context<WebEnv>): Promise<Preferences> => {
+    const { userId } = c.get("person");
+    if (store && userId !== null) return store.read(userId);
+    return readPreferences(Object.fromEntries(new URLSearchParams(getCookie(c, PREFERENCES_COOKIE))));
+  };
+  const savePreferences = async (c: Context<WebEnv>, chosen: Preferences) => {
+    const { userId } = c.get("person");
+    if (store && userId !== null) return store.save(userId, chosen);
+    const value = new URLSearchParams({ ...(await preferencesOf(c)), ...chosen }).toString();
+    setCookie(c, PREFERENCES_COOKIE, value, { path: "/", httpOnly: true, sameSite: "Lax", secure: new URL(c.req.url).protocol === "https:", maxAge: 60 * 60 * 24 * 365 });
   };
 
-  // Sent by the page's script: what the person set in the menu of their account, or chose on a Rule's page.
-  web.post("/account/change-view", async (c) => {
-    const form = await c.req.parseBody();
-    const userId = c.get("person").userId;
-    const preference = changePreferences.find((p) => p === form.preference);
-    const used = changeViews.find((v) => v === form.used);
-    if (!views || userId === null || (!preference && !used)) return c.body(null, 400);
-    await (preference ? views.prefer(userId, preference) : views.used(userId, used!));
+  const viewer = async (c: Context<WebEnv>) => {
+    const [spaces, preferences] = await Promise.all([c.get("reach").spaces.list(), preferencesOf(c)]);
+    return { login: c.get("person").login, canSignOut, spaces, preferences };
+  };
+
+  web.get("/preferences", async (c) => c.html(<PreferencesPage preferences={await preferencesOf(c)} saved={c.req.query("saved") !== undefined} />));
+  web.post("/preferences", async (c) => {
+    const chosen = readPreferences(await c.req.parseBody());
+    if (Object.keys(chosen).length === 0) return c.redirect("/preferences", 303);
+    await savePreferences(c, chosen);
+    return c.redirect("/preferences?saved", 303);
+  });
+  // Sent by the page's script when the person chooses a way on a Rule's page.
+  web.post("/preferences/last-change-view", async (c) => {
+    const { lastChangeView } = readPreferences(await c.req.parseBody());
+    if (!lastChangeView) return c.body(null, 400);
+    await savePreferences(c, { lastChangeView });
     return c.body(null, 204);
   });
 
@@ -111,7 +128,7 @@ export function createWebApp({ reachOf, log, canSignOut, changeViews: views, sen
     const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
     const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
     const { records, products, rolesIn, spaceId, name, deletesAt } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.deletesAt ? () => new Set<Role>() : space.rolesIn, spaceId: space.spaceId, name: space.name, deletesAt: space.deletesAt }));
-    const { login, canSignOut, spaces, change } = await viewer(c);
+    const { login, canSignOut, spaces, preferences } = await viewer(c);
     rememberSpace(c, spaceId);
     const rules = records.map((r) => r.rule);
     const named = id === undefined ? undefined : normalizeRuleId(id);
@@ -129,7 +146,7 @@ export function createWebApp({ reachOf, log, canSignOut, changeViews: views, sen
         reading={id !== undefined}
         home={home}
         filter={shown}
-        viewer={{ login, canSignOut, spaces, change, rolesIn, spaceId, deletesAt }}
+        viewer={{ login, canSignOut, spaces, preferences, rolesIn, spaceId, deletesAt }}
         selection={selection}
         notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? ofShown(notice.created, `${name} is created. You are its only member, with every role.`) : "switched" in notice ? ofShown(notice.switched, `You are in ${name} now.`) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
@@ -175,7 +192,7 @@ export function createWebApp({ reachOf, log, canSignOut, changeViews: views, sen
       const { id } = await inSpace((space) => space.approveRule(c.req.param("id"), readReviewed(form.reviewed)));
       // Only a Rule that this person can approve: the roles can differ from one product to the other.
       const waiting = await inSpace(async (space) => (await space.listRuleRecords()).map((r) => r.rule).filter((rule) => rule.id === id || space.rolesIn(rule.product.prefix).has("approves")));
-      const next = nextWaiting(waiting, id, filter);
+      const next = (await preferencesOf(c)).afterApproval === "stay" ? undefined : nextWaiting(waiting, id, filter);
       return c.redirect(next ? rulePath(next.id, filter, { result: "approved", about: id }) : rulePath(id, filter, { result: "approved" }), 303);
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);

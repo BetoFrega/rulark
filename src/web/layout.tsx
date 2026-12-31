@@ -1,7 +1,7 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { RolesIn } from "../core/access";
-import { type ChangePreference, changePreferences, type ChangeView, type ChangeViewChoice } from "../core/change-view";
+import { openView, type Preferences } from "../core/preferences";
 import type { Origin } from "../core/rules";
 import type { SpaceRef } from "../core/spaces";
 import { FrozenNotice } from "./deletion-pages";
@@ -21,18 +21,16 @@ export interface Viewer {
   deletesAt: Date | null;
   // All the spaces of the person. None on the Node entries.
   spaces: SpaceRef[];
-  // How this person reads a pending change. Without sign-in there is no account that keeps it.
-  change?: ChangeViewChoice;
+  preferences: Preferences;
 }
 
-export const changeViewNames: Record<ChangeView, string> = { diff: "Differences", both: "Before and after", new: "New only" };
-const changePreferenceNames: Record<ChangePreference, string> = { last: "The last one I used", ...changeViewNames };
-
-export function Document({ title, changeView, children }: { title: string; changeView?: ChangeView; children: Child }) {
+// preferences: the ones of who reads the page. The script keeps the theme and the dates of the last page that had them,
+// for the pages that are not anyone's.
+export function Document({ title, preferences, children }: { title: string; preferences?: Preferences; children: Child }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
-      <html lang="en" data-change-view={changeView}>
+      <html lang="en" data-theme={preferences?.theme && (preferences.theme === "system" ? "" : preferences.theme)} data-dates={preferences?.dateFormat} data-change-view={preferences && openView(preferences)}>
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -63,7 +61,7 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
 }
 
 // space: where the Settings link leads. here: the page is one of its Settings.
-export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces" | "change">; filter: Filter; space: number; here?: boolean }) {
+export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces">; filter: Filter; space: number; here?: boolean }) {
   const nameOf = (id: number) => viewer.spaces.find((s) => s.id === id)?.name;
   return (
     <header class="top">
@@ -104,29 +102,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
             </>
           )}
           {viewer.canSignOut && <a href="/agents">Agents</a>}
-          <label hidden>
-            Theme
-            <select name="theme" autocomplete="off">
-              <option value="">Same as the system</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
-          </label>
-          {viewer.change && (
-            <>
-              <label hidden>
-                Pending changes open as
-                <select name="change-preference" autocomplete="off">
-                  {changePreferences.map((p) => (
-                    <option value={p} selected={p === viewer.change!.preference}>
-                      {changePreferenceNames[p]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <p id="unsaved" role="alert"></p>
-            </>
-          )}
+          <a href="/preferences">Preferences</a>
           {viewer.canSignOut && (
             <form method="post" action="/sign-out">
               <button type="submit" class="button small">
@@ -145,7 +121,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
 export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; hasRule: boolean; home?: boolean; children: Child }) {
   const { title, viewer, filter, reading, hasRule, home, children } = props;
   return (
-    <Document title={title} changeView={viewer.change?.open}>
+    <Document title={title} preferences={viewer.preferences}>
       <div class="app">
         {hasRule && (
           <a class="skip" href="#rule">
@@ -161,9 +137,9 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
 }
 
 // One message or question on a page of its own: sign-in, consent and errors.
-export function SinglePage({ title, heading = title, children }: { title: string; heading?: Child; children: Child }) {
+export function SinglePage({ title, heading = title, preferences, children }: { title: string; heading?: Child; preferences?: Preferences; children: Child }) {
   return (
-    <Document title={title}>
+    <Document title={title} preferences={preferences}>
       <header class="top">
         <Brand />
       </header>

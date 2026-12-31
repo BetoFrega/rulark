@@ -14,9 +14,12 @@ export const users = pgTable("users", {
   githubLogin: text("github_login"),
   // Set by the operator, who refuses the person and their agents until it is null again (src/core/blocks.ts).
   blockedAt: timestamp("blocked_at", { withTimezone: true }),
-  // How this person reads a pending change (src/core/change-view.ts). Null until they choose.
-  changeView: text("change_view", { enum: ["last", "diff", "both", "new"] }),
-  lastChangeView: text("last_change_view", { enum: ["diff", "both", "new"] }),
+  // What this person chose (src/core/preferences.ts, which validates each value). Null until they choose.
+  changeView: text("change_view"),
+  lastChangeView: text("last_change_view"),
+  theme: text("theme"),
+  afterApproval: text("after_approval"),
+  dateFormat: text("date_format"),
 });
 
 export const sessions = pgTable("sessions", {

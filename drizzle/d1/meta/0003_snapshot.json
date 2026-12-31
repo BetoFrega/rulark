@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "6d56baa5-e65f-490a-a9f9-82efb719f67a",
+  "id": "371486c0-6c57-472d-beb2-2fd7c9fa0f8f",
   "prevId": "3ce777c5-e130-4a68-8182-e3597062eabc",
   "tables": {
     "agent_spaces": {
@@ -1919,6 +1919,27 @@
         },
         "last_change_view": {
           "name": "last_change_view",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "theme": {
+          "name": "theme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "after_approval": {
+          "name": "after_approval",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "date_format": {
+          "name": "date_format",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
