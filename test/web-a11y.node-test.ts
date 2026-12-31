@@ -1622,7 +1622,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await background()).toBe(dark);
   });
 
-  it("shows a pending change in the way the person last chose, with no axe violations (RULARK-250 v1)", { timeout: 30_000 }, async () => {
+  it("shows a pending change in the way the person last chose, with no axe violations (RULARK-250 v1, RULARK-252 v1)", { timeout: 30_000 }, async () => {
     const rules = [];
     for (const what of ["Refunds", "Returns"]) {
       const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `${what} take five days.` });
