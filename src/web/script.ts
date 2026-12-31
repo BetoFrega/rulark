@@ -489,7 +489,8 @@ export const pageScript = `(() => {
         }
         searched = queryOf(url);
         history.replaceState(history.state, "", url);
-        shown = location.pathname + location.search;
+        // Until the Rule that Back asked for arrives, the address is not the one of the pane on the page.
+        if (shown.split("?")[0] === location.pathname) shown = location.pathname + location.search;
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
         const unpicked = $("[data-unpicked]", index).textContent;
         const heard = [rules === 1 ? "1 Rule found" : rules + " Rules found", $("[data-elsewhere]", index)?.textContent, unpicked];

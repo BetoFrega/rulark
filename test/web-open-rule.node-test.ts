@@ -311,6 +311,21 @@ describe("opening another Rule", () => {
     expect(await samePage()).toBe(true);
   });
 
+  it("shows the Rule of the address after a search, Forward and Back around an unfinished Back", async () => {
+    await row(2).click();
+    await opened(2);
+    const releaseFirst = await hold(1);
+    await page.goBack();
+    await page.getByRole("searchbox").fill("number");
+    await expect.poll(() => new URL(page.url()).search).toBe("?q=number");
+    const releaseSecond = await hold(2);
+    await page.goForward();
+    await page.goBack();
+    releaseFirst();
+    releaseSecond();
+    await opened(1);
+  });
+
   it("drops the search typed after Back when Forward comes before the Rule asked by Back", async () => {
     await row(2).click();
     await opened(2);
