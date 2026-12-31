@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
-import { Client } from "@modelcontextprotocol/client";
+import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
+import type { LimitPerson } from "../src/admission";
 import { createApp } from "../src/app";
+import { limitByPerson, PersonLimit } from "../src/entry/person-limit";
 import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
 import type { Email } from "../src/web/invite-email";
 import { agentAllowed, reachedSpaces } from "../src/core/agents";
@@ -42,6 +44,8 @@ let close: () => Promise<void>;
 // The GitHub account the stub signs in as.
 let githubLogin: string;
 let githubId: number;
+// Set by the tests of the limit of each person; the others have none.
+let limitPerson: LimitPerson | undefined;
 // Rulark's current URL in the tests where it moved there from origin.
 let movedTo: string | undefined;
 // The emails Rulark sent.
@@ -52,6 +56,7 @@ beforeEach(async () => {
   githubLogin = "Beto";
   githubId = 1;
   movedTo = undefined;
+  limitPerson = undefined;
   sent = [];
   config.allowedGithubIds = new Set(["1"]);
   vi.stubGlobal("fetch", stubGitHub(() => ({ id: githubId, login: githubLogin }), globalThis.fetch));
@@ -68,7 +73,7 @@ async function hosted(request: Request): Promise<Response> {
   if (signIn instanceof Response) return signIn;
   const own = new pg.Client(clientConfig());
   await own.connect();
-  const response = await createApp({ db: createDb(own), log: (event, context) => void (event === "account.deleted" || failOnLog(event, context)), signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false }, sendEmail: async (email) => void sent.push(email) }).fetch(request);
+  const response = await createApp({ db: createDb(own), log: (event, context) => void (event === "account.deleted" || failOnLog(event, context)), signIn, webOrigin: movedTo, githubActionsKeys, limitPerson, encryption: { masterKey, sealing: false }, sendEmail: async (email) => void sent.push(email) }).fetch(request);
   void own.end();
   return response;
 }
@@ -416,6 +421,7 @@ describe("sign-in on the Workers entry", () => {
       RULARK_MASTER_KEY: masterKey,
       HYPERDRIVE: clientConfig(),
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
     };
     const headers = { cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; "), origin, "content-type": "application/x-www-form-urlencoded" };
     const closing: Promise<unknown>[] = [];
@@ -715,6 +721,59 @@ describe("the spaces an agent reaches", () => {
   });
 });
 
+// The Durable Objects of the Workers entry, one per person, each keeping what it stores in memory.
+function personLimits() {
+  const objects = new Map<string, PersonLimit>();
+  return limitByPerson({
+    idFromName: (name) => name,
+    get: (id) => {
+      const stored = new Map<string, unknown>();
+      const storage = { get: async <T>(key: string) => stored.get(key) as T | undefined, put: async (key: string, value: unknown) => void stored.set(key, value) };
+      const object = objects.get(id) ?? new PersonLimit({ storage });
+      objects.set(id, object);
+      return object;
+    },
+  });
+}
+
+// In a block of its own: in the Workers runtime every test file shares one top level.
+describe("the limit of requests of each person", () => {
+  async function anaWithAgent() {
+    const browser = await signedIn("Ana");
+    const provider = new TestOAuthClient();
+    const { page, transport } = await startAuthorization(browser, provider);
+    return { ana: browser, agent: await allow(browser, page, provider, transport), provider };
+  }
+
+  it("counts the web app and the agents of a person together, and refuses the rest without changing anything (RULARK-033 v2)", async () => {
+    config.allowedGithubIds = new Set(["1", "2"]);
+    const { ana, agent } = await anaWithAgent();
+    const bruno = await signedIn("Bruno", 2);
+    limitPerson = personLimits();
+    await tool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." });
+    let accepted = 0;
+    while ((await ana.open("/")).status === 200) accepted++;
+    // The agent's call above took at least one of the 60.
+    expect(accepted).toBeLessThan(60);
+    const refused = await ana.open("/");
+    expect({ status: refused.status, waits: Number(refused.headers.get("retry-after")) > 0 }).toEqual({ status: 429, waits: true });
+    expect(await refused.text()).toMatch(/Nothing was changed\. Try again in \d+ seconds?\./);
+    await expect(agent.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Checkout", sentence: "Refunds take 6 days." } })).rejects.toThrow();
+    limitPerson = undefined;
+    expect(JSON.stringify(await tool(agent, "list_rules", { product: "SHOP" }))).not.toContain("6 days");
+    limitPerson = personLimits();
+    expect((await bruno.open("/")).status).toBe(200);
+  });
+
+  it("refuses a batch of MCP messages, which the limit would count as one (RULARK-033 v2)", async () => {
+    const { provider } = await anaWithAgent();
+    limitPerson = personLimits();
+    const message = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
+    const headers = { authorization: `Bearer ${provider.tokens()!.access_token}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+    expect((await hosted(new Request(`${origin}/mcp`, { method: "POST", headers, body: JSON.stringify([message, { ...message, id: 2 }]) }))).status).toBe(400);
+  });
+});
+
 // Blocks of the operator, in a block of its own: in the Workers runtime every test file shares one top level.
 describe("what the operator blocks", () => {
   async function anaWithAgent() {
@@ -815,6 +874,7 @@ describe("Workers entry configuration", () => {
   const env: Env = {
     HYPERDRIVE: { connectionString: "postgres://unused" },
     RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+    PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
     BETTER_AUTH_URL: "https://rulark.test/",
     BETTER_AUTH_SECRET: "test-secret",
     RULARK_MASTER_KEY: "test-master-key-not-for-production",

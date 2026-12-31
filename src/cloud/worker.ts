@@ -11,6 +11,8 @@ import { asksForHome, homeResponse } from "./home-page";
 import { cloudMemberLimit } from "./member-limit";
 import { eraseStale } from "./waitlist";
 
+export { PersonLimit } from "../entry/person-limit";
+
 // What Rulark Cloud has besides the variables of every Rulark: whose account opens /operator, and the spaces with a
 // limit of members of their own.
 type CloudEnv = Env & { OPERATOR_GITHUB_ID?: string; SPACE_MEMBER_LIMITS?: string };

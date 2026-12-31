@@ -726,6 +726,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
       BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
       GITHUB_CLIENT_ID: "test-github-client-id",
       GITHUB_CLIENT_SECRET: "test-github-client-secret",
@@ -844,6 +845,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
       BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
       RULARK_MASTER_KEY: "test-master-key-not-for-production",
       GITHUB_CLIENT_ID: "test",

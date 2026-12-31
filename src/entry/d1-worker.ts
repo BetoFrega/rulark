@@ -8,6 +8,8 @@ import * as shared from "../db/shared-sqlite-schema";
 import { type SpaceEnv, SpaceObject, type SpaceSettings } from "../space-object";
 import { createWorker, type Database, encryptionConfig, type Env } from "./worker";
 
+export { PersonLimit } from "./person-limit";
+
 export type D1Env = Env & SpaceEnv;
 
 export class Space extends SpaceObject {

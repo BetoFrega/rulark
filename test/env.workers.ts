@@ -5,6 +5,9 @@ import { CloudflareSocket as WorkersSocket } from "pg-cloudflare";
 
 const CloudflareSocket = WorkersSocket as new (ssl: boolean) => { _listen(): Promise<void> };
 import type { ClientConfig } from "pg";
+import type { PersonLimitNamespace } from "../src/entry/person-limit";
+
+export const personLimits = (env as unknown as { PERSON_LIMIT: PersonLimitNamespace }).PERSON_LIMIT;
 
 export function databaseUrl(): string {
   return (env as unknown as { HYPERDRIVE: { connectionString: string } }).HYPERDRIVE.connectionString;
