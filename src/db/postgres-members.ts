@@ -8,6 +8,9 @@ import { spaceInvites, spaceMembers, users } from "./schema";
 
 export { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles } from "./schema";
 
+// Which spaces each person is in, for what reads across spaces.
+export { spaceMembers as directory } from "./schema";
+
 export const memberKey = () => [spaceMembers.spaceId, spaceMembers.userId];
 
 type Spaced = { spaceId: PgColumn };

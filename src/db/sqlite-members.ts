@@ -8,6 +8,8 @@ import { spaceInvites, spaceMembers } from "./space-sqlite-schema";
 
 export { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles } from "./space-sqlite-schema";
 
+export { spaceMembers as directory } from "./shared-sqlite-schema";
+
 export const memberKey = () => [spaceMembers.userId];
 export const ofSpace = (): SQL | undefined => undefined;
 export const sameSpace = (): SQL | undefined => undefined;

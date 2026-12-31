@@ -2,7 +2,7 @@
 import { eq, inArray, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { now } from "#store";
-import { spacePrefixes, spaces, users } from "../db/schema";
+import { spacePrefixes, spaces, users } from "#shared-tables";
 
 export const PERSON_BLOCKED = "The operator of this Rulark blocked your account. Nothing was deleted.";
 

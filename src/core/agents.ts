@@ -1,9 +1,11 @@
 // The agents that a person authorized, and the spaces each one reaches: the ones ticked when authorizing it, while the
 // person is in them (RULARK-029).
 import { and, asc, eq } from "drizzle-orm";
-import { atomically, type Db } from "../db/client";
-import { oauthAccessTokens, oauthClients, oauthConsents, oauthRefreshTokens } from "../db/auth-schema";
-import { agentSpaces, spaceMembers, spaces } from "../db/schema";
+import type { Db } from "../db/client";
+import { together } from "#store";
+import { oauthAccessTokens, oauthClients, oauthConsents, oauthRefreshTokens } from "#shared-tables";
+import { directory } from "#members";
+import { agentSpaces, spaces } from "#shared-tables";
 import type { SpaceRef } from "./spaces";
 
 const of = (userId: string, clientId: string) => and(eq(agentSpaces.userId, userId), eq(agentSpaces.clientId, clientId));
@@ -19,16 +21,13 @@ export async function reachedSpaces(db: Db, userId: string, clientId: string): P
   const rows = await db
     .select({ id: agentSpaces.spaceId })
     .from(agentSpaces)
-    .innerJoin(spaceMembers, and(eq(spaceMembers.spaceId, agentSpaces.spaceId), eq(spaceMembers.userId, agentSpaces.userId)))
+    .innerJoin(directory, and(eq(directory.spaceId, agentSpaces.spaceId), eq(directory.userId, agentSpaces.userId)))
     .where(of(userId, clientId));
   return rows.map((row) => row.id);
 }
 
 export async function grantSpaces(db: Db, userId: string, clientId: string, ids: number[]): Promise<void> {
-  await atomically(db, async (tx) => {
-    await tx.delete(agentSpaces).where(of(userId, clientId));
-    await tx.insert(agentSpaces).values(ids.map((spaceId) => ({ userId, clientId, spaceId })));
-  });
+  await together(db, (q) => [q.delete(agentSpaces).where(of(userId, clientId)), q.insert(agentSpaces).values(ids.map((spaceId) => ({ userId, clientId, spaceId })))]);
 }
 
 export interface Agent {
@@ -58,10 +57,8 @@ export async function clientName(db: Db, clientId: string): Promise<string | und
 
 // Refuses the agent from its next call. Without the consent, authorizing it again asks which spaces it reaches.
 export async function forgetAgent(db: Db, userId: string, clientId: string): Promise<void> {
-  await atomically(db, async (tx) => {
-    await tx.delete(agentSpaces).where(of(userId, clientId));
-    for (const table of [oauthAccessTokens, oauthRefreshTokens, oauthConsents]) {
-      await tx.delete(table).where(and(eq(table.userId, userId), eq(table.clientId, clientId)));
-    }
-  });
+  await together(db, (q) => [
+    q.delete(agentSpaces).where(of(userId, clientId)),
+    ...[oauthAccessTokens, oauthRefreshTokens, oauthConsents].map((table) => q.delete(table).where(and(eq(table.userId, userId), eq(table.clientId, clientId)))),
+  ]);
 }

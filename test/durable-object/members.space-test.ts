@@ -4,6 +4,11 @@ import type { D1Database, DurableObjectNamespace } from "@cloudflare/workers-typ
 import { drizzle } from "drizzle-orm/d1";
 import { expect, test } from "vitest";
 import { listMembers, removeMember, setProductRoles, setRoles } from "../../src/core/members";
+import { grantSpaces, reachedSpaces } from "../../src/core/agents";
+import { setSpaceBlocked } from "../../src/core/blocks";
+import { askDeletion, cancelDeletion, confirmDeletion } from "../../src/core/deletion";
+import { SpaceFrozen } from "../../src/core/frozen";
+import { SpaceBlocked } from "../../src/core/no-space";
 import { acceptInvite, cancelInvite, INVITES_A_DAY, listInvites, makeInvite, readInvitation } from "../../src/core/invites";
 import type { Db } from "../../src/db/client";
 import * as shared from "../../src/db/shared-sqlite-schema";
@@ -65,6 +70,20 @@ test("members of a space change in its object, with their names and the director
     const [open] = await listInvites(own as unknown as Db, 1, db);
     await cancelInvite(db, 1, { invite: open!.id, by: "ana" });
     expect(await listInvites(own as unknown as Db, 1, db)).toHaveLength(INVITES_A_DAY - 2);
+
+    // Agents reach the ticked spaces that the directory says the person is in.
+    await d1.insert(shared.oauthClients).values({ id: "c", clientId: "agent", redirectUris: "[]" });
+    await grantSpaces(db, "ana", "agent", [1]);
+    expect(await reachedSpaces(db, "ana", "agent")).toEqual([1]);
+
+    const asked = await askDeletion(db, 1, { kind: "schedule", by: "ana" });
+    const { deletesAt } = await confirmDeletion(db, asked.token, "ana");
+    expect(deletesAt!.getTime()).toBeGreaterThan(Date.now());
+    await expect(makeInvite(db, 1, { roles: ["builds"], products: null, email: null, by: "ana" })).rejects.toBeInstanceOf(SpaceFrozen);
+    await cancelDeletion(db, 1, "ana");
+    expect((await d1.select().from(shared.spaces))[0]).toMatchObject({ deletesAt: null, deletionCanceledBy: "ana" });
+    await setSpaceBlocked(db, "1", true);
+    await expect(removeMember(db, 1, { member: "caio", by: "ana" })).rejects.toBeInstanceOf(SpaceBlocked);
   });
   expect((await d1.select().from(shared.spaceMembers)).map((m) => m.userId).sort()).toEqual(["ana", "caio"]);
 });
