@@ -173,7 +173,7 @@ export const eraseAddressesInObjects =
     const failures: { space: number; error: unknown }[] = [];
     for (const { id } of asked) {
       try {
-        answerOf((await objectOf(env, id).visit(null, "eraseInviteAddresses", [madeBy])) as never);
+        answerOf((await objectOf(env, id).visit(null, "eraseInvites", [madeBy])) as never);
         // An invite is stored a moment after its token, so the last ones are asked for again tomorrow.
         await db.delete(inviteTokens).where(and(eq(inviteTokens.spaceId, id), lte(inviteTokens.madeAt, new Date(madeBy.getTime() - DAY))));
       } catch (error) {

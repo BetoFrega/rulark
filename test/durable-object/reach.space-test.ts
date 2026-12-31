@@ -414,11 +414,12 @@ describe("the daily run", () => {
     expect((await d1.select({ id: shared.sessions.id }).from(shared.sessions).where(eq(shared.sessions.userId, ana.id))).map((s) => s.id)).toEqual([`live-${space}`]);
     expect(await addresses()).toEqual(["bruno@example.com"]);
     // A space that fails is named, and does not keep the others from forgetting.
-    await inFailing("create trigger trouble before update on space_invites begin select raise(abort, 'trouble'); end");
+    await inFailing("create trigger trouble before delete on space_invites begin select raise(abort, 'trouble'); end");
     await expect(run(new Date(Date.now() + 8.5 * day))).rejects.toThrow(`space ${failing.space} (`);
     expect(await d1.select().from(shared.inviteTokens).where(eq(shared.inviteTokens.spaceId, failing.space))).toHaveLength(1);
     await inFailing("drop trigger trouble");
-    expect(await addresses()).toEqual([null]);
+    // Who made it goes too, because the deletion of their account no longer finds this space.
+    expect(await addresses()).toEqual([]);
     expect(await tokens()).toEqual([]);
   });
 });
