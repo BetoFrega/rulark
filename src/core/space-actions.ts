@@ -1,4 +1,4 @@
-import type { RolesIn } from "./access";
+import { type Roles, rolesInOf } from "./access";
 import { listUntakenDeltas, recordPullRequest, releaseDelta, takeDelta } from "./deltas";
 import { changeProduct, connectRepository, countRules, disconnectRepository, findProduct, limitWithdrawal, listProducts, type Product, registerProduct, restrictProduct } from "./products";
 import { hasAny, missingRoleText, MissingRole, type Role, rolesToMove } from "./roles";
@@ -34,15 +34,40 @@ import type { SpaceTx } from "./texts";
 // Who acts in one space, and with which roles in each product.
 export interface Membership {
   login: string;
-  rolesIn: RolesIn;
+  roles: Roles;
   via: Actor["via"];
+}
+
+// Which space it is. deletesAt is set while its deletion is scheduled; it is then read-only.
+export interface EnteredSpace {
+  id: number;
+  name: string;
+  deletesAt: Date | null;
 }
 
 export type SpaceActions = ReturnType<typeof spaceActions>;
 
+// One action asked of a space, as data: a request can carry it to wherever the space is. Each runs in a transaction of its own,
+// so what has to be read or written together is one action. answers is never set: it carries the type of the answer, which is only data too.
+export interface Call<T> {
+  name: keyof SpaceActions;
+  args: unknown[];
+  answers?: T;
+}
+
+export type Calls = { [K in keyof SpaceActions]: (...args: Parameters<SpaceActions[K]>) => Call<Awaited<ReturnType<SpaceActions[K]>>> };
+
+// Names an action, instead of running it.
+export const calls = new Proxy({} as Calls, { get: (_, name: keyof SpaceActions) => (...args: unknown[]) => ({ name, args }) });
+
+export function perform<T>(actions: SpaceActions, { name, args }: Call<T>): Promise<T> {
+  return (actions[name] as (...args: unknown[]) => Promise<T>)(...args);
+}
+
 // Everything a person, or their agent, can do with the products and Rules of a space, signed with their login and how the action came. The web app and
 // MCP get a space only as this, so each action says here which role it needs, and in which product.
-export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membership) {
+export function spaceActions(tx: SpaceTx, space: EnteredSpace, { login: by, via, roles }: Membership) {
+  const rolesIn = rolesInOf(roles);
   const actor: Actor = { by, via };
   const only = <F, R extends unknown[], T>(role: Role, action: string, productOf: (first: NoInfer<F>) => string | undefined, run: (first: F, ...rest: R) => Promise<T>) => async (first: F, ...rest: R): Promise<T> => {
     if (!rolesIn(productOf(first)).has(role)) throw new MissingRole(missingRoleText([role], action));
@@ -64,13 +89,21 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
     return hasAny(rolesIn(rule.product.prefix), needed) ? null : `${rule.id} ${rule.approved ? "has an approved version" : rule.wasApproved ? "was approved before" : rule.place === "icebox" ? "is in the icebox" : "was never approved"}. ${missingRoleText(needed, "move it")}`;
   };
   return {
+    whichSpace: async () => space,
+    // What the page of the Rules shows.
+    overview: async () => ({ space, roles, records: await listRuleRecords(tx), products: await listProducts(tx) }),
     listProducts: () => listProducts(tx),
     findProduct: (product: string | undefined) => findProduct(tx, product),
-    countRules: () => countRules(tx),
+    listCountedProducts: async () => {
+      const rules = await countRules(tx);
+      return { space, roles, products: (await listProducts(tx)).map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0 })) };
+    },
     getRule: (id: string) => getRule(tx, id),
-    listRuleRecords: () => listRuleRecords(tx),
+    // The Rule with this id, and those that the person can approve: the roles can differ from one product to the other.
+    listApprovable: async (id: string) => (await listRuleRecords(tx)).map((r) => r.rule).filter((rule) => rule.id === id || rolesIn(rule.product.prefix).has("approves")),
     // Only who administers the whole space, so no product is left out (RULARK-220).
     exportSpace: only("administers", "download this space", () => undefined, async () => ({
+      space: space.id,
       products: await listProducts(tx),
       rules: (await listRuleRecords(tx)).map(({ rule, versions }) => ({ id: rule.id, area: rule.area, priority: rule.priority, priorityBy: rule.priorityBy, priorityVia: rule.priorityVia, refinement: rule.refinement, place: rule.place, versions, moves: rule.moves, takes: rule.takes, marks: rule.marks })),
     })),

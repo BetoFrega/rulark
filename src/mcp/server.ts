@@ -5,7 +5,7 @@ import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
 import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import { NoSpace } from "../core/no-space";
-import type { Reach } from "../core/spaces";
+import type { Reach } from "../core/reach";
 import { withdrawalOutcomes } from "../db/space-schema";
 import { describeError, type Log } from "../log";
 import { repositorySetup } from "./repository-setup";

@@ -1,0 +1,206 @@
+// The Durable Object of one space (ADR 0010). Its SQLite database has everything of the space, and D1 what the spaces share. It
+// answers the requests of src/core/reach.ts, which src/d1-spaces.ts sends.
+import { DurableObject } from "cloudflare:workers";
+import type { D1Database } from "@cloudflare/workers-types";
+import { and, eq, lte, sql } from "drizzle-orm";
+import { drizzle as drizzleD1 } from "drizzle-orm/d1";
+import { drizzle } from "drizzle-orm/durable-sqlite";
+import type { Access } from "./core/access";
+import type { InstanceData } from "./core/account";
+import { SpaceFrozen } from "./core/frozen";
+import type { MemberLimit } from "./core/limits";
+import { type Entered, everything, type MemberRequest, memberRequests, type Person, type SpaceRow, type Visited, type VisitRequest, visitRequests } from "./core/reach";
+import { asRefusal, type Refusal } from "./core/refusals";
+import { type Role, roles } from "./core/roles";
+import type { Origin } from "./core/rules";
+import { type Encryption, textsOf } from "./core/texts";
+import type { Db, Tx } from "./db/client";
+import { holdSpace } from "./db/held-space";
+import * as shared from "./db/shared-sqlite-schema";
+import { joinDirectory, leaveDirectory, loginOf } from "./db/sqlite-members";
+import { openSpaceDatabase } from "./db/space-sqlite";
+import { productMembers, productRepositories, productRoles, spaceMembers, spaceRoles } from "./db/space-sqlite-schema";
+import { withoutParameters } from "./log";
+
+export interface SpaceEnv {
+  DB: D1Database;
+  SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "enter" | "visit" | "create" | "erase" | "dropRepository"> };
+}
+
+export interface SpaceSettings {
+  encryption?: Encryption;
+  memberLimit?: MemberLimit;
+  instance?: InstanceData;
+}
+
+// absent: the person is not in the space, whatever the directory said.
+export type Outcome = { answer: unknown } | { refusal: Refusal } | { absent: true };
+
+export abstract class SpaceObject extends DurableObject<SpaceEnv> {
+  protected abstract settings(): SpaceSettings;
+
+  #opened: Promise<unknown> | undefined;
+  // Undefined until this object changes it: a request read it in D1 just before, and only this object changes it.
+  #deletesAt: Date | null | undefined;
+  // Set while D1 could not say what a change left there: then nothing changes the space.
+  #unsure = false;
+
+  // The object is named by the id of its space.
+  get #id(): number {
+    return Number(this.ctx.id.name);
+  }
+
+  // One request of a person in the space, who may have left it since the directory was read.
+  async enter(space: SpaceRow, person: Person, via: Origin, name: MemberRequest, args: unknown[]): Promise<Outcome> {
+    return this.#answer(name, async () => {
+      const { own, visited } = await this.#open(space.deletesAt);
+      const access = person.userId === null ? everything : await accessOf(own, person.userId);
+      if (!access) {
+        await leaveDirectory(visited.db, this.#id, person.userId!);
+        return { absent: true };
+      }
+      const at: Entered = { ...visited, ...space, deletesAt: this.#frozen(space.deletesAt), person, via, access, texts: () => textsOf(visited.db, this.#id, space.textKey, visited.encryption) };
+      return { answer: await (memberRequests[name] as (at: Entered, ...rest: unknown[]) => Promise<unknown>)(at, ...args) };
+    });
+  }
+
+  async visit(deletesAt: Date | null, name: VisitRequest, args: unknown[]): Promise<Outcome> {
+    return this.#answer(name, async () => {
+      const { visited } = await this.#open(deletesAt);
+      return { answer: await (visitRequests[name] as (at: Visited, ...rest: unknown[]) => Promise<unknown>)(visited, ...args) };
+    });
+  }
+
+  // Puts the first member in, with every role. The directory comes last, so nobody finds a space that has no member yet.
+  async create(userId: string): Promise<void> {
+    const { own, visited } = await this.#open(null);
+    const [who] = await drizzleD1(this.env.DB).select({ login: loginOf }).from(shared.users).where(eq(shared.users.id, userId));
+    await visited.inSpace(async () => {
+      await own.insert(spaceMembers).values({ userId });
+      await own.insert(spaceRoles).values(roles.map((role) => ({ userId, role, givenBy: who!.login })));
+    });
+    await joinDirectory(visited.db, this.#id, userId);
+  }
+
+  // Erases everything of the space, once its deletion is due. The storage goes first: a failure leaves the space due in D1, and
+  // the next run erases it again. The prefixes of its products stay reserved (RULARK-058).
+  async erase(): Promise<void> {
+    const due = and(eq(shared.spaces.id, this.#id), lte(shared.spaces.deletesAt, new Date()));
+    const d1 = drizzleD1(this.env.DB);
+    await this.#alone(async () => {
+      const [found] = await d1.select({ id: shared.spaces.id }).from(shared.spaces).where(due);
+      if (!found) throw new Error(`The deletion of space ${this.#id} is not due.`);
+      await this.ctx.storage.deleteAll();
+      this.#opened = undefined;
+      await d1.delete(shared.spaces).where(due);
+    });
+  }
+
+  // Another space proved that the repository is its own (RULARK-143). This holds in a frozen space too: no member asked for it.
+  async dropRepository(product: number, name: string): Promise<void> {
+    const { own } = await this.#open(null);
+    await own.delete(productRepositories).where(and(eq(productRepositories.productId, product), eq(sql`lower(${productRepositories.name})`, name)));
+  }
+
+  async #answer(name: string, run: () => Promise<Outcome>): Promise<Outcome> {
+    const outcome = () =>
+      run().catch((error: unknown) => {
+        const refusal = asRefusal(error);
+        if (refusal) return { refusal };
+        throw withoutParameters(error);
+      });
+    if (name !== "confirmDeletion" && name !== "cancelDeletion") return outcome();
+    // Nothing else runs until this object knows whether the space takes changes.
+    return this.#alone(async () => {
+      this.#unsure = true;
+      try {
+        return await outcome();
+      } finally {
+        await this.#readDeletion();
+      }
+    });
+  }
+
+  async #readDeletion(): Promise<void> {
+    const [space] = await drizzleD1(this.env.DB).select({ deletesAt: shared.spaces.deletesAt }).from(shared.spaces).where(eq(shared.spaces.id, this.#id));
+    if (space) this.#deletesAt = space.deletesAt;
+    this.#unsure = false;
+  }
+
+  // Runs with no other request in between. A throw inside the block would end the object, so a failure waits for its end.
+  async #alone<T>(work: () => Promise<T>): Promise<T> {
+    const done = await this.ctx.blockConcurrencyWhile(() =>
+      work().then(
+        (result) => ({ result }),
+        (failure: unknown) => ({ failure: withoutParameters(failure) }),
+      ),
+    );
+    if ("failure" in done) throw done.failure;
+    return done.result;
+  }
+
+  #frozen(read: Date | null): Date | null {
+    return this.#deletesAt === undefined ? read : this.#deletesAt;
+  }
+
+  // Connections of this request alone: the core keeps on them what the person sees.
+  async #open(deletesAt: Date | null) {
+    this.#opened ??= openSpaceDatabase(this.ctx.storage).catch((failure: unknown) => {
+      this.#opened = undefined;
+      throw failure;
+    });
+    await this.#opened;
+    if (this.#unsure) await this.#readDeletion();
+    const { storage } = this.ctx;
+    const own = drizzle(this.ctx.storage);
+    const db = drizzleD1(this.env.DB) as unknown as Db;
+    const steps: (() => Promise<void>)[] = [];
+    let running = false;
+    let changesBefore = 0;
+    const changes = () => Number(storage.sql.exec("select total_changes() as n").one().n);
+    const refuseChanges = () => {
+      if (!running || changes() === changesBefore) return;
+      if (this.#unsure) throw new Error("Whether the space takes changes is not known.");
+      const frozen = this.#frozen(deletesAt);
+      if (frozen) throw new SpaceFrozen(frozen);
+    };
+    // A transaction inside another is part of it: the core lets every failure undo the whole request. While the deletion of the
+    // space is scheduled, one that changed something is undone, so no action can forget to refuse (RULARK-055).
+    const transaction = async <T>(work: (tx: Tx) => Promise<T>): Promise<T> => {
+      const tx = own as unknown as Tx;
+      if (running) return work(tx);
+      // eslint-disable-next-line no-restricted-syntax -- what atomically runs on
+      return storage.transaction(async () => {
+        running = true;
+        changesBefore = changes();
+        try {
+          return await work(tx).finally(refuseChanges);
+        } finally {
+          running = false;
+        }
+      });
+    };
+    Object.assign(own, { transaction });
+    const inSpace: Visited["inSpace"] = async (work) => {
+      const result = await transaction(work);
+      for (const step of steps.splice(0)) await step();
+      return result;
+    };
+    const dropRepository = (space: number, product: number, name: string) => this.env.SPACE.getByName(String(space)).dropRepository(product, name);
+    holdSpace({ space: this.#id, own: own as unknown as Db, shared: db, refuseChanges, after: (step) => steps.push(step), dropRepository });
+    return { own, visited: { ...this.settings(), db, inSpace, erase: () => this.erase() } };
+  }
+}
+
+async function accessOf(own: ReturnType<typeof drizzle>, userId: string): Promise<Access | undefined> {
+  const [member] = await own.select({ whole: spaceMembers.whole }).from(spaceMembers).where(eq(spaceMembers.userId, userId));
+  if (!member) return undefined;
+  const onSpace = await own.select({ role: spaceRoles.role }).from(spaceRoles).where(eq(spaceRoles.userId, userId));
+  const included = await own
+    .select({ productId: productMembers.productId, role: productRoles.role })
+    .from(productMembers)
+    .leftJoin(productRoles, and(eq(productRoles.userId, productMembers.userId), eq(productRoles.productId, productMembers.productId)))
+    .where(eq(productMembers.userId, userId));
+  const products = new Map([...Map.groupBy(included, (r) => r.productId)].map(([id, rows]) => [id, new Set(rows.flatMap((r) => (r.role ? [r.role as Role] : [])))]));
+  return { whole: member.whole, roles: new Set(onSpace.map((r) => r.role as Role)), products };
+}
