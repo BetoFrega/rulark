@@ -27,6 +27,10 @@ export const pageScript = `(() => {
   const say = (text, shown) => {
     sending.className = shown ? "message refused unanswered" : "hidden-text";
     sending.textContent = text;
+    if (!shown) return;
+    const dismiss = Object.assign(document.createElement("button"), { type: "button", className: "dismiss", textContent: "×", ariaLabel: "Dismiss" });
+    dismiss.addEventListener("click", () => say(""));
+    sending.append(dismiss);
   };
   const release = () => {
     slow.forEach(clearTimeout);
@@ -52,7 +56,8 @@ export const pageScript = `(() => {
       setTimeout(say, 300, "Sending…"),
       setTimeout(() => {
         release();
-        say("Rulark has not answered. It may have saved what you sent: reload the page to check before you send it again.", true);
+        // Allowing an agent can hand over to its app and leave this page as it is, though Rulark answered.
+        if (!("handoff" in form.dataset)) say("Rulark has not answered. It may have saved what you sent: reload the page to check before you send it again.", true);
       }, 30000),
     ];
   }, true);

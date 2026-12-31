@@ -147,7 +147,7 @@ export function ConsentPage({ clientName, redirectHost, login, oauthQuery, space
           </ul>
         </div>
       </div>
-      <form class="fields" method="post" action="/consent">
+      <form class="fields" method="post" action="/consent" data-handoff>
         <input type="hidden" name="oauth_query" value={oauthQuery} />
         {unticked && (
           <div class="message refused" role="alert" tabindex={-1} autofocus>

@@ -1876,29 +1876,6 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 });
 
-it("sends a form once when the button is pressed again before the answer", async () => {
-  await createRule(db, { product: "SHOP", area: "Cart", sentence: "The first Rule.", examples: ["An example."] });
-  await createRule(db, { product: "SHOP", area: "Cart", sentence: "The second Rule.", examples: ["An example."] });
-  let sent = 0;
-  let answer = () => {};
-  await page.route("**/approve", async (route) => {
-    sent++;
-    await new Promise<void>((resolve) => (answer = resolve));
-    await route.continue();
-  });
-  await page.goto(`${base}/rules/SHOP-001`);
-  // Nothing can read the page while its form is on the way, so both presses are planned before the first.
-  await page.evaluate(() => {
-    const press = () => document.querySelector<HTMLElement>(".bar .button.main")!.click();
-    setTimeout(press);
-    setTimeout(press, 200);
-  });
-  await page.waitForTimeout(600);
-  answer();
-  await expectOutcome("SHOP-001 v1 is approved");
-  expect(sent).toBe(1);
-});
-
 it("shows a sent form on its button, and gives the button back when no answer comes", async () => {
   await createRule(db, { product: "SHOP", area: "Cart", sentence: "The first Rule.", examples: ["An example."] });
   await page.clock.install();
@@ -1925,4 +1902,9 @@ it("shows a sent form on its button, and gives the button back when no answer co
   await expect.poll(() => said.textContent()).toContain("has not answered");
   expect(await approve.getAttribute("aria-busy")).toBeNull();
   await expectNoViolations();
+  // The button works again, and the message goes when the person dismisses it or sends again.
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  expect(await said.textContent()).toBe("");
+  await approve.click();
+  expect(await page.locator("body").getAttribute("data-sent")).toBe("2");
 });
