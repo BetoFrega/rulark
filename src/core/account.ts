@@ -6,9 +6,7 @@ import { accounts, sessions, spaces, users } from "#shared-tables";
 import { listAgents } from "./agents";
 import type { RuleRecord, Tx } from "./rules";
 import type { GivenRole } from "./members";
-import type { Person } from "./reach";
-import { reachOf } from "./spaces";
-import type { Encryption } from "./texts";
+import { NotInSpace, type Person, type Reach } from "./reach";
 
 // What one instance keeps about a GitHub account besides what Rulark keeps (ADR 0008), which the person takes and erases
 // with their account.
@@ -30,7 +28,7 @@ export async function addressOf(db: Db | Tx, user: { email: string; githubId: st
 const withoutGiver = (given: GivenRole[]) => given.map(({ role, givenAt }) => ({ role, givenAt }));
 
 // Every column named, so that no token or secret gets in.
-export async function personalData(db: Db, person: Person & { userId: string }, encryption?: Encryption, instance?: InstanceData) {
+export async function personalData(db: Db, reach: Reach, person: Person & { userId: string }, instance?: InstanceData) {
   const { userId } = person;
   const [profile] = await db
     .select({ name: users.name, email: users.email, image: users.image, githubId: users.githubId, githubLogin: users.githubLogin, createdAt: users.createdAt })
@@ -44,7 +42,6 @@ export async function personalData(db: Db, person: Person & { userId: string }, 
     .innerJoin(spaces, eq(spaces.id, directory.spaceId))
     .where(eq(directory.userId, userId))
     .orderBy(asc(spaces.id));
-  const reach = reachOf(db, person, "web", encryption);
   const inSpaces = [];
   for (const { id, space, joinedAt, blockedAt } of memberships) {
     // Nothing of a blocked space is read, so the file only says that the person is in it.
@@ -52,7 +49,13 @@ export async function personalData(db: Db, person: Person & { userId: string }, 
       inSpaces.push({ space, joinedAt, blocked: true });
       continue;
     }
-    const { members } = await reach.members.list(id);
+    const list = await reach.members.list(id).catch((error: unknown) => {
+      if (error instanceof NotInSpace) return undefined;
+      throw error;
+    });
+    // On Cloudflare the directory can still list a space that the person left.
+    if (!list) continue;
+    const { members } = list;
     const own = members.find((m) => m.userId === userId)!;
     const { records, products: listed } = await reach.in(id)((s) => s.overview());
     inSpaces.push({

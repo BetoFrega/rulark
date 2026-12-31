@@ -6,7 +6,7 @@ import { products } from "#space-tables";
 import { type Access, rolesByProduct, seesProduct, visibleTo } from "./access";
 import type { InstanceData } from "./account";
 import { askDeletion, cancelDeletion, type Confirmed, confirmDeletion, type DeletionLink, type LinkKind, readDeletionLink } from "./deletion";
-import { acceptInvite, cancelInvite, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
+import { acceptInvite, cancelInvite, eraseInviteAddresses, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
 import type { MemberLimit, SpaceLimit } from "./limits";
 import { administer, type GivenRole, InvalidMember, leaveSpace, listMembers, notAMember, removeMember, setProductRoles, setRoles, type SpaceMember } from "./members";
 import { SpaceBlocked } from "./no-space";
@@ -173,7 +173,7 @@ export const memberRequests = {
 };
 
 // What reaches a space without being in it: an invite, a link to delete it, which its administrator may have left meanwhile,
-// and the CI of a repository.
+// the CI of a repository and the daily run.
 export const visitRequests = {
   readInvitation: ({ db, memberLimit }: Visited, token: string, userId: string) => readInvitation(db, token, userId, memberLimit),
   acceptInvite: ({ db, memberLimit }: Visited, token: string, userId: string) => acceptInvite(db, token, userId, memberLimit),
@@ -186,6 +186,7 @@ export const visitRequests = {
       (failure: unknown) => ({ ...confirmed, failure }),
     );
   },
+  eraseInviteAddresses: ({ db }: Visited, madeBy: Date) => eraseInviteAddresses(db, madeBy),
   // Undefined when the repository is not connected to the product. Only a connected one learns that the space is blocked, and its
   // name. It is refused before it claims the repository, which would then be closed to every other space.
   saveEvidence: ({ inSpace }: Visited, space: Pick<SpaceRow, "name" | "blocked">, prefix: string, source: Omit<ReportSource, "product">, report: StatusReport) =>
