@@ -1,6 +1,6 @@
 import type { Child } from "hono/jsx";
 import { productLabel } from "../core/products";
-import type { MemberList } from "../core/spaces";
+import type { MemberList } from "../core/reach";
 import { FrozenNotice } from "./deletion-pages";
 import { Document, Icon, TopBar, type Viewer } from "./layout";
 import { noFilter } from "./rule-index";

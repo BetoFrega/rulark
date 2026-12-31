@@ -4,13 +4,14 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { registerProduct, restrictProduct } from "../src/core/products";
 import { type Role, roles } from "../src/core/roles";
 import { getRule } from "../src/core/rules";
-import { type Person, reachOf } from "../src/core/spaces";
+import type { Person } from "../src/core/reach";
+import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import { products } from "../src/db/space-schema";
 import type { Email } from "../src/web/invite-email";
 import { createWebApp, type WebEnv } from "../src/web/routes";
-import { createRule } from "./core";
+import { createRule, stepsIn } from "./core";
 import { inReadableSpace, newSpace, withTestDb } from "./db";
 import { connectAs, failOnLog } from "./mcp-client";
 
@@ -62,7 +63,7 @@ describe("access to some products", () => {
     const response = await app.fetch(new Request(origin + path, method === "GET" ? { headers: { cookie } } : form));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&"), location: response.headers.get("location") };
   };
-  const seen = (person: Person) => reachOf(db, person, "web").own(async (space) => (await space.listProducts()).map((p) => p.prefix));
+  const seen = (person: Person) => reachOf(db, person, "web").own((space) => space.listProducts()).then((all) => all.map((p) => p.prefix));
   const tokenIn = (html: string) => /\/join\?token=([0-9a-f]{64})/.exec(html)![1]!;
   const inviteTo = (by: Person, prefixes: string[], own: Role[] = [], email = "") =>
     web(by, "POST", "/invites", [["access", "products"], ...prefixes.map((p): [string, string] => ["product", p]), ...own.map((r): [string, string] => ["role", r]), ["email", email]]);
@@ -81,7 +82,8 @@ describe("access to some products", () => {
     await reach.at("TOYS")((space) => space.changeRule("TOYS-001", { sentence: "Toys are very safe." }));
     const { pending } = await getRule(db, "TOYS-001");
     await expect(reach.at("TOYS")((space) => space.approveRule("TOYS-001", pending!))).rejects.toThrow("You need the Approves role");
-    await reach.at("SHOP")(async (space) => space.approveRule("SHOP-001", (await space.getRule("SHOP-001")).pending!));
+    const shop = await getRule(db, "SHOP-001");
+    await reach.at("SHOP")((space) => space.approveRule("SHOP-001", shop.pending!));
     expect((await getRule(db, "SHOP-001")).approved).toMatchObject({ approvedBy: "Ana" });
     await expect(reach.at("TOYS")((space) => space.setPriority("TOYS-001", "high"))).rejects.toThrow("You need the Approves role");
     // A product that is not restricted needs no other step.
@@ -299,8 +301,10 @@ describe("access to some products", () => {
       expect(page.html).toContain("In some products of this space you will be able to:");
       expect(page.html).not.toContain("Bookshop");
       expect((await accept(ana, token)).status).toBe(200);
-      const own = await reachOf(db, ana, "web").own(async (s) => ({ products: (await s.listProducts()).map((p) => p.prefix), rules: (await s.listRuleRecords()).map((r) => r.rule.id), counted: [...(await s.countRules()).keys()] }));
-      expect(own).toEqual({ products: ["SHOP"], rules: ["SHOP-001"], counted: ["SHOP"] });
+      const own = stepsIn(reachOf(db, ana, "web").own);
+      const { products: listed, records } = await own.overview();
+      expect({ products: listed.map((p) => p.prefix), rules: records.map((r) => r.rule.id) }).toEqual({ products: ["SHOP"], rules: ["SHOP-001"] });
+      expect((await own.listCountedProducts()).products).toMatchObject([{ prefix: "SHOP", rules: 1 }]);
       const agent = await connectAs(db, ana);
       expect(JSON.stringify(await agent.callTool({ name: "get_rule", arguments: { id: "TOYS-001" } }))).toContain("TOYS-001 does not exist.");
       expect(await db.select().from(productRoles)).toMatchObject([{ userId: "ana", role: "builds", givenBy: "Beto" }]);
