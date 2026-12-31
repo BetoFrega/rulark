@@ -30,7 +30,7 @@ export function Document({ title, preferences, children }: { title: string; pref
   return (
     <>
       {raw("<!DOCTYPE html>")}
-      <html lang="en" data-theme={preferences?.theme && (preferences.theme === "system" ? "" : preferences.theme)} data-dates={preferences && (preferences.dateFormat ?? "english")} data-change-view={preferences && openView(preferences)}>
+      <html lang="en" data-theme={preferences?.theme && (preferences.theme === "system" ? "" : preferences.theme)} data-dates={preferences && (preferences.dateFormat ?? "english")} data-change-view={preferences && openView(preferences)} data-cited-rule={preferences?.citedRule}>
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />

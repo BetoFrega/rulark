@@ -57,6 +57,7 @@ export function wordDiff(from: string, to: string): DiffPart[] | null {
   return parts.some((p) => p.kind !== "kept") ? parts : null;
 }
 
+// A citation is one word, whatever the spaces in it, so a change of the id marks it (RULARK-288).
 function words(text: string): string[] {
-  return text.split(/\s+/).filter(Boolean);
+  return text.match(/[^\s[]*\[[^[\]]+\]\([A-Za-z]{2,10}-\d+\)\S*|\S+/g) ?? [];
 }

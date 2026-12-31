@@ -1,12 +1,14 @@
 import type { Child } from "hono/jsx";
+import { asWords, citedIds } from "../core/citations";
 import { type ChangeView, changeViews, openView } from "../core/preferences";
 import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
-import { type ApprovalWithdrawal, approvalSeen, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
+import { type ApprovalWithdrawal, approvalSeen, citersOf, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
 import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via } from "./layout";
+import { citedAt, CitedRules, Sentence } from "./cited-rule";
 import { changeViewNames } from "./preferences-page";
 import { exampleDiff } from "./example-diff";
 import { FilterBar } from "./filter-bar";
@@ -49,6 +51,7 @@ interface Context {
   // How a pending change opens for this person.
   changeView?: ChangeView;
   filter: Filter;
+  records: RuleRecord[];
   products: Product[];
   rolesIn: RolesIn;
   refused?: RefusedForm;
@@ -56,7 +59,7 @@ interface Context {
 
 export function RulesPage(props: {
   // Every Rule, by product, then by Area and then by id.
-  rules: Rule[];
+  records: RuleRecord[];
   products: Product[];
   open: (RuleRecord & { history: HistoryEntry[] }) | undefined;
   // The person asked for the open Rule, instead of getting the first one of the list.
@@ -69,10 +72,11 @@ export function RulesPage(props: {
   selection?: Selection;
   mcpUrl: string;
 }) {
-  const { rules, products, open, reading, home, filter, viewer, notice, selection, mcpUrl } = props;
-  const context = { filter, products, changeView: openView(viewer.preferences), rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
+  const { records, products, open, reading, home, filter, viewer, notice, selection, mcpUrl } = props;
+  const rules = records.map((r) => r.rule);
+  const context = { filter, records, products, changeView: openView(viewer.preferences), rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const waiting = home && rules.length > 0;
-  const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
+  const title = reading && open ? `${open.rule.id}: ${asWords(currentVersions(open.rule)[0]!.sentence)}` : "Rules";
   const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
   return (
     <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} hasRule={!waiting && open !== undefined} home={waiting}>
@@ -271,7 +275,7 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
           </span>
         )}
       </span>{" "}
-      <span class="sentence">{(inEffect ? approved! : currentVersions(rule)[0]!).sentence}</span>{" "}
+      <span class="sentence">{asWords((inEffect ? approved! : currentVersions(rule)[0]!).sentence)}</span>{" "}
       {/* The mark goes with the text it is about: a row that shows the version in effect while another waits has none. */}
       {agentWrote(rule) && !(inEffect && pending) && (
         <span class="wrote">
@@ -380,26 +384,30 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
       </p>
       <MarksView rule={rule} />
       {changes ? (
-        <ChangeViews approved={approved!} pending={pending!} changes={changes} open={context.changeView ?? "diff"} />
+        <ChangeViews approved={approved!} pending={pending!} changes={changes} open={context.changeView ?? "diff"} filter={context.filter} />
       ) : (
         <>
-          <h1 class="rule">{version.sentence}</h1>
+          <h1 class="rule">
+            <Sentence text={version.sentence} filter={context.filter} />
+          </h1>
           {version.changeReason && <ChangeReason reason={version.changeReason} pending={pending !== null} />}
           <Details version={version} changes={null} heading="h2" />
         </>
       )}
+      {pending && <Citers rule={rule} context={context} />}
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
       {rule.place === "active" && <RefinementForm rule={rule} context={context} />}
       <History rule={rule} versions={versions} history={history} context={context} />
+      <CitedRules sentences={[...versions, ...citersOf(context.records, rule.id).flatMap((c) => currentVersions(c.rule))].map((v) => v.sentence)} rules={context.records.map((r) => r.rule)} filter={context.filter} />
     </>
   );
 }
 
 // A pending change in the three ways a person can read it. It opens in the one they chose; the page's script
 // switches between them.
-function ChangeViews({ approved, pending, changes, open }: { approved: RuleVersion; pending: RuleVersion; changes: Delta; open: ChangeView }) {
+function ChangeViews({ approved, pending, changes, open, filter }: { approved: RuleVersion; pending: RuleVersion; changes: Delta; open: ChangeView; filter: Filter }) {
   const reason = pending.changeReason && <ChangeReason reason={pending.changeReason} pending={true} />;
   const inEffect = `v${approved.number}, in effect`;
   const waits = `v${pending.number}, waits for approval`;
@@ -416,7 +424,7 @@ function ChangeViews({ approved, pending, changes, open }: { approved: RuleVersi
       </fieldset>
       <div class="as-diff">
         <h1 class="rule">
-          <Text text={pending.sentence} change={changes.sentence} />
+          <Text text={pending.sentence} change={changes.sentence} filter={filter} />
         </h1>
         {reason}
         <Details version={pending} changes={changes} heading="h2" />
@@ -424,11 +432,15 @@ function ChangeViews({ approved, pending, changes, open }: { approved: RuleVersi
       {/* Before and after keeps the two sentences together, above what goes with each. */}
       <div class="as-before">
         <p class="label">{inEffect}</p>
-        <p class="rule">{approved.sentence}</p>
+        <p class="rule">
+          <Sentence text={approved.sentence} filter={filter} />
+        </p>
       </div>
       <div class="as-after">
         <p class="label">{waits}</p>
-        <h1 class="rule">{pending.sentence}</h1>
+        <h1 class="rule">
+          <Sentence text={pending.sentence} filter={filter} />
+        </h1>
         {reason}
       </div>
       <div class="as-before">
@@ -564,16 +576,18 @@ export function ChangeReason({ reason, pending }: { reason: string; pending: boo
 }
 
 // The text of a version, with what the change does to it marked in place.
-export function Text({ text, change }: { text: string; change?: { from: string | null; to: string | null } | null }) {
-  if (!change) return <>{text}</>;
+// filter: the text is a sentence, so it holds citations.
+export function Text({ text, change, filter }: { text: string; change?: { from: string | null; to: string | null } | null; filter?: Filter }) {
+  const show = (words: string) => (filter ? <Sentence text={words} filter={filter} /> : words);
+  if (!change) return <>{show(text)}</>;
   const { from, to } = change;
   const parts = from && to ? wordDiff(from, to) : null;
   if (!parts) {
     return (
       <>
-        {from && <Removed text={from} />}
+        {from && <Removed>{show(from)}</Removed>}
         {from && to && " "}
-        {to && <Added text={to} />}
+        {to && <Added>{show(to)}</Added>}
       </>
     );
   }
@@ -582,7 +596,7 @@ export function Text({ text, change }: { text: string; change?: { from: string |
       {parts.map(({ kind, text: words }, i) => (
         <>
           {i > 0 && " "}
-          {kind === "removed" ? <Removed text={words} /> : kind === "added" ? <Added text={words} /> : words}
+          {kind === "removed" ? <Removed>{show(words)}</Removed> : kind === "added" ? <Added>{show(words)}</Added> : show(words)}
         </>
       ))}
     </>
@@ -590,20 +604,20 @@ export function Text({ text, change }: { text: string; change?: { from: string |
 }
 
 // Lines mark removals and additions for the eye, and the hidden word for a screen reader (ACCESSIBILITY.md §4).
-function Removed({ text }: { text: string }) {
+function Removed({ children }: { children: Child }) {
   return (
     <del>
       <span class="hidden-text">Removed: </span>
-      {text}
+      {children}
     </del>
   );
 }
 
-function Added({ text }: { text: string }) {
+function Added({ children }: { children: Child }) {
   return (
     <ins>
       <span class="hidden-text">Added: </span>
-      {text}
+      {children}
     </ins>
   );
 }
@@ -652,7 +666,7 @@ function ChangedExamples({ from, to }: { from: string[]; to: string[] }) {
       <ul class="examples">
         {removed.map((e) => (
           <li>
-            <Removed text={e} />
+            <Removed>{e}</Removed>
           </li>
         ))}
         {items.map((e) => (
@@ -748,6 +762,7 @@ function History({ rule, versions, history, context }: { rule: Rule; versions: R
         w.approvedAt,
         <>
           {w.approvedBy} <Via via="web" by={w.approvedBy} /> approved v{v.number} on <Time at={w.approvedAt} />
+          <CitedThen version={v} at={w.approvedAt} context={context} />
         </>,
       ),
       line(
@@ -808,6 +823,43 @@ function History({ rule, versions, history, context }: { rule: Rule; versions: R
   );
 }
 
+function CitedThen({ version, at, context }: { version: RuleVersion; at: Date; context: Context }) {
+  if (citedIds(version.sentence).length === 0) return null;
+  return <>. Cited then: {citedAt(version, at, context.records)}</>;
+}
+
+// Who cites this Rule, shown before a person approves a change to it (RULARK-284).
+function Citers({ rule, context }: { rule: Rule; context: Context }) {
+  const citers = citersOf(context.records, rule.id);
+  if (citers.length === 0) return null;
+  return (
+    <section class="citers" aria-labelledby="citers">
+      <h2 class="label" id="citers">
+        Rules that cite this one
+      </h2>
+      <ul>
+        {citers.map(({ rule: citer }) => {
+          const { approved, pending } = citer;
+          const differ = approved && pending && approved.sentence !== pending.sentence;
+          return (
+            <li>
+              <a class="id" href={rulePath(citer.id, context.filter)}>
+                {citer.id}
+              </a>
+              {(differ ? [approved, pending] : [(approved ?? pending)!]).map((v) => (
+                <p>
+                  {differ && <span class="soft">{v === approved ? `v${v.number}, in effect: ` : `v${v.number}, waits: `}</span>}
+                  <Sentence text={v.sentence} filter={context.filter} />
+                </p>
+              ))}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 // When a version stopped being pending: a version in the history was approved, withdrawn or replaced, or lost its approval.
 function endOf(version: RuleVersion): Date {
   return (version.approvedAt ?? version.withdrawnAt ?? version.replacedAt ?? version.approvalWithdrawals.at(-1)?.withdrawnAt)!;
@@ -831,6 +883,7 @@ function HistoryVersion({ rule, versions, entry: { version, comparedWith, delta:
         <span>
           {ended} {(approvedAt || withdrawnAt) && <Via via={approvedAt ? "web" : withdrawnVia} by={approvedAt ? approvedBy : withdrawnBy} />}
           {!approvedAt && !withdrawnAt && !version.replacedAt && <Via via="web" by={version.approvalWithdrawals.at(-1)!.withdrawnBy} />} on <Time at={endOf(version)} />
+          {approvedAt && <CitedThen version={version} at={approvedAt} context={context} />}
           {withdrawnReason && `: ${withdrawnReason}`}
         </span>
       </summary>
@@ -840,7 +893,7 @@ function HistoryVersion({ rule, versions, entry: { version, comparedWith, delta:
         </p>
         {changes && <p class="soft">{wasApproved(version) ? `What it changed in v${comparedWith}:` : `What it would have changed in v${comparedWith}. It never took effect.`}</p>}
         <p>
-          <Text text={version.sentence} change={changes?.sentence} />
+          <Text text={version.sentence} change={changes?.sentence} filter={context.filter} />
         </p>
         {version.changeReason && <ChangeReason reason={version.changeReason} pending={false} />}
         <Details version={version} changes={changes} heading="h3" />

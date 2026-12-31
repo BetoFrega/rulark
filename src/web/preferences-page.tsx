@@ -10,6 +10,7 @@ const choices: { [Name in Choice]: { label: string; values: Record<NonNullable<P
   theme: { label: "Theme", values: { system: "Same as the system", light: "Light", dark: "Dark" } },
   changeView: { label: "Pending changes open as", values: { last: "The last one I used", ...changeViewNames } },
   afterApproval: { label: "After approving a Rule", values: { next: "Open the next one that waits", stay: "Stay on the approved Rule" } },
+  citedRule: { label: "A cited Rule opens", values: { below: "Below its line", panel: "In a panel" } },
   dateFormat: { label: "Dates and times", values: { english: "In English", browser: "As this browser writes them" } },
 };
 

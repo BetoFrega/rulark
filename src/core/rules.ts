@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, isNull, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client";
-import { lockRows, now, takeKeyTurn } from "#store";
+import { inChunks, lockRows, now, takeKeyTurn } from "#store";
+import { asWords, citedIds } from "./citations";
 import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "#space-tables";
 import { type Evidence, isMerged, loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
@@ -271,6 +272,7 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
       }
     }
     await refuseDuplicate(tx, product.prefix, area, content.sentence);
+    await refuseCitations(tx, product.prefix, content.sentence);
 
     const [last] = await tx.select({ number: max(rules.number) }).from(rules).where(eq(rules.productId, product.id));
     const number = (last?.number ?? 0) + 1;
@@ -316,6 +318,53 @@ async function refuseDuplicate(tx: SpaceTx, prefix: string, area: string, senten
     }[rule.place];
     throw new InvalidRule(`${rule.id} in Area ${area} already has this sentence. ${next}, or write a different sentence.`);
   }
+}
+
+// The ids that the pending and the approved versions of the Rule cite.
+export function citationsOf(rule: Rule): string[] {
+  return [...new Set(currentVersions(rule).flatMap((v) => citedIds(v.sentence)))];
+}
+
+// The active Rules whose pending or approved version cites this one. The relation is read from the sentences; nothing stores it.
+export function citersOf(records: RuleRecord[], id: string): RuleRecord[] {
+  return records.filter(({ rule }) => rule.place === "active" && citationsOf(rule).includes(id));
+}
+
+const productRules = (tx: SpaceTx, prefix: string) => loadAll(tx, eq(products.prefix, prefix));
+
+// The Rules with these ids, without the ones that do not exist. A statement binds at most 100 values on D1.
+export async function loadCited(q: SpaceDb, ids: string[]): Promise<RuleRecord[]> {
+  const found: RuleRecord[] = [];
+  for (const some of inChunks(ids)) found.push(...(await loadAll(q, or(...some.map(idIs)))));
+  return found;
+}
+
+// A citation names another Rule of the same product and closes no cycle: Rules that cite each other and were never
+// approved could not be approved. Callers hold the product's lock.
+async function refuseCitations(tx: SpaceTx, prefix: string, sentence: string, self?: string): Promise<void> {
+  const ids = citedIds(sentence);
+  if (ids.length === 0) return;
+  const records = new Map((await productRules(tx, prefix)).map((r) => [r.rule.id, r.rule]));
+  for (const id of ids) {
+    if (id === self) throw new InvalidRule(`${self} cannot cite itself.`);
+    if (!records.has(id)) throw new InvalidRule(`The sentence cites ${id}, which is not a Rule of ${prefix}. A Rule cites Rules of its own product, with the id as list_rules writes it.`);
+  }
+  if (!self) return;
+  const seen = new Set<string>();
+  const leadsBack = (id: string): boolean => {
+    if (id === self) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return citationsOf(records.get(id)!).some((next) => records.has(next) && leadsBack(next));
+  };
+  const cycle = ids.find(leadsBack);
+  if (cycle) throw new InvalidRule(`${self} cannot cite ${cycle}, which cites ${self} itself or through other Rules.`);
+}
+
+// What a cited Rule says changed, so whoever cites it has to look again (RULARK-285). A mark already there stays.
+async function markCiters(tx: SpaceTx, prefix: string, id: string, by: string, via: Origin): Promise<void> {
+  const rows = citersOf(await productRules(tx, prefix), id).flatMap((r) => (r.rule.refinement ? [] : r.row));
+  for (const some of inChunks(rows)) await tx.update(rules).set({ refinementBy: by, refinementVia: via }).where(inArray(rules.id, some));
 }
 
 function isPending(version: RuleVersion): boolean {
@@ -469,7 +518,9 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
     .where(and(where, q.visible))
     .orderBy(asc(rules.id));
   if (rows.length === 0) return [];
-  const ids = rows.map((r) => r.id);
+  // As subqueries: a list of ids would bind more values than D1 and a space's SQLite take in one statement.
+  const ids = q.select({ id: rules.id }).from(rules).innerJoin(products, eq(products.id, rules.productId)).where(and(where, q.visible));
+  const versionIds = q.select({ id: ruleVersions.id }).from(ruleVersions).where(inArray(ruleVersions.ruleId, ids));
   const { texts } = q;
   const storedVersions = await q
     .select({ ruleId: ruleVersions.ruleId, rowId: ruleVersions.id, version: versionColumns })
@@ -480,7 +531,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const storedQuestions = await q
     .select({ versionId: versionQuestions.versionId, question: questionColumns })
     .from(versionQuestions)
-    .where(inArray(versionQuestions.versionId, versions.map((v) => v.rowId)))
+    .where(inArray(versionQuestions.versionId, versionIds))
     .orderBy(asc(versionQuestions.id));
   const questions = await Promise.all(
     storedQuestions.map(async ({ versionId, question: { reason, answer, ...rest } }) => ({
@@ -491,7 +542,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const storedWithdrawals = await q
     .select()
     .from(approvalWithdrawals)
-    .where(inArray(approvalWithdrawals.versionId, versions.map((v) => v.rowId)))
+    .where(inArray(approvalWithdrawals.versionId, versionIds))
     .orderBy(asc(approvalWithdrawals.id));
   const withdrawals = await Promise.all(
     storedWithdrawals.map(async (w) => ({
@@ -561,7 +612,7 @@ export function openQuestions(rule: Rule): { version: number; question: Question
 // The search of the web app and of list_rules: the id, the Area, and the text of the current versions, whatever the case.
 export function mentions(rule: Rule, text: string): boolean {
   const wanted = text.trim().toLowerCase();
-  const searched = [rule.id, rule.area, ...currentVersions(rule).flatMap((v) => [v.sentence, v.reason ?? "", ...v.examples])];
+  const searched = [rule.id, rule.area, ...currentVersions(rule).flatMap((v) => [v.sentence, asWords(v.sentence), v.reason ?? "", ...v.examples])];
   return searched.some((s) => s.toLowerCase().includes(wanted));
 }
 
@@ -642,6 +693,7 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     if (next.sentence !== current.sentence) {
       await findProduct(tx, rule.product.prefix, { lock: true });
       await refuseDuplicate(tx, rule.product.prefix, rule.area, next.sentence, row);
+      await refuseCitations(tx, rule.product.prefix, next.sentence, rule.id);
     }
     if (rule.pending && !kept) {
       // A call that leaves the version as it is, as a retry does, does not change who wrote it.
@@ -708,8 +760,17 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     if (!rule.pending) throw new NothingToApprove(rule.id);
     if (!reviewed || approvalMoved(rule, reviewed) || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
     if (rule.refinement) throw new MarkedForRefinement(rule.id);
+    const cited = citedIds(rule.pending.sentence);
+    if (cited.length > 0) {
+      // Waits for whoever is archiving one of them.
+      await findProduct(tx, rule.product.prefix, { lock: true });
+      const found = await loadCited(tx, cited);
+      const undecided = cited.filter((id) => !found.some((r) => r.rule.id === id && r.rule.place !== "archived" && r.rule.approved));
+      if (undecided.length > 0) throw new InvalidRule(`Nothing was approved: ${rule.id} cites ${undecided.join(", ")}, which ${undecided.length === 1 ? "is archived or has" : "are archived or have"} no approved version.`);
+    }
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
     else await updateVersion(tx, row, rule.pending, { approvedAt: now(), approvedBy: approver });
+    if (rule.approved) await markCiters(tx, rule.product.prefix, rule.id, approver, "web");
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -783,6 +844,7 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
         .set({ releasedAt: at, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
         .where(and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, version.number), isNull(deltaTakes.releasedAt)));
     }
+    await markCiters(tx, rule.product.prefix, rule.id, input.by, input.via);
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -925,12 +987,31 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
     const last = rule.moves.at(-1);
     return !(last?.to === to && last.movedBy === by && last.reason === reason);
   });
-  const all = [...refusals, ...moving.flatMap(({ rule }) => refuse?.(rule, kind) ?? moveRefusal(rule, kind) ?? [])];
+  // Taking turns with whoever writes or approves a citation, one product after the other.
+  const prefixes = [...new Set(moving.map((m) => m.rule.product.prefix))].sort();
+  for (const prefix of prefixes) await findProduct(tx, prefix, { lock: true });
+  const cited: string[] = [];
+  if (to !== "active") {
+    for (const prefix of prefixes) {
+      const records = await productRules(tx, prefix);
+      for (const { rule } of moving.filter((m) => m.rule.product.prefix === prefix)) {
+        const citers = citersOf(records, rule.id).filter((c) => !found.some((f) => f.row === c.row));
+        if (citers.length > 0) cited.push(`${rule.id} is cited by ${citers.map((c) => c.rule.id).join(", ")}.`);
+      }
+    }
+  }
+  const all = [...refusals, ...moving.flatMap(({ rule }) => refuse?.(rule, kind) ?? moveRefusal(rule, kind) ?? []), ...cited];
   if (all.length > 0) throw new InvalidRule(all.join(" "));
   const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by, movedVia: via })));
   if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
   // Bringing a Rule back removes a mark too, so that one stored while it was set aside does not reappear.
   if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(inArray(rules.id, moving.map((m) => m.row)));
+  if (to !== "active") return;
+  // A Rule that comes back citing one that was set aside meanwhile needs a look (RULARK-287).
+  for (const { row, rule } of moving) {
+    const targets = await loadCited(tx, citationsOf(rule));
+    if (targets.some((t) => t.rule.place !== "active")) await tx.update(rules).set({ refinementBy: by, refinementVia: via }).where(eq(rules.id, row));
+  }
 }
 
 // product: the prefix of one. Left out, the call is refused with the products to choose from.

@@ -1717,6 +1717,103 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     });
   });
 
+  describe("citations", () => {
+    for (const [container, choice, width] of [["below the line", "below", 1280], ["below the line", "below", 390], ["in a panel", "panel", 390], ["in a panel", "panel", 1280]] as const) {
+      it(`opens a cited Rule ${container} and closes it with the keyboard, at ${width}px (RULARK-289 v1, RULARK-290 v1, RULARK-291 v1, RULARK-292 v1, RULARK-293 v1)`, { timeout: 40_000 }, async () => {
+        const add = async (sentence: string) => {
+          const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence });
+          await approvePending(db, id, "Beto");
+          return id;
+        };
+        const c = await add("A refund goes to the card that paid.");
+        const b = await add(`A return is refunded as [the refund rule](${c}) says.`);
+        const d = await add("A gift card never expires.");
+        const a = await add(`When a customer sends back an order that was delivered, the shop takes it as [a return](${b}) and keeps [gift cards](${d}) as they are, whatever the reason the customer gives.`);
+        await asAna(["writes", "approves"], async (origin) => {
+          await page.setViewportSize({ width, height: 844 });
+          await page.goto(`${origin}/preferences`);
+          await tabTo(page.getByLabel("A cited Rule opens"));
+          if (choice === "panel") await page.keyboard.type("In");
+          await tabTo(page.getByRole("button", { name: "Save" }));
+          await page.keyboard.press("Enter");
+          await expectOutcome("saved");
+          await page.goto(`${origin}/rules/${a}`);
+          const citation = page.getByRole("heading", { level: 1 }).getByRole("link", { name: "a return" });
+          const cited = (id: string) => page.getByRole("dialog", { name: `Cited Rule ${id}` });
+          const focused = (on: Locator) => expect.poll(() => on.evaluate((el) => el === document.activeElement)).toBe(true);
+          const preview = page.getByRole("region", { name: `Preview of ${b}` });
+
+          await tabTo(citation);
+          await preview.waitFor();
+          await expectNoViolations();
+          await page.keyboard.press("Escape");
+          await preview.waitFor({ state: "detached" });
+          const top = () => citation.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+          const before = await top();
+          await page.keyboard.press("Enter");
+          await focused(cited(b));
+          expect(await cited(b).innerText()).toContain("A return is refunded");
+          expect(await citation.getAttribute("aria-expanded")).toBe("true");
+          await expectNoViolations();
+          await expectContrastInDark();
+          const box = (await cited(b).boundingBox())!;
+          const line = (await citation.boundingBox())!;
+          if (choice === "below") expect(box.y).toBeGreaterThanOrEqual(line.y + line.height - 2);
+          else if (width === 390) expect([box.x, box.width, Math.round(box.y + box.height)]).toEqual([0, 390, 844]);
+          else expect(box.x + box.width).toBe(width);
+
+          await tabTo(cited(b).getByRole("link", { name: "the refund rule" }));
+          await page.keyboard.press("Enter");
+          await focused(cited(c));
+          await tabTo(cited(c).getByRole("button", { name: `Back to ${b}` }));
+          await page.keyboard.press("Enter");
+          await focused(cited(b));
+          await tabTo(cited(b).getByRole("link", { name: "the refund rule" }));
+          await page.keyboard.press("Enter");
+          await focused(cited(c));
+          // The browser's back returns to the one before, then closes.
+          await page.goBack();
+          await focused(cited(b));
+          await page.goBack();
+          await focused(citation);
+          expect(await page.getByRole("dialog").count()).toBe(0);
+          expect([await top(), new URL(page.url()).pathname, await preview.count()]).toEqual([before, `/rules/${a}`, 0]);
+
+          await page.keyboard.press("Enter");
+          await focused(cited(b));
+          await tabTo(cited(b).getByRole("button", { name: `Close ${b}` }));
+          await page.keyboard.press("Enter");
+          await focused(citation);
+          await page.keyboard.press("Enter");
+          await focused(cited(b));
+          await page.keyboard.press("Escape");
+          await focused(citation);
+          expect(await page.getByRole("dialog").count()).toBe(0);
+          // Another citation takes the place of the open one.
+          await page.keyboard.press("Enter");
+          await focused(cited(b));
+          const other = page.getByRole("heading", { level: 1 }).getByRole("link", { name: "gift cards" });
+          await other.focus();
+          await page.keyboard.press("Enter");
+          await focused(cited(d));
+          expect(await page.getByRole("dialog").count()).toBe(1);
+          await page.keyboard.press("Escape");
+          await focused(other);
+        });
+      });
+    }
+
+    it("links a citation to the cited Rule without the script", async () => {
+      const { id: cited } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take five days." });
+      const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `Returns follow [the refunds](${cited}).` });
+      page = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
+      await page.goto(`${base}/rules/${id}`);
+      await tabTo(page.getByRole("link", { name: "the refunds", exact: true }));
+      await page.keyboard.press("Enter");
+      await page.waitForURL(`${base}/rules/${cited}`);
+    });
+  });
+
   it("shows the list, then the open Rule in its place, on a narrow screen", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     await page.setViewportSize({ width: 375, height: 740 });

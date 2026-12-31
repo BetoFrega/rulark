@@ -169,6 +169,13 @@
       "when": 1798726450957,
       "tag": "0023_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798736645926,
+      "tag": "0024_cited_rule",
+      "breakpoints": true
     }
   ]
 }

@@ -159,6 +159,215 @@ export const pageScript = `(() => {
     document.fonts.ready.then(fitHint);
   }
 
+  // Citations. The one view of a cited Rule shows below the line of the citation or in a panel, as the person prefers.
+  // What is open lives in the history entry, so the browser's back button returns to the Rule shown before, then closes.
+  const links = () => all("main a.cite").filter((link) => !link.closest(".cited, .cite-preview"));
+  const template = (id) => $("template[data-cited='" + id + "']");
+  const panel = () => document.documentElement.dataset.citedRule === "panel";
+  const make = (tag, attributes, text) => {
+    const made = Object.assign(document.createElement(tag), attributes);
+    if (text) made.textContent = text;
+    return made;
+  };
+  let shown; // { card, link, ids }
+  let switching; // what to show once the history is back at its first entry for a cited Rule
+  let quiet; // the citation that gets the focus back, without a preview
+
+  // Before the first word of the next line, so the line that holds the citation stays whole.
+  const insertBelow = (card, link) => {
+    const block = link.closest("h1, p, li");
+    const rects = link.getClientRects();
+    const bottom = rects[rects.length - 1].bottom;
+    const texts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    texts.currentNode = link;
+    for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+      if (link.contains(text) || text.parentElement.closest(".hidden-text")) continue;
+      for (const word of text.data.matchAll(/\\S+/g)) {
+        range.setStart(text, word.index);
+        range.setEnd(text, word.index + 1);
+        if (range.getBoundingClientRect().top < bottom - 2) continue;
+        let next = text.parentElement === block ? text.splitText(word.index) : text.parentElement;
+        while (next.parentElement !== block) next = next.parentElement;
+        // An element that starts on the citation's line stays whole, with the card after it.
+        return next.nodeType === 1 && next.getClientRects()[0].top < bottom - 2 ? next.after(card) : next.before(card);
+      }
+    }
+    block.append(card);
+  };
+
+  // Keeps the citation where it is on the screen while what is above it changes.
+  const holding = (link, change) => {
+    const before = link.getBoundingClientRect().top;
+    change();
+    const moved = link.getBoundingClientRect().top - before;
+    const scroller = link.closest(".read");
+    if (scroller && getComputedStyle(scroller).overflowY !== "visible") scroller.scrollTop += moved;
+    else scrollBy(0, moved);
+  };
+
+  const remove = () => {
+    const { card, link } = shown;
+    const block = card.parentElement;
+    card.remove();
+    block.normalize();
+    if (block.matches("h1")) block.removeAttribute("aria-label");
+    document.documentElement.classList.remove("cited-panel");
+    link.setAttribute("aria-expanded", "false");
+    shown = undefined;
+  };
+
+  const place = () => {
+    const { card, link } = shown;
+    if (panel()) {
+      document.documentElement.classList.add("cited-panel");
+      return $("main").append(card);
+    }
+    const block = link.closest("h1, p, li");
+    // The heading keeps the sentence as its name while the card is inside it.
+    if (block.matches("h1")) block.setAttribute("aria-label", block.textContent);
+    insertBelow(card, link);
+  };
+
+  const render = (state) => {
+    const link = state && links()[state.at];
+    const id = state?.cited.at(-1);
+    if (!link || !template(id)) {
+      if (!shown) return;
+      const { link: from, card } = shown;
+      const held = card.contains(document.activeElement) || document.activeElement === document.body || document.activeElement === from;
+      holding(from, remove);
+      history.scrollRestoration = "auto";
+      if (held && document.activeElement !== from) {
+        quiet = from;
+        from.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const card = make("div", { className: "cited " + (panel() ? "panel" : "below"), tabIndex: -1 });
+    card.setAttribute("role", "dialog");
+    card.setAttribute("aria-label", "Cited Rule " + id);
+    const controls = make("div", { className: "cited-controls" });
+    if (state.cited.length > 1) {
+      const back = make("button", { type: "button", className: "button small" }, "Back to " + state.cited.at(-2));
+      back.dataset.citedBack = "";
+      controls.append(back);
+    }
+    const close = make("button", { type: "button", className: "button small" }, "Close");
+    close.dataset.citedClose = "";
+    close.setAttribute("aria-label", "Close " + id);
+    controls.append(close);
+    card.append(template(id).content.cloneNode(true), controls);
+    holding(link, () => {
+      if (shown) remove();
+      shown = { card, link, ids: state.cited };
+      place();
+      link.setAttribute("aria-expanded", "true");
+    });
+    card.focus({ preventScroll: true });
+  };
+
+  const push = (state) => {
+    history.scrollRestoration = "manual";
+    history.pushState(state, "");
+    render(state);
+  };
+  const closeCited = () => history.go(-shown.ids.length);
+  const openCited = (link) => {
+    const state = { cited: [link.dataset.cite], at: links().indexOf(link) };
+    if (!shown) return push(state);
+    if (shown.link === link) return closeCited();
+    // Another citation on the page takes the place of the open one, in the same history entry.
+    if (shown.ids.length === 1) {
+      history.replaceState(state, "");
+      return render(state);
+    }
+    switching = state;
+    history.go(1 - shown.ids.length);
+  };
+  addEventListener("popstate", (event) => {
+    if (switching) history.replaceState(switching, "");
+    render(switching ?? (event.state?.cited ? event.state : null));
+    switching = undefined;
+  });
+  if (history.state?.cited) history.replaceState(null, "");
+
+  // The preview of a mouse or the keyboard: the same view, without controls.
+  let preview, previewOf, showing, hiding;
+  const hide = () => {
+    clearTimeout(showing);
+    clearTimeout(hiding);
+    preview?.remove();
+    preview = previewOf = undefined;
+  };
+  const show = (link) => {
+    hide();
+    if (link.getAttribute("aria-expanded") === "true" || !template(link.dataset.cite) || link.closest(".cite-preview")) return;
+    previewOf = link;
+    preview = make("div", { className: "cite-preview" });
+    preview.setAttribute("role", "region");
+    preview.setAttribute("aria-label", "Preview of " + link.dataset.cite);
+    preview.append(template(link.dataset.cite).content.cloneNode(true));
+    $("main").append(preview);
+    const at = link.getBoundingClientRect();
+    preview.style.left = Math.max(8, Math.min(at.left, innerWidth - preview.offsetWidth - 8)) + "px";
+    preview.style.top = (at.bottom + preview.offsetHeight + 4 > innerHeight && at.top > preview.offsetHeight + 4 ? at.top - preview.offsetHeight - 2 : at.bottom + 2) + "px";
+  };
+  document.addEventListener("pointerover", (event) => {
+    if (event.pointerType !== "mouse") return;
+    if (preview?.contains(event.target) || event.target === previewOf) return clearTimeout(hiding);
+    const link = event.target.closest("a.cite");
+    if (link) showing = setTimeout(() => show(link), 150);
+  });
+  document.addEventListener("pointerout", (event) => {
+    if (event.pointerType !== "mouse" || !event.target.closest("a.cite, .cite-preview")) return;
+    clearTimeout(showing);
+    if (previewOf && previewOf !== document.activeElement) hiding = setTimeout(hide, 250);
+  });
+  document.addEventListener("focusin", (event) => {
+    if (event.target === quiet) return void (quiet = undefined);
+    if (event.target.matches?.("a.cite:focus-visible")) show(event.target);
+  });
+  document.addEventListener("focusout", (event) => { if (event.target === previewOf) hiding = setTimeout(hide, 250); });
+  document.addEventListener("scroll", (event) => { if (preview && !preview.contains(event.target)) hide(); }, { capture: true, passive: true });
+
+  document.addEventListener("click", (event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (event.target.closest("[data-cited-close]")) return closeCited();
+    if (event.target.closest("[data-cited-back]")) return history.back();
+    const link = event.target.closest("a.cite");
+    if (!link || !template(link.dataset.cite)) return;
+    event.preventDefault();
+    if (shown?.card.contains(link)) {
+      hide();
+      return push({ cited: [...shown.ids, link.dataset.cite], at: links().indexOf(shown.link) });
+    }
+    if (preview?.contains(link)) {
+      const from = previewOf;
+      hide();
+      openCited(from);
+      return push({ cited: [from.dataset.cite, link.dataset.cite], at: links().indexOf(from) });
+    }
+    hide();
+    openCited(link);
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    if (preview) return hide();
+    if (shown && !event.target.closest(".action, .menu, .picker, .toast")) closeCited();
+  });
+  // Another width breaks the lines elsewhere, and another view hides the citation.
+  addEventListener("resize", () => {
+    hide();
+    if (!shown || panel()) return;
+    const { card, link } = shown;
+    const block = card.parentElement;
+    card.remove();
+    block.normalize();
+    insertBelow(card, link);
+  });
+  document.addEventListener("change", (event) => { if (shown && event.target.name === "change-view") closeCited(); });
+
   const index = $("#index");
   if (!index) return;
   // The place in the list is kept for the same filters only; a list narrowed differently starts at its top.

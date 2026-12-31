@@ -1,0 +1,1 @@
+ALTER TABLE `users` ADD `cited_rule` text;

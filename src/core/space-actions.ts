@@ -9,12 +9,14 @@ import {
   archiveRules,
   askQuestion,
   changeRule,
+  citationsOf,
   createRule,
   getRule,
   listAreas,
   listOpenQuestions,
   listRuleRecords,
   listRules,
+  loadCited,
   type MoveKind,
   moveRule,
   type NewRule,
@@ -99,6 +101,12 @@ export function spaceActions(tx: SpaceTx, space: EnteredSpace, { login: by, via,
       return { space, roles, products: (await listProducts(tx)).map((p) => ({ ...p, rules: rules.get(p.prefix) ?? 0 })) };
     },
     getRule: (id: string) => getRule(tx, id),
+    // With what each Rule it cites says now: the approved sentence, or null while nothing is decided.
+    getRuleWithCitations: async (id: string) => {
+      const rule = await getRule(tx, id);
+      const cited = await loadCited(tx, citationsOf(rule));
+      return { ...rule, cites: cited.map((c) => ({ id: c.rule.id, sentence: c.rule.approved?.sentence ?? null })) };
+    },
     // The Rule with this id, and those that the person can approve: the roles can differ from one product to the other.
     listApprovable: async (id: string) => (await listRuleRecords(tx)).map((r) => r.rule).filter((rule) => rule.id === id || rolesIn(rule.product.prefix).has("approves")),
     // Only who administers the whole space, so no product is left out (RULARK-220).

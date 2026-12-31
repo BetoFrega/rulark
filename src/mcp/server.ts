@@ -142,6 +142,10 @@ const ruleShape = z.object({
       }),
     )
     .describe("Who took each Delta of the Rule, oldest first; releasedBy null means that person still holds it."),
+  cites: z
+    .array(z.object({ id: z.string(), sentence: z.string().nullable().describe("Its approved sentence, or null while nothing is decided.") }))
+    .optional()
+    .describe("Only from get_rule: the Rules that the approved and pending sentences cite, as [words](SHOP-001)."),
   note: z.string().optional().describe("Present when the Rule is set aside, or when an approved version is in effect and a pending one waits for approval."),
 });
 
@@ -332,7 +336,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
         product: productField,
         request: requestField,
         area: z.string().describe("Part of the product the rule belongs to, e.g. 'Checkout'."),
-        sentence: z.string().describe("The behavior, in one sentence."),
+        sentence: z.string().describe("The behavior, in one sentence. To cite another Rule of the product instead of repeating it, write [words](SHOP-001) inside the sentence."),
         examples: z
           .array(z.string())
           .optional()
@@ -555,7 +559,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
     },
-    ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await reach.at(prefixOf(id))((space) => space.getRule(id))))),
+    ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await reach.at(prefixOf(id))((space) => space.getRuleWithCitations(id))))),
   );
 
   server.registerTool(

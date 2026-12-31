@@ -26,3 +26,4 @@ import "./product-access.test";
 import "./delete-space.test";
 import "./waitlist.test";
 import "./refusals.test";
+import "./citations.test";

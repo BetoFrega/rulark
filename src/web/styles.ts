@@ -166,6 +166,21 @@ html[data-change-view="both"] .label.details + .columns { margin-top: 12px; }
 html[data-change-view="both"] .as-diff, html[data-change-view="new"] .as-diff { display: none; }
 html[data-change-view="both"] .as-before, html[data-change-view="both"] .as-after, html[data-change-view="new"] .as-after { display: block; }
 html[data-change-view="both"] .only-both { display: block; }
+/* A citation is a link; the mark after its words says that it opens here. */
+a.cite { text-decoration-thickness: 1px; text-underline-offset: 3px; border-radius: 3px; }
+.scripted a.cite::after { content: "\\25BE" / ""; font-size: .6em; margin-left: 2px; }
+a.cite[aria-expanded=true] { background: var(--tint); }
+.cited, .cite-preview { display: grid; gap: 6px; justify-items: start; background: var(--surface); border: 1px solid var(--edge); border-radius: 8px; padding: 10px 14px; font: 400 15px/1.55 var(--sans); letter-spacing: normal; color: var(--ink); text-align: left; text-decoration: none; }
+.cited-state { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--soft); font-size: 14px; }
+.cited-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.cited.below { margin: 8px 0; border-left: 3px solid var(--accent); max-width: 68ch; }
+.cited.panel { position: fixed; z-index: 5; right: 0; top: 56px; bottom: 0; width: min(380px, 100%); align-content: start; overflow-y: auto; overscroll-behavior: contain; border-width: 0 0 0 1px; border-radius: 0; }
+/* Room beside the panel, so it never covers the sentence that cites. */
+@media (min-width: 801px) { html.cited-panel .read { padding-right: 420px; } }
+.cite-preview { position: fixed; z-index: 7; width: min(380px, calc(100vw - 16px)); max-height: 50vh; overflow-y: auto; box-shadow: 0 6px 20px rgb(0 0 0 / .18); }
+.citers { margin-top: 28px; }
+.citers ul { list-style: none; padding: 0; }
+.citers li { border-top: 1px solid var(--line); padding: 10px 0; max-width: 68ch; }
 .label { font: 500 14px/1.4 var(--sans); color: var(--soft); margin-bottom: 6px; }
 .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px 40px; margin-top: 28px; }
 .examples { list-style: none; padding: 0; display: grid; gap: 12px; }
@@ -310,6 +325,9 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }
   /* The Rule "All Rules" returns to. */
+  .cited.panel { top: auto; left: 0; width: auto; max-height: 55vh; border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgb(0 0 0 / .25); }
+  html.cited-panel { scroll-padding-bottom: 55vh; }
+  html.cited-panel .read { padding-bottom: 55vh; }
   .split:is(.listing, .home) .item:target { background: var(--selected); box-shadow: inset 0 0 0 2px var(--accent); }
   .back { display: inline-flex; margin-bottom: 14px; }
   .read { overflow: visible; padding: 16px 16px 28px; }
