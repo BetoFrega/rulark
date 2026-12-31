@@ -69,7 +69,7 @@ interface LockedSpace {
 // These changes run one at a time in a space, so two administrators cannot remove each other.
 // evenFrozen: for what deletes the space or cancels that; every other change is refused while it is frozen.
 async function changeSpace<T>(db: Db, space: number, work: (change: Change, locked: LockedSpace) => Promise<T>, evenFrozen = false): Promise<T> {
-  return changing(db, space, async (change) => {
+  return changing(db, async (change) => {
     const { tx, shared } = change;
     const [locked] = await lockRows(shared.select({ name: spaces.name, deletesAt: spaces.deletesAt, blockedAt: spaces.blockedAt }).from(spaces).where(eq(spaces.id, space)), "update");
     if (locked!.blockedAt) throw new SpaceBlocked(locked!.name);

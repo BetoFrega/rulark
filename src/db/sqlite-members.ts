@@ -1,12 +1,14 @@
 // The members of a space in its own SQLite database, and their names and the directory in D1. It runs inside the space's
 // object, which runs one transaction at a time.
-import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
+import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { atomically, type Db, type Tx } from "./client";
-import { spaceMembers as directory, users } from "./shared-sqlite-schema";
-import { spaceInvites } from "./space-sqlite-schema";
+import { inviteTokens, spaceMembers as directory, users } from "./shared-sqlite-schema";
+import { spaceInvites, spaceMembers } from "./space-sqlite-schema";
 
 export { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles } from "./space-sqlite-schema";
 
+export const memberKey = () => [spaceMembers.userId];
 export const ofSpace = (): SQL | undefined => undefined;
 export const sameSpace = (): SQL | undefined => undefined;
 export const spaceColumn = () => ({});
@@ -35,20 +37,53 @@ export interface Change {
   after: (step: () => Promise<void>) => void;
 }
 
-const objects = new WeakMap<object, Db>();
+const objects = new WeakMap<object, { own: Db; space: number }>();
 
-// The object says which database is its space's, for the connection to D1 that it hands to the core.
-export function holdSpace(shared: object, own: Db): void {
-  objects.set(shared, own);
+// The object says which space it is and which database is its own, for the connection to D1 that it hands to the core.
+export function holdSpace(shared: object, own: Db, space: number): void {
+  objects.set(shared, { own, space });
 }
 
-export async function changing<T>(db: Db, _space: number, work: (change: Change) => Promise<T>): Promise<T> {
+export const spaceTables = (db: Db): Db => objects.get(db)!.own;
+export const invitedSpace = (db: Db) => sql<number>`${objects.get(db)!.space}`.mapWith(Number);
+
+export async function changing<T>(db: Db, work: (change: Change) => Promise<T>): Promise<T> {
   const steps: (() => Promise<void>)[] = [];
-  const result = await atomically(objects.get(db)!, (tx) => work({ tx, shared: db, after: (step) => steps.push(step) }));
+  const result = await atomically(spaceTables(db), (tx) => work({ tx, shared: db, after: (step) => steps.push(step) }));
   for (const step of steps) await step();
   return result;
 }
 
+// The directory may list more people than the space has, never fewer: the space is what says who is in it.
+export async function joinDirectory(db: Db, space: number, userId: string): Promise<void> {
+  await (db as Db).insert(directory as never).values({ spaceId: space, userId } as never).onConflictDoNothing();
+}
+
 export async function leaveDirectory(db: Db, space: number, userId: string): Promise<void> {
   await (db as Db).delete(directory as never).where(and(eq(directory.spaceId, space), eq(directory.userId, userId)));
+}
+
+const DAY = 86_400_000;
+
+// D1 has no interactive transaction, so one statement counts and writes. An invite that then fails to be stored still counts.
+export async function countInvite(shared: Db | Tx, { by, limit, tokenHash, space }: { by: string; tokenHash: string; space: number; limit: number }): Promise<Date | null> {
+  const d1 = shared as unknown as BaseSQLiteDatabase<"async", unknown>;
+  const since = Date.now() - DAY;
+  const written = await d1.all(sql`insert into ${inviteTokens} (token_hash, space_id, invited_by, made_at)
+    select ${tokenHash}, ${space}, ${by}, ${Date.now()}
+    where (select count(*) from ${inviteTokens} where ${inviteTokens.invitedBy} = ${by} and ${inviteTokens.madeAt} > ${since}) < ${limit}
+    returning token_hash`);
+  if (written.length > 0) return null;
+  const [oldest] = await d1
+    .select({ madeAt: inviteTokens.madeAt })
+    .from(inviteTokens)
+    .where(and(eq(inviteTokens.invitedBy, by), gt(inviteTokens.madeAt, new Date(since))))
+    .orderBy(desc(inviteTokens.madeAt))
+    .offset(limit - 1)
+    .limit(1);
+  return oldest!.madeAt;
+}
+
+export async function forgetInviteTokens(shared: Db | Tx, days: number): Promise<void> {
+  await (shared as unknown as BaseSQLiteDatabase<"async", unknown>).delete(inviteTokens).where(lte(inviteTokens.madeAt, new Date(Date.now() - days * DAY)));
 }

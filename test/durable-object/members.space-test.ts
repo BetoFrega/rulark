@@ -4,6 +4,7 @@ import type { D1Database, DurableObjectNamespace } from "@cloudflare/workers-typ
 import { drizzle } from "drizzle-orm/d1";
 import { expect, test } from "vitest";
 import { listMembers, removeMember, setProductRoles, setRoles } from "../../src/core/members";
+import { acceptInvite, cancelInvite, INVITES_A_DAY, listInvites, makeInvite, readInvitation } from "../../src/core/invites";
 import type { Db } from "../../src/db/client";
 import * as shared from "../../src/db/shared-sqlite-schema";
 import { holdSpace } from "../../src/db/sqlite-members";
@@ -24,7 +25,7 @@ test("members of a space change in its object, with their names and the director
     const own = await openSpaceDatabase(state.storage);
     Object.assign(own, { transaction: (work: (tx: unknown) => Promise<unknown>) => state.storage.transaction(() => work(own)) });
     const db = d1 as unknown as Db;
-    holdSpace(db, own as unknown as Db);
+    holdSpace(db, own as unknown as Db, 1);
     await own.insert(products).values({ name: "Shop", prefix: "SHOP" });
     await own.insert(spaceMembers).values([{ userId: "bia" }, { userId: "ana" }]);
     await own.insert(spaceRoles).values({ userId: "ana", role: "administers" });
@@ -43,4 +44,27 @@ test("members of a space change in its object, with their names and the director
     expect(await list()).toEqual([["ana", ["administers"], []]]);
   });
   expect((await d1.select().from(shared.spaceMembers)).map((m) => m.userId)).toEqual(["ana"]);
+
+  // Who accepts an invite is in the space, and the directory leads there.
+  await d1.insert(shared.users).values({ id: "caio", name: "Caio", email: "caio@example.com" });
+  await runInDurableObject(SPACE.get(SPACE.idFromName("members")), async (_instance, state) => {
+    const own = await openSpaceDatabase(state.storage);
+    Object.assign(own, { transaction: (work: (tx: unknown) => Promise<unknown>) => state.storage.transaction(() => work(own)) });
+    const db = drizzle(DB) as unknown as Db;
+    holdSpace(db, own as unknown as Db, 1);
+    const { token } = await makeInvite(db, 1, { roles: ["builds"], products: null, email: null, by: "ana" });
+    expect((await listInvites(own as unknown as Db, 1, db)).map((i) => [i.invitedBy, i.roles])).toEqual([["ana", ["builds"]]]);
+    expect(await readInvitation(db, token, "caio")).toMatchObject({ space: "Acme", invitedBy: "ana", member: false, complete: false });
+    expect(await acceptInvite(db, token, "caio")).toBe("Acme");
+    expect((await readInvitation(db, token, "caio")).complete).toBe(true);
+    await expect(readInvitation(db, token, "bia")).rejects.toThrow("no longer valid");
+
+    // The daily limit counts in D1, across spaces.
+    for (let made = 1; made < INVITES_A_DAY; made++) await makeInvite(db, 1, { roles: ["builds"], products: null, email: null, by: "ana" });
+    await expect(makeInvite(db, 1, { roles: ["builds"], products: null, email: null, by: "ana" })).rejects.toThrow("that is the limit");
+    const [open] = await listInvites(own as unknown as Db, 1, db);
+    await cancelInvite(db, 1, { invite: open!.id, by: "ana" });
+    expect(await listInvites(own as unknown as Db, 1, db)).toHaveLength(INVITES_A_DAY - 2);
+  });
+  expect((await d1.select().from(shared.spaceMembers)).map((m) => m.userId).sort()).toEqual(["ana", "caio"]);
 });

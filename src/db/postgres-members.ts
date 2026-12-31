@@ -1,11 +1,14 @@
 // Who is in a space, their roles and its invites. PostgreSQL keeps them for every space in shared tables with a column for
 // the space; in SQLite they are in the space's own database, which sqlite-members.ts says.
-import { arrayContained, arrayContains, asc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, arrayContained, arrayContains, asc, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import { atomically, type Db, type Tx } from "./client";
-import { spaceInvites, users } from "./schema";
+import { fromNow } from "./postgres-store";
+import { spaceInvites, spaceMembers, users } from "./schema";
 
 export { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles } from "./schema";
+
+export const memberKey = () => [spaceMembers.spaceId, spaceMembers.userId];
 
 type Spaced = { spaceId: PgColumn };
 
@@ -32,7 +35,7 @@ export interface Change {
 }
 
 // One transaction holds both here, so what comes after is part of it.
-export function changing<T>(db: Db, _space: number, work: (change: Change) => Promise<T>): Promise<T> {
+export function changing<T>(db: Db, work: (change: Change) => Promise<T>): Promise<T> {
   return atomically(db, async (tx) => {
     const steps: (() => Promise<void>)[] = [];
     const result = await work({ tx, shared: tx, after: (step) => steps.push(step) });
@@ -42,5 +45,28 @@ export function changing<T>(db: Db, _space: number, work: (change: Change) => Pr
 }
 
 // The directory that leads from a person to their spaces is the member table itself.
+export const joinDirectory: (db: Db, space: number, userId: string) => Promise<void> = async () => {};
 export const leaveDirectory: (db: Db, space: number, userId: string) => Promise<void> = async () => {};
 
+// The space's own tables, and the space that an invite of them leads to.
+export const spaceTables = (db: Db): Db => db;
+export const invitedSpace: (db: Db) => typeof spaceInvites.spaceId = () => spaceInvites.spaceId;
+
+// Counts an invite of this person against their daily limit, across spaces. Returns when the oldest one that counts was made
+// if they reached it; the invite's own row is what counts here.
+export async function countInvite(tx: Db | Tx, { by, limit }: { by: string; tokenHash: string; space: number; limit: number }): Promise<Date | null> {
+  // One at a time per person, so that invites made at the same moment in several spaces all count.
+  await tx.select({ id: users.id }).from(users).where(eq(users.id, by)).for("no key update");
+  const [oldest] = await tx
+    .select({ madeAt: spaceInvites.madeAt })
+    .from(spaceInvites)
+    .where(and(eq(spaceInvites.invitedBy, by), gt(spaceInvites.madeAt, fromNow(-DAY))))
+    .orderBy(desc(spaceInvites.madeAt))
+    .offset(limit - 1)
+    .limit(1);
+  return oldest?.madeAt ?? null;
+}
+
+const DAY = 86_400_000;
+
+export const forgetInviteTokens: (shared: Db | Tx, days: number) => Promise<void> = async () => {};
