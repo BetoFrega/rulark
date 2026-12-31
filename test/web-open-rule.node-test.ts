@@ -241,4 +241,46 @@ describe("opening another Rule", () => {
     await page.getByRole("button", { name: "Archive selected" }).click();
     await page.getByRole("status").filter({ hasText: "1 Rule is archived" }).waitFor();
   });
+
+  it("returns with Forward to where the Rule was left", async () => {
+    await page.setViewportSize({ width: 390, height: 300 });
+    await page.goto(base);
+    await row(2).click();
+    await opened(2);
+    await page.evaluate(() => scrollTo(0, 100));
+    const left = await page.evaluate(() => scrollY);
+    expect(left).toBeGreaterThan(0);
+    await page.goBack();
+    await row(2).waitFor();
+    await page.goForward();
+    await opened(2);
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(left);
+  });
+
+  it("keeps the search of the Rule shown when Forward comes before the Rule asked by Back", async () => {
+    await row(2).click();
+    await opened(2);
+    await page.getByRole("searchbox").fill("number");
+    await expect.poll(() => new URL(page.url()).search).toBe("?q=number");
+    const release = await hold(1);
+    await page.goBack();
+    await page.goForward();
+    release();
+    await page.waitForLoadState("networkidle");
+    expect(await page.getByRole("searchbox").inputValue()).toBe("number");
+    expect(new URL(page.url()).search).toBe("?q=number");
+  });
+
+  it("archives a Rule picked before its text changed, opened, and picked again (RULARK-294 v1)", async () => {
+    const box = page.locator(`#index input[name=id][value="${rule(2)}"]`);
+    await box.check();
+    await changeRule(db, rule(2), { sentence: "Rewritten since the list was loaded." });
+    await row(2).click();
+    await opened(2);
+    await box.uncheck();
+    await box.check();
+    await page.locator("#archive-reason").fill("Not needed.");
+    await page.getByRole("button", { name: "Archive selected" }).click();
+    await page.getByRole("status").filter({ hasText: "1 Rule is archived" }).waitFor();
+  });
 });

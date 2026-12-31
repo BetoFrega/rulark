@@ -298,6 +298,9 @@ export const pageScript = `(() => {
     for (const row of rows) new URL(row.href).pathname === path ? row.setAttribute("aria-current", "page") : row.removeAttribute("aria-current");
     return rows.filter((row) => row.hasAttribute("aria-current"));
   };
+  // Where each entry of the history was scrolled to when it was left, and the entry on the page.
+  const scrolls = new Map();
+  let at = history.state?.at ?? 0;
   const show = async (href, { push, scroll = 0 }) => {
     opening?.asked.abort();
     const mine = early?.href === href && Date.now() - early.at < 3000 ? early : load(href);
@@ -313,6 +316,7 @@ export const pageScript = `(() => {
       const pane = $(".pane", page);
       // Another page, as when the session ended, or a refusal: the browser shows it as it is.
       if (!ok || !pane || !$("#index", page) || new URL(url).pathname !== path) return leave(href, push);
+      opening = undefined;
       // The person may have typed while the Rule was on its way.
       stopSearch();
       // A second tap must not land on Approve of a Rule that just came (the bar arms after a moment).
@@ -320,8 +324,10 @@ export const pageScript = `(() => {
       if (push && href !== location.href) {
         // From here on this script puts the scroll back, since the browser would do it before the page it belongs to shows.
         history.scrollRestoration = "manual";
-        history.replaceState({ scroll: scrollY }, "");
-        history.pushState({ scroll: 0 }, "", href);
+        scrolls.set(at, scrollY);
+        history.replaceState({ at }, "");
+        at = Date.now();
+        history.pushState({ at }, "", href);
       }
       shown = location.pathname + location.search;
       $(".skip")?.remove();
@@ -347,7 +353,8 @@ export const pageScript = `(() => {
       const id = $("#rule").dataset.rule;
       const seen = all("[name=textSeen]", page).find((input) => input.value.startsWith(id + ":"));
       const kept = markOf(id);
-      if (kept && seen && !picks().includes(id)) {
+      if (kept && seen && picks().includes(id)) kept.dataset.loaded = seen.value;
+      else if (kept && seen) {
         kept.value = seen.value;
         delete kept.dataset.loaded;
       }
@@ -396,6 +403,11 @@ export const pageScript = `(() => {
     show(link.href, { push: true });
   });
   addEventListener("popstate", (event) => {
+    // A link within the page adds an entry with no state of this script's.
+    if (event.state) {
+      if (!opening) scrolls.set(at, scrollY);
+      at = event.state.at ?? 0;
+    }
     // A link within the page, such as to the Rule, shows nothing new, and neither does Forward after a Back that had not
     // loaded yet: what was on its way is dropped.
     if (location.pathname + location.search === shown) {
@@ -403,13 +415,14 @@ export const pageScript = `(() => {
         opening.asked.abort();
         opening = undefined;
         markCurrent(location.pathname);
+        box.value = queryOf(location.href);
         searchAgain();
       }
       return;
     }
     // Back past a search: the box says what the address says, and the list is searched again once the Rule shows.
     box.value = queryOf(location.href);
-    show(location.href, { push: false, scroll: event.state?.scroll });
+    show(location.href, { push: false, scroll: scrolls.get(at) });
   });
 
   addEventListener("keydown", (event) => {
