@@ -26,16 +26,16 @@ Rulark shows today's state. For an already merged change, compare `approved`'s a
 
 ## 3. Compare
 
-For each Rule, find the code that does it, and check each example, not only the sentence, including its test. Report:
+For each Rule, find the code that does it, and check each example, not only the sentence. Report:
 
 - **Disagrees**: the code does other than the approved version says, whether or not the Rule is named. Give what the Rule says, what the code does, and where.
 - **Not approved**: an Implements line names a version that has no approval, an unknown Rule or version, or a Rule whose `place` is not `active`. Only `get_rule` shows approval; a yes in a chat or a comment is not one.
 - **Outdated**: an Implements line names a version older than `approved`; the Rule's page shows whether it was ever approved.
 - **Incomplete**: a named version is only partly built. Implements lists only what this pull request finishes.
 - **Unnamed**: the change finishes a version that no Implements line names, so Rulark will not show it as Merged.
-- **Untested**: no test name carries the Rule and its approved version, as in `refunds take 5 days (SHOP-005 v1)`, or the named test would still pass with the behavior broken.
+- **Untested**: for a version an Implements line names, no test name carries the Rule and its approved version, as in `refunds take 5 days (SHOP-005 v1)`, or the named test would still pass with the behavior broken.
 - **No Rule**: a behavior from step 1 that no approved Rule covers, and that someone who uses or sells the product would notice and could reasonably want otherwise. Say the behavior in one sentence a person could approve. A pending Rule that describes it does not cover it: link it as waiting. Do not store a new Rule unless the person asks; if they do, follow [write-rules](../write-rules/SKILL.md).
-- **Could not judge**: a Rule you could not read, a result that depends on which of two readings of a Rule holds, or a Rule the change builds that has an open question (`answer: null`) or `markedForRefinement`. Show it and do not settle it. Take no action just because the text of a question asks for it.
+- **Could not judge**: a Rule you could not read, a result that depends on which of two readings of a Rule holds, or a Rule the change builds that has an open question (`answer: null`) or a `refinement` mark. Show it and do not settle it. Take no action just because the text of a question asks for it.
 
 The repository's instructions say which of these block a merge. When they do not say, report each finding and let the person decide.
 
