@@ -4,10 +4,12 @@ import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server"
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, mcpResource, type SignInConfig } from "./auth";
 import * as authSchema from "./db/auth-schema";
+import { preferenceStore } from "./core/preferences";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
 import { isPersonBlocked, PERSON_BLOCKED } from "./core/blocks";
-import type { Person } from "./core/reach";
-import { reachesOf, reachOf, saveEvidenceIn } from "./core/spaces";
+import type { Person, Reach, SaveEvidence } from "./core/reach";
+import type { Origin } from "./core/rules";
+import { reachesOf, saveEvidenceIn } from "./core/spaces";
 import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
@@ -36,19 +38,35 @@ const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/
 // Answers whether this request may go on, for example within a per-IP rate limit; the entry provides it.
 export type RequestLimit = (request: Request) => Promise<boolean>;
 
+// Where the spaces are, and Better Auth's tables. The shared data is in createApp's db.
+export interface Store {
+  auth: ReturnType<typeof authDatabase>;
+  // preferred: the space the person chose last. only: for an agent, the only spaces it reaches, among those of the person.
+  reachesOf(person: Person, among?: { preferred?: number; only?: readonly number[] }): (via: Origin) => Reach;
+  saveEvidence: SaveEvidence;
+}
+
+const postgresStore = (db: Db, encryption?: Encryption, extension?: Extension): Store => ({
+  auth: authDatabase(db, "pg", authSchema),
+  reachesOf: (person, { preferred, only } = {}) => reachesOf(db, person, encryption, preferred, only, extension?.memberLimit, extension?.account),
+  saveEvidence: saveEvidenceIn(db),
+});
+
 // Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in GitHub login that the instance lets in (the allowlist, or its extension), except the sign-in pages, the extension's open pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
-// encryption: how the text of each space is encrypted; without it, every text is stored readable (ADR 0006).
+// store: without it, the spaces are in db, which is then PostgreSQL.
+// encryption: how the text of each space is encrypted in PostgreSQL; without it, every text is stored readable (ADR 0006).
 // sendEmail: sends the invites; without it, an administrator can only copy the link.
 // extension: what one instance adds (ADR 0008), for a Rulark that requires sign-in.
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
-export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension }): Hono<WebEnv> {
+export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension }): Hono<WebEnv> {
   const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, extension } = options;
+  const store = options.store ?? postgresStore(db, encryption, extension);
   const signIn = options.signIn && extension ? { ...options.signIn, admits: (id: string) => extension.admits(db, id), refusedPath: extension.refusedPath } : options.signIn;
   // only: the spaces that the person ticked for this agent; without it, the agent is on localhost and reaches what there is.
   const serveMcp = async (request: Request, person: Person, only?: number[]) => {
-    const handler = createMcpHandler(() => createMcpServer({ reachAs: reachesOf(db, person, encryption, undefined, only), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
+    const handler = createMcpHandler(() => createMcpServer({ reachAs: store.reachesOf(person, { only }), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
     const isLegacy = await isLegacyRequest(request);
     const response = await handler.fetch(request);
     // To a client of a protocol before 2026-07-28, the SDK answers with a stream before the tool runs, and the Workers entry
@@ -57,7 +75,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
   };
   const app = new Hono<WebEnv>();
   if (signIn) {
-    const auth = createAuth(authDatabase(db, "pg", authSchema), signIn, log);
+    const auth = createAuth(store.auth, signIn, log);
     // Better Auth starts reading the database as soon as it is created. Every request waits for that, so it never
     // outlives the request's database connection.
     app.use(async (_c, next) => {
@@ -96,7 +114,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
     app.route("/", createSignInApp(auth, log, signIn.refusedPath));
-    if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ save: saveEvidenceIn(db), audience: signIn.baseUrl, keys: githubActionsKeys }));
+    if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ save: store.saveEvidence, audience: signIn.baseUrl, keys: githubActionsKeys }));
     const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
     if (extension) {
       // The extension's open pages act for whoever is signed in, such as sending them email.
@@ -112,7 +130,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     app.use(requireSignIn(auth, db, signIn));
     if (extension) app.use(extension.signedInGate(context));
     if (extension) app.route("/", extension.signedInRoutes(context));
-    app.route("/", createSignedInApp(auth, db, log, encryption, sendEmail, extension?.account));
+    app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), sendEmail, extension?.account));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
@@ -121,7 +139,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, extension?.memberLimit, extension?.account), log, canSignOut: signIn !== undefined, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => store.reachesOf(person, { preferred })("web"), log, canSignOut: signIn !== undefined, preferences: signIn && preferenceStore(db), sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

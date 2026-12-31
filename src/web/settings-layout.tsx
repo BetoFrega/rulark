@@ -5,7 +5,7 @@ import { FrozenNotice } from "./deletion-pages";
 import { Document, Icon, TopBar, type Viewer } from "./layout";
 import { noFilter } from "./rule-index";
 
-export type SettingsViewer = Pick<Viewer, "login" | "canSignOut" | "spaces">;
+export type SettingsViewer = Pick<Viewer, "login" | "canSignOut" | "spaces" | "preferences">;
 
 // The space of a Settings page, as the person who reads it sees it.
 export type SettingsSpace = Pick<MemberList, "id" | "space" | "products" | "administers" | "deletesAt">;
@@ -31,7 +31,7 @@ export function SettingsLayout({ title, viewer, space, current, children }: { ti
     </a>
   );
   return (
-    <Document title={`${title} · Settings`}>
+    <Document title={`${title} · Settings`} preferences={viewer.preferences}>
       <div class="app">
         <a class="skip" href="#content">
           Skip to the page

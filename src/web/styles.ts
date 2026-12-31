@@ -55,8 +55,6 @@ summary::-webkit-details-marker { display: none; }
 .menu > summary:hover { color: var(--ink); }
 .menu > summary .icon { rotate: 90deg; }
 .menu > div { position: absolute; right: 0; top: calc(100% + 6px); z-index: 4; width: 220px; display: grid; gap: 12px; padding: 14px; background: var(--canvas); border: 1px solid var(--edge); border-radius: 8px; }
-.menu label { display: grid; gap: 4px; font-size: 14px; }
-.menu select { height: 36px; border: 1px solid var(--edge); border-radius: 6px; background: var(--canvas); padding: 0 8px; }
 
 .button { display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--edge); background: var(--canvas); color: var(--ink); border-radius: 6px; padding: 0 16px; min-height: 40px; font-weight: 500; text-decoration: none; cursor: pointer; }
 .button:hover { border-color: var(--ink); }
