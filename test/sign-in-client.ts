@@ -3,7 +3,8 @@ import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableH
 import { expect } from "vitest";
 import { declare } from "./mcp-client";
 
-export const origin = "https://rulark.test";
+const RULARK = "https://rulark.test";
+export { RULARK as origin };
 
 export type Answer = (request: Request) => Promise<Response>;
 
@@ -24,20 +25,20 @@ export function stubGitHub(account: () => { id: number; login: string }, realFet
 // A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
 // and comes back through the callback; it stops at any other site and returns that response.
 export class Browser {
-  constructor(readonly answer: Answer) {}
+  constructor(readonly answer: Answer, readonly origin = RULARK) {}
 
   cookies = new Map<string, string>();
   // The address of the page the browser shows.
   url = "";
 
   async open(path: string, init: RequestInit = {}): Promise<Response> {
-    let response = await this.send(new URL(path, origin), init);
+    let response = await this.send(new URL(path, this.origin), init);
     for (let hops = 0; hops < 10 && response.status >= 300 && response.status < 400; hops++) {
-      const next = new URL(response.headers.get("location")!, origin);
+      const next = new URL(response.headers.get("location")!, this.origin);
       if (next.origin === "https://github.com") {
         const callback = new URLSearchParams({ code: "test-code", state: next.searchParams.get("state")! });
-        response = await this.send(new URL(`/api/auth/callback/github?${callback}`, origin), {});
-      } else if (next.origin === origin) response = await this.send(next, {});
+        response = await this.send(new URL(`/api/auth/callback/github?${callback}`, this.origin), {});
+      } else if (next.origin === this.origin) response = await this.send(next, {});
       else return response;
     }
     return response;
@@ -51,7 +52,7 @@ export class Browser {
     const fields = new URLSearchParams([...form[2]!.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1]!, unescapeHtml(m[2]!)]));
     if (button) fields.set(button.name, button.value);
     for (const [name, value] of ticked) fields.append(name, value);
-    return this.open(form[1]!, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: fields.toString() });
+    return this.open(form[1]!, { method: "POST", headers: { origin: this.origin, "content-type": "application/x-www-form-urlencoded" }, body: fields.toString() });
   }
 
   private async send(url: URL, init: RequestInit): Promise<Response> {
@@ -95,14 +96,14 @@ export class TestOAuthClient implements OAuthClientProvider {
   discoveryState = () => this.discovery;
 }
 
-export function mcpTransport(answer: Answer, provider: OAuthClientProvider) {
+export function mcpTransport(answer: Answer, provider: OAuthClientProvider, origin = RULARK) {
   return new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { authProvider: provider, fetch: async (input, init) => answer(new Request(input, init)) });
 }
 
 // Starts the MCP client's authorization as an MCP client does: the 401 names the protected resource metadata, which
 // leads to the authorization server; the client registers itself and sends the person's browser to authorize.
 export async function startAuthorization(browser: Browser, provider: TestOAuthClient): Promise<{ page: Response; transport: StreamableHTTPClientTransport }> {
-  const transport = mcpTransport(browser.answer, provider);
+  const transport = mcpTransport(browser.answer, provider, browser.origin);
   await expect(new Client({ name: "test", version: "0.0.0" }).connect(transport)).rejects.toThrow(UnauthorizedError);
   return { page: await browser.open(provider.authorizationUrl!.pathname + provider.authorizationUrl!.search), transport };
 }
@@ -114,6 +115,6 @@ export async function allow(browser: Browser, consent: Response, provider: TestO
   const back = await browser.submit(consent, { name: "accept", value: "true" }, spaces);
   await transport.finishAuth(new URL(back.headers.get("location")!).searchParams);
   const client = declare(new Client({ name: "test", version: "0.0.0" }));
-  await client.connect(mcpTransport(browser.answer, provider));
+  await client.connect(mcpTransport(browser.answer, provider, browser.origin));
   return client;
 }

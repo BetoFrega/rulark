@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
-import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, mcpResource, type SignInConfig } from "./auth";
+import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, type GitHubSignIn, mcpResource, type SignInConfig } from "./auth";
 import * as authSchema from "./db/auth-schema";
 import { type PreferenceStore, preferenceStore } from "./core/preferences";
 import { type Accounts, accountsIn } from "./core/account-deletion";
@@ -61,7 +61,7 @@ const postgresStore = (db: Db, encryption?: Encryption, extension?: Extension): 
   preferences: preferenceStore(db),
 });
 
-// Without signIn (the local entries, on localhost) nobody signs in. With it (the Workers entry), every route
+// Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in GitHub login that the instance lets in (the allowlist, or its extension), except the sign-in pages, the extension's open pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
 // store: without it, the spaces are in db, which is then PostgreSQL.
@@ -125,9 +125,10 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       { resource: mcpResource(signIn) },
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
-    app.route("/", createSignInApp(auth, log, signIn.refusedPath));
+    app.route("/", createSignInApp(auth, log, signIn));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ save: store.saveEvidence, audience: signIn.baseUrl, keys: githubActionsKeys }));
-    const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
+    if (extension && !signIn.github) throw new Error("An extension needs sign-in with GitHub");
+    const context = { db, log, signIn: signIn as GitHubSignIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
     if (extension) {
       // The extension's open pages act for whoever is signed in, such as sending them email.
       for (const path of extension.limitedPaths) {
