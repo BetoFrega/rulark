@@ -235,6 +235,12 @@ describe("sign-in on the Workers entry", () => {
     expect(signIn).toContain('value="/preferences"');
   });
 
+  it("gives a page made without the preferences the theme chosen, and names the account on it (RULARK-253 v1, RULARK-255 v1)", async () => {
+    const browser = await signedIn("Beto");
+    await db.update(users).set({ theme: "dark" });
+    expect(await (await browser.open("/account")).text()).toMatch(/<html lang="en" data-owner="[^"]+" data-theme="dark" data-dates="english">/);
+  });
+
   it("deletes the account only from the emailed link, and refuses the agent afterwards (RULARK-218 v1)", async () => {
     const browser = await signedIn("Beto");
     const provider = new TestOAuthClient();

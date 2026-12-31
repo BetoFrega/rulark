@@ -173,6 +173,10 @@ const account = () => {
       await page.goto(`${origin}/sign-in`);
       await page.getByRole("button", { name: /GitHub/ }).click();
       await page.waitForURL(`${origin}/`);
+      // What this browser kept for someone else, whose session ended without a sign-out, is dropped.
+      await page.evaluate(() => Object.assign(localStorage, { owner: "someone-else", theme: "dark" }));
+      await page.reload();
+      expect(await page.evaluate(() => [localStorage.theme ?? "", document.documentElement.dataset.theme])).toEqual(["", ""]);
       const [user] = await db.select({ id: users.id }).from(users);
       for (const [path, control] of [["/account", "Download my data"], ["/settings/space", "Download this space"]] as const) {
         await db.execute(sql`insert into space_members (space_id, user_id) values (1, ${user!.id}) on conflict do nothing`);
