@@ -2,6 +2,7 @@
 import { and, asc, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Store } from "./app";
+import { d1Accounts } from "./d1-accounts";
 import { authDatabase } from "./auth";
 import { NoSpace, SpaceBlocked } from "./core/no-space";
 import { NO_LONGER_VALID as DELETION_LINK_GONE } from "./core/deletion";
@@ -78,7 +79,7 @@ export function d1ReachesOf(env: SpaceEnv, person: Person, { preferred, only }: 
       }) as Parameters<typeof reachThrough>[0]["visit"],
       shared: (work) => work(db as unknown as Db),
       list: async () => (person.userId === null ? [] : db.select({ id: spaces.id, name: spaces.name }).from(directory).innerJoin(spaces, eq(spaces.id, directory.spaceId)).where(mine).orderBy(asc(spaces.id))),
-      // A failure halfway leaves a space that nobody finds.
+      // A failure halfway, or the deletion of the account meanwhile, leaves a space that nobody finds.
       create: async (name, userId) => {
         const [space] = await db.insert(spaces).values({ name }).returning({ id: spaces.id });
         await objectOf(env, space!.id).create(userId);
@@ -100,7 +101,7 @@ export const saveEvidenceInD1 =
 // What createApp works on.
 export function d1Store(env: SpaceEnv): { db: Db; store: Store } {
   const db = drizzle(env.DB, { schema: shared });
-  return { db: db as unknown as Db, store: { auth: authDatabase(db, "sqlite", shared), reachesOf: (person, among) => d1ReachesOf(env, person, among), saveEvidence: saveEvidenceInD1(env) } };
+  return { db: db as unknown as Db, store: { auth: authDatabase(db, "sqlite", shared), reachesOf: (person, among) => d1ReachesOf(env, person, among), saveEvidence: saveEvidenceInD1(env), accounts: d1Accounts(env, (space) => objectOf(env, space)) } };
 }
 
 // What the daily run asks of each space (eraseDueSpaces and eraseExpiredRecords).

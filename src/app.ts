@@ -5,6 +5,7 @@ import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, mcpResource, type SignInConfig } from "./auth";
 import * as authSchema from "./db/auth-schema";
 import { preferenceStore } from "./core/preferences";
+import { type Accounts, accountsIn } from "./core/account-deletion";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
 import { isPersonBlocked, PERSON_BLOCKED } from "./core/blocks";
 import type { Person, Reach, SaveEvidence } from "./core/reach";
@@ -45,12 +46,14 @@ export interface Store {
   // preferred: the space the person chose last. only: for an agent, the only spaces it reaches, among those of the person.
   reachesOf(person: Person, among?: { preferred?: number; only?: readonly number[] }): (via: Origin) => Reach;
   saveEvidence: SaveEvidence;
+  accounts: Accounts;
 }
 
 const postgresStore = (db: Db, encryption?: Encryption, extension?: Extension): Store => ({
   auth: authDatabase(db, "pg", authSchema),
   reachesOf: (person, { preferred, only } = {}) => reachesOf(db, person, encryption, preferred, only, extension?.memberLimit, extension?.account),
   saveEvidence: saveEvidenceIn(db),
+  accounts: accountsIn(db),
 });
 
 // Without signIn (the local entries, on localhost) nobody signs in. With it (the Workers entry), every route
@@ -138,7 +141,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       app.use((c, next) => (c.get("blocked") ? next() : gate(c, next)));
     }
     if (extension) app.route("/", extension.signedInRoutes(context));
-    app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), sendEmail, extension?.account));
+    app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), store.accounts, sendEmail, extension?.account));
   } else {
     app.route("/", createDocsApp());
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));

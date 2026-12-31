@@ -5,7 +5,7 @@ import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import { type InstanceData, personalData } from "../core/account";
 import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
-import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
+import { type Accounts, askAccountDeletion, checkDeletionLink, deletionPlan } from "../core/account-deletion";
 import { isPersonBlocked, PERSON_BLOCKED } from "../core/blocks";
 import { InvalidMember } from "../core/members";
 import type { Person, Reach } from "../core/reach";
@@ -75,7 +75,7 @@ export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hon
 }
 
 // The pages about the person's own sign-in: the consent an MCP client's authorization request lands on, and signing out.
-export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person: Person) => Reach, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
+export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person: Person) => Reach, accounts: Accounts, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -148,7 +148,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
   });
 
   const deletionPage = async (c: Context<WebEnv>, status: 200 | 422 | 502 = 200, refused?: string) =>
-    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, c.get("person").userId!)} canEmail={sendEmail !== undefined} refused={refused} />), {
+    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, accounts.standingIn, c.get("person").userId!)} canEmail={sendEmail !== undefined} refused={refused} />), {
       status,
       headers: { "content-type": "text/html; charset=UTF-8" },
     });
@@ -164,14 +164,14 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
       if (!(error instanceof InvalidMember)) throw error;
       return deletionPage(c, 422, error.message);
     }
-    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, userId)} token={token} />);
+    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, accounts.standingIn, userId)} token={token} />);
   });
 
   app.post("/account/delete", async (c) => {
     const { login, userId } = c.get("person");
     if (!sendEmail) return deletionPage(c, 422);
     try {
-      const { token, email } = await askAccountDeletion(db, userId!, instance);
+      const { token, email } = await askAccountDeletion(db, accounts.standingIn, userId!, instance);
       const link = `${new URL(c.req.url).origin}/account/delete?${new URLSearchParams({ token })}`;
       try {
         await sendEmail(deletionEmail({ to: email, login, link }));
@@ -191,7 +191,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
     const userId = c.get("person").userId!;
     const { token } = await c.req.parseBody();
     try {
-      await deleteAccount(db, typeof token === "string" ? token : "", userId, instance);
+      await accounts.erase(typeof token === "string" ? token : "", userId, instance);
       log("account.deleted", {});
     } catch (error) {
       if (!(error instanceof InvalidMember)) throw error;

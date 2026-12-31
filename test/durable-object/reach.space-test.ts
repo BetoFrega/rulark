@@ -4,9 +4,10 @@ import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, test } from "vitest";
-import { d1ReachesOf, eraseAddressesInObjects, eraseInItsObject, saveEvidenceInD1 } from "../../src/d1-spaces";
+import { d1ReachesOf, d1Store, eraseAddressesInObjects, eraseInItsObject, saveEvidenceInD1 } from "../../src/d1-spaces";
 import * as shared from "../../src/db/shared-sqlite-schema";
 import { personalData } from "../../src/core/account";
+import { askAccountDeletion } from "../../src/core/account-deletion";
 import { eraseDueSpaces } from "../../src/core/deletion";
 import { eraseExpiredRecords } from "../../src/core/expired-records";
 import { SpaceFrozen } from "../../src/core/frozen";
@@ -278,6 +279,114 @@ test("a person takes with them what they did in each space (RULARK-219)", async 
   expect(data.profile).toMatchObject({ email: `${ana.id}@example.com` });
   expect(data.spaces).toHaveLength(2);
   expect(data.spaces).toMatchObject([{ space: "Acme", activity: [{ rule: id, action: "wrote a version" }] }, { space: "Globex", blocked: true }]);
+});
+
+describe("deleting an account (RULARK-218 v2)", () => {
+  const { accounts } = d1Store(bindings).store;
+  const ask = async (userId: string) => (await askAccountDeletion(d1 as unknown as Db, accounts.standingIn, userId)).token;
+  const kept = async (userId: string) => (await d1.select().from(shared.users).where(eq(shared.users.id, userId))).length === 1;
+  const inObject = (space: number, query: string) =>
+    runInDurableObject(bindings.SPACE.getByName(String(space)) as unknown as DurableObjectStub, (_object, state) => state.storage.sql.exec(query).toArray());
+  // A space of someone else, with this person in it.
+  async function joinedBy(person: Awaited<ReturnType<typeof someone>>, given: ("administers" | "writes")[]) {
+    const made = await spaceWithProduct();
+    const { token } = await made.ana.reach.members.invite(made.space, { roles: given, products: null, email: null });
+    await person.reach.invitation(token).accept();
+    return made;
+  }
+
+  // before: runs in place of each batch that D1 is asked for, and may run it.
+  function accountsWhere(before: (batch: () => Promise<unknown>) => Promise<unknown>) {
+    const DB = new Proxy(bindings.DB, {
+      get: (target, name) => {
+        if (name === "batch") return (statements: Parameters<typeof target.batch>[0]) => before(() => target.batch(statements));
+        const value = Reflect.get(target, name) as unknown;
+        return typeof value === "function" ? (value as () => unknown).bind(target) : value;
+      },
+    });
+    return d1Store({ ...bindings, DB }).store.accounts;
+  }
+
+  test("a space joined during the deletion forgets the person too", async () => {
+    const bruno = await someone();
+    const { ana, space } = await spaceWithProduct();
+    const { token } = await ana.reach.members.invite(space, { roles: [], products: null, email: null });
+    let joins = 0;
+    const joining = accountsWhere(async (batch) => {
+      if (joins++ === 0) await bruno.reach.invitation(token).accept();
+      return batch();
+    });
+    await joining.erase(await ask(bruno.id), bruno.id);
+    expect(joins).toBe(2);
+    expect(await kept(bruno.id)).toBe(false);
+    expect(await inObject(space, "select user_id from space_members")).toEqual([{ user_id: ana.id }]);
+  });
+
+  test("every space forgets the person, a frozen one too, and what they did keeps their login", async () => {
+    const bruno = await someone();
+    const acme = await joinedBy(bruno, ["administers", "writes"]);
+    const frozen = await joinedBy(bruno, []);
+    const stranger = await spaceWithProduct();
+    const { id } = await bruno.reach.at(acme.prefix)((s) => s.createRule({ product: acme.prefix, area: "Cart", sentence: "Kept." }));
+    await bruno.reach.members.invite(acme.space, { roles: [], products: null, email: "caio@example.com" });
+    await stranger.ana.reach.members.invite(stranger.space, { roles: [], products: null, email: bruno.id.toUpperCase() + "@example.com" });
+    await stranger.ana.reach.members.invite(stranger.space, { roles: [], products: null, email: "davi@example.com" });
+    await freeze(frozen.space, new Date(Date.now() + 86_400_000));
+
+    // An authorization code of an agent, not yet exchanged.
+    await d1.insert(shared.verifications).values({ id: bruno.id, identifier: bruno.id, value: JSON.stringify({ userId: bruno.id }), expiresAt: new Date(Date.now() + 60_000) });
+
+    await accounts.erase(await ask(bruno.id), bruno.id);
+
+    expect(await d1.select().from(shared.verifications).where(eq(shared.verifications.id, bruno.id))).toEqual([]);
+    expect(await kept(bruno.id)).toBe(false);
+    for (const { ana, space } of [acme, frozen]) expect(await inObject(space, "select user_id from space_members")).toEqual([{ user_id: ana.id }]);
+    expect(await inObject(acme.space, "select * from space_invites where email is not null")).toEqual([]);
+    expect(await inObject(stranger.space, "select email, closed_at is null as open from space_invites order by id")).toEqual([{ email: null, open: 0 }, { email: "davi@example.com", open: 1 }]);
+    const rule = await acme.ana.reach.at(acme.prefix)((s) => s.getRule(id));
+    expect(JSON.stringify(rule)).toContain(bruno.id);
+  });
+
+  test("a space whose only administrator is the person keeps the account whole", async () => {
+    const { ana, space } = await spaceWithProduct();
+    await expect(ask(ana.id)).rejects.toBeInstanceOf(InvalidMember);
+    // The other administrator leaves between the request and the confirmation.
+    const bia = await someone();
+    const { token } = await ana.reach.members.invite(space, { roles: ["administers"], products: null, email: null });
+    await bia.reach.invitation(token).accept();
+    const link = await ask(ana.id);
+    await bia.reach.members.remove(space, bia.id);
+    await expect(accounts.erase(link, ana.id)).rejects.toBeInstanceOf(InvalidMember);
+    expect(await kept(ana.id)).toBe(true);
+    expect(await inObject(space, "select user_id from space_members")).toEqual([{ user_id: ana.id }]);
+  });
+
+  test("two administrators who delete their accounts at once leave one of them", async () => {
+    const { ana, space } = await spaceWithProduct();
+    const bia = await someone();
+    const { token } = await ana.reach.members.invite(space, { roles: ["administers"], products: null, email: null });
+    await bia.reach.invitation(token).accept();
+    const links = [await ask(ana.id), await ask(bia.id)];
+    const erased = await Promise.allSettled([accounts.erase(links[0]!, ana.id), accounts.erase(links[1]!, bia.id)]);
+    expect(erased.map((e) => e.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect([await kept(ana.id), await kept(bia.id)].filter(Boolean)).toHaveLength(1);
+  });
+
+  test("a run that stopped halfway is finished with the same link, which then holds no more", async () => {
+    const bruno = await someone();
+    const { ana, space } = await joinedBy(bruno, []);
+    const link = await ask(bruno.id);
+    await d1.insert(shared.oauthClients).values({ id: bruno.id, clientId: bruno.id, redirectUris: "[]" });
+    await d1.insert(shared.agentSpaces).values({ userId: bruno.id, clientId: bruno.id, spaceId: space });
+    const stopped = accountsWhere(() => Promise.reject(new Error("no answer")));
+    await expect(stopped.erase(link, bruno.id)).rejects.toThrow();
+    expect(await d1.select().from(shared.agentSpaces).where(eq(shared.agentSpaces.userId, bruno.id))).toEqual([]);
+    expect(await inObject(space, "select user_id from space_members")).toEqual([{ user_id: ana.id }]);
+    expect(await kept(bruno.id)).toBe(true);
+    await accounts.erase(link, bruno.id);
+    expect(await kept(bruno.id)).toBe(false);
+    await expect(accounts.erase(link, bruno.id)).rejects.toBeInstanceOf(InvalidMember);
+  });
 });
 
 describe("the daily run", () => {

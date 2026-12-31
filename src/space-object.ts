@@ -2,10 +2,11 @@
 // answers the requests of src/core/reach.ts, which src/d1-spaces.ts sends.
 import { DurableObject } from "cloudflare:workers";
 import type { D1Database } from "@cloudflare/workers-types";
-import { and, eq, lte, sql } from "drizzle-orm";
+import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { Access } from "./core/access";
+import { type Standing, standingOf } from "./core/account-deletion";
 import type { InstanceData } from "./core/account";
 import { SpaceFrozen } from "./core/frozen";
 import type { MemberLimit } from "./core/limits";
@@ -19,12 +20,12 @@ import { holdSpace } from "./db/held-space";
 import * as shared from "./db/shared-sqlite-schema";
 import { joinDirectory, leaveDirectory, loginOf } from "./db/sqlite-members";
 import { openSpaceDatabase } from "./db/space-sqlite";
-import { productMembers, productRepositories, productRoles, spaceMembers, spaceRoles } from "./db/space-sqlite-schema";
+import { productMembers, productRepositories, productRoles, spaceInvites, spaceMembers, spaceRoles } from "./db/space-sqlite-schema";
 import { withoutParameters } from "./log";
 
 export interface SpaceEnv {
   DB: D1Database;
-  SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "enter" | "visit" | "create" | "erase" | "dropRepository"> };
+  SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "enter" | "visit" | "create" | "erase" | "standing" | "forget" | "dropRepository"> };
 }
 
 export interface SpaceSettings {
@@ -93,6 +94,40 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
       await this.ctx.storage.deleteAll();
       this.#opened = undefined;
       await d1.delete(shared.spaces).where(due);
+    });
+  }
+
+  async standing(userId: string): Promise<Standing> {
+    const { own } = await this.#open(null);
+    const members = await own.select({ userId: spaceMembers.userId }).from(spaceMembers);
+    const administrators = await own.select({ userId: spaceRoles.userId }).from(spaceRoles).where(eq(spaceRoles.role, "administers"));
+    return standingOf(userId, members.map((m) => m.userId), administrators.map((a) => a.userId));
+  }
+
+  // Erases what the space keeps about a person who deletes their account, in or out of the space: their membership, the invites
+  // they made, and their addresses. Says whether it did: it keeps its only administrator. It holds in a frozen space too.
+  async forget(userId: string, addresses: string[]): Promise<boolean> {
+    const { own, visited, evenFrozen } = await this.#open(null);
+    const forgotten = evenFrozen(async () => {
+      const standing = await this.standing(userId);
+      if (standing === "alone" || standing === "shared") return false;
+      // Before the membership, as when a member leaves: an agent authorized earlier gets no space back (RULARK-029).
+      if (standing === "free") await drizzleD1(this.env.DB).delete(shared.agentSpaces).where(and(eq(shared.agentSpaces.spaceId, this.#id), eq(shared.agentSpaces.userId, userId)));
+      await own.delete(spaceInvites).where(eq(spaceInvites.invitedBy, userId));
+      await own
+        .update(spaceInvites)
+        .set({ closedAt: sql`coalesce(${spaceInvites.closedAt}, ${Date.now()})`, email: null })
+        .where(inArray(sql`lower(${spaceInvites.email})`, addresses.map((a) => a.toLowerCase())));
+      await own.delete(spaceMembers).where(eq(spaceMembers.userId, userId));
+      return true;
+    });
+    const left = async () => {
+      const gone = await forgotten;
+      if (gone) await leaveDirectory(visited.db, this.#id, userId);
+      return gone;
+    };
+    return left().catch((error: unknown) => {
+      throw withoutParameters(error);
     });
   }
 
@@ -166,7 +201,7 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     };
     // A transaction inside another is part of it: the core lets every failure undo the whole request. While the deletion of the
     // space is scheduled, one that changed something is undone, so no action can forget to refuse (RULARK-055).
-    const transaction = async <T>(work: (tx: Tx) => Promise<T>): Promise<T> => {
+    const transaction = async <T>(work: (tx: Tx) => Promise<T>, check = refuseChanges): Promise<T> => {
       const tx = own as unknown as Tx;
       if (running) return work(tx);
       // eslint-disable-next-line no-restricted-syntax -- what atomically runs on
@@ -174,13 +209,13 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
         running = true;
         changesBefore = changes();
         try {
-          return await work(tx).finally(refuseChanges);
+          return await work(tx).finally(check);
         } finally {
           running = false;
         }
       });
     };
-    Object.assign(own, { transaction });
+    Object.assign(own, { transaction: (work: (tx: Tx) => Promise<unknown>) => transaction(work) });
     const inSpace: Visited["inSpace"] = async (work) => {
       const result = await transaction(work);
       for (const step of steps.splice(0)) await step();
@@ -188,7 +223,7 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     };
     const dropRepository = (space: number, product: number, name: string) => this.env.SPACE.getByName(String(space)).dropRepository(product, name);
     holdSpace({ space: this.#id, own: own as unknown as Db, shared: db, refuseChanges, after: (step) => steps.push(step), dropRepository });
-    return { own, visited: { ...this.settings(), db, inSpace, erase: () => this.erase() } };
+    return { own, evenFrozen: <T>(work: () => Promise<T>) => transaction(work, () => {}), visited: { ...this.settings(), db, inSpace, erase: () => this.erase() } };
   }
 }
 
