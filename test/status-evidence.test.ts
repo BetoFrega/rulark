@@ -87,7 +87,7 @@ describe("status evidence", () => {
     });
 
     it("shows once GitHub reports the merge, without an Implements line", async () => {
-      await recordPullRequest(db, id, { version: 1, pullRequest: `${pullRequest(12)}/files` });
+      await recordPullRequest(db, id, { version: 1, pullRequest: `https://github.com/${shop.name.toUpperCase()}/pull/12/files` });
       await send(db, {});
       expect(await marks()).toEqual(none);
       await send(db, { pullRequests: [merged(12, "Faster refunds")] });

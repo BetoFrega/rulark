@@ -9,7 +9,7 @@ describe("how long the marks take", () => {
     const pullRequests = Array.from({ length: 1000 }, (_, i) => ({ number: i + 1, mergedAt: "2026-01-01T00:00:00Z", implements: [{ rule: i + 1, version: 1 }] }));
     const evidence = { url: "https://github.com/acme/shop", pullRequests, deployed: new Set(pullRequests.map((p) => p.number)), tests: undefined };
     const version = { number: 1, approvedAt: new Date(), approvalWithdrawals: [] };
-    const rules = pullRequests.map((_, i) => ({ row: i + 1, takes: [], versions: [version] }));
+    const rules = pullRequests.map((_, i) => ({ row: i + 1, takes: [{ toVersion: 1, releasedAt: null, pullRequest: null }], versions: [version] }));
     const started = performance.now();
     const marks = rules.map((rule) => {
       isMerged(rule as never, evidence, version as never);
