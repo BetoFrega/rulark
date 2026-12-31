@@ -1,5 +1,5 @@
 // The spaces of a Rulark on Cloudflare: D1 says where each one is, and its Durable Object answers (src/space-object.ts).
-import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { NoSpace, SpaceBlocked } from "./core/no-space";
 import { NO_LONGER_VALID as DELETION_LINK_GONE } from "./core/deletion";
@@ -11,6 +11,7 @@ import type { Origin } from "./core/rules";
 import { hashOf } from "./core/tokens";
 import type { Db } from "./db/client";
 import { inviteTokens, spaceMembers as directory, spacePrefixes, spaces } from "./db/shared-sqlite-schema";
+import { describeError } from "./log";
 import type { Outcome, SpaceEnv } from "./space-object";
 
 const FIRST_SPACE = 1;
@@ -89,4 +90,30 @@ export const saveEvidenceInD1 =
     const [found] = await drizzle(env.DB).select(rowColumns).from(spacePrefixes).innerJoin(spaces, eq(spaces.id, spacePrefixes.spaceId)).where(eq(spacePrefixes.prefix, prefix.trim().toUpperCase()));
     if (!found) return undefined;
     return answerOf((await objectOf(env, found.id).visit(found.deletesAt, "saveEvidence", [{ name: found.name, blocked: found.blockedAt !== null }, prefix, source, report])) as never);
+  };
+
+// What the daily run asks of each space (eraseDueSpaces and eraseExpiredRecords).
+export const eraseInItsObject =
+  (env: SpaceEnv) =>
+  async (space: number): Promise<void> =>
+    objectOf(env, space).erase();
+
+const DAY = 86_400_000;
+
+export const eraseAddressesInObjects =
+  (env: SpaceEnv) =>
+  async (madeBy: Date): Promise<void> => {
+    const db = drizzle(env.DB);
+    const asked = await db.selectDistinct({ id: inviteTokens.spaceId }).from(inviteTokens).where(lte(inviteTokens.madeAt, madeBy));
+    const failures: { space: number; error: unknown }[] = [];
+    for (const { id } of asked) {
+      try {
+        answerOf((await objectOf(env, id).visit(null, "eraseInviteAddresses", [madeBy])) as never);
+        // An invite is stored a moment after its token, so the last ones are asked for again tomorrow.
+        await db.delete(inviteTokens).where(and(eq(inviteTokens.spaceId, id), lte(inviteTokens.madeAt, new Date(madeBy.getTime() - DAY))));
+      } catch (error) {
+        failures.push({ space: id, error });
+      }
+    }
+    if (failures.length > 0) throw new Error(`The addresses of old invites stay in: ${failures.map(({ space, error }) => `space ${space} (${describeError(error).message})`).join(", ")}`);
   };

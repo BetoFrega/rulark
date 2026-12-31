@@ -71,5 +71,3 @@ export async function countInvite(tx: Db | Tx, { by, limit }: { by: string; toke
 }
 
 const DAY = 86_400_000;
-
-export const forgetInviteTokens: (shared: Db | Tx, days: number) => Promise<void> = async () => {};

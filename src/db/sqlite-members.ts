@@ -1,6 +1,6 @@
 // The members of a space in its own SQLite database, and their names and the directory in D1. It runs inside the space's
 // object, which runs one transaction at a time.
-import { and, desc, eq, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { atomically, type Db, type Tx } from "./client";
 import { heldBy } from "./held-space";
@@ -85,8 +85,4 @@ export async function countInvite(shared: Db | Tx, { by, limit, tokenHash, space
     .offset(limit - 1)
     .limit(1);
   return oldest!.madeAt;
-}
-
-export async function forgetInviteTokens(shared: Db | Tx, days: number): Promise<void> {
-  await (shared as unknown as BaseSQLiteDatabase<"async", unknown>).delete(inviteTokens).where(lte(inviteTokens.madeAt, new Date(Date.now() - days * DAY)));
 }

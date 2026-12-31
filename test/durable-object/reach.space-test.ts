@@ -4,8 +4,11 @@ import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { beforeEach, describe, expect, test } from "vitest";
-import { d1ReachesOf, saveEvidenceInD1 } from "../../src/d1-spaces";
+import { d1ReachesOf, eraseAddressesInObjects, eraseInItsObject, saveEvidenceInD1 } from "../../src/d1-spaces";
 import * as shared from "../../src/db/shared-sqlite-schema";
+import { personalData } from "../../src/core/account";
+import { eraseDueSpaces } from "../../src/core/deletion";
+import { eraseExpiredRecords } from "../../src/core/expired-records";
 import { SpaceFrozen } from "../../src/core/frozen";
 import { SpaceFull } from "../../src/core/invites";
 import { InvalidMember } from "../../src/core/members";
@@ -14,6 +17,7 @@ import { InvalidProduct } from "../../src/core/products";
 import { NotInSpace } from "../../src/core/reach";
 import { MissingRole, roles } from "../../src/core/roles";
 import { NothingToApprove } from "../../src/core/rules";
+import type { Db } from "../../src/db/client";
 import type { SpaceEnv } from "../../src/space-object";
 
 const bindings = env as unknown as SpaceEnv & { MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
@@ -261,4 +265,58 @@ test("without sign-in, only the first space is reached", async () => {
 
 test("nobody creates a space without signing in", async () => {
   await expect(d1ReachesOf(bindings, { login: "local user", userId: null })("web").spaces.create("Acme")).rejects.toBeInstanceOf(InvalidMember);
+});
+
+test("a person takes with them what they did in each space (RULARK-219)", async () => {
+  const { ana, prefix } = await spaceWithProduct();
+  const globex = await ana.reach.spaces.create("Globex");
+  await d1.update(shared.spaces).set({ blockedAt: new Date() }).where(eq(shared.spaces.id, globex));
+  const { id } = await ana.reach.at(prefix)((s) => s.createRule({ product: prefix, area: "Cart", sentence: "Paid once." }));
+  // A space that the person is not in, which the directory still lists.
+  await d1.insert(shared.spaceMembers).values({ spaceId: (await spaceWithProduct()).space, userId: ana.id });
+  const data = await personalData(d1 as unknown as Db, ana.reach, { login: ana.id, userId: ana.id });
+  expect(data.profile).toMatchObject({ email: `${ana.id}@example.com` });
+  expect(data.spaces).toHaveLength(2);
+  expect(data.spaces).toMatchObject([{ space: "Acme", activity: [{ rule: id, action: "wrote a version" }] }, { space: "Globex", blocked: true }]);
+});
+
+describe("the daily run", () => {
+  const day = 86_400_000;
+
+  test("erases the spaces that are due, and tries again the one that failed", async () => {
+    const [due, waiting] = [await spaceWithProduct(), await spaceWithProduct()];
+    await freeze(due.space, new Date(Date.now() - 1000));
+    await freeze(waiting.space, new Date(Date.now() + day));
+    const db = d1 as unknown as Db;
+    const failing = await eraseDueSpaces(db, () => Promise.reject(new Error("no answer")));
+    expect(failing.failures.map((f) => f.space)).toContain(due.space);
+    expect((await eraseDueSpaces(db, eraseInItsObject(bindings))).erased).toContain(due.space);
+    expect(await due.ana.reach.spaces.list()).toEqual([]);
+    expect(await waiting.ana.reach.spaces.list()).toHaveLength(1);
+  });
+
+  test("forgets expired sessions and the address of an expired invite, also in a frozen space (RULARK-222)", async () => {
+    const { ana, space } = await spaceWithProduct();
+    await ana.reach.members.invite(space, { roles: [], products: null, email: "bruno@example.com" });
+    await d1.insert(shared.sessions).values([["old", -1], ["live", 30 * day]].map(([id, left]) => ({ id: `${id}-${space}`, token: `${id}-${space}`, userId: ana.id, expiresAt: new Date(Date.now() + Number(left)) })));
+    await freeze(space, new Date(Date.now() + 30 * day));
+    const failing = await spaceWithProduct();
+    await failing.ana.reach.members.invite(failing.space, { roles: [], products: null, email: "caio@example.com" });
+    const inFailing = (statement: string) => runInDurableObject(bindings.SPACE.getByName(String(failing.space)) as unknown as DurableObjectStub, (_object, state) => void state.storage.sql.exec(statement));
+    const run = (now: Date) => eraseExpiredRecords(d1 as unknown as Db, undefined, now, eraseAddressesInObjects(bindings));
+    const stub = bindings.SPACE.getByName(String(space)) as unknown as DurableObjectStub;
+    const addresses = () => runInDurableObject(stub, (_object, state) => state.storage.sql.exec("select email from space_invites").toArray().map((r: { email?: unknown }) => r.email));
+    const tokens = () => d1.select().from(shared.inviteTokens).where(eq(shared.inviteTokens.spaceId, space));
+
+    await run(new Date());
+    expect((await d1.select({ id: shared.sessions.id }).from(shared.sessions).where(eq(shared.sessions.userId, ana.id))).map((s) => s.id)).toEqual([`live-${space}`]);
+    expect(await addresses()).toEqual(["bruno@example.com"]);
+    // A space that fails is named, and does not keep the others from forgetting.
+    await inFailing("create trigger trouble before update on space_invites begin select raise(abort, 'trouble'); end");
+    await expect(run(new Date(Date.now() + 8.5 * day))).rejects.toThrow(`space ${failing.space} (`);
+    expect(await d1.select().from(shared.inviteTokens).where(eq(shared.inviteTokens.spaceId, failing.space))).toHaveLength(1);
+    await inFailing("drop trigger trouble");
+    expect(await addresses()).toEqual([null]);
+    expect(await tokens()).toEqual([]);
+  });
 });
