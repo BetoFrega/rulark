@@ -217,6 +217,8 @@ function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, c
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
       <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-space={space} data-archivable={archivable} data-roles={own} data-barred={barred} data-changed={selection?.changed.join(" ")}>
         <HiddenFields fields={filterFields(filter)} />
+        {/* The search can leave a changed Rule out of the list; its new mark still has to go with the next try. */}
+        {rules.filter((r) => selection?.changed.includes(r.id)).map((r) => <input type="hidden" name="textSeen" value={archiveSeen(r)} />)}
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
             <Icon name="refused" />

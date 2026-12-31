@@ -887,6 +887,20 @@ describe("actions from a page that is out of date", () => {
     expect([(await rule(same)).place, (await rule(changed)).place]).toEqual(["active", "active"]);
   });
 
+  it("sends the new mark of a changed Rule that the search leaves out of the refusal (RULARK-258 v1)", async () => {
+    const id = await create("Old.");
+    const seen = new RegExp(`name="textSeen" value="(${id}:[^"]*)"`).exec(await page(id))![1]!;
+    await change(id, { sentence: "New." });
+    const refused = await request("/archive", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin },
+      body: new URLSearchParams({ id, text: "Useless.", textSeen: seen, q: "nothing" }).toString(),
+    });
+    const mark = new RegExp(`name="textSeen" value="(${id}:[^"]*)"`).exec(await refused.text())?.[1];
+    expect(mark).toBeDefined();
+    expect(mark).not.toBe(seen);
+  });
+
   it("refuses an approval from a page loaded before a question, then approves from the page that shows it (RULARK-259 v1)", async () => {
     const id = await create("Old.");
     const reviewed = reviewedOn(await page(id));
