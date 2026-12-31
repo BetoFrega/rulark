@@ -39,8 +39,8 @@ export const pageScript = `(() => {
       menu.open = false;
       $("summary", menu).focus();
     });
-    // What someone typed stays in this browser tab only until they sign out.
-    $("form[action='/sign-out']", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); } catch {} });
+    // What someone typed, and what they chose, stay in this browser only until they sign out.
+    $("form[action='/sign-out']", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); localStorage.removeItem("theme"); localStorage.removeItem("dates"); } catch {} });
   }
 
   // A menu of the filters closes like the settings menu. The list's contents are replaced while the person searches.

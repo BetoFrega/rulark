@@ -831,6 +831,6 @@ describe("preferences without sign-in", () => {
     const chosen = cookieOf(await save("/preferences", { theme: "dark" }));
     const both = cookieOf(await save("/preferences/last-change-view", { lastChangeView: "both" }, chosen));
     const page = await (await request("/preferences", { headers: { cookie: both } })).text();
-    expect(page).toMatch(/<html lang="en" data-theme="dark" data-change-view="both">/);
+    expect(page).toMatch(/<html lang="en" data-theme="dark" data-dates="english" data-change-view="both">/);
   });
 });

@@ -397,8 +397,8 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
   );
 }
 
-// A pending change in the three ways a person can read it. The page's script shows the one chosen; without the script,
-// the marked differences show.
+// A pending change in the three ways a person can read it. It opens in the one they chose; the page's script
+// switches between them.
 function ChangeViews({ approved, pending, changes, open }: { approved: RuleVersion; pending: RuleVersion; changes: Delta; open: ChangeView }) {
   const reason = pending.changeReason && <ChangeReason reason={pending.changeReason} pending={true} />;
   const inEffect = `v${approved.number}, in effect`;
