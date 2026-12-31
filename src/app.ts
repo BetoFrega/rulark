@@ -11,6 +11,7 @@ import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
+import { createDocsApp } from "./web/docs";
 import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence";
 import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
@@ -55,6 +56,8 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     return isLegacy && response.body ? new Response(await response.text(), response) : response;
   };
   const app = new Hono<WebEnv>();
+  // Before sign-in and the database: anyone reads the documentation.
+  app.route("/", createDocsApp());
   if (signIn) {
     const auth = createAuth(authDatabase(db, "pg", authSchema), signIn, log);
     // Better Auth starts reading the database as soon as it is created. Every request waits for that, so it never

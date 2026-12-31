@@ -56,6 +56,15 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
   );
 }
 
+// In a new tab, so that what the person was typing stays.
+export function DocsLink() {
+  return (
+    <a class="docs" href="/docs" target="_blank" rel="noopener">
+      Docs<span class="hidden-text"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
 // space: where the Settings link leads. here: the page is one of its Settings.
 export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces">; filter: Filter; space: number; here?: boolean }) {
   const nameOf = (id: number) => viewer.spaces.find((s) => s.id === id)?.name;
@@ -68,6 +77,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
         <HiddenFields fields={filterFields({ ...filter, text: "" })} />
         <p id="found" class="hidden-text" aria-live="polite"></p>
       </form>
+      <DocsLink />
       <a class="settings" href={`/settings?space=${space}`} aria-current={here ? "true" : undefined}>
         Settings
       </a>
@@ -82,6 +92,8 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
             {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
           </p>
           {viewer.canSignOut && <a href="/account">Your data</a>}
+          {/* On a narrow screen, where the bar has no room for it. */}
+          <DocsLink />
           {viewer.spaces.length > 0 && <p class="soft">Space: {nameOf(space)}</p>}
           {viewer.canSignOut && (
             <>
@@ -150,6 +162,10 @@ export function SinglePage({ title, heading = title, children }: { title: string
         <h1>{heading}</h1>
         {children}
       </main>
+      {/* At the foot, so that it does not come between a message and the way home. */}
+      <footer class="page-foot">
+        <DocsLink />
+      </footer>
     </Document>
   );
 }

@@ -233,6 +233,10 @@ describe("sign-in on the Workers entry", () => {
       "GET /api/auth/oauth2/authorize",
       "POST /api/auth/oauth2/register",
       "POST /api/auth/oauth2/token",
+      // The documentation, which anyone reads (RULARK-273).
+      "GET /docs",
+      "GET /docs/*",
+      "GET /docs.md",
     ];
     expect(routes).toEqual(expect.arrayContaining(open));
 
