@@ -252,6 +252,13 @@ test("a failure of D1 tells what happened without the values of the query, and t
   expect(await ana.reach.spaces.list()).toEqual([]);
 });
 
+test("without sign-in, only the first space is reached", async () => {
+  const { space } = await spaceWithProduct();
+  const local = d1ReachesOf(bindings, { login: "local user", userId: null })("web");
+  await expect(local.spaces.rename(space + 1, "Late")).rejects.toBeInstanceOf(NotInSpace);
+  await expect(local.in(space + 1)((s) => s.whichSpace())).rejects.toBeInstanceOf(NotInSpace);
+});
+
 test("nobody creates a space without signing in", async () => {
   await expect(d1ReachesOf(bindings, { login: "local user", userId: null })("web").spaces.create("Acme")).rejects.toBeInstanceOf(InvalidMember);
 });

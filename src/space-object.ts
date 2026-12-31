@@ -96,7 +96,7 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     });
   }
 
-  // Another space proved that the repository is its own.
+  // Another space proved that the repository is its own (RULARK-143). This holds in a frozen space too: no member asked for it.
   async dropRepository(product: number, name: string): Promise<void> {
     const { own } = await this.#open(null);
     await own.delete(productRepositories).where(and(eq(productRepositories.productId, product), eq(sql`lower(${productRepositories.name})`, name)));

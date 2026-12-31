@@ -34,6 +34,7 @@ export function d1ReachesOf(env: SpaceEnv, person: Person, { preferred, only }: 
 
   async function locate({ id, prefix }: Wanted): Promise<{ space: SpaceRow; byPrefix: boolean } | undefined> {
     if (person.userId === null) {
+      if (id !== undefined && id !== FIRST_SPACE) return undefined;
       const [first] = await db.select(rowColumns).from(spaces).where(eq(spaces.id, FIRST_SPACE));
       return { space: { ...rowOf(first!), blocked: false }, byPrefix: false };
     }
