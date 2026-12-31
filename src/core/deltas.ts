@@ -40,8 +40,8 @@ export function untakenRange(rule: Rule): { from: number | null; to: number } | 
 
 // Only a connected repository can say that a version is Merged, and a later one Merged replaced the work on an earlier one.
 function holderUnderWay(rule: Rule, from: number | null, connected: boolean): UntakenDelta["holder"] {
-  const take = lastHeld(rule);
-  if (!connected || !take || take.toVersion !== from || (rule.marks.merged?.version ?? 0) >= from) return null;
+  const take = held(rule).find((t) => t.toVersion === from);
+  if (!connected || !take || (rule.marks.merged?.version ?? 0) >= take.toVersion) return null;
   const { takenBy, takenVia, takenAt, pullRequest } = take;
   return { takenBy, takenVia, takenAt, pullRequest };
 }
