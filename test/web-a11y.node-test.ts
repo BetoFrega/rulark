@@ -73,7 +73,7 @@ async function expectAccessible(path: string, origin = base) {
 
 async function expectNoViolations() {
   // A Rule still fading in would be measured at a contrast it only passes through.
-  await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+  await page.evaluate(() => document.getAnimations().filter((a) => a.effect?.getComputedTiming().endTime !== Infinity).forEach((a) => a.finish()));
   const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
@@ -1874,4 +1874,37 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Enter");
     await expectOutcome(`${rule.id} v1 is approved.`);
   });
+});
+
+it("shows a sent form on its button, and gives the button back when no answer comes", async () => {
+  await createRule(db, { product: "SHOP", area: "Cart", sentence: "The first Rule.", examples: ["An example."] });
+  await page.clock.install();
+  await page.goto(`${base}/rules/SHOP-001`);
+  // Keeps the page here, as while an answer is on its way, and counts the forms that would be sent.
+  await page.evaluate(() => document.addEventListener("submit", (event) => {
+    event.preventDefault();
+    document.body.dataset.sent = String(Number(document.body.dataset.sent ?? 0) + 1);
+  }));
+  const approve = page.locator(".bar .button.main").first();
+  const said = page.locator("body > [aria-live]");
+  const box = await approve.boundingBox();
+
+  await approve.click();
+  await page.clock.fastForward(300);
+  await expect.poll(() => said.textContent()).toBe("Sending…");
+  expect(await approve.getAttribute("aria-busy")).toBe("true");
+  expect(await approve.boundingBox()).toEqual(box);
+  await expectNoViolations();
+  await approve.click({ force: true });
+  expect(await page.locator("body").getAttribute("data-sent")).toBe("1");
+
+  await page.clock.fastForward(30_000);
+  await expect.poll(() => said.textContent()).toContain("has not answered");
+  expect(await approve.getAttribute("aria-busy")).toBeNull();
+  await expectNoViolations();
+  // The button works again, and the message goes when the person dismisses it or sends again.
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  expect(await said.textContent()).toBe("");
+  await approve.click();
+  expect(await page.locator("body").getAttribute("data-sent")).toBe("2");
 });

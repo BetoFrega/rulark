@@ -16,6 +16,58 @@ export const pageScript = `(() => {
   const format = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
   for (const time of all("time[datetime]")) time.textContent = format.format(new Date(time.dateTime));
 
+  // A sent form says so on the pressed button, and nothing else is sent while the answer is on its way. The browser
+  // leaves the page when the answer arrives.
+  const sending = Object.assign(document.createElement("p"), { className: "hidden-text" });
+  // Without the status role: the outcome of a form is the only status of its page.
+  sending.setAttribute("aria-live", "polite");
+  document.body.append(sending);
+  let busy;
+  let slow = [];
+  const say = (text, shown) => {
+    sending.className = shown ? "message refused unanswered" : "hidden-text";
+    sending.textContent = text;
+    if (!shown) return;
+    const dismiss = Object.assign(document.createElement("button"), { type: "button", className: "dismiss", textContent: "×", ariaLabel: "Dismiss" });
+    dismiss.addEventListener("click", () => say(""));
+    sending.append(dismiss);
+  };
+  const release = () => {
+    slow.forEach(clearTimeout);
+    busy?.removeAttribute("aria-busy");
+    busy?.removeAttribute("aria-disabled");
+    busy = undefined;
+  };
+  // In the capture phase, so a form that is held back runs none of its own listeners.
+  document.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (form.method !== "post") return;
+    if (busy) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    say("");
+    busy = event.submitter ?? $("[type=submit]", form) ?? form;
+    // Not disabled, which would leave the button's own value out of the form and move the focus away.
+    busy.setAttribute("aria-busy", "true");
+    busy.setAttribute("aria-disabled", "true");
+    slow = [
+      setTimeout(say, 300, "Sending…"),
+      setTimeout(() => {
+        release();
+        // Allowing an agent can hand over to its app and leave this page as it is, though Rulark answered.
+        if (!("handoff" in form.dataset)) say("Rulark has not answered. It may have saved what you sent: reload the page to check before you send it again.", true);
+      }, 30000),
+    ];
+  }, true);
+  // Going back can show the page as it was left, still waiting.
+  addEventListener("pageshow", (event) => {
+    if (!event.persisted) return;
+    release();
+    say("");
+  });
+
   // The way this person reads the pending change on this page.
   document.addEventListener("change", (event) => {
     if (event.target.name === "change-view") document.documentElement.dataset.changeView = event.target.value;
