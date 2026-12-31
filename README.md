@@ -4,6 +4,8 @@ Rulark stores your product's rules and shows, for each one, whether it is in a t
 
 Status: **alpha**. No version has been released yet, and how Rulark works can still change. Agents write Rules through MCP, and a person approves them in the web app ([slice 1](docs/slices/slice-1.md)). Agents then list the approved changes nobody is building, called Deltas, and take one; people and agents question versions, and set Rules nobody will build aside in an icebox or an archive ([slice 2](docs/slices/slice-2.md)). Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of its product's repository sends ([slice 3](docs/slices/slice-3.md), [slice 6](docs/slices/slice-6.md)). It runs locally for one person, or on Cloudflare Workers with GitHub sign-in.
 
+The [documentation](docs/guide/README.md) says why to use Rulark, its principles, and how to use it.
+
 ## Run it locally
 
 Requirements: Node 22 and PostgreSQL 16 (or Docker).
