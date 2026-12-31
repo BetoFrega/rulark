@@ -1,6 +1,7 @@
 import { raw } from "hono/html";
 import type { Child } from "hono/jsx";
 import type { RolesIn } from "../core/access";
+import { type ChangePreference, changePreferences, type ChangeView, type ChangeViewChoice } from "../core/change-view";
 import type { Origin } from "../core/rules";
 import type { SpaceRef } from "../core/spaces";
 import { FrozenNotice } from "./deletion-pages";
@@ -20,13 +21,18 @@ export interface Viewer {
   deletesAt: Date | null;
   // All the spaces of the person. None on the Node entries.
   spaces: SpaceRef[];
+  // How this person reads a pending change. Without sign-in there is no account that keeps it.
+  change?: ChangeViewChoice;
 }
 
-export function Document({ title, children }: { title: string; children: Child }) {
+export const changeViewNames: Record<ChangeView, string> = { diff: "Differences", both: "Before and after", new: "New only" };
+const changePreferenceNames: Record<ChangePreference, string> = { last: "The last one I used", ...changeViewNames };
+
+export function Document({ title, changeView, children }: { title: string; changeView?: ChangeView; children: Child }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
-      <html lang="en">
+      <html lang="en" data-change-view={changeView}>
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -57,7 +63,7 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
 }
 
 // space: where the Settings link leads. here: the page is one of its Settings.
-export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces">; filter: Filter; space: number; here?: boolean }) {
+export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces" | "change">; filter: Filter; space: number; here?: boolean }) {
   const nameOf = (id: number) => viewer.spaces.find((s) => s.id === id)?.name;
   return (
     <header class="top">
@@ -106,6 +112,18 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
               <option value="dark">Dark</option>
             </select>
           </label>
+          {viewer.change && (
+            <label hidden>
+              Pending changes open as
+              <select name="change-preference" autocomplete="off">
+                {changePreferences.map((p) => (
+                  <option value={p} selected={p === viewer.change!.preference}>
+                    {changePreferenceNames[p]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {viewer.canSignOut && (
             <form method="post" action="/sign-out">
               <button type="submit" class="button small">
@@ -124,7 +142,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
 export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; hasRule: boolean; home?: boolean; children: Child }) {
   const { title, viewer, filter, reading, hasRule, home, children } = props;
   return (
-    <Document title={title}>
+    <Document title={title} changeView={viewer.change?.open}>
       <div class="app">
         {hasRule && (
           <a class="skip" href="#rule">

@@ -164,10 +164,10 @@ h1.rule, p.rule { font: 500 23px/1.42 var(--sans); letter-spacing: -.011em; marg
 .as-before > .label + .rule, .as-after > .label + .rule { margin-top: 4px; }
 .only-both { display: none; }
 .label.details { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 28px; }
-html[data-change-view="both"] .label.details + .columns { margin-top: 12px; }
-html[data-change-view="both"] .as-diff, html[data-change-view="new"] .as-diff { display: none; }
-html[data-change-view="both"] .as-before, html[data-change-view="both"] .as-after, html[data-change-view="new"] .as-after { display: block; }
-html[data-change-view="both"] .only-both { display: block; }
+.scripted[data-change-view="both"] .label.details + .columns { margin-top: 12px; }
+.scripted[data-change-view="both"] .as-diff, .scripted[data-change-view="new"] .as-diff { display: none; }
+.scripted[data-change-view="both"] .as-before, .scripted[data-change-view="both"] .as-after, .scripted[data-change-view="new"] .as-after { display: block; }
+.scripted[data-change-view="both"] .only-both { display: block; }
 .label { font: 500 14px/1.4 var(--sans); color: var(--soft); margin-bottom: 6px; }
 .columns { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 28px 40px; margin-top: 28px; }
 .examples { list-style: none; padding: 0; display: grid; gap: 12px; }

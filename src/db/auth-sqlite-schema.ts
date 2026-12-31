@@ -14,6 +14,8 @@ export const users = sqliteTable("users", {
   githubId: text("github_id"),
   githubLogin: text("github_login"),
   blockedAt: time("blocked_at"),
+  changeView: text("change_view", { enum: ["last", "diff", "both", "new"] }),
+  lastChangeView: text("last_change_view", { enum: ["diff", "both", "new"] }),
 });
 
 export const sessions = sqliteTable("sessions", {

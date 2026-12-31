@@ -16,9 +16,25 @@ export const pageScript = `(() => {
   const format = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
   for (const time of all("time[datetime]")) time.textContent = format.format(new Date(time.dateTime));
 
-  // The way this person reads the pending change on this page.
+  // How this person reads a pending change: the choice on the page, and the one in the menu of their account, which
+  // is kept on the account. A choice that could not be kept still holds on this page.
+  const keep = (values) => fetch("/account/change-view", { method: "POST", body: new URLSearchParams(values), keepalive: true }).catch(() => {});
+  const show = (view) => {
+    document.documentElement.dataset.changeView = view;
+    const choice = all(".views input").find((input) => input.value === view);
+    if (choice) choice.checked = true;
+  };
+  const preference = $("[name=change-preference]");
+  if (preference) preference.closest("label").hidden = false;
   document.addEventListener("change", (event) => {
-    if (event.target.name === "change-view") document.documentElement.dataset.changeView = event.target.value;
+    const { name, value } = event.target;
+    if (name === "change-view") {
+      show(value);
+      if (preference) keep({ used: value });
+    } else if (name === "change-preference") {
+      if (value !== "last") show(value);
+      keep({ preference: value });
+    }
   });
 
   const menu = $(".menu");

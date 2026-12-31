@@ -1,4 +1,5 @@
 import { withdrawalLimits } from "../db/space-schema";
+import { changePreferences, changeViews, type ChangeViewStore } from "../core/change-view";
 import { type Context, type ErrorHandler, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
@@ -70,7 +71,7 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
 const LAST_PRODUCT = "last_product";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail; instance?: InstanceData }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, changeViews: views, sendEmail, instance }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; changeViews?: ChangeViewStore; sendEmail?: SendEmail; instance?: InstanceData }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -79,7 +80,22 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
     await next();
   });
 
-  const viewer = async (c: Context<WebEnv>) => ({ login: c.get("person").login, canSignOut, spaces: await c.get("reach").spaces.list() });
+  // Without sign-in there is no account to keep a choice on.
+  const viewer = async (c: Context<WebEnv>) => {
+    const { login, userId } = c.get("person");
+    return { login, canSignOut, spaces: await c.get("reach").spaces.list(), change: userId === null ? undefined : await views?.read(userId) };
+  };
+
+  // Sent by the page's script: what the person set in the menu of their account, or chose on a Rule's page.
+  web.post("/account/change-view", async (c) => {
+    const form = await c.req.parseBody();
+    const userId = c.get("person").userId;
+    const preference = changePreferences.find((p) => p === form.preference);
+    const used = changeViews.find((v) => v === form.used);
+    if (!views || userId === null || (!preference && !used)) return c.body(null, 400);
+    await (preference ? views.prefer(userId, preference) : views.used(userId, used!));
+    return c.body(null, 204);
+  });
 
   // The space that has the Rule.
   const atRule = (c: Context<WebEnv>, id: string | undefined) => c.get("reach").at(id === undefined ? undefined : prefixOf(id));
@@ -94,7 +110,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
     const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
     const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
     const { records, products, rolesIn, spaceId, name, deletesAt } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.deletesAt ? () => new Set<Role>() : space.rolesIn, spaceId: space.spaceId, name: space.name, deletesAt: space.deletesAt }));
-    const { login, canSignOut, spaces } = await viewer(c);
+    const { login, canSignOut, spaces, change } = await viewer(c);
     rememberSpace(c, spaceId);
     const rules = records.map((r) => r.rule);
     const named = id === undefined ? undefined : normalizeRuleId(id);
@@ -112,7 +128,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
         reading={id !== undefined}
         home={home}
         filter={shown}
-        viewer={{ login, canSignOut, spaces, rolesIn, spaceId, deletesAt }}
+        viewer={{ login, canSignOut, spaces, change, rolesIn, spaceId, deletesAt }}
         selection={selection}
         notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? ofShown(notice.created, `${name} is created. You are its only member, with every role.`) : "switched" in notice ? ofShown(notice.switched, `You are in ${name} now.`) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}

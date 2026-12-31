@@ -1,11 +1,12 @@
 import type { Child } from "hono/jsx";
+import { type ChangeView, changeViews } from "../core/change-view";
 import { untakenRange } from "../core/deltas";
 import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
 import { type ApprovalWithdrawal, approvalSeen, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
-import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via } from "./layout";
+import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via, changeViewNames } from "./layout";
 import { exampleDiff } from "./example-diff";
 import { FilterBar } from "./filter-bar";
 import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering, matches, nextWaiting, noFilter, priorityNames, rulePath, waitingPosition, withQuery } from "./rule-index";
@@ -44,6 +45,8 @@ export interface Selection {
 
 // Everything a Rule page shows besides the Rule itself.
 interface Context {
+  // How a pending change opens for this person.
+  changeView?: ChangeView;
   filter: Filter;
   products: Product[];
   rolesIn: RolesIn;
@@ -66,7 +69,7 @@ export function RulesPage(props: {
   mcpUrl: string;
 }) {
   const { rules, products, open, reading, home, filter, viewer, notice, selection, mcpUrl } = props;
-  const context = { filter, products, rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
+  const context = { filter, products, changeView: viewer.change?.open ?? "diff", rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const waiting = home && rules.length > 0;
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
@@ -376,7 +379,7 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
       </p>
       <MarksView rule={rule} />
       {changes ? (
-        <ChangeViews approved={approved!} pending={pending!} changes={changes} />
+        <ChangeViews approved={approved!} pending={pending!} changes={changes} open={context.changeView ?? "diff"} />
       ) : (
         <>
           <h1 class="rule">{version.sentence}</h1>
@@ -395,7 +398,7 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
 
 // A pending change in the three ways a person can read it. The page's script shows the one chosen; without the script,
 // the marked differences show.
-function ChangeViews({ approved, pending, changes }: { approved: RuleVersion; pending: RuleVersion; changes: Delta }) {
+function ChangeViews({ approved, pending, changes, open }: { approved: RuleVersion; pending: RuleVersion; changes: Delta; open: ChangeView }) {
   const reason = pending.changeReason && <ChangeReason reason={pending.changeReason} pending={true} />;
   const inEffect = `v${approved.number}, in effect`;
   const waits = `v${pending.number}, waits for approval`;
@@ -403,10 +406,10 @@ function ChangeViews({ approved, pending, changes }: { approved: RuleVersion; pe
     <div class="change">
       <fieldset class="views">
         <legend class="hidden-text">Show this change as</legend>
-        {Object.entries(changeViews).map(([value, label]) => (
+        {changeViews.map((value) => (
           <label>
-            <input type="radio" name="change-view" value={value} checked={value === "diff"} autocomplete="off" />
-            <span>{label}</span>
+            <input type="radio" name="change-view" value={value} checked={value === open} autocomplete="off" />
+            <span>{changeViewNames[value]}</span>
           </label>
         ))}
       </fieldset>
@@ -438,8 +441,6 @@ function ChangeViews({ approved, pending, changes }: { approved: RuleVersion; pe
     </div>
   );
 }
-
-const changeViews = { diff: "Differences", both: "Before and after", new: "New only" };
 
 // Normal is where every Rule starts, so only the others are worth a word.
 function PriorityText({ rule: { priority } }: { rule: Rule }) {

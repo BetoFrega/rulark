@@ -1,4 +1,5 @@
 import { AxeBuilder } from "@axe-core/playwright";
+import { changeViewStore } from "../src/core/change-view";
 import { serve } from "@hono/node-server";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -154,7 +155,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>, sendEm
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log, canSignOut: true, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log, canSignOut: true, changeViews: changeViewStore(db), sendEmail }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -1675,6 +1676,40 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.setViewportSize({ width: 320, height: 640 });
     const tops = await page.locator(".views label").evaluateAll((labels) => labels.map((l) => l.getBoundingClientRect().top));
     expect(new Set(tops).size, "the three choices stay on one line on a small phone").toBe(1);
+  });
+
+  it("keeps on the account how a person reads a pending change (RULARK-252 v1)", { timeout: 40_000 }, async () => {
+    const rules: string[] = [];
+    for (const what of ["Refunds", "Returns"]) {
+      const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `${what} take five days.` });
+      await approvePending(db, id, "Beto");
+      await changeRule(db, id, { changeReason: "Because.", sentence: `${what} take two days.` });
+      rules.push(id);
+    }
+    await asAna(["writes"], async (origin) => {
+      const open = async (id: string) => {
+        await page.goto(`${origin}/rules/${id}`);
+        return page.locator(".views input:checked").getAttribute("value");
+      };
+      const choose = (name: string) => Promise.all([page.waitForResponse("**/account/change-view"), page.getByRole("radio", { name }).check()]);
+      const prefer = async (label: string) => {
+        await page.locator(".menu summary").click();
+        await Promise.all([page.waitForResponse("**/account/change-view"), page.getByLabel("Pending changes open as").selectOption({ label })]);
+        await expectNoViolations();
+      };
+      expect(await open(rules[0]!)).toBe("diff");
+      await choose("New only");
+      // Another device of the same person has nothing of this browser.
+      page = await (await browser.newContext()).newPage();
+      expect(await open(rules[1]!)).toBe("new");
+      expect(await page.locator(".change").innerText()).not.toContain("five");
+      await prefer("Before and after");
+      expect(await page.locator(".views input:checked").getAttribute("value")).toBe("both");
+      await choose("New only");
+      expect(await open(rules[0]!)).toBe("both");
+      await prefer("The last one I used");
+      expect(await open(rules[1]!)).toBe("new");
+    });
   });
 
   it("shows the list, then the open Rule in its place, on a narrow screen", async () => {
