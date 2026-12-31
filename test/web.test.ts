@@ -823,3 +823,93 @@ describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
     expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect");
   });
 });
+
+describe("actions from a page that is out of date", () => {
+  let client: Client;
+  beforeEach(async () => {
+    client = await mcp();
+    await callTool(client, "register_product", { name: "Shop", prefix: "SHOP", request: "asked" });
+  });
+
+  const create = async (sentence: string) => (await callTool(client, "create_rule", { request: "asked", product: "SHOP", area: "Checkout", sentence })).id as string;
+  const change = (id: string, args: Record<string, unknown>) => callTool(client, "change_rule", { request: "asked", id, ...args });
+  const ask = (id: string) => callTool(client, "question_version", { request: "asked", id, version: 1, reason: "Why?" });
+  const rule = async (id: string) => (await callTool(client, "get_rule", { id })) as { place: string; status: string; pending: { questions: unknown[] } | null; approved: { questions: unknown[] } | null };
+  const page = async (id: string) => (await request(`/rules/${id}`)).text();
+  const sent = (html: string, form: string) => unescapeHtml(new RegExp(`action="/rules/[A-Z0-9-]+/${form}"[^]*?name="textSeen" value="([^"]*)"`).exec(html)![1]!);
+
+  it("refuses a question about a version rewritten since, and keeps what was typed (RULARK-257 v1)", async () => {
+    const id = await create("Old.");
+    const seen = sent(await page(id), "question");
+    await change(id, { examples: ["New example."] });
+    const refused = await postForm(id, "question", { target: "1", text: "Why old?", textSeen: seen });
+    const html = await refused.text();
+    expect(html).toContain(`Nothing was changed: ${id} changed after you opened this page.`);
+    expect(html).toContain("Why old?</textarea>");
+    expect((await rule(id)).pending!.questions).toEqual([]);
+  });
+
+  it("records a question about the approved version when only a change was added since (RULARK-257 v1)", async () => {
+    const id = await create("Old.");
+    await approve(id);
+    const seen = sent(await page(id), "question");
+    await change(id, { sentence: "New.", changeReason: "Because." });
+    await postForm(id, "question", { target: "1", text: "Why?", textSeen: seen });
+    expect((await rule(id)).approved!.questions).toHaveLength(1);
+  });
+
+  it("refuses to archive a Rule rewritten or approved since (RULARK-258 v1)", async () => {
+    const rewritten = await create("Old.");
+    const seen = sent(await page(rewritten), "archive");
+    await change(rewritten, { sentence: "New." });
+    const refused = await postForm(rewritten, "archive", { text: "Useless.", textSeen: seen });
+    expect(await refused.text()).toContain("Useless.</textarea>");
+    expect((await rule(rewritten)).place).toBe("active");
+
+    const approved = await create("Kept.");
+    const before = sent(await page(approved), "archive");
+    await approve(approved);
+    await postForm(approved, "archive", { text: "Useless.", textSeen: before });
+    expect((await rule(approved)).place).toBe("active");
+  });
+
+  it("archives none of the Rules picked when one was rewritten since, and names it (RULARK-258 v1, RULARK-078 v1)", async () => {
+    const [same, changed] = [await create("One."), await create("Two.")];
+    const list = await (await request("/")).text() + (await page(same));
+    const seen = [same, changed].map((id) => new RegExp(`name="textSeen" value="(${id}:[^"]*)"`).exec(list)![1]!);
+    await change(changed, { sentence: "Two, rewritten." });
+    const refused = await request("/archive", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin },
+      body: new URLSearchParams([["id", same], ["id", changed], ["text", "Useless."], ...seen.map((s) => ["textSeen", s])]).toString(),
+    });
+    expect(await refused.text()).toContain(`Nothing was changed: ${changed} changed after you opened this page.`);
+    expect([(await rule(same)).place, (await rule(changed)).place]).toEqual(["active", "active"]);
+  });
+
+  it("sends the new mark of a changed Rule that the search leaves out of the refusal (RULARK-258 v1)", async () => {
+    const id = await create("Old.");
+    const seen = new RegExp(`name="textSeen" value="(${id}:[^"]*)"`).exec(await page(id))![1]!;
+    await change(id, { sentence: "New." });
+    const refused = await request("/archive", {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin },
+      body: new URLSearchParams({ id, text: "Useless.", textSeen: seen, q: "nothing" }).toString(),
+    });
+    const mark = new RegExp(`name="textSeen" value="(${id}:[^"]*)"`).exec(await refused.text())?.[1];
+    expect(mark).toBeDefined();
+    expect(mark).not.toBe(seen);
+  });
+
+  it("refuses an approval from a page loaded before a question, then approves from the page that shows it (RULARK-259 v1)", async () => {
+    const id = await create("Old.");
+    const reviewed = reviewedOn(await page(id));
+    await ask(id);
+    const refused = await postApprove(id, reviewed);
+    expect(refused.headers.get("location")).toBe(`/rules/${id}?result=question-asked`);
+    expect((await rule(id)).status).toBe("pending");
+    expect(await (await request(refused.headers.get("location")!)).text()).toContain("someone asked a question");
+    await approve(id);
+    expect((await rule(id)).status).toBe("approved");
+  });
+});

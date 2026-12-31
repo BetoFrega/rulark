@@ -1,0 +1,30 @@
+{
+  // A hosted Rulark that keeps everything on Cloudflare (ADR 0010). No command publishes it before the switch
+  // (docs/slices/cloudflare-migration.md), when it replaces the other two configurations.
+  "name": "rulark-d1",
+  "main": "src/entry/d1-worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
+  "triggers": { "crons": ["17 4 * * *"] },
+  "vars": {
+    "BETTER_AUTH_URL": "",
+    "GITHUB_CLIENT_ID": "",
+    "ALLOWED_GITHUB_IDS": ""
+  },
+  // Next to D1 and the spaces, so that a request crosses from its person to them once.
+  "placement": { "region": "aws:us-east-1" },
+  "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
+  "durable_objects": { "bindings": [{ "name": "SPACE", "class_name": "Space" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Space"] }],
+  // The migrations of a space's database, which its object applies.
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  // The SQLite side of the seams in package.json, "imports".
+  "alias": {
+    "#space-tables": "./src/db/space-sqlite-schema.ts",
+    "#store": "./src/db/sqlite-store.ts",
+    "#members": "./src/db/sqlite-members.ts",
+    "#shared-tables": "./src/db/shared-sqlite-schema.ts"
+  }
+}
