@@ -1,6 +1,7 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, max, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { productRepositories, statusEvidence, type StatusEvidence } from "#space-tables";
+import type { SpaceDb } from "./texts";
+import { productRepositories, products, statusEvidence, type StatusEvidence } from "#space-tables";
 import type { RuleVersion, Take, Tx } from "./rules";
 
 export const markNames = ["merged", "deployed", "tested"] as const;
@@ -47,6 +48,18 @@ export async function loadEvidence(q: Db | Tx): Promise<Map<number, Evidence>> {
     byProduct.set(product, evidence);
   }
   return byProduct;
+}
+
+// When the latest status that counts now arrived, by the prefix of the product; a product with none is left out.
+export async function lastStatusReceived(q: SpaceDb): Promise<Map<string, Date>> {
+  const rows = await q
+    .select({ prefix: products.prefix, at: max(statusEvidence.receivedAt) })
+    .from(statusEvidence)
+    .innerJoin(productRepositories, and(eq(productRepositories.githubId, statusEvidence.repositoryId), eq(statusEvidence.productId, productRepositories.productId)))
+    .innerJoin(products, eq(products.id, productRepositories.productId))
+    .where(q.visible)
+    .groupBy(products.prefix);
+  return new Map(rows.map(({ prefix, at }) => [prefix, at!]));
 }
 
 type Built = { row: number; versions: RuleVersion[]; takes: Take[] };

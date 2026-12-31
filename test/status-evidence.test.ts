@@ -1,5 +1,7 @@
+import { eq } from "drizzle-orm";
 import { generateKeyPair } from "jose";
 import { setSpaceBlocked } from "../src/core/blocks";
+import { statusEvidence } from "../src/db/space-schema";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { createApp } from "../src/app";
@@ -174,6 +176,27 @@ describe("status evidence", () => {
       await send(db, { tests: [passed(`${id} v1`)] });
       await send(db, {}, { runId: 2 });
       expect((await marks()).tested?.version).toBe(1);
+    });
+  });
+
+  describe("the last status on the Rule list (RULARK-235 v1)", () => {
+    const list = async () => (await createApp({ db, log: failOnLog }).fetch(new Request("http://rulark.test/?product=SHOP"))).text();
+
+    it("says that none has arrived, then when the latest one did", async () => {
+      expect(await list()).toContain("No status from acme/shop yet");
+      await send(db, {});
+      await db.update(statusEvidence).set({ receivedAt: new Date("2026-01-01T10:00:00Z") });
+      await send(db, {}, { runId: 2 });
+      await db.update(statusEvidence).set({ receivedAt: new Date("2026-01-02T20:06:00Z") }).where(eq(statusEvidence.runId, 2));
+      const html = await list();
+      expect(html).toContain('Last status from acme/shop: <time datetime="2026-01-02T20:06:00.000Z"');
+      expect(html).not.toContain("No status from");
+    });
+
+    it("says nothing about status without a connected repository", async () => {
+      await send(db, {});
+      await disconnectRepository(db, "SHOP");
+      expect(await list()).not.toMatch(/status from/);
     });
   });
 

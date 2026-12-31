@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { expect, test } from "vitest";
+import { lastStatusReceived } from "../../src/core/marks";
 import { acceptEvidence, connectRepository, findProduct, registerProduct } from "../../src/core/products";
 import { getRule, listRules } from "../../src/core/rules";
 import { saveStatusReport } from "../../src/core/status-report";
@@ -43,6 +44,7 @@ test("the core registers a product and writes, approves, changes and lists a Rul
     await saveStatusReport(db, source, { pullRequests: [{ number: 1, mergedAt: "2026-01-01T00:00:00Z", description: "Implements SHOP-001 v1" }], deployment: { id: 1, pullRequests: [1] }, tests: [{ name: "SHOP-001 v1", passed: true }] });
     const marked = await getRule(db, id);
     expect([marked.marks.merged?.version, marked.marks.deployed?.version, marked.marks.tested?.version]).toEqual([1, 1, 1]);
+    expect((await lastStatusReceived(db)).get("SHOP")).toBeInstanceOf(Date);
 
     // A take that ended with the withdrawal of its approval still counts.
     const other = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Refunded once.", examples: ["a"] });
