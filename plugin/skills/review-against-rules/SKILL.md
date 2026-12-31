@@ -7,7 +7,7 @@ description: Use when reviewing a pull request, a branch or a diff of a product 
 
 Compare what the change does with what a person approved. This is one part of a review, beside whatever else the repository asks of a reviewer.
 
-Do not approve a Rule or change its sentence, examples or reason, take or release a Delta, or record a pull request: those belong to people and to whoever builds. When the code and a Rule disagree, report it; never fit the Rule to the code.
+Do not approve a Rule, change its sentence, examples or reason (except to [raise a derived Rule's impact](#4-check-derived-rules)), take or release a Delta, or record a pull request: those belong to people and to whoever builds. When the code and a Rule disagree, report it; never fit the Rule to the code.
 
 ## 1. Collect the Rules
 
@@ -39,7 +39,16 @@ For each Rule, find the code that does it, and check each example, not only the 
 
 The repository's instructions say which of these block a merge. When they do not say, report each finding and let the person decide.
 
-## 4. Report
+## 4. Check derived Rules
+
+A Rule with `derivedFrom` was derived by whoever built it from another Rule, and its reason says its impact. For each pending one the change builds, `get_rule` the Rule it names and check:
+
+- **Impact.** It is high when the behavior touches money, personal data or permissions, or does something that cannot be undone. When it is high and the reason says low, call `change_rule` with only `reason`, keeping what it says and stating that the impact is high, with `request: step`. Report it. Never lower an impact.
+- **Source.** It must follow from the approved version of the Rule it names, and contradict no Rule. When it does not, call `set_refinement` with `marked: true` and `request: step`, and report why. Change the reason first: a change removes the mark.
+
+A Rule that passes both gets no write and no finding. When Rulark refuses a call for a missing role, report which role is needed and what you would have changed.
+
+## 5. Report
 
 Lead with whether the change matches its approved Rules. Then one entry per finding, with the Rule linked to its `url` (and any Area you name to its `url` from `list_areas`), its version, and the file and line. List the Rules you checked and found matching, linked, and anything you could not check. "No findings" means you read the diff and every Rule that applies.
 
