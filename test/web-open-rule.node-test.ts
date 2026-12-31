@@ -178,4 +178,65 @@ describe("opening another Rule", () => {
     await page.getByRole("button", { name: "Archive selected" }).click();
     await page.getByRole("status").filter({ hasText: "1 Rule is archived" }).waitFor();
   });
+
+  // Holds the answer for one Rule's page until released.
+  const hold = async (n: number) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(`**/rules/${rule(n)}`, async (route) => {
+      await held;
+      await route.continue().catch(() => {});
+    });
+    return release;
+  };
+
+  it("stays on the Rule shown when Forward comes before the Rule asked by Back", async () => {
+    await row(2).click();
+    await opened(2);
+    const release = await hold(1);
+    await page.goBack();
+    await page.goForward();
+    release();
+    await page.waitForLoadState("networkidle");
+    expect(await page.locator("#rule").getAttribute("data-rule")).toBe(rule(2));
+    expect(await row(2).getAttribute("aria-current")).toBe("page");
+    expect(new URL(page.url()).pathname).toBe(`/rules/${rule(2)}`);
+  });
+
+  it("keeps what was typed while the Rule was on its way", async () => {
+    const release = await hold(8);
+    await row(8).click();
+    await page.getByRole("searchbox").fill("number 8.");
+    await expect.poll(() => page.locator("#index a.row").count()).toBe(1);
+    release();
+    await opened(8);
+    await expect.poll(() => new URL(page.url()).search).toBe("?q=number+8.");
+    expect(await page.locator("#index a.row").count()).toBe(1);
+  });
+
+  it("does not put a change that waits under In effect", async () => {
+    await approvePending(db, rule(2));
+    await page.reload();
+    await changeRule(db, rule(2), { sentence: "Waits now.", changeReason: "New." });
+    await row(2).click();
+    await opened(2);
+    expect(await row(2).allTextContents()).toEqual([expect.stringContaining("Sentence number 2.")]);
+  });
+
+  it("archives a Rule picked again after it was opened with new text (RULARK-294 v1)", async () => {
+    const box = page.locator(`#index input[name=id][value="${rule(2)}"]`);
+    await box.check();
+    // The reload restores the pick, which keeps the mark the list loaded with.
+    await page.reload();
+    await box.uncheck();
+    await changeRule(db, rule(2), { sentence: "Rewritten since the list was loaded." });
+    await row(2).click();
+    await opened(2);
+    await box.check();
+    await box.uncheck();
+    await box.check();
+    await page.locator("#archive-reason").fill("Not needed.");
+    await page.getByRole("button", { name: "Archive selected" }).click();
+    await page.getByRole("status").filter({ hasText: "1 Rule is archived" }).waitFor();
+  });
 });

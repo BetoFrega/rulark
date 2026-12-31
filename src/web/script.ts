@@ -299,10 +299,7 @@ export const pageScript = `(() => {
     const mine = early?.href === href && Date.now() - early.at < 3000 ? early : load(href);
     early = undefined;
     opening = mine;
-    // A search still under way would put its own Rule's address back; it is asked again for the Rule being opened.
-    const searching = box.value !== (new URL(shown, location).searchParams.get("q") ?? "");
-    clearTimeout(waiting);
-    request?.abort();
+    stopSearch();
     const path = new URL(href).pathname;
     const marked = markCurrent(path);
     try {
@@ -312,6 +309,8 @@ export const pageScript = `(() => {
       const pane = $(".pane", page);
       // Another page, as when the session ended, or a refusal: the browser shows it as it is.
       if (!ok || !pane || !$("#index", page) || new URL(url).pathname !== path) return leave(href, push);
+      // The person may have typed while the Rule was on its way.
+      stopSearch();
       // A second tap must not land on Approve of a Rule that just came (the bar arms after a moment).
       $(".bar", pane)?.classList.add("just-acted");
       if (push && href !== location.href) {
@@ -333,9 +332,10 @@ export const pageScript = `(() => {
       const after = main.classList.contains("home");
       if (after !== (pane.nextElementSibling === index)) main.insertBefore(index, after ? null : pane);
       // The row of the Rule shows it as it is now.
-      for (const [at, row] of marked.entries()) {
-        // A Rule can have a row in two groups, in the same order on both pages, each with its own text.
-        const found = all(".row", page).filter((other) => new URL(other.getAttribute("href"), url).pathname === path)[at];
+      for (const row of marked) {
+        // A Rule can have a row in two groups, each with its own text.
+        const group = row.closest(".group").classList[1];
+        const found = all(".group." + group + " .row", page).find((other) => new URL(other.getAttribute("href"), url).pathname === path);
         if (found) { writeTimes(found); row.replaceChildren(...found.childNodes); }
       }
       $("[data-clear]", index)?.setAttribute("href", location.pathname + location.search);
@@ -343,7 +343,10 @@ export const pageScript = `(() => {
       const id = $("#rule").dataset.rule;
       const seen = all("[name=textSeen]", page).find((input) => input.value.startsWith(id + ":"));
       const kept = markOf(id);
-      if (kept && seen && !picks().includes(id)) kept.value = seen.value;
+      if (kept && seen && !picks().includes(id)) {
+        kept.value = seen.value;
+        delete kept.dataset.loaded;
+      }
       delete document.documentElement.dataset.changeView;
       keepDrafts(pane);
       slideIn();
@@ -352,10 +355,16 @@ export const pageScript = `(() => {
       // The button that was pressed, as Next Rule, is gone: the Rule takes the focus, and Tab goes on from its start.
       if (document.activeElement === document.body) $("#rule").focus({ preventScroll: true });
       $("#found").textContent = $("#rule").getAttribute("aria-label") + " opened";
-      if (searching) box.dispatchEvent(new Event("input"));
+      searchAgain(href);
     } catch (error) {
       if (error.name !== "AbortError") leave(href, push);
     }
+  };
+  // A search still under way would put its own Rule's address back.
+  const stopSearch = () => { clearTimeout(waiting); request?.abort(); };
+  // Asked again when what was typed is not what the address says.
+  const searchAgain = (href) => {
+    if (box.value.trim() !== (new URL(href).searchParams.get("q") ?? "").trim()) box.dispatchEvent(new Event("input"));
   };
   // On Back and Forward the address is already the one to show, so it is loaded again.
   const leave = (href, push) => (push ? location.assign(href) : location.reload());
@@ -377,8 +386,17 @@ export const pageScript = `(() => {
     show(link.href, { push: true });
   });
   addEventListener("popstate", (event) => {
-    // A link within the page, such as to the Rule, shows nothing new.
-    if (location.pathname + location.search === shown) return;
+    // A link within the page, such as to the Rule, shows nothing new, and neither does Forward after a Back that had not
+    // loaded yet: what was on its way is dropped.
+    if (location.pathname + location.search === shown) {
+      if (opening) {
+        opening.asked.abort();
+        opening = undefined;
+        markCurrent(location.pathname);
+        searchAgain(location.href);
+      }
+      return;
+    }
     // The list on the page was narrowed another way, so the page is loaded whole.
     if (location.search !== new URL(shown, location).search) return location.reload();
     show(location.href, { push: false, scroll: event.state?.scroll });
