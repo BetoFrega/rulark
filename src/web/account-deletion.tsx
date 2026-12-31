@@ -1,13 +1,12 @@
 // The pages and the email with which a person deletes their own account (RULARK-218).
-import { blockedText, DELETION_LINK_HOURS, type DeletionPlan } from "../core/account-deletion";
+import { DELETION_LINK_HOURS, refusalText, type DeletionPlan } from "../core/account-deletion";
 import { HiddenFields, Icon, SinglePage } from "./layout";
 import type { Email } from "./invite-email";
 
 const list = (names: string[]) => new Intl.ListFormat("en").format(names);
 
 // What goes and what stays, before the person asks for the link and again before they press the button.
-// A blocked person cannot open a space, so they are not sent to download one.
-function Consequences({ erased, left, kept, blocked }: DeletionPlan & { blocked?: boolean }) {
+function Consequences({ left }: DeletionPlan) {
   return (
     <>
       <h2>Erased</h2>
@@ -15,22 +14,13 @@ function Consequences({ erased, left, kept, blocked }: DeletionPlan & { blocked?
         <li>Your name, email addresses and sign-ins</li>
         <li>The access of your agents</li>
         <li>Your memberships, roles and the invites you made</li>
-        {erased.length > 0 && <li>Everything in {list(erased)}, where you are the only member</li>}
       </ul>
       <h2>Stays</h2>
       <p>
-        Your GitHub login on what you did {left.length > 0 ? `in ${list(left)}` : "in a space that other people are in"}, such as the Rules you approved. It also stays in any space you were in before.
+        Everything in your spaces, with your GitHub login on what you did {left.length > 0 ? `in ${list(left)}` : "in a space"}, such as the Rules you approved. It also stays in any space you were in before.
       </p>
-      {kept.length > 0 && <p>Everything in {list(kept)}, which the operator blocked.</p>}
       <p>
-        This cannot be undone. To keep a copy, <a href="/account/data.json">download your data</a>
-        {erased.length > 0 && !blocked && (
-          <>
-            {" "}
-            and <a href="/settings/space">download each space</a>
-          </>
-        )}{" "}
-        first.
+        This cannot be undone. To keep a copy, <a href="/account/data.json">download your data</a> first.
       </p>
     </>
   );
@@ -51,14 +41,19 @@ const Back = () => (
   </p>
 );
 
-export function DeleteAccountPage({ plan, canEmail, refused, blocked }: { plan: DeletionPlan; canEmail: boolean; refused?: string; blocked?: boolean }) {
-  const waits = plan.blocking.length > 0 ? blockedText(plan.blocking) : undefined;
+export function DeleteAccountPage({ plan, canEmail, refused }: { plan: DeletionPlan; canEmail: boolean; refused?: string }) {
+  const waits = plan.blocking.length > 0 ? refusalText(plan) : undefined;
   return (
     <SinglePage title="Delete your account">
       {(refused ?? waits) && <Refused message={(refused ?? waits)!} />}
+      {waits && !plan.personBlocked && (
+        <p>
+          <a href="/settings/space">Open the settings of your space</a>
+        </p>
+      )}
       {!waits && (
         <>
-          <Consequences {...plan} blocked={blocked} />
+          <Consequences {...plan} />
           {canEmail ? (
             <form method="post" action="/account/delete">
               <button type="submit" class="button">
@@ -75,10 +70,10 @@ export function DeleteAccountPage({ plan, canEmail, refused, blocked }: { plan: 
   );
 }
 
-export function ConfirmDeletionPage({ plan, token, blocked }: { plan: DeletionPlan; token: string; blocked?: boolean }) {
+export function ConfirmDeletionPage({ plan, token }: { plan: DeletionPlan; token: string }) {
   return (
     <SinglePage title="Delete your account" heading="Delete your account now?">
-      <Consequences {...plan} blocked={blocked} />
+      <Consequences {...plan} />
       <form method="post" action="/account/delete/confirm">
         <HiddenFields fields={{ token }} />
         <button type="submit" class="button">

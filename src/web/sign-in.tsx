@@ -149,7 +149,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
   });
 
   const deletionPage = async (c: Context<WebEnv>, status: 200 | 422 | 502 = 200, refused?: string) =>
-    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, c.get("person").userId!)} blocked={c.get("blocked")} canEmail={sendEmail !== undefined} refused={refused} />), {
+    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, c.get("person").userId!)} canEmail={sendEmail !== undefined} refused={refused} />), {
       status,
       headers: { "content-type": "text/html; charset=UTF-8" },
     });
@@ -165,7 +165,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
       if (!(error instanceof InvalidMember)) throw error;
       return deletionPage(c, 422, error.message);
     }
-    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, userId)} token={token} blocked={c.get("blocked")} />);
+    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, userId)} token={token} />);
   });
 
   app.post("/account/delete", async (c) => {
@@ -192,8 +192,8 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
     const userId = c.get("person").userId!;
     const { token } = await c.req.parseBody();
     try {
-      const { erasedSpaces } = await deleteAccount(db, typeof token === "string" ? token : "", userId, instance);
-      log("account.deleted", { erasedSpaces });
+      await deleteAccount(db, typeof token === "string" ? token : "", userId, instance);
+      log("account.deleted", {});
     } catch (error) {
       if (!(error instanceof InvalidMember)) throw error;
       return deletionPage(c, 422, error.message);

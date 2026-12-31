@@ -4,6 +4,12 @@
   "version": "0.0.0",
   "type": "module",
   "license": "AGPL-3.0-only",
+  "imports": {
+    "#space-tables": "./src/db/space-schema.ts",
+    "#store": "./src/db/postgres-store.ts",
+    "#members": "./src/db/postgres-members.ts",
+    "#shared-tables": "./src/db/schema.ts"
+  },
   "engines": {
     "node": ">=22"
   },

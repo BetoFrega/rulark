@@ -1,4 +1,4 @@
-import { and, isNotNull, lte, sql } from "drizzle-orm";
+import { and, isNotNull, lte } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { sessions, spaceInvites, verifications } from "../db/schema";
 import type { InstanceData } from "./account";
@@ -12,6 +12,6 @@ export async function eraseExpiredRecords(db: Db, instance?: InstanceData, now =
   await db
     .update(spaceInvites)
     .set({ email: null })
-    .where(and(isNotNull(spaceInvites.email), lte(spaceInvites.madeAt, sql`${now.toISOString()}::timestamptz - make_interval(days => ${INVITE_DAYS})`)));
+    .where(and(isNotNull(spaceInvites.email), lte(spaceInvites.madeAt, new Date(now.getTime() - INVITE_DAYS * 86_400_000))));
   await instance?.expire(db, now);
 }

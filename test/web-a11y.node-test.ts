@@ -182,12 +182,11 @@ const account = () => {
         await page.keyboard.press("Enter");
         expect((await saved).suggestedFilename()).toMatch(/^rulark-.+\.json$/);
       }
-      // Someone else stays, so that the first space, which every test uses, is not erased with the account.
       await db.execute(sql`insert into users (id, name, email) values ('other', 'Ana', 'ana@example.com')`);
       await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'other')`);
-      // Refused: only the person administers a space that other people are in. Then a link that no longer works.
+      // Refused: only the person administers a space. Then a link that no longer works.
       await expectAccessible("/account/delete", origin);
-      await page.getByRole("alert").filter({ hasText: "only you administer" }).waitFor();
+      await page.getByRole("alert").filter({ hasText: "the only person who administers" }).waitFor();
       await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'other', 'administers')`);
       await expectAccessible(`/account/delete?token=${"0".repeat(64)}`, origin);
       await page.getByRole("alert").filter({ hasText: "no longer valid" }).waitFor();
@@ -223,7 +222,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
-  it("has no axe violations on the pages of the downloads and of deleting the account, used with the keyboard alone (RULARK-218 v1, RULARK-219 v1, RULARK-220 v1)", { timeout: 30_000 }, async () => {
+  it("has no axe violations on the pages of the downloads and of deleting the account, used with the keyboard alone (RULARK-218 v2, RULARK-219 v1, RULARK-220 v1)", { timeout: 30_000 }, async () => {
     await account();
   });
 
@@ -1647,6 +1646,34 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(dark).not.toBe(light);
     await page.reload();
     expect(await background()).toBe(dark);
+  });
+
+  it("shows a pending change in the way the person chooses, with no axe violations (RULARK-250 v1)", { timeout: 30_000 }, async () => {
+    const rules = [];
+    for (const what of ["Refunds", "Returns"]) {
+      const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `${what} take five days.` });
+      await approvePending(db, id, "Beto");
+      await changeRule(db, id, { changeReason: "Because.", sentence: `${what} take two days.` });
+      rules.push(id);
+    }
+    const read = () => page.locator(".change").innerText();
+    await page.goto(`${base}/rules/${rules[0]}`);
+    expect(await read()).not.toContain("in effect");
+    // The radios are one group for the keyboard: Tab reaches it and the arrows choose.
+    await tabTo(page.getByRole("radio", { name: "Differences" }));
+    await page.keyboard.press("ArrowRight");
+    expect(await read()).toMatch(/v1, in effect\s+Refunds take five days\.\s+v2, waits for approval\s+Refunds take two days\./);
+    await expectNoViolations();
+    await page.keyboard.press("ArrowRight");
+    await page.goto(`${base}/rules/${rules[1]}`);
+    await page.getByRole("radio", { name: "New only" }).check();
+    expect(await read()).toContain("Returns take two days.");
+    expect(await read()).not.toContain("five");
+    await expectNoViolations();
+    await expectContrastInDark();
+    await page.setViewportSize({ width: 320, height: 640 });
+    const tops = await page.locator(".views label").evaluateAll((labels) => labels.map((l) => l.getBoundingClientRect().top));
+    expect(new Set(tops).size, "the three choices stay on one line on a small phone").toBe(1);
   });
 
   it("shows the list, then the open Rule in its place, on a narrow screen", async () => {
