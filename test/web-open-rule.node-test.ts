@@ -6,6 +6,7 @@ import type { SpaceDb } from "../src/core/texts";
 import { start } from "../src/entry/node";
 import { databaseUrl } from "#test-env";
 import { changeRule, createRule } from "./core";
+import { connect, send } from "./ci";
 import { approvePending, withTestDb } from "./db";
 
 // RULARK-294, in a real browser: it is the page's script that opens a Rule.
@@ -282,6 +283,22 @@ describe("opening another Rule", () => {
     await page.locator("#archive-reason").fill("Not needed.");
     await page.getByRole("button", { name: "Archive selected" }).click();
     await page.getByRole("status").filter({ hasText: "1 Rule is archived" }).waitFor();
+  });
+
+  it("shows the marks of the Rule opened as they are now (RULARK-294 v1)", async () => {
+    await approvePending(db, rule(2));
+    await connect(db);
+    await send(db, { pullRequests: [{ number: 12, mergedAt: "2026-12-20T10:00:00Z", description: `Implements ${rule(2)} v1` }] });
+    await page.reload();
+    await page.evaluate(() => Object.assign(window, { samePage: true }));
+    const marks = page.locator(`.item:has(a.row[href="/rules/${rule(2)}"]) .marks`);
+    expect(await marks.textContent()).not.toContain("Outdated");
+    await changeRule(db, rule(2), { changeReason: "Faster.", sentence: "Changed since the list was loaded." });
+    await approvePending(db, rule(2));
+    await row(2).click();
+    await opened(2);
+    expect(await samePage()).toBe(true);
+    await expect.poll(() => marks.textContent()).toContain("Outdated");
   });
 
   it("drops the search typed after Back when Forward comes before the Rule asked by Back", async () => {

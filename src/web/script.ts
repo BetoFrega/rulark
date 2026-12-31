@@ -350,7 +350,12 @@ export const pageScript = `(() => {
         // A Rule can have a row in two groups, each with its own text.
         const group = row.closest(".group").classList[1];
         const found = all(".group." + group + " .row", page).find((other) => new URL(other.getAttribute("href"), url).pathname === path);
-        if (found) { writeTimes(found); row.replaceChildren(...found.childNodes); }
+        if (!found) continue;
+        writeTimes(found.parentElement);
+        row.replaceChildren(...found.childNodes);
+        // The marks stand beside the row's link, not inside it.
+        $(".marks", row.parentElement)?.remove();
+        row.parentElement.append(...all(".marks", found.parentElement));
       }
       $("[data-clear]", index)?.setAttribute("href", location.pathname + location.search);
       // The row now shows the Rule as it is, so picking it to archive counts as reading that. One picked before keeps its mark.
