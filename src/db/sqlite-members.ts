@@ -28,7 +28,8 @@ export async function peopleById(shared: Db | Tx, ids: string[]): Promise<{ user
   return found.sort((a, b) => a.login.toLowerCase().localeCompare(b.login.toLowerCase()) || a.userId.localeCompare(b.userId));
 }
 
-const listed = (products: number[]) => sql.join(products.map((id) => sql`${id}`), sql`, `);
+// One value, however many products there are.
+const listed = (products: number[]) => sql`select value from json_each(${JSON.stringify(products)})`;
 
 export const invitesOnlyWithin = (products: number[]) => sql`not exists (select 1 from json_each(${spaceInvites.productIds}) where value not in (${listed(products)}))`;
 export const invitesWith = (product: number) => sql`exists (select 1 from json_each(${spaceInvites.productIds}) where value = ${product})`;
@@ -43,13 +44,16 @@ const objects = new WeakMap<object, { own: Db; space: number }>();
 
 // The object says which space it is and which database is its own, for the connection to D1 that it hands to the core.
 export function holdSpace(shared: object, own: Db, space: number): void {
+  if ((objects.get(shared)?.space ?? space) !== space) throw new Error("This connection holds another space.");
   objects.set(shared, { own, space });
 }
 
 export const spaceTables = (db: Db): Db => objects.get(db)!.own;
 export const invitedSpace = (db: Db) => sql<number>`${objects.get(db)!.space}`.mapWith(Number);
 
-export async function changing<T>(db: Db, work: (change: Change) => Promise<T>): Promise<T> {
+// space: the one the caller names, when it names one, which has to be the one this object holds.
+export async function changing<T>(db: Db, space: number | undefined, work: (change: Change) => Promise<T>): Promise<T> {
+  if (space !== undefined && space !== objects.get(db)!.space) throw new Error(`Space ${space} is not the one that this object holds.`);
   const steps: (() => Promise<void>)[] = [];
   const result = await atomically(spaceTables(db), (tx) => work({ tx, shared: db, after: (step) => steps.push(step) }));
   for (const step of steps) await step();
@@ -62,7 +66,11 @@ export async function joinDirectory(db: Db, space: number, userId: string): Prom
 }
 
 export async function leaveDirectory(db: Db, space: number, userId: string): Promise<void> {
-  await (db as Db).delete(directory as never).where(and(eq(directory.spaceId, space), eq(directory.userId, userId)));
+  // In the object's turn, so that whoever joined again meanwhile stays listed.
+  await atomically(spaceTables(db), async (tx) => {
+    const [back] = await (tx as unknown as BaseSQLiteDatabase<"async", unknown>).select({ userId: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.userId, userId));
+    if (!back) await (db as Db).delete(directory as never).where(and(eq(directory.spaceId, space), eq(directory.userId, userId)));
+  });
 }
 
 const DAY = 86_400_000;

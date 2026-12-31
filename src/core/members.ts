@@ -1,8 +1,8 @@
 import { and, eq, isNull, not, notInArray, or, type SQL } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { changing, type Change, invitesOnlyWithin, invitesWith, leaveDirectory, loginOf, ofSpace, peopleById, productMembers, productRoles, sameSpace, spaceColumn, spaceInvites, spaceMembers, spaceRoles } from "#members";
+import { changing, type Change, invitesOnlyWithin, invitesWith, leaveDirectory, ofSpace, peopleById, productMembers, productRoles, sameSpace, spaceColumn, spaceInvites, spaceMembers, spaceRoles } from "#members";
 import { agentSpaces, spaces } from "#shared-tables";
-import { lockRows, now } from "#store";
+import { inChunks, lockRows, now } from "#store";
 import { SpaceFrozen } from "./frozen";
 import { SpaceBlocked } from "./no-space";
 import { missingRoleText, MissingRole, type Role } from "./roles";
@@ -27,8 +27,6 @@ export interface SpaceMember {
 }
 
 export class InvalidMember extends Error {}
-
-export { loginOf };
 
 // q: the space's tables; shared: the shared ones, which are the same connection on PostgreSQL.
 export async function listMembers(q: Db | Tx, space: number, shared: Db | Tx = q): Promise<SpaceMember[]> {
@@ -69,7 +67,7 @@ interface LockedSpace {
 // These changes run one at a time in a space, so two administrators cannot remove each other.
 // evenFrozen: for what deletes the space or cancels that; every other change is refused while it is frozen.
 async function changeSpace<T>(db: Db, space: number, work: (change: Change, locked: LockedSpace) => Promise<T>, evenFrozen = false): Promise<T> {
-  return changing(db, async (change) => {
+  return changing(db, space, async (change) => {
     const { tx, shared } = change;
     const [locked] = await lockRows(shared.select({ name: spaces.name, deletesAt: spaces.deletesAt, blockedAt: spaces.blockedAt }).from(spaces).where(eq(spaces.id, space)), "update");
     if (locked!.blockedAt) throw new SpaceBlocked(locked!.name);
@@ -139,9 +137,9 @@ export async function setProductRoles(
 // Adds to what the person has. A role they had still says who gave it first, and when.
 export async function includeInProducts(tx: Tx, { space, userId, products, roles, givenBy }: { space: number; userId: string; products: number[]; roles: Role[]; givenBy: string }): Promise<void> {
   const rows = products.map((productId) => ({ ...spaceColumn(space), userId, productId }));
-  if (rows.length > 0) await tx.insert(productMembers).values(rows).onConflictDoNothing();
+  for (const some of inChunks(rows)) await tx.insert(productMembers).values(some).onConflictDoNothing();
   const given = rows.flatMap((row) => roles.map((role) => ({ ...row, role, givenBy })));
-  if (given.length > 0) await tx.insert(productRoles).values(given).onConflictDoNothing();
+  for (const some of inChunks(given)) await tx.insert(productRoles).values(some).onConflictDoNothing();
 }
 
 // null: the person is not included in the product.

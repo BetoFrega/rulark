@@ -38,7 +38,7 @@ export interface Change {
 }
 
 // One transaction holds both here, so what comes after is part of it.
-export function changing<T>(db: Db, work: (change: Change) => Promise<T>): Promise<T> {
+export function changing<T>(db: Db, _space: number | undefined, work: (change: Change) => Promise<T>): Promise<T> {
   return atomically(db, async (tx) => {
     const steps: (() => Promise<void>)[] = [];
     const result = await work({ tx, shared: tx, after: (step) => steps.push(step) });

@@ -28,3 +28,6 @@ export function together(db: Db, writes: (q: Tx) => PromiseLike<unknown>[]): Pro
     for (const write of writes(tx)) await write;
   });
 }
+
+// Rows in as few inserts as the database takes.
+export const inChunks = <T>(rows: T[]): T[][] => (rows.length > 0 ? [rows] : []);

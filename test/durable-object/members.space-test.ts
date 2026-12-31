@@ -71,6 +71,19 @@ test("members of a space change in its object, with their names and the director
     await cancelInvite(db, 1, { invite: open!.id, by: "ana" });
     expect(await listInvites(own as unknown as Db, 1, db)).toHaveLength(INVITES_A_DAY - 2);
 
+    // An invite to more products than one statement takes, and roles given up close what was made with them.
+    await own.insert(products).values(Array.from({ length: 7 }, (_, i) => ({ name: `P${i}`, prefix: `P${"ABCDEFG"[i]}` })));
+    const wide = [2, 3, 4, 5, 6, 7, 8];
+    await d1.insert(shared.users).values({ id: "davi", name: "davi", email: "davi@example.com" });
+    await setRoles(db, 1, { member: "caio", roles: ["administers"], shown: ["builds"], by: { login: "ana", userId: "ana" } });
+    const held = await makeInvite(db, 1, { roles: ["writes", "approves", "builds", "administers"], products: wide, email: null, by: "caio" });
+    expect(await acceptInvite(db, held.token, "davi")).toBe("Acme");
+    expect((await listMembers(own as unknown as Db, 1, db)).find((m) => m.userId === "davi")!.products).toHaveLength(7);
+    const theirs = await makeInvite(db, 1, { roles: ["writes"], products: [2], email: "x@example.com", by: "caio" });
+    await setRoles(db, 1, { member: "caio", roles: [], shown: ["administers"], by: { login: "ana", userId: "ana" } });
+    await expect(readInvitation(db, theirs.token, "eva")).rejects.toThrow("no longer valid");
+    await expect(removeMember(db, 2, { member: "davi", by: "ana" })).rejects.toThrow("not the one");
+
     // Agents reach the ticked spaces that the directory says the person is in.
     await d1.insert(shared.oauthClients).values({ id: "c", clientId: "agent", redirectUris: "[]" });
     await grantSpaces(db, "ana", "agent", [1]);
@@ -85,5 +98,5 @@ test("members of a space change in its object, with their names and the director
     await setSpaceBlocked(db, "1", true);
     await expect(removeMember(db, 1, { member: "caio", by: "ana" })).rejects.toBeInstanceOf(SpaceBlocked);
   });
-  expect((await d1.select().from(shared.spaceMembers)).map((m) => m.userId).sort()).toEqual(["ana", "caio"]);
+  expect((await d1.select().from(shared.spaceMembers)).map((m) => m.userId).sort()).toEqual(["ana", "caio", "davi"]);
 });

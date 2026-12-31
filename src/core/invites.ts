@@ -53,7 +53,8 @@ export async function listInvites(q: Db, space: number, shared: Db = q): Promise
     .where(and(ofSpace(spaceInvites, space), open()))
     .orderBy(asc(spaceInvites.id));
   const logins = new Map((await peopleById(shared, [...new Set(invites.map((i) => i.invitedBy))])).map((p) => [p.userId, p.login]));
-  return invites.map((invite) => ({ ...invite, invitedBy: logins.get(invite.invitedBy)! }));
+  // Whoever deletes their account meanwhile takes their invites.
+  return invites.flatMap((invite) => (logins.has(invite.invitedBy) ? [{ ...invite, invitedBy: logins.get(invite.invitedBy)! }] : []));
 }
 
 // Returns the token of the link, which only this call has: the database keeps its hash.
@@ -92,7 +93,7 @@ export async function readInvitation(db: Db, token: string, userId: string, memb
 
 // Puts the person in the space or the products of the invite, with its roles, besides what they had. Returns the name of the space.
 export async function acceptInvite(db: Db, token: string, userId: string, memberLimit?: MemberLimit): Promise<string> {
-  return changing(db, async ({ tx, shared }) => {
+  return changing(db, undefined, async ({ tx, shared }) => {
     const { id, space, spaceId, roles, productIds, invitedBy, complete } = await findInvite(db, tx, shared, token, userId);
     // An invite with nothing new for the person stays open.
     if (complete) return space;
@@ -137,10 +138,12 @@ async function findInvite(db: Db, q: Db | Tx, shared: Db | Tx, token: string, us
   if (!invite) throw new InvalidInvite(NO_LONGER_VALID);
   const [space] = await shared.select({ name: spaces.name, blockedAt: spaces.blockedAt }).from(spaces).where(eq(spaces.id, invite.spaceId));
   const [inviter] = await peopleById(shared, [invite.invitedById]);
+  // Either can go between the reads, which no lock holds.
+  if (!space || !inviter) throw new InvalidInvite(NO_LONGER_VALID);
   const complete = await hasAll(q, userId, invite);
   if (invite.closedAt && !complete) throw new InvalidInvite(NO_LONGER_VALID);
-  if (space!.blockedAt) throw new SpaceBlocked(space!.name);
-  return { ...invite, space: space!.name, invitedBy: inviter!.login, member: invite.memberId !== null, complete };
+  if (space.blockedAt) throw new SpaceBlocked(space.name);
+  return { ...invite, space: space.name, invitedBy: inviter.login, member: invite.memberId !== null, complete };
 }
 
 // Whether the person has all that the invite gives.

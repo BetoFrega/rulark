@@ -2,10 +2,9 @@
 // person is in them (RULARK-029).
 import { and, asc, eq } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { together } from "#store";
-import { oauthAccessTokens, oauthClients, oauthConsents, oauthRefreshTokens } from "#shared-tables";
+import { inChunks, together } from "#store";
+import { agentSpaces, oauthAccessTokens, oauthClients, oauthConsents, oauthRefreshTokens, spaces } from "#shared-tables";
 import { directory } from "#members";
-import { agentSpaces, spaces } from "#shared-tables";
 import type { SpaceRef } from "./spaces";
 
 const of = (userId: string, clientId: string) => and(eq(agentSpaces.userId, userId), eq(agentSpaces.clientId, clientId));
@@ -27,7 +26,8 @@ export async function reachedSpaces(db: Db, userId: string, clientId: string): P
 }
 
 export async function grantSpaces(db: Db, userId: string, clientId: string, ids: number[]): Promise<void> {
-  await together(db, (q) => [q.delete(agentSpaces).where(of(userId, clientId)), q.insert(agentSpaces).values(ids.map((spaceId) => ({ userId, clientId, spaceId })))]);
+  const rows = ids.map((spaceId) => ({ userId, clientId, spaceId }));
+  await together(db, (q) => [q.delete(agentSpaces).where(of(userId, clientId)), ...inChunks(rows).map((some) => q.insert(agentSpaces).values(some))]);
 }
 
 export interface Agent {
