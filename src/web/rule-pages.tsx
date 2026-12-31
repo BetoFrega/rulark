@@ -907,7 +907,7 @@ function Actions({ rule, approvalLocked, endsTake, next, context }: { rule: Rule
   ];
   const approves = context.rolesIn(rule.product.prefix).has("approves");
   const questions = openQuestions(rule).length;
-  const waitingHint = questions === 0 ? approves ? "Agents get this version once you approve it" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
+  const waitingHint = questions === 0 ? approves ? "Your approval puts this version in effect" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
   const blocked = blockedByMark(rule, context.rolesIn(rule.product.prefix));
   const hint = { active: pending && (blocked ? "Cannot be approved while marked for refinement" : waitingHint), icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
   return (
