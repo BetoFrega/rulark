@@ -345,19 +345,27 @@ export const pageScript = `(() => {
       const after = main.classList.contains("home");
       if (after !== (pane.nextElementSibling === index)) main.insertBefore(index, after ? null : pane);
       // The row of the Rule shows it as it is now. Marked again, since a search may have replaced the list meanwhile.
-      const marked = markCurrent(path);
-      for (const row of marked) {
-        // A Rule can have a row in two groups, each with its own text.
-        const group = row.closest(".group").classList[1];
-        const found = all(".group." + group + " .row", page).find((other) => new URL(other.getAttribute("href"), url).pathname === path);
-        if (!found) continue;
-        writeTimes(found.parentElement);
-        row.replaceChildren(...found.childNodes);
-        // The marks stand beside the row's link, not inside it.
-        $(".marks", row.parentElement)?.remove();
-        row.parentElement.append(...all(".marks", found.parentElement));
+      let marked = markCurrent(path);
+      // A Rule can have a row in two groups, each with its own text.
+      const rowsIn = (list) => all(".row", list).filter((row) => new URL(row.getAttribute("href"), url).pathname === path);
+      const groups = (rows) => rows.map((row) => row.closest(".group").classList[1]).join();
+      const list = $("#index", page);
+      // Someone else may have moved it to another group, as with an approval: then the whole list is the fetched one.
+      if (groups(marked) !== groups(rowsIn(list))) {
+        const top = index.scrollTop;
+        replaceList(list, location.pathname + location.search);
+        index.scrollTop = top;
+        marked = markCurrent(path);
+      } else {
+        rowsIn(list).forEach((found, i) => {
+          writeTimes(found.parentElement);
+          marked[i].replaceChildren(...found.childNodes);
+          // The marks stand beside the row's link, not inside it.
+          $(".marks", marked[i].parentElement)?.remove();
+          marked[i].parentElement.append(...all(".marks", found.parentElement));
+        });
+        $("[data-clear]", index)?.setAttribute("href", location.pathname + location.search);
       }
-      $("[data-clear]", index)?.setAttribute("href", location.pathname + location.search);
       // The row now shows the Rule as it is, so picking it to archive counts as reading that. One picked before keeps its mark.
       const id = $("#rule").dataset.rule;
       const seen = all("[name=textSeen]", page).find((input) => input.value.startsWith(id + ":"));
@@ -446,6 +454,16 @@ export const pageScript = `(() => {
   // Narrows the list while the person types; the Rule they are reading stays open.
   let waiting;
   let request;
+  // Puts another list in place of this one, with what the person picked in it.
+  const replaceList = (found, cancel) => {
+    const picked = { ids: picks(), seen: seenOf(picks()), text: $("textarea", several()).value };
+    const said = $("[data-unpicked]", index).textContent;
+    index.replaceChildren(...found.childNodes);
+    watchFilters();
+    sayUnpicked(said);
+    restorePicks(picked);
+    $("[data-clear]", index).href = cancel;
+  };
   box.addEventListener("input", () => {
     // On a narrow screen the open Rule hides the list; Enter then shows what was found.
     if (!index.offsetParent) return;
@@ -464,14 +482,8 @@ export const pageScript = `(() => {
         const found = $("#index", page);
         // Without a list, as when the session ended, the page the server wants to show takes over.
         if (!found) return location.assign(url);
-        const picked = { ids: picks(), seen: seenOf(picks()), text: $("textarea", several()).value };
-        const said = $("[data-unpicked]", index).textContent;
-        index.replaceChildren(...found.childNodes);
-        watchFilters();
-        sayUnpicked(said);
-        restorePicks(picked);
         // The list came from a Rule's page; Cancel stays on the page the person is on.
-        $("[data-clear]", index).href = location.pathname + url.search;
+        replaceList(found, location.pathname + url.search);
         index.scrollTop = 0;
         // On a narrow screen the page is what scrolls the list.
         scrollTo(0, 0);

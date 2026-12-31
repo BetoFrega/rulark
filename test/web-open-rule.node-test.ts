@@ -223,7 +223,8 @@ describe("opening another Rule", () => {
     await changeRule(db, rule(2), { sentence: "Waits now.", changeReason: "New." });
     await row(2).click();
     await opened(2);
-    expect(await row(2).allTextContents()).toEqual([expect.stringContaining("Sentence number 2.")]);
+    expect(await page.locator(".group.in-effect a.row").textContent()).toContain("Sentence number 2.");
+    expect(await page.locator(".group.waiting a.row", { hasText: rule(2) }).textContent()).toContain("Waits now.");
   });
 
   it("archives a Rule picked again after it was opened with new text (RULARK-294 v1)", async () => {
@@ -299,6 +300,15 @@ describe("opening another Rule", () => {
     await opened(2);
     expect(await samePage()).toBe(true);
     await expect.poll(() => marks.textContent()).toContain("Outdated");
+  });
+
+  it("moves a Rule approved since the list was loaded to where it now is, once opened (RULARK-294 v1)", async () => {
+    await approvePending(db, rule(2));
+    await row(2).click();
+    await opened(2);
+    await expect.poll(() => page.locator(".group.waiting a.row", { hasText: rule(2) }).count()).toBe(0);
+    expect(await page.locator(".group.in-effect a.row", { hasText: rule(2) }).getAttribute("aria-current")).toBe("page");
+    expect(await samePage()).toBe(true);
   });
 
   it("drops the search typed after Back when Forward comes before the Rule asked by Back", async () => {
