@@ -195,6 +195,16 @@ describe("web app", () => {
     expect((await approve(other)).headers.get("location")).toBe(`/rules/${other}?result=approved`);
   });
 
+  it("goes on to the Area below in the list, not the one of the Rule created next", async () => {
+    const agent = await mcp();
+    const create = async (area: string, sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area, sentence })).id as string;
+    const above = await create("Access", "Above.");
+    const open = await create("Checkout", "Open.");
+    const below = await create("Returns", "Below.");
+    expect((await approve(open)).headers.get("location")).toBe(`/rules/${below}?result=approved&about=${open}`);
+    expect((await approve(below)).headers.get("location")).toBe(`/rules/${above}?result=approved&about=${below}`);
+  });
+
   it("goes through the Rules waiting without deciding any, back to the first after the last", async () => {
     const agent = await mcp();
     const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence })).id as string;
