@@ -14,7 +14,7 @@ import { eraseStale, isLetIn, join, queue } from "../src/cloud/waitlist";
 import type { SpaceDb } from "../src/core/texts";
 import { personalData } from "../src/core/account";
 import { reachOf } from "../src/core/spaces";
-import { askAccountDeletion, deleteAccount } from "../src/core/account-deletion";
+import { accountsIn, askAccountDeletion } from "../src/core/account-deletion";
 import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
 import type { Email } from "../src/web/invite-email";
@@ -168,9 +168,9 @@ describe("Rulark Cloud", () => {
     expect(data).toMatchObject({ email: { confirmed: "ana@example.com" }, waitlist: { githubLogin: "ana" } });
     expect(JSON.stringify(data)).not.toContain("bruno");
 
-    const { token, email } = await askAccountDeletion(db, "ana", cloudData);
+    const { token, email } = await askAccountDeletion(db, accountsIn(db).standingIn, "ana", cloudData);
     expect(email).toBe("ana@example.com");
-    await deleteAccount(db, token, "ana", cloudData);
+    await accountsIn(db).erase(token, "ana", cloudData);
 
     expect((await db.select().from(waitlist)).map((w) => [w.githubLogin, w.broughtBy])).toEqual([["bruno", null]]);
     expect((await db.select().from(emails)).map((e) => e.githubId)).toEqual(["3"]);

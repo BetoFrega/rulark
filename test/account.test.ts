@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { personalData } from "../src/core/account";
-import { askAccountDeletion, deletionPlan, refusalText } from "../src/core/account-deletion";
+import { accountsIn, askAccountDeletion, deletionPlan, refusalText } from "../src/core/account-deletion";
 import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { oauthClients, oauthConsents, oauthRefreshTokens, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
@@ -60,14 +60,14 @@ describe("the person's own account", () => {
 describe("what holds the deletion of an account back", () => {
   it("names each space with the way out of it: scheduled or blocked (RULARK-218 v2)", async () => {
     await person("Ana", ["administers"]);
-    const refusal = async () => refusalText(await deletionPlan(db, "Ana"));
+    const refusal = async () => refusalText(await deletionPlan(db, accountsIn(db).standingIn, "Ana"));
 
     await db.update(spaces).set({ deletesAt: new Date() });
     expect(await refusal()).toContain("The deletion of Rulark is scheduled: wait until it is erased, or delete it now.");
 
     await db.update(spaces).set({ blockedAt: new Date() });
     expect(await refusal()).toContain("The operator blocked Rulark: nobody can hand it over or delete it until it is unblocked.");
-    await expect(askAccountDeletion(db, "Ana")).rejects.toThrow("The operator blocked Rulark");
+    await expect(askAccountDeletion(db, accountsIn(db).standingIn, "Ana")).rejects.toThrow("The operator blocked Rulark");
   });
 });
 

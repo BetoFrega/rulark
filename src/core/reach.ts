@@ -6,7 +6,7 @@ import { products } from "#space-tables";
 import { type Access, rolesByProduct, seesProduct, visibleTo } from "./access";
 import type { InstanceData } from "./account";
 import { askDeletion, cancelDeletion, type Confirmed, confirmDeletion, type DeletionLink, type LinkKind, readDeletionLink } from "./deletion";
-import { acceptInvite, cancelInvite, eraseInviteAddresses, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
+import { acceptInvite, cancelInvite, eraseInvites, type Invitation, listInvites, makeInvite, type OpenInvite, readInvitation } from "./invites";
 import type { MemberLimit, SpaceLimit } from "./limits";
 import { administer, type GivenRole, InvalidMember, leaveSpace, listMembers, notAMember, removeMember, setProductRoles, setRoles, type SpaceMember } from "./members";
 import { SpaceBlocked } from "./no-space";
@@ -18,7 +18,7 @@ import { validSpaceName } from "./space-name";
 import { type ReportSource, saveStatusReport, type StatusReport } from "./status-report";
 import { type Texts, viewOf } from "./texts";
 
-// Who a request speaks for. userId is null on the Node entries, where nobody signs in and all work is in the first space.
+// Who a request speaks for. userId is null on the local entries, where nobody signs in and all work is in the first space.
 export interface Person {
   login: string;
   userId: string | null;
@@ -186,7 +186,7 @@ export const visitRequests = {
       (failure: unknown) => ({ ...confirmed, failure }),
     );
   },
-  eraseInviteAddresses: ({ db }: Visited, madeBy: Date) => eraseInviteAddresses(db, madeBy),
+  eraseInvites: ({ db }: Visited, madeBy: Date) => eraseInvites(db, madeBy),
   // Undefined when the repository is not connected to the product. Only a connected one learns that the space is blocked, and its
   // name. It is refused before it claims the repository, which would then be closed to every other space.
   saveEvidence: ({ inSpace }: Visited, space: Pick<SpaceRow, "name" | "blocked">, prefix: string, source: Omit<ReportSource, "product">, report: StatusReport) =>

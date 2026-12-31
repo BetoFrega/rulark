@@ -77,7 +77,7 @@ async function changeSpace<T>(db: Db, space: number, work: (change: Change, lock
 }
 
 // Runs a change that only a person who administers the space can make or, for a change to these products alone, who administers
-// each of them. by: the user id of who asks, or null on the Node entries, where nobody signs in.
+// each of them. by: the user id of who asks, or null on the local entries, where nobody signs in.
 export async function administer<T>(db: Db, space: number, { by, action, products = null, evenFrozen }: { by: string | null; action: string; products?: number[] | null; evenFrozen?: boolean }, work: (tx: Tx, locked: LockedSpace, change: Change) => Promise<T>): Promise<T> {
   return changeSpace(db, space, async (change, locked) => {
     if (by !== null && !locked.members.some((m) => m.userId === by && administersAll(m, products))) throw new MissingRole(missingRoleText(["administers"], action));

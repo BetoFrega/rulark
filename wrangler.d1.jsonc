@@ -6,15 +6,13 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
+  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1302", "simple": { "limit": 30, "period": 60 } }],
   "triggers": { "crons": ["17 4 * * *"] },
   "vars": {
     "BETTER_AUTH_URL": "",
     "GITHUB_CLIENT_ID": "",
     "ALLOWED_GITHUB_IDS": ""
   },
-  // Next to D1 and the spaces, so that a request crosses from its person to them once.
-  "placement": { "region": "aws:us-east-1" },
   "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
   // SPACE holds each space; PERSON_LIMIT counts the limit of 60 requests a minute of each person (src/entry/person-limit.ts).
   "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] },
