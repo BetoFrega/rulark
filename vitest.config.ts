@@ -19,7 +19,7 @@ const signInVars = {
   BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
   GITHUB_CLIENT_ID: "test-github-client-id",
   GITHUB_CLIENT_SECRET: "test-github-client-secret",
-  ALLOWED_GITHUB_IDS: "1,2",
+  ALLOWED_GITHUB_IDS: "1,2,4",
   RULARK_MASTER_KEY: "test-master-key-not-for-production",
 };
 

@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client";
-import { inChunks, lockRows, now, takeKeyTurn } from "#store";
+import { among, inChunks, lockRows, now, takeKeyTurn } from "#store";
 import { asWords, citedIds } from "./citations";
 import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes, type WithdrawalLimit } from "#space-tables";
 import { type Evidence, isMerged, loadEvidence, type Marks, marksOf } from "./marks";
@@ -243,6 +243,11 @@ export function normalizeRuleId(id: string): string {
 function idIs(id: string): SQL {
   const { prefix, number } = parseRuleId(id);
   return and(eq(products.prefix, prefix), eq(rules.number, number))!;
+}
+
+function idsAre(ids: string[]): SQL {
+  const byPrefix = Map.groupBy(ids.map(parseRuleId), (id) => id.prefix);
+  return or(sql`false`, ...[...byPrefix].map(([prefix, named]) => and(eq(products.prefix, prefix), among(rules.number, named.map((id) => id.number)))))!;
 }
 
 export function required(value: string, field: string, hint = ""): string {
@@ -1110,7 +1115,7 @@ export async function archiveRules(db: SpaceDb, ids: string[], input: MoveInput)
     }
   });
   const unique = [...new Set(parsed)];
-  const named = or(sql`false`, ...unique.map(idIs))!;
+  const named = idsAre(unique);
   return transaction(db, async (tx) => {
     await lockProductsOf(tx, named);
     await lockRules(tx, named);
@@ -1148,9 +1153,9 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   // A Rule that comes back can put a waiting version into effect, in place of an earlier one.
   const before = to === "active" ? await Promise.all(prefixes.map(async (prefix) => ({ prefix, records: await productRules(tx, prefix) }))) : [];
   const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by, movedVia: via })));
-  if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
+  for (const some of inChunks(moves)) await tx.insert(ruleMoves).values(some);
   // Bringing a Rule back removes a mark too, so that one stored while it was set aside does not reappear.
-  if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(inArray(rules.id, moving.map((m) => m.row)));
+  if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(among(rules.id, moving.map((m) => m.row)));
   if (to !== "active") return;
   for (const { prefix, records } of before) await markCiters(tx, prefix, records, by, via);
   // A Rule that comes back citing one that was set aside meanwhile needs a look (RULARK-287).

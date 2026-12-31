@@ -5,7 +5,7 @@ import { betterAuth } from "better-auth/minimal";
 import { jwt } from "better-auth/plugins";
 import { describeError, type Log } from "./log";
 
-// Sign-in for the Workers entry (ADR 0003). The Node entries pass no SignInConfig and stay on localhost without login.
+// Sign-in for the Workers entry (ADR 0003). The local entries pass no SignInConfig and stay on localhost without login.
 export interface SignInConfig {
   // Public URL of this Rulark, without a trailing slash, for example https://rulark.example.com.
   baseUrl: string;
@@ -108,6 +108,8 @@ export function createAuth(database: ReturnType<typeof authDatabase>, config: Si
         loginPage: "/sign-in",
         consentPage: "/consent",
         resource: mcpResource(config),
+        // Its row is checked once per process, not on every request.
+        resourceSeedScope: "process",
         // Tokens only reach Rulark's MCP tools; offline_access lets a connector refresh without a new sign-in.
         scopes: ["offline_access"],
         allowDynamicClientRegistration: true,

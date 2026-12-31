@@ -1,9 +1,10 @@
 // The members of a space in its own SQLite database, and their names and the directory in D1. It runs inside the space's
 // object, which runs one transaction at a time.
-import { and, desc, eq, gt, inArray, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, sql, type SQL } from "drizzle-orm";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { atomically, type Db, type Tx } from "./client";
 import { heldBy } from "./held-space";
+import { among } from "./sqlite-store";
 import { inviteTokens, spaceMembers as directory, users } from "./shared-sqlite-schema";
 import { spaceInvites, spaceMembers } from "./space-sqlite-schema";
 
@@ -18,14 +19,8 @@ export const spaceColumn = () => ({});
 
 export const loginOf = sql<string>`coalesce(${users.githubLogin}, ${users.name})`;
 
-// D1 binds at most 100 values in a statement.
-const AT_ONCE = 90;
-
 export async function peopleById(shared: Db | Tx, ids: string[]): Promise<{ userId: string; login: string }[]> {
-  const found: { userId: string; login: string }[] = [];
-  for (let i = 0; i < ids.length; i += AT_ONCE) {
-    found.push(...(await (shared as Db).select({ userId: users.id as never, login: loginOf }).from(users as never).where(inArray(users.id, ids.slice(i, i + AT_ONCE)))));
-  }
+  const found: { userId: string; login: string }[] = await (shared as Db).select({ userId: users.id as never, login: loginOf }).from(users as never).where(among(users.id, ids));
   return found.sort((a, b) => a.login.toLowerCase().localeCompare(b.login.toLowerCase()) || a.userId.localeCompare(b.userId));
 }
 
