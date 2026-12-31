@@ -1,7 +1,8 @@
 import { and, asc, count, DrizzleQueryError, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { formerPrefixes, productRepositories, products, rules, type WithdrawalLimit } from "../db/space-schema";
+import { formerPrefixes, productRepositories, products, rules, type WithdrawalLimit } from "#space-tables";
 import type { Tx } from "./rules";
+import { lockRows, takeProductsTurn } from "#store";
 import { type SpaceDb, type SpaceTx, transaction } from "./texts";
 
 export interface Product {
@@ -57,7 +58,7 @@ export function productLabel(product: Product, all: Product[]): string {
 export async function findProduct(q: SpaceDb, prefix: string | undefined, { lock = false } = {}): Promise<Product & { id: number; restricted: boolean; withdrawUntil: WithdrawalLimit }> {
   if (prefix?.trim()) {
     const query = q.select({ id: products.id, ...productColumns, restricted: products.restricted, withdrawUntil: products.withdrawUntil }).from(products).where(and(eq(products.prefix, prefix.trim().toUpperCase()), q.visible));
-    const [found] = await (lock ? query.for("update") : query);
+    const [found] = await (lock ? lockRows(query, "update") : query);
     if (found) return found;
   }
   const known = (await listProducts(q)).map((p) => `${p.name} (${p.prefix})`).join(", ");
@@ -157,8 +158,7 @@ export async function acceptEvidence(db: Db | Tx, prefix: string, from: { github
 // In one space, registering products and changing them run one at a time, so the checks see each other. Between spaces, the
 // database keeps each prefix unique (savingPrefix).
 async function lockProducts(tx: Tx): Promise<void> {
-  // The first space keeps the key of the server from before spaces, so that no two versions running during a deploy have different ones.
-  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(case current_schema() when 'space_1' then 'products' else 'products of ' || current_schema() end))`);
+  await takeProductsTurn(tx);
 }
 
 // Whether the person sees the product of a row, for a refusal that would name it.

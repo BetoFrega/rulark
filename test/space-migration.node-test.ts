@@ -88,7 +88,8 @@ describe("moving the products to the first space", () => {
     };
     await alter("add");
 
-    await db.insert(users).values({ id: "beto", name: "Beto", email: "beto@example.com" });
+    // Not through the table of src/db, which has the columns that later shared migrations add.
+    await client.query("insert into users (id, name, email) values ('beto', 'Beto', 'beto@example.com')");
     await registerProduct(db, { name: "Mail", prefix: "POST" });
     await changeProduct(db, "POST", { prefix: "MAIL" });
     await registerProduct(db, { name: "Bookshop", prefix: "SHOP" });

@@ -15,6 +15,13 @@ export interface InstanceData {
   // The address the instance writes to, when the person confirmed one.
   address(db: Db | Tx, githubId: string): Promise<string | undefined>;
   erase(tx: Tx, githubId: string): Promise<void>;
+  // Erases what of it has expired by now (RULARK-222).
+  expire(db: Db, now: Date): Promise<void>;
+}
+
+// Where Rulark writes to a person: the address the instance confirmed, else the one of their sign-in.
+export async function addressOf(db: Db | Tx, user: { email: string; githubId: string | null }, instance?: InstanceData): Promise<string> {
+  return (instance && user.githubId ? await instance.address(db, user.githubId) : undefined) ?? user.email;
 }
 
 // Who gave a role is someone else's data.
@@ -30,14 +37,19 @@ export async function personalData(db: Db, person: Person & { userId: string }, 
   const signIns = await db.select({ createdAt: sessions.createdAt, expiresAt: sessions.expiresAt, ipAddress: sessions.ipAddress, userAgent: sessions.userAgent }).from(sessions).where(eq(sessions.userId, userId));
   const providers = await db.select({ provider: accounts.providerId, accountId: accounts.accountId, scope: accounts.scope, createdAt: accounts.createdAt }).from(accounts).where(eq(accounts.userId, userId));
   const memberships = await db
-    .select({ id: spaces.id, space: spaces.name, joinedAt: spaceMembers.joinedAt })
+    .select({ id: spaces.id, space: spaces.name, joinedAt: spaceMembers.joinedAt, blockedAt: spaces.blockedAt })
     .from(spaceMembers)
     .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
     .where(eq(spaceMembers.userId, userId))
     .orderBy(asc(spaces.id));
   const reach = reachOf(db, person, "web", encryption);
   const inSpaces = [];
-  for (const { id, space, joinedAt } of memberships) {
+  for (const { id, space, joinedAt, blockedAt } of memberships) {
+    // Nothing of a blocked space is read, so the file only says that the person is in it.
+    if (blockedAt) {
+      inSpaces.push({ space, joinedAt, blocked: true });
+      continue;
+    }
     const { members } = await reach.members.list(id);
     const own = members.find((m) => m.userId === userId)!;
     const { records, listed } = await reach.in(id)(async (s) => ({ records: await s.listRuleRecords(), listed: await s.listProducts() }));

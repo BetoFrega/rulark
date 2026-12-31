@@ -4,7 +4,7 @@ import type { DurableObjectNamespace, DurableObjectStorage } from "@cloudflare/w
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { openSpaceDatabase } from "../../src/db/space-sqlite";
-import { approvalWithdrawals, products, rules, ruleVersions } from "../../src/db/space-sqlite-schema";
+import { approvalWithdrawals, productMembers, productRoles, products, rules, ruleVersions, spaceMembers, spaceRoles } from "../../src/db/space-sqlite-schema";
 
 type Space = { SPACE: DurableObjectNamespace };
 type Database = Awaited<ReturnType<typeof openSpaceDatabase>>;
@@ -61,6 +61,17 @@ test("the database refuses what the PostgreSQL one refuses", async () => {
     expect(sql("INSERT INTO rule_versions (rule_id, number, sentence) VALUES (1, 3, 'x')")).toThrow("UNIQUE");
     expect(sql("INSERT INTO rules (product_id, number, area) VALUES (9, 1, 'x')")).toThrow("FOREIGN KEY");
     expect(sql("UPDATE rule_versions SET withdrawn_at = 1 WHERE number = 2")).toThrow("rule_versions_withdrawal_complete");
+  });
+});
+
+test("removing a member removes their roles", async () => {
+  await inSpace("members", async (db) => {
+    await db.insert(spaceMembers).values({ userId: "u1" });
+    await db.insert(spaceRoles).values({ userId: "u1", role: "writes" });
+    await db.insert(productMembers).values({ userId: "u1", productId: 1 });
+    await db.insert(productRoles).values({ userId: "u1", productId: 1, role: "writes", givenBy: "ana" });
+    await db.delete(spaceMembers);
+    expect([await db.select().from(spaceRoles), await db.select().from(productMembers), await db.select().from(productRoles)]).toEqual([[], [], []]);
   });
 });
 

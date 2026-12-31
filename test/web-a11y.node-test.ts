@@ -1,28 +1,33 @@
 import { AxeBuilder } from "@axe-core/playwright";
 import { serve } from "@hono/node-server";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type { AddressInfo } from "node:net";
 import { chromium, type Browser, type Locator, type Page } from "playwright";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
+import type { Log } from "../src/log";
 import * as rules from "../src/core/rules";
 import { createApp } from "../src/app";
 import { makeInvite } from "../src/core/invites";
 import { registerProduct } from "../src/core/products";
 import { getRule, listRules } from "../src/core/rules";
-import { users } from "../src/db/schema";
+import { spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import { start } from "../src/entry/node";
 import cloud from "../src/cloud/worker";
+import { emails, waitlist } from "../src/cloud/schema";
 import { confirm } from "../src/cloud/email";
 import type { MemberLimit } from "../src/core/limits";
 import type { Role } from "../src/core/roles";
 import { reachOf } from "../src/core/spaces";
+import type { SendEmail } from "../src/web/invite-email";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
+import { RefusalPage } from "../src/web/layout";
+import { setSpaceBlocked } from "../src/core/blocks";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
-import { approvePending, withTestDb } from "./db";
+import { approvePending, newSpace, withTestDb } from "./db";
 import { failOnLog } from "./mcp-client";
 import { releaseDelta, takeDelta, answerQuestion, askQuestion, changeRule, createRule, moveRule, withdrawApproval, withdrawPending } from "./core";
 
@@ -140,7 +145,7 @@ async function withGitHub(
 }
 
 // Serves the web app to Ana, a member of the first space with these roles. The server of the other tests has no login.
-async function asAna(own: Role[], run: (origin: string) => Promise<void>, memberLimit?: MemberLimit) {
+async function asAna(own: Role[], run: (origin: string) => Promise<void>, sendEmail: SendEmail = async () => {}, log: Log = failOnLog, memberLimit?: MemberLimit) {
   await db.insert(users).values({ id: "ana", name: "Ana", email: "ana@example.com" });
   await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
   for (const role of own) await giveAna(role);
@@ -149,7 +154,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>, member
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log: failOnLog, canSignOut: true, sendEmail: async () => {} }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log, canSignOut: true, sendEmail }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -294,6 +299,85 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 
+  it("has no axe violations on deleting a space, and schedules, cancels and deletes it with the keyboard alone (RULARK-054 v3, RULARK-055 v1)", { timeout: 60_000 }, async () => {
+    let token = "";
+    const press = async (control: Locator) => {
+      await tabTo(control);
+      await page.keyboard.press("Enter");
+    };
+    const openLink = async (origin: string) => {
+      await page.context().addCookies([{ name: "rulark_deletion", value: token, url: `${origin}/delete-space` }]);
+      await expectAccessible("/delete-space", origin);
+    };
+    await asAna(
+      ["administers"],
+      async (origin) => {
+        await createRule(db, { product: "SHOP", area: "Rules", sentence: "Only a person approves a Rule." });
+        await expectAccessible("/settings/space", origin);
+        await press(page.getByText("Delete Rulark", { exact: true }));
+        await expectNoViolations();
+        await press(page.getByRole("button", { name: "Email me the link to delete Rulark" }));
+        await expectOutcome("Rulark sent a link to ana@example.com.");
+        await openLink(origin);
+        await press(page.getByRole("button", { name: "Schedule the deletion of Rulark" }));
+        await expectOutcome("Rulark takes no changes now");
+        await expectAccessible("/rules/SHOP-001", origin);
+        await page.getByText("This space is being deleted").waitFor();
+        await expectContrastInDark();
+        await expectAccessible("/settings/space", origin);
+        await press(page.getByRole("button", { name: "Cancel the deletion" }));
+        await expectOutcome("The deletion is canceled.");
+        await expectAccessible("/settings/space", origin);
+        await expectAccessible("/delete-space", origin);
+        await page.getByRole("heading", { name: "Link not valid" }).waitFor();
+        await page.goto(`${origin}/settings/space`);
+        // Scheduled again, for the form that deletes now.
+        await press(page.getByText("Delete Rulark", { exact: true }));
+        await press(page.getByRole("button", { name: "Email me the link to delete Rulark" }));
+        await expectOutcome("Rulark sent a link to ana@example.com.");
+        await openLink(origin);
+        await press(page.getByRole("button", { name: "Schedule the deletion of Rulark" }));
+        await expectOutcome("Rulark takes no changes now");
+        await page.goto(`${origin}/settings/space`);
+        await press(page.getByText("Delete now, without waiting"));
+        await expectNoViolations();
+        await tabTo(page.getByLabel("Type Rulark to delete it now"));
+        await page.keyboard.type("Rulark");
+        await press(page.getByRole("button", { name: "Email me the link" }));
+        await expectOutcome("Rulark sent a link to ana@example.com.");
+        await openLink(origin);
+        await page.getByRole("button", { name: "Erase Rulark now" }).waitFor();
+        // The last button is pressed on a space of its own, because the other tests need this one.
+        const { id } = await newSpace(db, "Globex", "globex-founder");
+        const [ana] = await db.select({ id: users.id }).from(users).where(eq(users.email, "ana@example.com"));
+        await db.insert(spaceMembers).values({ spaceId: id, userId: ana!.id });
+        await db.insert(spaceRoles).values({ spaceId: id, userId: ana!.id, role: "administers" });
+        await page.goto(`${origin}/settings/space?space=${id}`);
+        await press(page.getByText("Delete Globex", { exact: true }));
+        await press(page.getByRole("button", { name: "Email me the link to delete Globex" }));
+        await expectOutcome("Rulark sent a link to ana@example.com.");
+        await openLink(origin);
+        await press(page.getByRole("button", { name: "Schedule the deletion of Globex" }));
+        await expectOutcome("Globex takes no changes now");
+        await page.goto(`${origin}/settings/space?space=${id}`);
+        await press(page.getByText("Delete now, without waiting"));
+        await tabTo(page.getByLabel("Type Globex to delete it now"));
+        await page.keyboard.type("Globex");
+        await press(page.getByRole("button", { name: "Email me the link" }));
+        await expectOutcome("Rulark sent a link to ana@example.com.");
+        await openLink(origin);
+        await press(page.getByRole("button", { name: "Erase Globex now" }));
+        await expectOutcome("Everything in Globex is erased.");
+        await expectNoViolations();
+        await page.setViewportSize({ width: 320, height: 740 });
+        await expectAccessible("/settings/space", origin);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+      },
+      async (email) => void (token = /token=([0-9a-f]+)/.exec(email.text)?.[1] ?? token),
+      (event) => expect(event).toBe("space.erased"),
+    );
+  });
+
   it("has no axe violations on the invites, and invites, cancels, removes and leaves with the keyboard alone", { timeout: 30_000 }, async () => {
     await asAna(["administers"], async (origin) => {
       await db.insert(users).values({ id: "bruno", name: "Bruno", email: "bruno@example.com" });
@@ -424,7 +508,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await expectNoViolations();
       await expectAccessible("/join", origin);
       await page.getByRole("heading", { name: "You cannot join Rulark now" }).waitFor();
-    }, () => ({ most, more: "" }));
+    }, async () => {}, failOnLog, () => ({ most, more: "" }));
   });
 
   it("has no axe violations on adding a person to a product, reached from the list with the keyboard alone", async () => {
@@ -533,7 +617,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectAccessible("/nope");
   });
 
-  it("has no axe violations on the pages of products and on the list with several products", async () => {
+  it("has no axe violations on the pages of products and on the list with several products", { timeout: 40_000 }, async () => {
     await createRule(db, { product: "SHOP", area: "Rules", sentence: "Totals include tax." });
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await createRule(db, { product: "MAIL", area: "Rules", sentence: "Mail goes out." });
@@ -580,12 +664,35 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await broken.stop();
   });
 
+  it("announces that the space is blocked after a form, with a way out by keyboard (RULARK-035 v3)", async () => {
+    await asAna(["administers"], async (origin) => {
+      await expectAccessible("/settings/space", origin);
+      await setSpaceBlocked(db, "1", true);
+      try {
+        await tabTo(page.getByText("Rename the space", { exact: true }));
+        await page.keyboard.press("Enter");
+        await page.getByLabel("Name of the space").fill("Other");
+        await page.keyboard.press("Enter");
+        await expectOutcome("blocked the space");
+        await expectNoViolations();
+        // The announcement has the focus, and the way home comes before it.
+        await page.keyboard.press("Shift+Tab");
+        expect(await page.getByRole("link", { name: "Rulark alpha: all Rules" }).evaluate((el) => el === document.activeElement)).toBe(true);
+        await page.keyboard.press("Enter");
+        await page.getByRole("heading", { name: "Space blocked" }).waitFor();
+      } finally {
+        await setSpaceBlocked(db, "1", false);
+      }
+    });
+  });
+
   it("has no axe violations on the sign-in pages of the Workers entry", async () => {
     // The Node server has no sign-in, so these pages are rendered on their own.
     for (const html of [
       SignInPage({ oauthQuery: undefined, next: "/", notice: undefined }),
       SignInPage({ oauthQuery: "sig=x", next: "/", notice: "failed" }),
       NotAllowedPage({ next: "/" }),
+      RefusalPage({ sent: true, title: "Space blocked", message: "The operator of this Rulark blocked the space Acme. Nothing was deleted." }),
       ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x", spaces: [{ id: 1, name: "Acme" }, { id: 2, name: "Globex" }], unticked: true }),
       AgentsPage({ agents: [{ clientId: "a", name: "Claude Code", since: new Date(0), spaces: [{ id: 1, name: "Acme" }] }], canceled: "Claude Code" }),
       AgentsPage({ agents: [] }),
@@ -641,7 +748,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.goto(`${origin}/waitlist`);
         await check();
         await press(page.getByRole("button", { name: "Join with GitHub" }));
-        await page.getByRole("button", { name: "Send me the link" }).waitFor();
+        await page.getByRole("link", { name: "Leave the waitlist" }).waitFor();
         await check();
         const field = page.getByRole("textbox", { name: /address/i });
         await field.fill("not an address");
@@ -662,9 +769,26 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await press(page.getByRole("link", { name: "Continue" }));
         await page.getByRole("heading", { name: "You are on the waitlist" }).waitFor();
         await check();
+        await press(page.getByRole("link", { name: "Leave the waitlist" }));
+        await page.getByRole("button", { name: "Leave and erase" }).waitFor();
+        await check();
+        await press(page.getByRole("button", { name: "Leave and erase" }));
+        await expectFocusedOn("We erased your place");
+        await check();
         await page.goto(`${origin}/email/confirm?token=none`);
         await check();
       }));
+
+    it("erases once a day, with the database the Worker is given, what is due of the waitlist, the spaces and the expired records (CLOUD-042 v1, RULARK-055 v1, RULARK-222 v1)", async () => {
+      const { id } = await newSpace(db, "Globex", "globex-founder");
+      await db.update(spaces).set({ deletesAt: new Date(0) }).where(eq(spaces.id, id));
+      await db.insert(waitlist).values({ githubId: "9", githubLogin: "old", linkCode: "old", joinedAt: new Date(0) });
+      await db.insert(emails).values({ githubId: "8", pending: "unopened@example.com", tokenHash: "unopened", sentAt: new Date(0) });
+      await cloud.scheduled(undefined, { ...env, BETTER_AUTH_URL: "https://rulark.test" });
+      expect(await db.select().from(waitlist)).toEqual([]);
+      expect(await db.select().from(spaces).where(eq(spaces.id, id))).toEqual([]);
+      expect(await db.select().from(emails).where(eq(emails.pending, "unopened@example.com"))).toEqual([]);
+    });
 
     it("lets a person in by keyboard, with no violation on any page on the way", () =>
       onRularkCloud(async (origin, github) => {

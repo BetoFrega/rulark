@@ -3,6 +3,7 @@ import type { Child } from "hono/jsx";
 import type { RolesIn } from "../core/access";
 import type { Origin } from "../core/rules";
 import type { SpaceRef } from "../core/spaces";
+import { FrozenNotice } from "./deletion-pages";
 import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
@@ -15,6 +16,8 @@ export interface Viewer {
   rolesIn: RolesIn;
   // The space on the page.
   spaceId: number;
+  // Set while the deletion of that space is scheduled.
+  deletesAt: Date | null;
   // All the spaces of the person. None on the Node entries.
   spaces: SpaceRef[];
 }
@@ -129,6 +132,7 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
           </a>
         )}
         <TopBar viewer={viewer} filter={filter} space={viewer.spaceId} />
+        {viewer.deletesAt && <FrozenNotice space={viewer.spaceId} deletesAt={viewer.deletesAt} />}
         <main class={`split ${home ? "home" : reading ? "reading" : "listing"}`}>{children}</main>
       </div>
     </Document>
@@ -177,6 +181,23 @@ export function OutcomePage({ title, message, refused = false }: { title: string
       <p>
         <a href="/">All Rules</a>
       </p>
+    </SinglePage>
+  );
+}
+
+// Why the operator refuses a signed-in person, or a space, with the way out. After a form, it is announced.
+export function RefusalPage({ title, message, sent }: { title: string; message: string; sent: boolean }) {
+  return (
+    <SinglePage title={title}>
+      <div class="message refused" {...(sent && { role: "status", tabindex: -1, autofocus: true })}>
+        <Icon name="refused" />
+        <p>{message}</p>
+      </div>
+      <form method="post" action="/sign-out">
+        <button type="submit" class="button">
+          Sign out
+        </button>
+      </form>
     </SinglePage>
   );
 }

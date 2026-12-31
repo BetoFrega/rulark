@@ -65,6 +65,7 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
   };
   return {
     listProducts: () => listProducts(tx),
+    findProduct: (product: string | undefined) => findProduct(tx, product),
     countRules: () => countRules(tx),
     getRule: (id: string) => getRule(tx, id),
     listRuleRecords: () => listRuleRecords(tx),
