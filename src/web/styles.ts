@@ -7,7 +7,7 @@ ${fonts.map((f) => `@font-face { font-family: "${f.family}"; src: url(/fonts/${f
 :root {
   color-scheme: light dark;
   --canvas: light-dark(#fff, #0d0f14); --surface: light-dark(#f8fafc, #161a22); --line: light-dark(#e2e8f0, #262c38); --edge: light-dark(#7b8494, #6b7485);
-  --ink: light-dark(#111318, #f4f6fa); --soft: light-dark(#575b5f, #9ca3af);
+  --ink: light-dark(#111318, #f4f6fa); --soft: light-dark(#575b5f, #9ca3af); --old: light-dark(#6e7379, #7d8593);
   --accent: light-dark(#274bdb, #5b7cfa); --on-accent: light-dark(#fff, #0d0f14); --link: light-dark(#274bdb, #8fa6ff);
   --tint: light-dark(#e6ebfd, #222c4f); --selected: light-dark(#eef2ff, #1b2236);
   --sans: Inter, system-ui, sans-serif; --mono: "JetBrains Mono", ui-monospace, monospace; --title: "Space Grotesk", Inter, system-ui, sans-serif;
@@ -158,6 +158,7 @@ h1.rule, p.rule { font: 500 23px/1.42 var(--sans); letter-spacing: -.011em; marg
 .views label:has(:checked) { background: var(--tint); border-color: var(--accent); font-weight: 600; z-index: 1; }
 .views label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; z-index: 2; }
 .as-before, .as-after { display: none; }
+.as-before .rule, .as-before .examples, .as-before .columns p { color: var(--old); }
 .as-before > .label, .as-after > .label { margin: 16px 0 0; }
 .as-before > .label + .rule, .as-after > .label + .rule { margin-top: 4px; }
 .only-both { display: none; }
@@ -171,7 +172,7 @@ html[data-change-view="both"] .only-both { display: block; }
 .examples { list-style: none; padding: 0; display: grid; gap: 12px; }
 .columns li, .columns p { max-width: 68ch; text-wrap: pretty; }
 .columns p.note { color: var(--soft); font-size: 14px; margin-bottom: 8px; }
-del { color: var(--soft); text-decoration: line-through; text-decoration-thickness: 1px; }
+del { color: var(--old); text-decoration: line-through; text-decoration-thickness: 1px; }
 ins { background: var(--tint); text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 2px; text-underline-offset: 3px; border-radius: 2px; }
 .questions-list { margin-top: 28px; }
 .question { border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 12px 16px; display: grid; gap: 4px; }
