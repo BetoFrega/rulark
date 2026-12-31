@@ -1666,7 +1666,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(new Set(tops).size, "the three choices stay on one line on a small phone").toBe(1);
   });
 
-  it("keeps on the account what a person chooses on the preferences page (RULARK-252 v1, RULARK-253 v1, RULARK-254 v1, RULARK-255 v1)", { timeout: 40_000 }, async () => {
+  it("keeps on the account what a person chooses on the preferences page (RULARK-252 v1, RULARK-253 v1, RULARK-254 v1, RULARK-255 v1, RULARK-272 v1)", { timeout: 40_000 }, async () => {
     const rules: string[] = [];
     for (const what of ["Refunds", "Returns", "Gifts"]) {
       const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `${what} take five days.` });

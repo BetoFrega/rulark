@@ -825,7 +825,7 @@ describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
 });
 
 describe("preferences without sign-in", () => {
-  it("keeps them in a cookie of the browser (RULARK-252 v1, RULARK-253 v1)", async () => {
+  it("keeps them in a cookie of the browser (RULARK-252 v1, RULARK-253 v1, RULARK-272 v1)", async () => {
     const save = (path: string, fields: Record<string, string>, cookie = "") => request(path, { method: "POST", headers: { origin, cookie }, body: new URLSearchParams(fields) });
     const cookieOf = (response: Response) => response.headers.get("set-cookie")!.split(";")[0]!;
     const chosen = cookieOf(await save("/preferences", { theme: "dark" }));
