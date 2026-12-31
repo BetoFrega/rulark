@@ -1,0 +1,1 @@
+ALTER TABLE `rule_versions` ADD `found_in_code` text;

@@ -2,7 +2,7 @@ import { and, asc, eq, inArray, isNull, like, max, ne, or, type SQL, sql } from 
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client";
 import { lockRows, now, takeKeyTurn } from "#store";
-import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "#space-tables";
+import { approvalWithdrawals, deltaTakes, origins, places, priorities, productRepositories, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "#space-tables";
 import { type Evidence, isMerged, loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
 import { SEALED, type SpaceDb, type SpaceTx, type Texts, transaction } from "./texts";
@@ -83,6 +83,8 @@ export interface RuleVersion {
   sentence: string;
   examples: string[];
   reason: string | null;
+  // The file at a commit on GitHub where an agent says the code already does this version, so nothing is left to build.
+  foundInCode: string | null;
   createdAt: Date;
   createdBy: string | null;
   createdVia: Origin | null;
@@ -120,6 +122,8 @@ export interface Rule {
   pending: RuleVersion | null;
   // True once any version was approved, also when every approval is withdrawn now.
   wasApproved: boolean;
+  // The last approved version that an agent found in the code, so no Delta starts before it.
+  foundInCodeVersion: number | null;
   // Oldest first.
   moves: Move[];
   takes: Take[];
@@ -134,6 +138,8 @@ export interface RuleSummary {
   place: Place;
   priority: Priority;
   markedForRefinement: boolean;
+  // Of the version whose sentence this is.
+  foundInCode: string | null;
   lastMove: Move | null;
   marks: Marks;
 }
@@ -145,6 +151,7 @@ export interface NewRule {
   sentence: string;
   examples?: string[];
   reason?: string;
+  foundInCode?: string;
   // A caller that retries passes the same key and gets the Rule the first call created.
   idempotencyKey?: string;
 }
@@ -154,13 +161,15 @@ export interface RuleChange {
   sentence?: string;
   examples?: string[];
   reason?: string | null;
+  // Left out, it stays only while the sentence and the examples do.
+  foundInCode?: string;
   // Required on an approved Rule.
   changeReason?: string;
 }
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
 // approvalWithdrawals: only how many there are counts, so a page loaded before one is refused though the text is the same.
-export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null };
+export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason" | "foundInCode"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null };
 
 // What changed from one version to another; null where a field is unchanged. Examples are an
 // ordered list (ADR 0002), so a reorder is a change too.
@@ -238,6 +247,20 @@ export function required(value: string, field: string, hint = ""): string {
   return trimmed;
 }
 
+// Only the form of the address is checked, and that it is of the repository of the product when it has one.
+// Rulark does not read the file: that the code does this is what the agent says.
+async function codeAddress(tx: SpaceTx, productId: number, address: string): Promise<string> {
+  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/blob\/([0-9a-f]{40})\/[^\s?#]+(#L\d+(-L\d+)?)?$/.exec(address.trim());
+  // A browser follows "..", "%2e%2e" and "\" out of the repository and the commit that the text of the address names.
+  const commit = match && `https://github.com/${match[1]}/blob/${match[2]}/`;
+  if (!match || !new URL(match[0]).href.startsWith(commit!)) throw new InvalidRule(`${address} is not the address of a file at a commit, such as https://github.com/owner/name/blob/<the 40 characters of the commit>/path/to/file#L12.`);
+  const [connected] = await tx.select({ name: productRepositories.name }).from(productRepositories).where(eq(productRepositories.productId, productId));
+  if (connected && connected.name.toLowerCase() !== match[1]!.toLowerCase()) {
+    throw new InvalidRule(`The product of this Rule is connected to ${connected.name}, so the file must be in that repository, not in ${match[1]}.`);
+  }
+  return match[0];
+}
+
 function requiredExamples(examples: string[]): string[] {
   return examples.map((e, i) => required(e, `example ${i + 1}`));
 }
@@ -264,18 +287,19 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
         const [existing] = await loadAll(tx, eq(rules.id, used.id));
         if (!existing) throw new InvalidRule(`The idempotency key ${givenKey} is already used. Use a new key for a new Rule.`);
         const { rule, versions } = existing;
-        if (rule.product.prefix === product.prefix && rule.area === area && sameContent(versions[0]!, content)) return rule.id;
+        if (rule.product.prefix === product.prefix && rule.area === area && sameContent(versions[0]!, content) && versions[0]!.foundInCode === (input.foundInCode?.trim() ?? null)) return rule.id;
         throw new InvalidRule(
           `The idempotency key ${givenKey} already created ${rule.id}, in another product or Area or with different content. Use a new key for a new Rule.`,
         );
       }
     }
     await refuseDuplicate(tx, product.prefix, area, content.sentence);
+    const foundInCode = input.foundInCode === undefined ? null : await codeAddress(tx, product.id, input.foundInCode);
 
     const [last] = await tx.select({ number: max(rules.number) }).from(rules).where(eq(rules.productId, product.id));
     const number = (last?.number ?? 0) + 1;
     const [created] = await tx.insert(rules).values({ productId: product.id, number, area, idempotencyKey: keys[0] }).returning({ id: rules.id });
-    await tx.insert(ruleVersions).values({ ruleId: created!.id, number: 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row: created!.id, number: 1 }, content)) });
+    await tx.insert(ruleVersions).values({ ruleId: created!.id, number: 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row: created!.id, number: 1 }, { ...content, foundInCode })) });
     return formatRuleId(product.prefix, number);
   });
   return getRule(db, id);
@@ -327,7 +351,7 @@ export function wasApproved(version: RuleVersion): boolean {
 }
 
 // The columns of a version with text that people write.
-type VersionTexts = Pick<RuleVersion, "sentence" | "reason" | "changeReason" | "withdrawnReason" | "examples">;
+type VersionTexts = Pick<RuleVersion, "sentence" | "reason" | "changeReason" | "withdrawnReason" | "foundInCode" | "examples">;
 // examples is stored as a list of readable texts, or as one string with the encrypted list.
 type Stored<T> = { [K in keyof T]: K extends "examples" ? T[K] | string : T[K] };
 
@@ -344,7 +368,7 @@ export const releasePlace = (row: number) => `delta_takes.release_reason ${row}`
 
 async function sealVersion<T extends Partial<VersionTexts>>(texts: Texts, version: { row: number; number: number }, values: T): Promise<Stored<T>> {
   const sealed: Partial<Stored<VersionTexts>> = {};
-  for (const column of ["sentence", "reason", "changeReason", "withdrawnReason"] as const) {
+  for (const column of ["sentence", "reason", "changeReason", "withdrawnReason", "foundInCode"] as const) {
     const text = values[column];
     if (typeof text === "string") sealed[column] = await texts.seal(text, versionPlace(version, column));
   }
@@ -360,16 +384,17 @@ type VersionRow = Omit<RuleVersion, "questions" | "approvalWithdrawals">;
 
 async function openVersion(texts: Texts, row: number, version: Stored<VersionRow>): Promise<VersionRow> {
   const place = (column: string) => versionPlace({ row, number: version.number }, column);
-  const open = async (column: "reason" | "changeReason" | "withdrawnReason") => (version[column] === null ? null : texts.open(version[column], place(column)));
+  const open = async (column: "reason" | "changeReason" | "withdrawnReason" | "foundInCode") => (version[column] === null ? null : texts.open(version[column], place(column)));
   const { examples: stored } = version;
-  const [sentence, reason, changeReason, withdrawnReason, examples] = await Promise.all([
+  const [sentence, reason, changeReason, withdrawnReason, foundInCode, examples] = await Promise.all([
     texts.open(version.sentence, place("sentence")),
     open("reason"),
     open("changeReason"),
     open("withdrawnReason"),
+    open("foundInCode"),
     typeof stored === "string" ? texts.open(stored, place("examples")).then((json) => JSON.parse(json) as string[]) : stored,
   ]);
-  return { ...version, sentence, reason, changeReason, withdrawnReason, examples };
+  return { ...version, sentence, reason, changeReason, withdrawnReason, foundInCode, examples };
 }
 
 const versionColumns = {
@@ -377,6 +402,7 @@ const versionColumns = {
   sentence: ruleVersions.sentence,
   examples: ruleVersions.examples,
   reason: ruleVersions.reason,
+  foundInCode: ruleVersions.foundInCode,
   createdAt: ruleVersions.createdAt,
   createdBy: ruleVersions.createdBy,
   createdVia: ruleVersions.createdVia,
@@ -536,6 +562,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       approved: own.filter((v) => v.approvedAt !== null).at(-1) ?? null,
       pending,
       wasApproved: own.some(wasApproved),
+      foundInCodeVersion: own.filter((v) => v.approvedAt !== null && v.foundInCode !== null).at(-1)?.number ?? null,
       moves: ownMoves,
       takes: ownTakes,
       marks: marksOf({ row: row.id, versions: own, takes: ownTakes }, evidence.get(row.productId)),
@@ -595,10 +622,10 @@ function sameContent(a: VersionContent, b: VersionContent): boolean {
   return a.sentence === b.sentence && a.reason === b.reason && sameList(a.examples, b.examples);
 }
 
-type Written = VersionContent & Pick<RuleVersion, "changeReason">;
+type Written = VersionContent & Pick<RuleVersion, "changeReason" | "foundInCode">;
 
 function sameWritten(a: Written, b: Written): boolean {
-  return sameContent(a, b) && a.changeReason === b.changeReason;
+  return sameContent(a, b) && a.changeReason === b.changeReason && a.foundInCode === b.foundInCode;
 }
 
 function sameReviewed(pending: RuleVersion, reviewed: ReviewedVersion): boolean {
@@ -613,7 +640,7 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     const { row, rule, versions } = await load(tx, id, { lock: true });
     requireActive(rule);
     const current = (rule.pending ?? rule.approved)!;
-    const next = {
+    const text = {
       sentence: change.sentence === undefined ? current.sentence : required(change.sentence, "sentence"),
       examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
       reason: change.reason === undefined ? current.reason : change.reason === null ? null : required(change.reason, "reason", "; pass null to remove it"),
@@ -623,6 +650,10 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
           ? current.changeReason
           : required(change.changeReason ?? "", "the reason for the change", `: ${rule.id} is approved, so say why it changes`),
     };
+    // What an agent said of the code holds for the sentence and the examples it said it of.
+    const sameClaim = text.sentence === current.sentence && sameList(text.examples, current.examples);
+    const foundInCode = change.foundInCode === undefined ? (sameClaim ? current.foundInCode : null) : await codeAddress(tx, (await findProduct(tx, rule.product.prefix)).id, change.foundInCode);
+    const next = { ...text, foundInCode };
     if (rule.approved && sameContent(rule.approved, next)) {
       throw new InvalidRule(
         rule.pending
@@ -634,7 +665,7 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     // A pending version stays in the history when someone questioned it, or once approved it, so its number keeps its text.
     const questioned = rule.pending !== null && rule.pending.questions.length > 0;
     const kept = rule.pending !== null && (questioned || wasApproved(rule.pending));
-    if (kept && sameContent(rule.pending!, next)) {
+    if (kept && sameContent(rule.pending!, next) && rule.pending!.foundInCode === next.foundInCode) {
       const instead = questioned ? "To keep its wording, answer its question instead." : "It already waits for approval.";
       throw new InvalidRule(`This change matches the pending v${rule.pending!.number} of ${rule.id}. ${instead}`);
     }
@@ -710,6 +741,26 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     if (rule.refinement) throw new MarkedForRefinement(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
     else await updateVersion(tx, row, rule.pending, { approvedAt: now(), approvedBy: approver });
+    return (await load(tx, rule.id)).rule;
+  });
+}
+
+// For a person who does not trust what the agent said of the code: approving the version then creates its Delta.
+export async function removeFoundInCode(db: SpaceDb, id: string): Promise<Rule> {
+  return transaction(db, async (tx) => {
+    const { row, rule, versions } = await load(tx, id, { lock: true });
+    requireActive(rule);
+    const { pending } = rule;
+    if (!pending) throw new NothingToApprove(rule.id);
+    if (pending.foundInCode === null) return rule;
+    if (!wasApproved(pending)) await updateVersion(tx, row, pending, { foundInCode: null });
+    else {
+      // The row of a version once approved never changes (ADR 0002), so the same text waits as the next version.
+      await settleWithdrawal(tx, row, pending, { outcome: "replaced" });
+      const number = Math.max(...versions.map((v) => v.number)) + 1;
+      const { sentence, examples, reason, changeReason, createdBy, createdVia } = pending;
+      await tx.insert(ruleVersions).values({ ruleId: row, number, createdBy, createdVia, ...(await sealVersion(tx.texts, { row, number }, { sentence, examples, reason, changeReason, foundInCode: null })) });
+    }
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -964,6 +1015,7 @@ export async function listRules(db: SpaceDb, { product, area, place = "active", 
       place: rule.place,
       priority: rule.priority,
       markedForRefinement: rule.refinement !== null,
+      foundInCode: (rule.approved ?? rule.pending)!.foundInCode,
       lastMove: rule.moves.at(-1) ?? null,
       marks: rule.marks,
     }));

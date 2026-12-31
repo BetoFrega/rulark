@@ -81,6 +81,8 @@ export const ruleVersions = pgTable(
     sentence: text("sentence").notNull(),
     examples: jsonb("examples").$type<string[] | string>().notNull().default([]),
     reason: text("reason"),
+    // The address on GitHub of the file where an agent says the code already does this version; null when none says so.
+    foundInCode: text("found_in_code"),
     // Who wrote the text the version has now. An approval has no column here: only the web app approves.
     createdBy: text("created_by"),
     createdVia: origin("created_via"),

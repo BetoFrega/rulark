@@ -10,6 +10,11 @@ const switches = [
   { by: "markedForRefinement", icon: "refine", name: "To refine" },
 ] as const;
 
+const codeChoices = [
+  { code: "found", name: "Agent says in code" },
+  { code: "not-found", name: "Not said in code" },
+] as const;
+
 // The bar that stays above the list of Rules: the menus that narrow it, and each filter that is on with the X that ends it.
 export function FilterBar({ rules, products, filter }: { rules: Rule[]; products: Product[]; filter: Filter }) {
   // Each Rule once, though the list can show it twice.
@@ -37,12 +42,25 @@ export function FilterBar({ rules, products, filter }: { rules: Rule[]; products
         {switches.map(({ by, icon, name }) => (
           <Choice href={withQuery("/", { ...filter, [by]: !filter[by] })} chosen={filter[by]} icon={icon} label={name} count={count({ [by]: true })} />
         ))}
+        {codeChoices.map(({ code, name }) => (
+          <Choice href={withQuery("/", { ...filter, code: filter.code === code ? "" : code })} chosen={filter.code === code} icon="build" label={name} count={count({ code })} />
+        ))}
       </Menu>
       {filter.area && (
         <a class="chip on" href={withQuery("/", { ...filter, area: "" })}>
           <span class="area">Area {filter.area}</span>
           <RemoveMark />
         </a>
+      )}
+      {codeChoices.map(
+        ({ code, name }) =>
+          filter.code === code && (
+            <a class="chip on" href={withQuery("/", { ...filter, code: "" })}>
+              <Icon name="build" />
+              {`${name} ${count({})}`}
+              <RemoveMark />
+            </a>
+          ),
       )}
       {on.map(({ by, icon, name }) => (
         <a class="chip on" href={withQuery("/", { ...filter, [by]: false })}>

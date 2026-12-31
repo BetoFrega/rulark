@@ -25,3 +25,4 @@ import "./create-spaces.test";
 import "./product-access.test";
 import "./delete-space.test";
 import "./waitlist.test";
+import "./found-in-code.test";

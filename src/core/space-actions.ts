@@ -17,6 +17,7 @@ import {
   listRules,
   type MoveKind,
   moveRule,
+  removeFoundInCode,
   type NewRule,
   prefixOf,
   type Priority,
@@ -87,6 +88,7 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
 
     approveRule: only("approves", "approve a version", ofRule, (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
     withdrawApproval: only("approves", "withdraw an approval", ofRule, (id: string, input: { version: number; reason: string; seen?: string }) => withdrawApproval(tx, id, { ...input, ...actor })),
+    removeFoundInCode: only("approves", "remove what an agent said of the code", ofRule, (id: string) => removeFoundInCode(tx, id)),
     // Everybody, as a question: marking says that a Rule needs another look.
     setRefinement: (id: string, marked: boolean) => setRefinement(tx, id, marked, actor),
     setPriority: only("approves", "set the priority of a Rule", ofRule, (id: string, priority: Priority) => setPriority(tx, id, priority, actor)),

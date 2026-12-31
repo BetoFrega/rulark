@@ -47,15 +47,19 @@ Give a reason only when the repository states one, in a comment, a commit messag
 
 Store every rule of the part with the [write-rules](../write-rules/SKILL.md) skill, the costliest to get wrong first, in an Area named for the part of the product. Each sentence holds one behavior, so the person can accept or refuse it whole, in the language of the product's Rules, or of the person when it has none. Do not stop to ask before storing: where write-rules would ask the person about a found rule, store it and record that question on it. When a create is refused for the space's limit, stop.
 
+## Say the code already does it
+
+Pass `foundInCode` when you create the Rule, only when the code does what the sentence and every example say and you have no doubt about it: the address of the file on GitHub at the commit you read, `https://github.com/owner/name/blob/<40-character commit>/path#L12`, taken from `git rev-parse HEAD` and only for a commit that is pushed. Approving such a Rule creates nothing to build. Leave it out for a rule with a question and for one that is only promised.
+
 ## Report
 
 Tell the person, in one message:
 
-- each Rule you stored, linked, with the file and line it comes from, since Rulark's Rules have no field for code;
+- each Rule you stored, linked, with the file and line it comes from;
 - which of them carry a question, so they read those first;
 - what you did not store because of the space's limit;
 - the parts of the product, and the one you suggest next.
 
 ## After they approve
 
-The product already does what these Rules say, but Rulark does not know it: an approved Rule shows as a Delta to build. Offer to close that gap as [build-from-rules](../build-from-rules/SKILL.md) says: take each Delta, name its version in the tests that check it, and record a pull request that lists the versions on an `Implements` line. Rulark shows them as Merged and Tested when the repository is connected and its CI reports the status. A Rule that promises what no code does is still to build.
+A Rule you passed `foundInCode` for has nothing to build. Rulark shows it as Merged and Tested only with proof from GitHub: offer to name its version in the tests that check it, and to record a pull request that lists the versions on an `Implements` line, as [build-from-rules](../build-from-rules/SKILL.md) says. The connected repository's CI reports the status. A Rule without `foundInCode` shows as a Delta to build: when the code already does it, offer to take it and close it the same way.

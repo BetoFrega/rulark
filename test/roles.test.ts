@@ -81,6 +81,7 @@ describe("roles", () => {
       withdrawPending: [["writes"], (s) => s.withdrawPending(free, { reason: why })],
       answerQuestion: [["writes"], async (s) => s.answerQuestion(pending, { question: (await s.askQuestion(pending, { version: 1, reason: why })).pending!.questions[0]!.id, answer: "So" })],
       approveRule: [["approves"], (s) => s.approveRule(free, change!)],
+      removeFoundInCode: [["approves"], (s) => s.removeFoundInCode(pending)],
       withdrawApproval: [["approves"], (s) => s.withdrawApproval(built, { version: 1, reason: why })],
       setPriority: [["approves"], (s) => s.setPriority(pending, "high")],
       moveRule: [["writes", "approves"], (s) => s.moveRule(pending, "archive", why)],

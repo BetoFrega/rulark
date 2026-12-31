@@ -3,7 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { expect, test } from "vitest";
 import { acceptEvidence, connectRepository, findProduct, registerProduct } from "../../src/core/products";
-import { getRule, listRules } from "../../src/core/rules";
+import { getRule, listRules, removeFoundInCode } from "../../src/core/rules";
 import { saveStatusReport } from "../../src/core/status-report";
 import { readableTexts, type SpaceDb, viewOf } from "../../src/core/texts";
 import { openSpaceDatabase } from "../../src/db/space-sqlite";
@@ -57,5 +57,12 @@ test("the core registers a product and writes, approves, changes and lists a Rul
     const unbuilt = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Kept once.", examples: ["a"] });
     await moveRule(db, unbuilt.id, "archive", { by: "ana", reason: "Old.", refuse: () => null });
     expect((await listRules(db, { product: "SHOP" })).map((r) => r.id)).toEqual([id, other.id]);
+
+    // A version an agent found in the code, and one whose claim a person removes.
+    const foundInCode = `https://github.com/acme/shop/blob/${"a".repeat(40)}/src/refunds.ts#L3`;
+    const found = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Shipped once.", foundInCode });
+    expect((await approvePending(db, found.id)).foundInCodeVersion).toBe(1);
+    const claimed = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Billed once.", foundInCode });
+    expect((await removeFoundInCode(db, claimed.id)).pending!.foundInCode).toBeNull();
   });
 });

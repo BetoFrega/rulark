@@ -823,3 +823,40 @@ describe("withdrawing an approval in the web app (RULARK-119 v2)", () => {
     expect((await read(`/rules/${id}`)).rule).toContain("v2 in effect");
   });
 });
+
+describe("a version an agent found in the code, on screen", () => {
+  const address = `https://github.com/acme/shop/blob/${"a".repeat(40)}/src/refunds.ts#L3`;
+
+  async function found(): Promise<string> {
+    const created = await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days.", foundInCode: address });
+    expect(created.pending).toMatchObject({ foundInCode: address });
+    return created.id as string;
+  }
+
+  it("shows the file, says approving creates nothing to build, and narrows the list (RULARK-226, RULARK-227, RULARK-229)", async () => {
+    const id = await found();
+    const other = (await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Checkout", sentence: "Cards are kept." })).id as string;
+
+    const { html, rule } = await read(`/rules/${id}`);
+
+    expect(html).toContain(`href="${address}"`);
+    expect(rule).toContain("An agent says the code already does this: src/refunds.ts#L3 at aaaaaaa");
+    expect(rule).toContain("approving it creates nothing to build");
+    expect((await read("/?code=found")).list).not.toContain(other);
+    expect((await read("/?code=not-found")).list).not.toContain(id);
+    await approve(id);
+    expect((await read(`/rules/${id}`)).rule).toContain("Nothing to build for v1");
+  });
+
+  it("removes what the agent said and keeps the text (RULARK-228)", async () => {
+    const id = await found();
+
+    const response = await postForm(id, "code-claim", {});
+
+    expect(response.headers.get("location")).toBe(`/rules/${id}?result=code-claim`);
+    const { html, rule } = await read(`/rules/${id}?result=code-claim`);
+    expect(rule).toContain(`Approving ${id} v1 now creates it to be built.`);
+    expect(rule).toContain("Refunds take 5 days.");
+    expect(html).not.toContain(address);
+  });
+});

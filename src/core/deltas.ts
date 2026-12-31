@@ -28,12 +28,12 @@ function lastHeld(rule: Rule): Take | undefined {
   return held(rule).sort((a, b) => a.toVersion - b.toVersion).at(-1);
 }
 
-// From the last version someone took to the latest approved one, or null when there is nothing left to take, as in
-// an archived Rule.
+// To the latest approved version from the later of the last one someone took and the last one an agent found in the
+// code, or null when there is nothing left to take, as in an archived Rule.
 export function untakenRange(rule: Rule): { from: number | null; to: number } | null {
   if (rule.place !== "active") return null;
-  const from = lastHeld(rule)?.toVersion ?? null;
-  return rule.approved && rule.approved.number > (from ?? 0) ? { from, to: rule.approved.number } : null;
+  const from = Math.max(lastHeld(rule)?.toVersion ?? 0, rule.foundInCodeVersion ?? 0);
+  return rule.approved && rule.approved.number > from ? { from: from || null, to: rule.approved.number } : null;
 }
 
 function untakenDelta({ rule, versions }: RuleRecord): UntakenDelta | null {
@@ -69,6 +69,7 @@ export async function takeDelta(db: SpaceDb, id: string, { version, by, via }: A
     const holder = held(rule).find((t) => (t.fromVersion ?? 0) < version && version <= t.toVersion);
     if (holder) throw new InvalidRule(`${holder.takenBy} already took the Delta of ${rule.id} up to v${holder.toVersion}.`);
     const range = untakenRange(rule);
+    if (rule.approved?.foundInCode) throw new InvalidRule(`The code already does v${rule.approved.number} of ${rule.id}, as an agent found, so there is nothing to build.`);
     if (range?.to !== version) {
       throw new InvalidRule(
         range

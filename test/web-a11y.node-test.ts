@@ -1730,7 +1730,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Escape");
     expect(await open.count()).toBe(0);
     await page.keyboard.press("Enter");
-    for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
+    for (let i = 0; i < 6; i++) await page.keyboard.press("Tab");
     expect(await open.count()).toBe(0);
   });
 

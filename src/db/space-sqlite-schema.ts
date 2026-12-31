@@ -68,6 +68,7 @@ export const ruleVersions = sqliteTable(
     sentence: text("sentence").notNull(),
     examples: text("examples", { mode: "json" }).$type<string[] | string>().notNull().default([]),
     reason: text("reason"),
+    foundInCode: text("found_in_code"),
     createdBy: text("created_by"),
     createdVia: origin("created_via"),
     approvedAt: time("approved_at"),

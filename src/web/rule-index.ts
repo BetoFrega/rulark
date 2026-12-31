@@ -6,6 +6,8 @@ export interface Filter {
   openQuestions: boolean;
   agentWrote: boolean;
   markedForRefinement: boolean;
+  // Whether an agent says the code already does the latest version: only those that do, only those that do not, or both.
+  code: "" | "found" | "not-found";
   // The prefix of the only product to show. Empty when the address names none, which the list reads as the product of
   // the Rule it opens, unless the person asked for every product.
   product: string;
@@ -15,7 +17,7 @@ export interface Filter {
   area: string;
 }
 
-export const noFilter: Filter = { text: "", openQuestions: false, agentWrote: false, markedForRefinement: false, product: "", everyProduct: "", area: "" };
+export const noFilter: Filter = { text: "", openQuestions: false, agentWrote: false, markedForRefinement: false, code: "", product: "", everyProduct: "", area: "" };
 
 export const groups = [
   { id: "waiting", name: "Waiting for approval", empty: "No Rule waits for approval.", holds: (r: Rule) => r.place === "active" && r.pending !== null },
@@ -29,7 +31,7 @@ export type Group = (typeof groups)[number];
 export const priorityNames: Record<Priority, string> = { high: "High", normal: "Normal", low: "Low" };
 
 export function isFiltering(filter: Filter): boolean {
-  return filter.text !== "" || filter.openQuestions || filter.agentWrote || filter.markedForRefinement || filter.product !== "" || filter.area !== "";
+  return filter.text !== "" || filter.openQuestions || filter.agentWrote || filter.markedForRefinement || filter.code !== "" || filter.product !== "" || filter.area !== "";
 }
 
 // Whether the Rule is of the product and Area the list is narrowed to, which is what its other filters count and search.
@@ -50,6 +52,7 @@ export function matches(rule: Rule, filter: Filter): boolean {
   if (onlyOpen && openQuestions(rule).length === 0) return false;
   if (filter.agentWrote && !agentWrote(rule)) return false;
   if (filter.markedForRefinement && !rule.refinement) return false;
+  if (filter.code !== "" && ((rule.pending ?? rule.approved)!.foundInCode !== null) !== (filter.code === "found")) return false;
   return mentions(rule, text);
 }
 
@@ -89,8 +92,8 @@ export function withQuery(path: string, filter: Filter, extra: Record<string, st
   return query ? `${path}?${query}` : path;
 }
 
-export function filterFields({ text, openQuestions: onlyOpen, agentWrote: onlyAgent, markedForRefinement, product, everyProduct, area }: Filter): Record<string, string> {
-  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(onlyAgent && { written: "agent" }), ...(markedForRefinement && { refinement: "marked" }), ...(product && { product }), ...(everyProduct && { all: everyProduct }), ...(area && { area }) };
+export function filterFields({ text, openQuestions: onlyOpen, agentWrote: onlyAgent, markedForRefinement, code, product, everyProduct, area }: Filter): Record<string, string> {
+  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(onlyAgent && { written: "agent" }), ...(markedForRefinement && { refinement: "marked" }), ...(code && { code }), ...(product && { product }), ...(everyProduct && { all: everyProduct }), ...(area && { area }) };
 }
 
 // The filter in the query of a link. A repeated field counts once, by its first value.
@@ -101,5 +104,5 @@ export function filterInQuery(params: URLSearchParams): Filter {
 export function readFilter(fields: Record<string, unknown>): Filter {
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   const everyProduct = text(fields.all).toUpperCase();
-  return { text: text(fields.q), openQuestions: fields.questions === "open", agentWrote: fields.written === "agent", markedForRefinement: fields.refinement === "marked", product: everyProduct ? "" : text(fields.product).toUpperCase(), everyProduct, area: text(fields.area) };
+  return { text: text(fields.q), openQuestions: fields.questions === "open", agentWrote: fields.written === "agent", markedForRefinement: fields.refinement === "marked", code: fields.code === "found" || fields.code === "not-found" ? fields.code : "", product: everyProduct ? "" : text(fields.product).toUpperCase(), everyProduct, area: text(fields.area) };
 }
