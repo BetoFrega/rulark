@@ -57,7 +57,7 @@ if (missing.length) failures.push(`${CLOUD} lacks variables of ${HOSTED}: ${miss
 // so the migrations of the hosted one come first.
 const d1 = runtimeSettings(D1);
 const apartFromData = (shared: typeof d1.shared) => ({ ...shared, databases: undefined, durableObjects: undefined, durableObjectMigrations: undefined });
-const bindings = (shared: typeof d1.shared) => shared.durableObjects?.bindings.filter(({ name }) => name !== "SPACE");
+const bindings = (shared: typeof d1.shared) => shared.durableObjects?.bindings?.filter(({ name }) => name !== "SPACE");
 const migrations = hosted.shared.durableObjectMigrations ?? [];
 if (
   !isDeepStrictEqual(apartFromData(hosted.shared), apartFromData(d1.shared)) ||

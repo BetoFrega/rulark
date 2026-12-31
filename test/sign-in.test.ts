@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
-import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
+import { Client } from "@modelcontextprotocol/client";
 import type { LimitPerson } from "../src/admission";
 import { createApp } from "../src/app";
 import { limitByPerson, PersonLimit } from "../src/entry/person-limit";
