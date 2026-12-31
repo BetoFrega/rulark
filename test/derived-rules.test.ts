@@ -39,6 +39,12 @@ describe("a derived Rule", () => {
     await expect(rule("A partial refund takes 5 days.", id)).rejects.toThrow(`${id} has no approved version`);
   });
 
+  it("cannot name an archived Rule (RULARK-265 v1)", async () => {
+    const source = await approvedSource();
+    await moveRule(db, source, "archive", { by: "Beto", reason: "No refunds." });
+    await expect(rule("A partial refund takes 5 days.", source)).rejects.toThrow(`${source} is archived`);
+  });
+
   it.each([
     ["gets a new approved version", async (id: string) => {
       await changeRule(db, id, { sentence: "A refund takes 3 days.", changeReason: "Faster bank." });
