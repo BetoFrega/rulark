@@ -4,6 +4,7 @@
 import "./rules.test";
 import "./questions-and-places.test";
 import "./deltas.test";
+import "./docs.test";
 import "./mcp.test";
 import "./web.test";
 import "./example-diff.test";

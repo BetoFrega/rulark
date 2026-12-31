@@ -1,12 +1,12 @@
 import pg from "pg";
-import { createApp } from "../app";
+import { createApp, type Store } from "../app";
 import type { SignInConfig } from "../auth";
 import { eraseDueSpaces } from "../core/deletion";
 import type { InstanceData } from "../core/account";
 import { eraseExpiredRecords } from "../core/expired-records";
 import type { Extension } from "../extension";
 import { type Encryption, moveSpaceKeys } from "../core/texts";
-import { createDb } from "../db/client";
+import { createDb, type Db } from "../db/client";
 import { describeError, logToStderr } from "../log";
 import { githubActionsKeys } from "../status-evidence";
 import { fontResponse } from "../web/font-response";
@@ -67,20 +67,20 @@ export function encryptionConfig(env: Env): Encryption {
 // is stored under it, and every version still answering has it too (README, "Replacing the master key"). It runs after a response, once a minute in each instance, and logs how many spaces are left.
 const MOVE_AGAIN_MS = 60_000;
 let moveFrom = 0;
-async function moveKeys(env: Env, encryption: Encryption): Promise<void> {
+async function moveKeys(env: Env, encryption: Encryption, open: Open): Promise<void> {
   const former = env.RULARK_MASTER_KEY_FORMER?.trim();
   if (!former || former === encryption.masterKey || env.RULARK_MASTER_KEY_NEXT?.trim() !== encryption.masterKey || Date.now() < moveFrom) return;
   moveFrom = Date.now() + MOVE_AGAIN_MS;
-  const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
+  let database: Database | undefined;
   try {
-    await client.connect();
-    const { moved, left, failures } = await moveSpaceKeys(createDb(client), encryption);
+    database = await open(env);
+    const { moved, left, failures } = await moveSpaceKeys(database.db, encryption);
     for (const { space, error } of failures) logToStderr("master_key.move_failed", { space, error: describeError(error) });
     logToStderr("master_key.moved", { moved, left });
   } catch (error) {
     logToStderr("master_key.move_failed", { error: describeError(error) });
   } finally {
-    await client.end();
+    await database?.close();
   }
 }
 
@@ -133,18 +133,35 @@ export function rateLimitKey(ip: string | null): string {
 
 // The daily run of the cron trigger (the Wrangler configuration, "triggers"): erases the spaces whose deletion is due, and what expired. What
 // fails stays due for the next run.
-async function eraseDue(connectionString: string, instance?: InstanceData): Promise<void> {
-  const client = new pg.Client({ connectionString });
+async function eraseDue({ db, close, eraseSpace, eraseAddresses }: Database, instance?: InstanceData): Promise<void> {
   try {
-    await client.connect();
     // First, and on its own, so that neither erasure stops the other.
-    await eraseExpiredRecords(createDb(client), instance).catch((error: unknown) => logToStderr("expired_records.erasure_failed", { error: describeError(error) }));
-    const { erased, failures } = await eraseDueSpaces(createDb(client));
+    await eraseExpiredRecords(db, instance, new Date(), eraseAddresses).catch((error: unknown) => logToStderr("expired_records.erasure_failed", { error: describeError(error) }));
+    const { erased, failures } = await eraseDueSpaces(db, eraseSpace);
     for (const space of erased) logToStderr("space.erased", { space });
     for (const { space, error } of failures) logToStderr("space.erasure_failed", { space, error: describeError(error) });
   } finally {
-    await client.end();
+    await close();
   }
+}
+
+// What one request, or one run, works on.
+export interface Database {
+  // The data that the spaces share.
+  db: Db;
+  // Where the spaces are, and what erases them and the addresses of their old invites, when that is not in db.
+  store?: Store;
+  eraseSpace?: (space: number) => Promise<void>;
+  eraseAddresses?: (madeBy: Date) => Promise<void>;
+  close(): Promise<void>;
+}
+
+type Open = (env: Env) => Promise<Database>;
+
+async function openPostgres(env: Env): Promise<Database> {
+  const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
+  await client.connect();
+  return { db: createDb(client), close: () => client.end() };
 }
 
 export interface Worker {
@@ -157,9 +174,9 @@ export interface Worker {
 // lets the app answer.
 type Handler = (request: Request, signIn: SignInConfig, answer: () => Promise<Response>) => Promise<Response>;
 
-// extend: what this instance adds to the app, from its variables (ADR 0008).
-export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer(), extend?: (env: Env) => Extension): Worker => ({
-  scheduled: (_event, env) => eraseDue(env.HYPERDRIVE.connectionString, extend?.(env).account),
+// extend: what this instance adds to the app, from its variables (ADR 0008). open: the database, PostgreSQL by default.
+export const createWorker = (handle: Handler = (_request, _signIn, answer) => answer(), extend?: (env: Env) => Extension, open: Open = openPostgres): Worker => ({
+  scheduled: async (_event, env) => eraseDue(await open(env), extend?.(env).account),
   async fetch(request: Request, env, ctx) {
     // Anyone may read the fonts, so they must not cost a database connection.
     const font = fontResponse(new URL(request.url).pathname);
@@ -169,13 +186,12 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
     const signIn = atRequestedUrl(request, configured, env.FORMER_URL);
     if (signIn instanceof Response) return signIn;
     return handle(request, signIn, async () => {
-      const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
-      await client.connect();
+      const { db, store, close } = await open(env);
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db: createDb(client), log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
-      ctx.waitUntil(client.end());
+      const response = await createApp({ db, store, log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
+      ctx.waitUntil(close());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
-      if (response.status !== 429) ctx.waitUntil(moveKeys(env, encryption));
+      if (response.status !== 429) ctx.waitUntil(moveKeys(env, encryption, open));
       return response;
     });
   },

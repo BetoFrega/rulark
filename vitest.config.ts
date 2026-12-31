@@ -1,5 +1,6 @@
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
 import { defineConfig } from "vitest/config";
+import { experimental_readRawConfig } from "wrangler";
 
 const COPY_DATABASE = "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_copy";
 
@@ -8,6 +9,19 @@ const testEnv = (file: string) => ({ "#test-env": path(`test/${file}`) });
 
 // The migrations of a space's SQLite database are imported as text, as Wrangler imports them with a Text rule.
 const sqlText = { name: "sql-text", transform: (code: string, id: string) => (id.endsWith(".sql") ? `export default ${JSON.stringify(code)};` : undefined) };
+
+// The SQLite side of the seams in package.json. Vitest does not read these aliases from the Wrangler configuration by itself.
+const sqliteSide = Object.fromEntries(Object.entries(experimental_readRawConfig({ config: path("wrangler.d1.jsonc") }).rawConfig.alias ?? {}).map(([name, file]) => [name, path(file)]));
+
+// The variables and secrets of the Worker on D1, which its object reads too.
+const signInVars = {
+  BETTER_AUTH_URL: "https://rulark.test",
+  BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
+  GITHUB_CLIENT_ID: "test-github-client-id",
+  GITHUB_CLIENT_SECRET: "test-github-client-secret",
+  ALLOWED_GITHUB_IDS: "1,2",
+  RULARK_MASTER_KEY: "test-master-key-not-for-production",
+};
 
 // The same suite runs on Node and inside the Workers runtime (ADR 0002, portability).
 // Each project uses its own database, so the two can run at the same time.
@@ -56,9 +70,15 @@ export default defineConfig({
       {
         plugins: [sqlText, cloudflareTest(async () => ({ remoteBindings: false, main: "./test/durable-object/space-worker.ts", miniflare: { compatibilityDate: "2026-08-01", compatibilityFlags: ["nodejs_compat"], durableObjects: { SPACE: { className: "Space", useSQLite: true } }, d1Databases: ["DB"], bindings: { MIGRATIONS: await readD1Migrations("./drizzle/d1") } } }))],
         resolve: {
-          alias: { ...testEnv("env.workers.ts"), "#space-tables": path("src/db/space-sqlite-schema.ts"), "#store": path("src/db/sqlite-store.ts"), "#members": path("src/db/sqlite-members.ts"), "#shared-tables": path("src/db/shared-sqlite-schema.ts") },
+          alias: { ...testEnv("env.workers.ts"), ...sqliteSide },
         },
         test: { name: "space-core", include: ["test/durable-object/*.space-test.ts"] },
+      },
+      {
+        // The Worker on D1, with the entry and the bindings of its own configuration.
+        plugins: [sqlText, cloudflareTest(async () => ({ remoteBindings: false, wrangler: { configPath: "./wrangler.d1.jsonc" }, miniflare: { bindings: { MIGRATIONS: await readD1Migrations("./drizzle/d1"), ...signInVars } } }))],
+        resolve: { alias: { ...testEnv("env.workers.ts"), ...sqliteSide } },
+        test: { name: "d1-worker", include: ["test/durable-object/*.worker-test.ts"] },
       },
     ],
   },
