@@ -11,7 +11,7 @@ export function ConfirmDeletionPage({ link: { name, kind }, token }: { link: Del
           ? "Everything in the space is erased right away, and nobody can bring it back."
           : `The space takes no changes for ${FROZEN_DAYS} days, and then everything in it is erased. Until then, anyone who administers it can cancel.`}
       </p>
-      <form method="post" action="/delete-space" data-once>
+      <form method="post" action="/delete-space">
         <HiddenFields fields={{ token }} />
         <button type="submit" class="button main">
           {kind === "now" ? `Erase ${name} now` : `Schedule the deletion of ${name}`}

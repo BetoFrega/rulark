@@ -142,7 +142,7 @@ function DeleteForm({ spaceId, space, canEmail }: { spaceId: number; space: stri
       {canEmail ? (
         <details>
           <summary class="button small">Delete {space}</summary>
-          <form method="post" action={`/spaces/${spaceId}/delete`} data-once>
+          <form method="post" action={`/spaces/${spaceId}/delete`}>
             <p>
               Rulark emails you a link to confirm. Then the space takes no changes for {FROZEN_DAYS} days, everyone who administers it is told, and then its products, Rules, members and invites are erased. The prefixes of its products stay
               reserved.
@@ -162,7 +162,7 @@ function DeleteForm({ spaceId, space, canEmail }: { spaceId: number; space: stri
 function FrozenActions({ spaceId, space, canEmail }: { spaceId: number; space: string; canEmail: boolean }) {
   return (
     <>
-      <form method="post" action={`/spaces/${spaceId}/keep`} data-once>
+      <form method="post" action={`/spaces/${spaceId}/keep`}>
         <button type="submit" class="button main">
           Cancel the deletion
         </button>
@@ -170,7 +170,7 @@ function FrozenActions({ spaceId, space, canEmail }: { spaceId: number; space: s
       {canEmail && (
         <details>
           <summary class="button small">Delete now, without waiting</summary>
-          <form class="fields" method="post" action={`/spaces/${spaceId}/delete-now`} autocomplete="off" data-once>
+          <form class="fields" method="post" action={`/spaces/${spaceId}/delete-now`} autocomplete="off">
             <label>
               Type {space} to delete it now
               <input type="text" name="name" required />

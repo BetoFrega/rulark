@@ -213,6 +213,19 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .just-acted button { animation: arm .6s; }
 @keyframes arm { 0%, 99% { pointer-events: none; } }
 
+/* The pressed button of a sent form. A ring takes the place of its label, so nothing moves, and only after a moment, so
+   a fast answer does not flicker. */
+button[aria-busy] { position: relative; cursor: progress; animation: blank 0s .3s forwards; }
+button[aria-busy] > * { animation: vanish 0s .3s forwards; }
+button[aria-busy]::after { content: ""; position: absolute; inset: 0; margin: auto; width: 18px; height: 18px; border: 2px solid var(--ink); border-right-color: transparent; border-radius: 50%; visibility: hidden; animation: appear 0s .3s forwards, spin .8s linear infinite; }
+.button.main[aria-busy]::after { border-color: var(--on-accent); border-right-color: transparent; }
+@keyframes blank { to { color: transparent; } }
+@keyframes vanish { to { opacity: 0; } }
+@keyframes appear { to { visibility: visible; } }
+@keyframes spin { to { rotate: 1turn; } }
+@media (prefers-reduced-motion: reduce) { button[aria-busy]::after { border-style: dotted; border-right-color: inherit; animation: appear 0s .3s forwards; } }
+.unanswered { position: fixed; bottom: 16px; left: 8px; right: 8px; z-index: 7; max-width: 640px; margin: 0 auto; }
+
 .message { display: flex; gap: 10px; background: var(--tint); border-radius: 8px; padding: 10px 16px; margin-bottom: 20px; }
 .message > .icon { margin-top: 4px; }
 /* A refusal looks different from an outcome without borrowing the colors of test results. */
