@@ -290,11 +290,9 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
 }
 
 // Refuses a Rule that a new one of this product cannot derive from.
-function requireSource({ id, product, approved, place }: Rule, prefix: string): void {
+function requireSource({ id, product, approved }: Rule, prefix: string): void {
   if (product.prefix !== prefix) throw new InvalidRule(`${id} is in another product. A Rule derives only from a Rule of its own product.`);
   if (!approved) throw new InvalidRule(`${id} has no approved version, so no Rule can derive from it.`);
-  // Its archiving, which would have marked the new Rule, is past.
-  if (place !== "active") throw new InvalidRule(`${id} is archived, so no Rule can derive from it.`);
 }
 
 // A Rule may no longer follow from one whose approved version changed or ended, or that was archived.
