@@ -1,5 +1,6 @@
 import { and, arrayContained, arrayContains, asc, eq, isNull, not, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
+import { now } from "#store";
 import { SpaceFrozen } from "./frozen";
 import { SpaceBlocked } from "./no-space";
 import { agentSpaces, productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
@@ -198,6 +199,6 @@ async function deleteMember(tx: Tx, space: number, member: SpaceMember): Promise
 async function closeInvitesOf(tx: Tx, space: number, { userId }: SpaceMember, which?: SQL): Promise<void> {
   await tx
     .update(spaceInvites)
-    .set({ closedAt: sql`now()`, email: null })
+    .set({ closedAt: now(), email: null })
     .where(and(eq(spaceInvites.spaceId, space), eq(spaceInvites.invitedBy, userId), isNull(spaceInvites.closedAt), which));
 }
