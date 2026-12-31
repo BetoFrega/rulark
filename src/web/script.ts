@@ -182,7 +182,8 @@ export const pageScript = `(() => {
     $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
   // What the list showed of each picked Rule, so that Rulark refuses when one that left the list changed meanwhile.
-  const seenOf = (ids) => all("[name=textSeen]", index).map((input) => input.value).filter((value) => ids.some((id) => value.startsWith(id + ":")));
+  const markOf = (id) => all("[name=textSeen]", index).find((input) => input.value.startsWith(id + ":"));
+  const seenOf = (ids) => ids.flatMap((id) => markOf(id)?.value ?? []);
   const keepPicks = () => {
     store.set("picks", JSON.stringify({ ids: picks(), seen: seenOf(picks()), text: $("textarea", several()).value, roles: rolesThen, space: several().dataset.space }));
     showCount();
@@ -225,10 +226,19 @@ export const pageScript = `(() => {
     for (const id of kept.filter((id) => !shown.includes(id))) {
       const wrap = Object.assign(document.createElement("span"), { className: "pick", hidden: true });
       wrap.append(Object.assign(document.createElement("input"), { type: "checkbox", name: "id", value: id, checked: true }));
-      // After a refusal the person has been told, so the old mark is not sent again.
-      const mark = !$(".refused", form) && seen.find((value) => value.startsWith(id + ":"));
-      if (mark) wrap.append(Object.assign(document.createElement("input"), { type: "hidden", name: "textSeen", value: mark }));
       form.append(wrap);
+    }
+    // A picked Rule keeps the mark of when it was picked, however often the list loads, until a refusal names it.
+    const told = (form.dataset.changed ?? "").split(" ");
+    for (const mark of seen) {
+      const id = mark.slice(0, mark.indexOf(":"));
+      if (!kept.includes(id) || told.includes(id)) continue;
+      const input = markOf(id);
+      if (!input) form.append(Object.assign(document.createElement("input"), { type: "hidden", name: "textSeen", value: mark }));
+      else {
+        input.dataset.loaded ??= input.value;
+        input.value = mark;
+      }
     }
     $("textarea", form).value = text;
     keepPicks();
@@ -244,6 +254,10 @@ export const pageScript = `(() => {
   }
   else showCount();
   index.addEventListener("input", (event) => {
+    // Picked again, a Rule counts as read as the list shows it now.
+    const { name, checked, value } = event.target;
+    const mark = name === "id" && !checked ? markOf(value) : undefined;
+    if (mark?.dataset.loaded) mark.value = mark.dataset.loaded;
     keepPicks();
     // The bar is hidden until a Rule is picked, and a screen reader announces only a region that was already there.
     if (event.target.name === "id") $("#found").textContent = $("[data-count]", index).textContent + " to archive";

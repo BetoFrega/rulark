@@ -728,7 +728,11 @@ export function archiveSeen({ id, approved, pending }: Rule): string {
   return `${id}:${fingerprint([approved && [written(approved), approved.approvedAt], pending && written(pending)])}`;
 }
 
-const outdated = (ids: string[]) => new InvalidRule(`Nothing was done: ${ids.join(", ")} changed after you opened this page. Read ${ids.length === 1 ? "it" : "them"} again, then decide.`);
+export class OutdatedPage extends InvalidRule {
+  constructor(readonly ruleIds: string[]) {
+    super(`Nothing was done: ${ruleIds.join(", ")} changed after you opened this page. Read ${ruleIds.length === 1 ? "it" : "them"} again, then decide.`);
+  }
+}
 
 // Approval happens only in the web app; no MCP tool calls this. The approver passes the content
 // they reviewed, so a pending version replaced after they opened it is not approved in their name.
@@ -829,7 +833,7 @@ export async function askQuestion(db: SpaceDb, id: string, input: Actor & { vers
     requireActive(rule);
     const version = [rule.pending, rule.approved].find((v) => v?.number === input.version);
     const shown = input.seen?.split(",").find((entry) => entry.startsWith(`${input.version}:`));
-    if (shown && !questionSeen(rule).split(",").includes(shown)) throw outdated([rule.id]);
+    if (shown && !questionSeen(rule).split(",").includes(shown)) throw new OutdatedPage([rule.id]);
     if (!version) {
       const current = [rule.approved && `approved v${rule.approved.number}`, rule.pending && `pending v${rule.pending.number}`].filter(Boolean).join(" and ");
       throw new InvalidRule(`v${input.version} of ${rule.id} is neither pending nor in effect. ${rule.id} has ${current}.`);
@@ -960,7 +964,7 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   const { to } = moveKinds[kind];
   // Ahead of the other refusals, which would speak of a Rule the person has not read.
   const changed = found.filter(({ rule }) => seen.some((entry) => entry.startsWith(`${rule.id}:`) && entry !== archiveSeen(rule)));
-  if (kind === "archive" && changed.length > 0) throw outdated(changed.map(({ rule }) => rule.id));
+  if (kind === "archive" && changed.length > 0) throw new OutdatedPage(changed.map(({ rule }) => rule.id));
   // The same move again, as a double click or a retry sends it, changes nothing.
   const moving = found.filter(({ rule }) => {
     const last = rule.moves.at(-1);

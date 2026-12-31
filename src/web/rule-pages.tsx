@@ -40,6 +40,8 @@ export interface Selection {
   ids: string[];
   text: string;
   refused: string;
+  // Those refused because they changed after the page was loaded.
+  changed: string[];
 }
 
 // Everything a Rule page shows besides the Rule itself.
@@ -213,7 +215,7 @@ function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, c
         </a>
       </p>
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
-      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-space={space} data-archivable={archivable} data-roles={own} data-barred={barred}>
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-space={space} data-archivable={archivable} data-roles={own} data-barred={barred} data-changed={selection?.changed.join(" ")}>
         <HiddenFields fields={filterFields(filter)} />
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>

@@ -4,7 +4,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, QuestionAsked, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
+import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, OutdatedPage, PendingChanged, prefixOf, priorities, QuestionAsked, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
 import type { InstanceData } from "../core/account";
 import type { LinkKind } from "../core/deletion";
 import { SpaceFrozen } from "../core/frozen";
@@ -209,7 +209,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
       const archived = await atRule(c, ids[0])((space) => space.archiveRules(ids, text, [form.textSeen ?? []].flat().filter((s) => typeof s === "string")));
       return c.redirect(rulePath(archived[0]!, filter, { archived: archived.join(",") }), 303);
     } catch (error) {
-      if (isRefusal(error)) return c.html(await showRules(c, filter, { selection: { ids, text, refused: refusalText(error) } }), refusalStatus(error));
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { selection: { ids, text, refused: refusalText(error), changed: error instanceof OutdatedPage ? error.ruleIds : [] } }), refusalStatus(error));
       throw error;
     }
   });
