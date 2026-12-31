@@ -69,6 +69,7 @@ export function AgentsPage({ agents, canceled }: { agents: Agent[]; canceled?: s
           <p class="soft">
             Allowed on <Time at={agent.since} />
           </p>
+          <p class="soft">{agent.lastRequest ? <>Last request on <time datetime={agent.lastRequest}>{agent.lastRequest}</time></> : "No request recorded yet"}</p>
           <form method="post" action="/agents/cancel">
             <input type="hidden" name="agent" value={agent.clientId} />
             <button type="submit" class="button" aria-label={`Cancel the access of ${agent.name}, allowed on ${utc(agent.since)}`}>
@@ -77,7 +78,7 @@ export function AgentsPage({ agents, canceled }: { agents: Agent[]; canceled?: s
           </form>
         </section>
       ))}
-      <p class="soft">To change the spaces of an app, cancel its access and connect it again.</p>
+      <p class="soft">To change the spaces of an app, cancel its access and connect it again. Rulark cancels by itself the access of an app that makes no request for 90 days.</p>
       <p>
         <a href="/">All Rules</a>
       </p>

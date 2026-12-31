@@ -127,6 +127,24 @@ export const agentSpaces = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.clientId, table.spaceId] })],
 );
 
+// Per permission of an agent: the day of its last request in UTC, as YYYY-MM-DD, or, while requested is false, the day
+// the 90 days of the permission count from (src/core/agents.ts).
+export const agentUses = pgTable(
+  "agent_uses",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull().references(() => oauthClients.clientId, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    requested: boolean("requested").notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.clientId] })],
+);
+
+// The registrations that someone authorized at least once, which are never erased (src/core/agents.ts).
+export const authorizedClients = pgTable("authorized_clients", {
+  clientId: text("client_id").primaryKey().references(() => oauthClients.clientId, { onDelete: "cascade" }),
+});
+
 // Every prefix that a product has or had, in any space. The database fills it when a product is saved.
 export const spacePrefixes = pgTable("space_prefixes", {
   prefix: text("prefix").primaryKey(),

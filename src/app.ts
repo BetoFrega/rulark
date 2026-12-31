@@ -1,11 +1,12 @@
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, mcpResource, type SignInConfig } from "./auth";
 import * as authSchema from "./db/auth-schema";
 import { preferenceStore } from "./core/preferences";
-import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
+import { agentConsent, forgetAgent, reachedSpaces, recordAgentRequest } from "./core/agents";
 import { isPersonBlocked, PERSON_BLOCKED } from "./core/blocks";
 import type { Person, Reach, SaveEvidence } from "./core/reach";
 import type { Origin } from "./core/rules";
@@ -35,6 +36,12 @@ const AUTH_ROUTES = [
 
 // The routes anyone can call on the Workers entry; several of them write to the database.
 const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/github", "/join", "/delete-space", STATUS_EVIDENCE_PATH];
+
+// The largest request that Rulark reads (RULARK-298). The status that CI sends names every merged pull request and test.
+const MEGABYTE = 1_048_576;
+const limitBody = (megabytes: number) => bodyLimit({ maxSize: megabytes * MEGABYTE, onError: (c) => c.text(`Rulark takes a request of at most ${megabytes} MB here, and this one is larger.`, 413) });
+const requestLimit = limitBody(1);
+const evidenceLimit = limitBody(5);
 
 // Answers whether this request may go on, for example within a per-IP rate limit; the entry provides it.
 export type RequestLimit = (request: Request) => Promise<boolean>;
@@ -75,6 +82,8 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
     return isLegacy && response.body ? new Response(await response.text(), response) : response;
   };
   const app = new Hono<WebEnv>();
+  // Before anything reads a body.
+  app.use((c, next) => (c.req.path === STATUS_EVIDENCE_PATH ? evidenceLimit : requestLimit)(c, next));
   if (signIn) {
     const auth = createAuth(store.auth, signIn, log);
     // Better Auth starts reading the database as soon as it is created. Every request waits for that, so it never
@@ -105,13 +114,15 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
         if (await isPersonBlocked(db, user.id)) return new Response(PERSON_BLOCKED, { status: 403 });
         const agent = String(claims.azp ?? claims.client_id ?? "");
         const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
-        if (!(await agentAllowed(db, user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
+        const consent = await agentConsent(db, user.id, agent, claims.iat ?? 0);
+        if (!consent) return refused("This agent's access was canceled. Authorize it again.");
         const only = await reachedSpaces(db, user.id, agent);
         if (only.length === 0) {
           // Without this, authorizing again would skip the page where the spaces are ticked.
           await forgetAgent(db, user.id, agent);
           return refused("This agent reaches no space. Authorize it again and tick the spaces it may use.");
         }
+        await recordAgentRequest(db, user.id, agent, consent);
         return serveMcp(request, { login, userId: user.id }, only);
       },
       { resource: mcpResource(signIn) },

@@ -60,6 +60,21 @@ export const agentSpaces = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.clientId, t.spaceId] })],
 );
 
+export const agentUses = sqliteTable(
+  "agent_uses",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull().references(() => oauthClients.clientId, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    requested: integer("requested", { mode: "boolean" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.clientId] })],
+);
+
+export const authorizedClients = sqliteTable("authorized_clients", {
+  clientId: text("client_id").primaryKey().references(() => oauthClients.clientId, { onDelete: "cascade" }),
+});
+
 export const spacePrefixes = sqliteTable("space_prefixes", {
   prefix: text("prefix").primaryKey(),
   spaceId: integer("space_id").references(() => spaces.id, { onDelete: "set null" }),

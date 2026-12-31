@@ -37,3 +37,16 @@ On a Rulark that requires sign-in, products live in a **space**, such as a compa
 | Administers | Invite and remove people, change roles, register products, connect repositories |
 
 Anyone who can see a product can read its Rules, ask questions and mark a Rule for refinement, without a role. A marked Rule cannot be approved. An agent can do only what the person who authorized it can, in the spaces that person ticked. It cannot invite people or change roles: those are only in the web app.
+
+## Limits
+
+| What | At most |
+| --- | --- |
+| Sentence, and each example | 2,000 characters |
+| Examples in a version | 20 |
+| Reason, question, answer | 4,000 characters |
+| One request | 1 MB; 5 MB for the status that CI sends |
+
+A text stored before stays as it is.
+
+On a Rulark that requires sign-in, an agent that made no request for 90 days loses its access, and is authorized again as a new one. What it did stays.

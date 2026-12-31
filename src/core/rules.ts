@@ -237,22 +237,36 @@ function idIs(id: string): SQL {
   return and(eq(products.prefix, prefix), eq(rules.number, number))!;
 }
 
+// The most characters that a text takes, and the most examples in a version (RULARK-297). Stored texts may be longer.
+export const SHORT_TEXT = 2_000;
+export const LONG_TEXT = 4_000;
+const MAX_EXAMPLES = 20;
+
 export function required(value: string, field: string, hint = ""): string {
   const trimmed = value.trim();
   if (!trimmed) throw new InvalidRule(`${field} must not be blank${hint}`);
   return trimmed;
 }
 
+// max: the most characters, counting a line break as one, though a web form sends two.
+export function bounded(value: string, field: string, max: number, hint = ""): string {
+  const trimmed = required(value, field, hint).replaceAll("\r\n", "\n");
+  const length = [...trimmed].length;
+  if (length > max) throw new InvalidRule(`${field} has ${length.toLocaleString("en-US")} characters, and takes at most ${max.toLocaleString("en-US")}`);
+  return trimmed;
+}
+
 function requiredExamples(examples: string[]): string[] {
-  return examples.map((e, i) => required(e, `example ${i + 1}`));
+  if (examples.length > MAX_EXAMPLES) throw new InvalidRule(`a version takes at most ${MAX_EXAMPLES} examples, and this one has ${examples.length}`);
+  return examples.map((e, i) => bounded(e, `example ${i + 1}`, SHORT_TEXT));
 }
 
 export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor): Promise<Rule> {
   const area = required(input.area, "area");
   const content = {
-    sentence: required(input.sentence, "sentence"),
+    sentence: bounded(input.sentence, "sentence", SHORT_TEXT),
     examples: requiredExamples(input.examples ?? []),
-    reason: input.reason === undefined ? null : required(input.reason, "reason"),
+    reason: input.reason === undefined ? null : bounded(input.reason, "reason", LONG_TEXT),
   };
   const givenKey = input.idempotencyKey === undefined ? null : required(input.idempotencyKey, "idempotency key");
   const keys = givenKey === null ? [] : await db.texts.keyForms(givenKey);
@@ -619,14 +633,14 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     requireActive(rule);
     const current = (rule.pending ?? rule.approved)!;
     const next = {
-      sentence: change.sentence === undefined ? current.sentence : required(change.sentence, "sentence"),
+      sentence: change.sentence === undefined ? current.sentence : bounded(change.sentence, "sentence", SHORT_TEXT),
       examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
-      reason: change.reason === undefined ? current.reason : change.reason === null ? null : required(change.reason, "reason", "; pass null to remove it"),
+      reason: change.reason === undefined ? current.reason : change.reason === null ? null : bounded(change.reason, "reason", LONG_TEXT, "; pass null to remove it"),
       changeReason:
         // A version whose approval was withdrawn keeps the reason it had.
         change.changeReason === undefined && !rule.approved
           ? current.changeReason
-          : required(change.changeReason ?? "", "the reason for the change", `: ${rule.id} is approved, so say why it changes`),
+          : bounded(change.changeReason ?? "", "the reason for the change", LONG_TEXT, `: ${rule.id} is approved, so say why it changes`),
     };
     if (rule.approved && sameContent(rule.approved, next)) {
       throw new InvalidRule(
@@ -756,7 +770,7 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
 // does, changes nothing. A Rule never approved has no version to fall back to, so it is refused.
 // reviewed: what the person saw, when they act from a page that may be stale (see approveRule).
 export async function withdrawPending(db: SpaceDb, id: string, input: Actor & { reason: string; reviewed?: ReviewedVersion }): Promise<Rule> {
-  const reason = required(input.reason, "reason");
+  const reason = bounded(input.reason, "reason", LONG_TEXT);
   return transaction(db, async (tx) => {
     const { row, rule, versions } = await load(tx, id, { lock: true });
     requireActive(rule);
@@ -788,7 +802,7 @@ export function approvalSeen({ approved, pending, takes, marks }: Rule): string 
 // approval again, unless a newer one already waits. version: the one the person saw in effect.
 // seen: approvalSeen of the page they acted from.
 export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & { version: number; reason: string; seen?: string }): Promise<Rule> {
-  const reason = required(input.reason, "reason");
+  const reason = bounded(input.reason, "reason", LONG_TEXT);
   return transaction(db, async (tx) => {
     const { row, rule, versions, approvalLock, endsTake } = await load(tx, id, { lock: true });
     requireActive(rule);
@@ -827,7 +841,7 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
 // Records a doubt about the pending version or the approved one in effect, without changing its status.
 // seen: questionSeen of the page they asked from.
 export async function askQuestion(db: SpaceDb, id: string, input: Actor & { version: number; reason: string; seen?: string }): Promise<Rule> {
-  const reason = required(input.reason, "reason");
+  const reason = bounded(input.reason, "reason", LONG_TEXT);
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
@@ -847,7 +861,7 @@ export async function askQuestion(db: SpaceDb, id: string, input: Actor & { vers
 
 // Answers an open question on any version of the Rule, including one in the history.
 export async function answerQuestion(db: SpaceDb, id: string, input: Actor & { question: number; answer: string }): Promise<Rule> {
-  const answer = required(input.answer, "answer");
+  const answer = bounded(input.answer, "answer", LONG_TEXT);
   return transaction(db, async (tx) => {
     const { rule, versions } = await load(tx, id, { lock: true });
     requireActive(rule);
@@ -925,7 +939,7 @@ interface MoveInput extends Actor {
 }
 
 export async function moveRule(db: SpaceDb, id: string, kind: MoveKind, input: MoveInput): Promise<Rule> {
-  const reason = required(input.reason, "reason");
+  const reason = bounded(input.reason, "reason", LONG_TEXT);
   return transaction(db, async (tx) => {
     const record = await load(tx, id, { lock: true });
     await moveAll(tx, [record], kind, { ...input, reason });
