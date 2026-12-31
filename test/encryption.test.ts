@@ -140,8 +140,10 @@ describe("the text of a space", () => {
     try {
       await own()((space) => space.registerProduct({ name: "Mail", prefix: "MAIL" }));
       const texts = await textsOf(db, globex, null, { ...sealing, sealing: false });
-      await reachOf(createDb(client), ana, "web", sealing).own((other) => other.createRule({ product: "MAIL", area: "Sending", sentence: secret, examples: [secret] }));
-      const found = await inSpace(db, globex, (tx) => listRuleRecords(viewOf(tx, { texts, visible: undefined })));
+      const found = await inSpace(db, globex, async (tx) => {
+        await reachOf(createDb(client), ana, "web", sealing).own((other) => other.createRule({ product: "MAIL", area: "Sending", sentence: secret, examples: [secret] }));
+        return listRuleRecords(viewOf(tx, { texts, visible: undefined }));
+      });
       expect(found).toMatchObject([{ rule: { pending: { sentence: secret, examples: [secret] } } }]);
     } finally {
       await client.end();

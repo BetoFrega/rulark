@@ -48,7 +48,7 @@ export interface EnteredSpace {
 export type SpaceActions = ReturnType<typeof spaceActions>;
 
 // One action asked of a space, as data: a request can carry it to wherever the space is. Each runs in a transaction of its own,
-// so what has to be read or written together is one action. T is what it answers, which can also be only data.
+// so what has to be read or written together is one action. answers is never set: it carries the type of the answer, which is only data too.
 export interface Call<T> {
   name: keyof SpaceActions;
   args: unknown[];
