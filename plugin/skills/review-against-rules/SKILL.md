@@ -7,7 +7,7 @@ description: Use when reviewing a pull request, a branch or a diff of a product 
 
 Compare what the change does with what a person approved. This is one part of a review, beside whatever else the repository asks of a reviewer.
 
-A review changes nothing in Rulark except a question, or a Rule the person asks you to store. Run code or tests to settle what reading cannot, in a throwaway copy when you edit them. Do not approve or change a Rule, take or release a Delta, or record a pull request: those belong to people and to whoever builds. When the code and a Rule disagree, report it; never fit the Rule to the code.
+A review changes nothing in Rulark except a question, or a Rule the person asks you to store. Do not approve or change a Rule, take or release a Delta, or record a pull request: those belong to people and to whoever builds. When the code and a Rule disagree, report it; never fit the Rule to the code.
 
 ## 1. Collect the Rules
 
