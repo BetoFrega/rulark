@@ -18,6 +18,7 @@ import { createDocsApp } from "./web/docs";
 import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence";
 import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
+import { withAccount } from "./web/layout";
 import { createWebApp, errorPage, LOCAL_PERSON, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
 import { blockedAccount, createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
 import type { Extension } from "./extension";
@@ -132,7 +133,12 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       app.route("/", extension.openRoutes(context));
     }
     app.use(requireSignIn(auth, db, signIn));
-    if (extension) app.use(extension.signedInGate(context));
+    app.use(withAccount(preferenceStore(db)));
+    if (extension) {
+      const gate = extension.signedInGate(context);
+      // A blocked person reaches only their data and account, which nothing of the extension's holds back.
+      app.use((c, next) => (c.get("blocked") ? next() : gate(c, next)));
+    }
     if (extension) app.route("/", extension.signedInRoutes(context));
     app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), sendEmail, extension?.account));
   } else {
