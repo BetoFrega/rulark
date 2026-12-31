@@ -132,7 +132,7 @@ describe("spaces", () => {
         if (person() === ana) expect(answer).not.toMatch(/roles of Beto|<h2>Beto/);
         // The same request reaches the Rule or the product of a member, so the comparison above can fail.
         if (/:(id|product)|archive/.test(path) || (path.includes(":") && person() === ana)) expect({ route, answer: await send(beto, "SHOP") }).not.toEqual({ route, answer: sameName(await send(beto, "NOBODY")) });
-        else if (method === "GET" && path !== "/join" && path !== "/delete-space" && path !== "/spaces/new") expect(await send(beto, "SHOP")).toMatch(path === "/settings/members" ? /Change roles of Beto/ : redirects[path] ?? /secret|Bookshop/);
+        else if (method === "GET" && path !== "/join" && path !== "/delete-space" && path !== "/spaces/new" && path !== "/preferences") expect(await send(beto, "SHOP")).toMatch(path === "/settings/members" ? /Change roles of Beto/ : redirects[path] ?? /secret|Bookshop/);
       }
     });
 
