@@ -284,6 +284,45 @@ describe("opening another Rule", () => {
     await page.getByRole("status").filter({ hasText: "1 Rule is archived" }).waitFor();
   });
 
+  it("drops the search typed after Back when Forward comes before the Rule asked by Back", async () => {
+    await row(2).click();
+    await opened(2);
+    const release = await hold(1);
+    await page.goBack();
+    // The search never gets an answer unless the page lets it go.
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(/q=number/, async (route) => {
+      await answered;
+      await route.continue().catch(() => {});
+    });
+    const asked = page.waitForRequest(/q=number/);
+    await page.getByRole("searchbox").fill("number");
+    await asked;
+    await page.goForward();
+    answer();
+    release();
+    await page.waitForLoadState("networkidle");
+    expect(await page.getByRole("searchbox").inputValue()).toBe("");
+    expect(new URL(page.url()).search).toBe("");
+  });
+
+  it("puts a wide screen's Rule back where it was scrolled, with Back", async () => {
+    await changeRule(db, rule(1), { reason: "Long enough to scroll. ".repeat(300) });
+    await page.reload();
+    await page.evaluate(() => Object.assign(window, { samePage: true }));
+    const pane = page.locator("#rule");
+    const top = () => pane.evaluate((read) => read.scrollTop);
+    await pane.evaluate((read) => (read.scrollTop = 80));
+    const left = await top();
+    expect(left).toBeGreaterThan(0);
+    await row(2).click();
+    await opened(2);
+    await page.goBack();
+    await opened(1);
+    await expect.poll(top).toBe(left);
+  });
+
   it("gives the Rule that Back shows the search typed while it was on its way", async () => {
     await row(2).click();
     await opened(2);

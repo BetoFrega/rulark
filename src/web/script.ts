@@ -302,7 +302,9 @@ export const pageScript = `(() => {
   // Where each entry of the history was scrolled to when it was left, and the entry on the page.
   const scrolls = new Map();
   let at = history.state?.at ?? 0;
-  const show = async (href, { push, scroll = 0 }) => {
+  // A wide screen scrolls the Rule inside its own pane, a narrow one scrolls the page.
+  const place = () => [scrollY, $("#rule").scrollTop];
+  const show = async (href, { push, scroll = [0, 0] }) => {
     opening?.asked.abort();
     const mine = early?.href === href && Date.now() - early.at < 3000 ? early : load(href);
     early = undefined;
@@ -325,7 +327,7 @@ export const pageScript = `(() => {
       if (push && href !== location.href) {
         // From here on this script puts the scroll back, since the browser would do it before the page it belongs to shows.
         history.scrollRestoration = "manual";
-        scrolls.set(at, scrollY);
+        scrolls.set(at, place());
         history.replaceState({ at }, "");
         at = Date.now();
         history.pushState({ at }, "", href);
@@ -366,7 +368,8 @@ export const pageScript = `(() => {
       else delete document.documentElement.dataset.changeView;
       keepDrafts(pane);
       slideIn();
-      scrollTo(0, scroll);
+      scrollTo(0, scroll[0]);
+      $("#rule").scrollTop = scroll[1];
       if (marked.length && !marked.some(inView) && index.offsetParent) marked[0].scrollIntoView({ block: "nearest" });
       // The button that was pressed, as Next Rule, is gone: the Rule takes the focus, and Tab goes on from its start.
       if (document.activeElement === document.body) $("#rule").focus({ preventScroll: true });
@@ -408,7 +411,7 @@ export const pageScript = `(() => {
   addEventListener("popstate", (event) => {
     // A link within the page adds an entry with no state of this script's.
     if (event.state) {
-      if (!opening) scrolls.set(at, scrollY);
+      if (!opening) scrolls.set(at, place());
       at = event.state.at ?? 0;
     }
     // A link within the page, such as to the Rule, shows nothing new, and neither does Forward after a Back that had not
@@ -417,6 +420,8 @@ export const pageScript = `(() => {
       if (opening) {
         opening.asked.abort();
         opening = undefined;
+        // A search started meanwhile was for the address that Back left.
+        stopSearch();
         markCurrent(location.pathname);
         box.value = queryOf(location.href);
         searchAgain();
