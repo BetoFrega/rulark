@@ -168,4 +168,14 @@ describe("opening another Rule", () => {
     await page.goBack();
     await opened(2);
   });
+
+  it("archives a Rule picked after opening it showed its new text (RULARK-294 v1)", async () => {
+    await changeRule(db, rule(2), { sentence: "Rewritten since the list was loaded." });
+    await row(2).click();
+    await opened(2);
+    await page.locator(`#index input[name=id][value="${rule(2)}"]`).check();
+    await page.locator("#archive-reason").fill("Not needed.");
+    await page.getByRole("button", { name: "Archive selected" }).click();
+    await page.getByRole("status").filter({ hasText: "1 Rule is archived" }).waitFor();
+  });
 });

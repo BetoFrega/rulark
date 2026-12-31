@@ -339,6 +339,11 @@ export const pageScript = `(() => {
         if (found) { writeTimes(found); row.replaceChildren(...found.childNodes); }
       }
       $("[data-clear]", index)?.setAttribute("href", location.pathname + location.search);
+      // The row now shows the Rule as it is, so picking it to archive counts as reading that. One picked before keeps its mark.
+      const id = $("#rule").dataset.rule;
+      const seen = all("[name=textSeen]", page).find((input) => input.value.startsWith(id + ":"));
+      const kept = markOf(id);
+      if (kept && seen && !picks().includes(id)) kept.value = seen.value;
       delete document.documentElement.dataset.changeView;
       keepDrafts(pane);
       slideIn();
