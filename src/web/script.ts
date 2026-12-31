@@ -172,7 +172,7 @@ export const pageScript = `(() => {
     return made;
   };
   let shown; // { card, link, ids }
-  let switching; // what to show once the history is back at its first entry for a cited Rule
+  let switching; // what arrives once the history is back at its first entry for a cited Rule
   let quiet; // the citation that gets the focus back, without a preview
 
   // Before the first word of the next line, so the line that holds the citation stays whole.
@@ -274,23 +274,35 @@ export const pageScript = `(() => {
     history.pushState(state, "");
     render(state);
   };
+  // Shows the card the history entry holds, then the Rule pressed in the preview of its citation, if any.
+  const arrive = ({ state, next }) => {
+    render(state);
+    if (next) push({ cited: [...state.cited, next], at: state.at });
+  };
   const closeCited = () => history.go(-shown.ids.length);
-  const openCited = (link) => {
+  const openCited = (link, next) => {
     const state = { cited: [link.dataset.cite], at: links().indexOf(link) };
-    if (!shown) return push(state);
+    if (!shown) {
+      push(state);
+      if (next) push({ cited: [...state.cited, next], at: state.at });
+      return;
+    }
     if (shown.link === link) return closeCited();
     // Another citation on the page takes the place of the open one, in the same history entry.
     if (shown.ids.length === 1) {
       history.replaceState(state, "");
-      return render(state);
+      return arrive({ state, next });
     }
-    switching = state;
+    // Going back takes a while, so what follows happens once the browser is there.
+    switching = { state, next };
     history.go(1 - shown.ids.length);
   };
   addEventListener("popstate", (event) => {
-    if (switching) history.replaceState(switching, "");
-    render(switching ?? (event.state?.cited ? event.state : null));
+    const target = switching;
     switching = undefined;
+    if (!target) return render(event.state?.cited ? event.state : null);
+    history.replaceState(target.state, "");
+    arrive(target);
   });
   if (history.state?.cited) history.replaceState(null, "");
 
@@ -355,8 +367,7 @@ export const pageScript = `(() => {
     if (preview?.contains(link)) {
       const from = previewOf;
       hide();
-      openCited(from);
-      return push({ cited: [from.dataset.cite, link.dataset.cite], at: links().indexOf(from) });
+      return openCited(from, link.dataset.cite);
     }
     hide();
     openCited(link);
@@ -372,9 +383,12 @@ export const pageScript = `(() => {
     if (!shown || panel()) return;
     const { card, link } = shown;
     const block = card.parentElement;
+    // Taking the card out drops the focus inside it.
+    const focused = card.contains(document.activeElement) && document.activeElement;
     card.remove();
     block.normalize();
     insertBelow(card, link);
+    if (focused) focused.focus({ preventScroll: true });
   });
   document.addEventListener("change", (event) => { if (shown && event.target.name === "change-view") closeCited(); });
 

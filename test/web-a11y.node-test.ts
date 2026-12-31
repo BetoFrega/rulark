@@ -1805,9 +1805,21 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
           const line = (await citation.boundingBox())!;
           if (choice === "below") expect(box.y).toBeGreaterThanOrEqual(line.y + line.height - 2);
           else if (width === 390) expect([box.x, box.width, Math.round(box.y + box.height)]).toEqual([0, 390, 844]);
-          else expect(box.x + box.width).toBe(width);
+          else {
+            expect(box.x + box.width).toBe(width);
+            // Where there is no room beside the list, it opens at the bottom and leaves the sentence its width.
+            await page.setViewportSize({ width: 1024, height: 844 });
+            const sheet = (await cited(b).boundingBox())!;
+            expect([sheet.x, sheet.width, Math.round(sheet.y + sheet.height)]).toEqual([0, 1024, 844]);
+            await page.setViewportSize({ width, height: 844 });
+          }
 
           await tabTo(cited(b).getByRole("link", { name: "the refund rule" }));
+          // A card below the line moves to the new line breaks, and keeps the focus inside it.
+          await page.setViewportSize({ width: width - 20, height: 844 });
+          await page.evaluate(() => new Promise(requestAnimationFrame));
+          await focused(cited(b).getByRole("link", { name: "the refund rule" }));
+          await page.setViewportSize({ width, height: 844 });
           await page.keyboard.press("Enter");
           await focused(cited(c));
           await tabTo(cited(c).getByRole("button", { name: `Back to ${b}` }));
@@ -1847,6 +1859,35 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         });
       });
     }
+
+    it("opens the Rule pressed in the preview of another citation, over a card two deep (RULARK-293 v1)", { timeout: 40_000 }, async () => {
+      const add = async (sentence: string) => {
+        const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence });
+        await approvePending(db, id, "Beto");
+        return id;
+      };
+      const c = await add("A refund goes to the card that paid.");
+      const b = await add(`A return is refunded as [the refund rule](${c}) says.`);
+      const e = await add("A voucher is valid for a year.");
+      const d = await add(`A gift card follows [the voucher rule](${e}).`);
+      const a = await add(`An order comes back as [a return](${b}), and keeps [gift cards](${d}).`);
+      await page.setViewportSize({ width: 1280, height: 844 });
+      await page.goto(`${base}/rules/${a}`);
+      const cited = (id: string) => page.getByRole("dialog", { name: `Cited Rule ${id}` });
+      const sentence = page.getByRole("heading", { level: 1 });
+      await sentence.getByRole("link", { name: "a return" }).click();
+      await cited(b).getByRole("link", { name: "the refund rule" }).click();
+      await cited(c).waitFor();
+      await sentence.getByRole("link", { name: "gift cards" }).hover();
+      await page.getByRole("region", { name: `Preview of ${d}` }).getByRole("link", { name: "the voucher rule" }).click();
+      await cited(e).waitFor();
+      // Back goes to the Rule of the citation, then closes.
+      await page.goBack();
+      await cited(d).waitFor();
+      await page.goBack();
+      await expect.poll(() => page.getByRole("dialog").count()).toBe(0);
+      expect(new URL(page.url()).pathname).toBe(`/rules/${a}`);
+    });
 
     it("says on the approval screen what waits and what takes effect (RULARK-284 v1)", async () => {
       const add = async (sentence: string) => (await createRule(db, { product: "SHOP", area: "Rules", sentence })).id;

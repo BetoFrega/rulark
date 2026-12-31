@@ -183,7 +183,13 @@ a.cite[aria-expanded=true] { background: var(--tint); }
 .cited.below { margin: 8px 0; border-left: 3px solid var(--accent); max-width: 68ch; }
 .cited.panel { position: fixed; z-index: 5; right: 0; top: 56px; bottom: 0; width: min(380px, 100%); align-content: start; overflow-y: auto; overscroll-behavior: contain; border-width: 0 0 0 1px; border-radius: 0; }
 /* Room beside the panel, so it never covers the sentence that cites. */
-@media (min-width: 801px) { html.cited-panel .read { padding-right: 420px; } }
+@media (min-width: 1200px) { html.cited-panel .read { padding-right: 420px; } }
+/* Beside the list, a narrower screen has no room for the panel and a readable sentence, so it opens at the bottom. */
+@media (max-width: 1199px) {
+  .cited.panel { top: auto; left: 0; width: auto; max-height: 55vh; border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgb(0 0 0 / .25); }
+  html.cited-panel { scroll-padding-bottom: 55vh; }
+  html.cited-panel .read { padding-bottom: 55vh; }
+}
 .cite-preview { position: fixed; z-index: 7; width: min(380px, calc(100vw - 16px)); max-height: 50vh; overflow-y: auto; box-shadow: 0 6px 20px rgb(0 0 0 / .18); }
 .citers { margin-top: 28px; }
 .citers ul { list-style: none; padding: 0; }
@@ -344,9 +350,6 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
   .listing .item:has(> [aria-current]) { background: none; }
   .listing .item:has(> [aria-current])::before, .listing .item:has(> [aria-current])::after { content: none; }
   /* The Rule "All Rules" returns to. */
-  .cited.panel { top: auto; left: 0; width: auto; max-height: 55vh; border-width: 1px 0 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgb(0 0 0 / .25); }
-  html.cited-panel { scroll-padding-bottom: 55vh; }
-  html.cited-panel .read { padding-bottom: 55vh; }
   .split:is(.listing, .home) .item:target { background: var(--selected); box-shadow: inset 0 0 0 2px var(--accent); }
   .back { display: inline-flex; margin-bottom: 14px; }
   .read { overflow: visible; padding: 16px 16px 28px; }

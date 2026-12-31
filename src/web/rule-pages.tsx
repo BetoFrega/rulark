@@ -54,10 +54,14 @@ interface Context {
   changeView?: ChangeView;
   filter: Filter;
   records: RuleRecord[];
+  // What approving the pending version of the open Rule would do.
+  preview?: Preview;
   products: Product[];
   rolesIn: RolesIn;
   refused?: RefusedForm;
 }
+
+type Preview = ReturnType<typeof previewApproval>;
 
 export function RulesPage(props: {
   // Every Rule, by product, then by Area and then by id.
@@ -76,7 +80,8 @@ export function RulesPage(props: {
 }) {
   const { records, products, open, reading, home, filter, viewer, notice, selection, mcpUrl } = props;
   const rules = records.map((r) => r.rule);
-  const context = { filter, records, products, changeView: openView(viewer.preferences), rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
+  const preview = open?.rule.pending ? previewApproval(records, open.rule.id) : undefined;
+  const context = { filter, records, preview, products, changeView: openView(viewer.preferences), rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const waiting = home && rules.length > 0;
   const title = reading && open ? `${open.rule.id}: ${asWords(currentVersions(open.rule)[0]!.sentence)}` : "Rules";
   const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
@@ -404,13 +409,13 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
           <Details version={version} changes={null} heading="h2" />
         </>
       )}
-      {pending && <ApprovalEffects rule={rule} context={context} />}
+      {context.preview && <ApprovalEffects rule={rule} preview={context.preview} context={context} />}
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
       {rule.place === "active" && <RefinementForm rule={rule} context={context} />}
       <History rule={rule} versions={versions} history={history} context={context} />
-      <CitedRules sentences={[...versions, ...(pending ? affected(rule, context.records).flatMap((r) => currentVersions(r.rule)) : [])].map((v) => v.sentence)} rules={context.records.map((r) => r.rule)} filter={context.filter} />
+      <CitedRules sentences={[...versions, ...(context.preview ? affected(rule, context.preview, context.records).flatMap((r) => currentVersions(r.rule)) : [])].map((v) => v.sentence)} rules={context.records.map((r) => r.rule)} filter={context.filter} />
     </>
   );
 }
@@ -878,17 +883,16 @@ function CitedThen({ version, at, context }: { version: RuleVersion; at: Date; c
 
 // The Rules that approving the pending version concerns: the ones it would wait for, the ones that cite this one and the
 // others it puts into effect.
-function affected(rule: Rule, records: RuleRecord[]): RuleRecord[] {
-  const { waitsFor, takeEffect } = previewApproval(records, rule.id);
+function affected(rule: Rule, { waitsFor, takeEffect }: Preview, records: RuleRecord[]): RuleRecord[] {
   const citers = citersOf(records, rule.id);
   return records.filter((r) => r.rule.id !== rule.id && (waitsFor.includes(r.rule.id) || takeEffect.has(r.rule.id) || citers.includes(r)));
 }
 
 // Shown before a person approves (RULARK-284).
-function ApprovalEffects({ rule, context }: { rule: Rule; context: Context }) {
-  const { waitsFor, takeEffect } = previewApproval(context.records, rule.id);
+function ApprovalEffects({ rule, preview, context }: { rule: Rule; preview: Preview; context: Context }) {
+  const { waitsFor, takeEffect } = preview;
   const citers = citersOf(context.records, rule.id);
-  const listed = affected(rule, context.records);
+  const listed = affected(rule, preview, context.records);
   const groups = [
     { id: "waits-for", title: "Rules this version would wait for", records: listed.filter((r) => waitsFor.includes(r.rule.id)) },
     { id: "citers", title: "Rules that cite this one", records: listed.filter((r) => citers.includes(r)) },
@@ -1043,7 +1047,7 @@ function Actions({ rule, approvalLocked, endsTake, next, context }: { rule: Rule
   const questions = openQuestions(rule).length;
   const waitingHint = questions === 0 ? approves ? "Agents get this version once you approve it" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
   const blocked = blockedByMark(rule, context.rolesIn(rule.product.prefix));
-  const waitsFor = pending && place === "active" ? previewApproval(context.records, id).waitsFor : [];
+  const waitsFor = place === "active" ? (context.preview?.waitsFor ?? []) : [];
   const hint = { active: pending && (blocked ? "Cannot be approved while marked for refinement" : approves && questions === 0 && waitsFor.length > 0 ? `Takes effect after ${waitsFor.join(", ")}` : waitingHint), icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
   return (
     <div class="actions">
