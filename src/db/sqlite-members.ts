@@ -3,6 +3,7 @@
 import { and, desc, eq, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { atomically, type Db, type Tx } from "./client";
+import { heldBy } from "./held-space";
 import { inviteTokens, spaceMembers as directory, users } from "./shared-sqlite-schema";
 import { spaceInvites, spaceMembers } from "./space-sqlite-schema";
 
@@ -40,20 +41,12 @@ export interface Change {
   after: (step: () => Promise<void>) => void;
 }
 
-const objects = new WeakMap<object, { own: Db; space: number }>();
-
-// The object says which space it is and which database is its own, for the connection to D1 that it hands to the core.
-export function holdSpace(shared: object, own: Db, space: number): void {
-  if ((objects.get(shared)?.space ?? space) !== space) throw new Error("This connection holds another space.");
-  objects.set(shared, { own, space });
-}
-
-export const spaceTables = (db: Db): Db => objects.get(db)!.own;
-export const invitedSpace = (db: Db) => sql<number>`${objects.get(db)!.space}`.mapWith(Number);
+export const spaceTables = (db: Db): Db => heldBy(db).own;
+export const invitedSpace = (db: Db) => sql<number>`${heldBy(db).space}`.mapWith(Number);
 
 // space: the one the caller names, when it names one, which has to be the one this object holds.
 export async function changing<T>(db: Db, space: number | undefined, work: (change: Change) => Promise<T>): Promise<T> {
-  if (space !== undefined && space !== objects.get(db)!.space) throw new Error(`Space ${space} is not the one that this object holds.`);
+  if (space !== undefined && space !== heldBy(db).space) throw new Error(`Space ${space} is not the one that this object holds.`);
   const steps: (() => Promise<void>)[] = [];
   const result = await atomically(spaceTables(db), (tx) => work({ tx, shared: db, after: (step) => steps.push(step) }));
   for (const step of steps) await step();

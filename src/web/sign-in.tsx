@@ -8,7 +8,8 @@ import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents
 import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
 import { isPersonBlocked, PERSON_BLOCKED } from "../core/blocks";
 import { InvalidMember } from "../core/members";
-import { type Person, reachOf } from "../core/spaces";
+import type { Person } from "../core/reach";
+import { reachOf } from "../core/spaces";
 import type { Encryption } from "../core/texts";
 import type { Db } from "../db/client";
 import type { Log } from "../log";

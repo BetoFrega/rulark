@@ -38,7 +38,7 @@ export interface Invitation {
 export class InvalidInvite extends Error {}
 export class SpaceFull extends InvalidMember {}
 
-const NO_LONGER_VALID = "This invite is no longer valid. Ask the person who sent it for a new one.";
+export const NO_LONGER_VALID = "This invite is no longer valid. Ask the person who sent it for a new one.";
 export const INVITE_DAYS = 7;
 export const INVITES_A_DAY = 20;
 

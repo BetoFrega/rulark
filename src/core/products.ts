@@ -1,8 +1,8 @@
-import { and, asc, count, DrizzleQueryError, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client";
 import { formerPrefixes, productRepositories, products, rules, type WithdrawalLimit } from "#space-tables";
 import type { Tx } from "./rules";
-import { lockRows, takeProductsTurn } from "#store";
+import { forgetRepository, lockRows, type SavedRepository, savePrefix, saveRepository, takeProductsTurn } from "#store";
 import { type SpaceDb, type SpaceTx, transaction } from "./texts";
 
 export interface Product {
@@ -31,6 +31,7 @@ export class InvalidProduct extends Error {
   }
 }
 
+const savedRepository = { productId: productRepositories.productId, name: productRepositories.name, githubId: productRepositories.githubId };
 const repositoryColumns = { name: productRepositories.name, connectedBy: productRepositories.connectedBy, connectedAt: productRepositories.connectedAt };
 const productColumns = { name: products.name, prefix: products.prefix };
 
@@ -72,7 +73,7 @@ export async function registerProduct(db: SpaceDb, { restricted = false, ...inpu
   await transaction(db, async (tx) => {
     await lockProducts(tx);
     await refuseUsedPrefix(tx, product.prefix);
-    await savingPrefix(product.prefix, () => tx.insert(products).values({ ...product, restricted }));
+    await savingPrefix(tx, product.prefix, () => tx.insert(products).values({ ...product, restricted }));
   });
   return product;
 }
@@ -93,7 +94,7 @@ export async function changeProduct(db: SpaceDb, prefix: string | undefined, cha
       await tx.delete(formerPrefixes).where(eq(formerPrefixes.prefix, next.prefix));
       await tx.insert(formerPrefixes).values({ prefix: product.prefix, productId: product.id });
     }
-    await savingPrefix(next.prefix, () => tx.update(products).set(next).where(eq(products.id, product.id)));
+    await savingPrefix(tx, next.prefix, () => tx.update(products).set(next).where(eq(products.id, product.id)));
     return next;
   });
 }
@@ -117,7 +118,7 @@ export async function connectRepository(db: SpaceDb, prefix: string | undefined,
   const connection = { name, connectedBy: by, connectedAt: new Date() };
   // Connecting the one it already has keeps its id, and so the marks.
   const githubId = sql`case when lower(${productRepositories.name}) = ${name.toLowerCase()} then ${productRepositories.githubId} end`;
-  await savingRepository(() => db.insert(productRepositories).values({ productId: id, ...connection }).onConflictDoUpdate({ target: productRepositories.productId, set: { ...connection, githubId } }));
+  await savingRepository(db, () => db.insert(productRepositories).values({ productId: id, ...connection }).onConflictDoUpdate({ target: productRepositories.productId, set: { ...connection, githubId } }).returning(savedRepository));
   return { ...product, repository: connection };
 }
 
@@ -126,6 +127,7 @@ export async function connectRepository(db: SpaceDb, prefix: string | undefined,
 export async function disconnectRepository(db: SpaceDb, prefix: string | undefined): Promise<ProductWithRepository> {
   const { id, ...product } = await findProduct(db, prefix);
   await db.delete(productRepositories).where(eq(productRepositories.productId, id));
+  await forgetRepository(db, id);
   return { ...product, repository: null };
 }
 
@@ -138,21 +140,19 @@ export function connectedTo(from: { githubId: number; name: string }) {
 // The product, when the repository that speaks is the one connected to it; undefined otherwise. Stores GitHub's id and the
 // current name. Throws InvalidProduct when another space has proven the same repository.
 export async function acceptEvidence(db: Db | Tx, prefix: string, from: { githubId: number; name: string }): Promise<(Product & { id: number }) | undefined> {
-  const [product] = await savingRepository(() =>
-    db
-      .update(productRepositories)
-      .set(from)
-      .from(products)
-      .where(
-        and(
-          eq(products.id, productRepositories.productId),
-          eq(products.prefix, prefix.trim().toUpperCase()),
-          connectedTo(from),
-        ),
-      )
-      .returning({ id: products.id, ...productColumns }),
+  const named = eq(products.prefix, prefix.trim().toUpperCase());
+  const [connected] = await savingRepository(db, () =>
+    db.update(productRepositories).set(from).from(products).where(and(eq(products.id, productRepositories.productId), named, connectedTo(from))).returning(savedRepository),
   );
+  if (!connected) return undefined;
+  const [product] = await db.select({ id: products.id, ...productColumns }).from(products).where(named);
   return product;
+}
+
+// Whether evidence of this repository would count for the product, asked without storing anything.
+export async function sendsEvidence(db: Tx, prefix: string, from: { githubId: number; name: string }): Promise<boolean> {
+  const rows = await db.select({ id: products.id }).from(products).innerJoin(productRepositories, eq(productRepositories.productId, products.id)).where(and(eq(products.prefix, prefix.trim().toUpperCase()), connectedTo(from)));
+  return rows.length > 0;
 }
 
 // In one space, registering products and changing them run one at a time, so the checks see each other. Between spaces, the
@@ -176,25 +176,15 @@ async function refuseUsedPrefix(tx: SpaceTx, prefix: string, except = 0): Promis
   if (holder) throw new InvalidProduct(`${holder.name} ${holder.prefix === prefix ? "has" : "once had"} the prefix ${prefix}. Choose another one.`, "prefix");
 }
 
-// The database refuses a prefix that a product of another space has or had. The message leaves that product out: the person may
-// not be in its space.
-async function savingPrefix(prefix: string, save: () => PromiseLike<unknown>): Promise<void> {
-  await refusedAs("space_prefixes_pkey", takenPrefix(prefix), save);
+// Another space may have or have had the prefix. The message leaves its product out: the person may not be in that space.
+async function savingPrefix(tx: Tx, prefix: string, save: () => PromiseLike<unknown>): Promise<void> {
+  if (!(await savePrefix(tx, prefix, save))) throw takenPrefix(prefix);
 }
 
-// The database refuses a repository that another space has proven, by its name or by GitHub's id.
-function savingRepository<T>(save: () => PromiseLike<T>): Promise<T> {
-  return refusedAs("space_repositories_one_space", new InvalidProduct("This repository is connected in another space. It has to be disconnected there first.", "repository"), save);
-}
-
-async function refusedAs<T>(constraint: string, refusal: InvalidProduct, save: () => PromiseLike<T>): Promise<T> {
-  try {
-    return await save();
-  } catch (error) {
-    const cause = error instanceof DrizzleQueryError ? (error.cause as { constraint?: string } | undefined) : undefined;
-    if (cause?.constraint === constraint) throw refusal;
-    throw error;
-  }
+async function savingRepository<T extends SavedRepository>(tx: Db | Tx, save: () => PromiseLike<T[]>): Promise<T[]> {
+  const saved = await saveRepository(tx, save);
+  if (!saved) throw new InvalidProduct("This repository is connected in another space. It has to be disconnected there first.", "repository");
+  return saved;
 }
 
 function validName(value: string): string {

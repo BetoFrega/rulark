@@ -3,7 +3,8 @@ import type { SpaceDb } from "../src/core/texts";
 import { listUntakenDeltas } from "../src/core/deltas";
 import { getRule } from "../src/core/rules";
 import { approvePending, connectInFirstSpace, spaceDb, withTestDb } from "./db";
-import { releaseDelta, takeDelta, changeRule, createRule } from "./core";
+import { connect, merged, send, shop } from "./ci";
+import { releaseDelta, takeDelta, changeRule, createRule, recordPullRequest } from "./core";
 
 let db: SpaceDb;
 let close: () => Promise<void>;
@@ -131,5 +132,44 @@ describe("releasing a Delta (RULARK-011 v1)", () => {
     expect(await ranges()).toEqual([[id, 1, 2]]);
     await releaseDelta(db, id, { version: 1, by, reason: "Stopped" });
     expect(await ranges()).toEqual([[id, null, 2]]);
+  });
+});
+
+describe("who holds the version a Delta starts from (RULARK-251 v1)", () => {
+  const holders = async () => (await listUntakenDeltas(db, "SHOP")).map((d) => d.holder);
+  const pullRequest = `https://github.com/${shop.name}/pull/12`;
+
+  async function changedAfterTake(): Promise<string> {
+    const id = await approvedRule("Refunds v1.");
+    await takeDelta(db, id, { version: 1, by });
+    await approveChange(id, "Refunds v2.", "Faster");
+    return id;
+  }
+
+  it("is named while that version is not Merged, with the pull request once one is recorded", async () => {
+    await connect(db);
+    const id = await changedAfterTake();
+    expect(await holders()).toEqual([{ takenBy: by, takenVia: "asked", takenAt: expect.any(Date), pullRequest: null }]);
+    await recordPullRequest(db, id, { version: 1, pullRequest });
+    expect(await holders()).toEqual([expect.objectContaining({ pullRequest })]);
+  });
+
+  it("is not named once that version is Merged", async () => {
+    await connect(db);
+    const id = await changedAfterTake();
+    await send(db, { pullRequests: [merged(12, `Implements ${id} v1`)] });
+    expect(await holders()).toEqual([null]);
+  });
+
+  it("is not named once a later version is Merged", async () => {
+    await connect(db);
+    const id = await changedAfterTake();
+    await send(db, { pullRequests: [merged(12, `Implements ${id} v2`)] });
+    expect(await holders()).toEqual([null]);
+  });
+
+  it("is not named in a product with no connected repository", async () => {
+    await changedAfterTake();
+    expect(await holders()).toEqual([null]);
   });
 });
