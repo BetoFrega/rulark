@@ -67,7 +67,7 @@ export const pageScript = `(() => {
 
   // The outcome was shown; reloading the page or sharing its address must not show it again.
   const message = $(".message[data-url]");
-  if (message) history.replaceState(null, "", message.dataset.url);
+  if (message) history.replaceState(history.state, "", message.dataset.url);
 
   // An outcome stays until the person does something else. No time limit, so there is as long as they need to read it.
   const toast = $(".toast");
@@ -261,6 +261,10 @@ export const pageScript = `(() => {
   // Opening a Rule changes only the Rule: the list stays where it is (RULARK-294). Where anything goes wrong, the browser loads the page itself.
   const main = $("main");
   let opening;
+  // The address of what the page shows.
+  let shown = location.pathname + location.search;
+  // A full load restores the scroll itself again; this page stops that once it swaps Rules.
+  addEventListener("pagehide", () => { history.scrollRestoration = "auto"; });
   // The page asked for when the finger or the button went down, for the click that follows.
   let early;
   const load = (href) => {
@@ -274,24 +278,34 @@ export const pageScript = `(() => {
   };
   const show = async (href, { push, scroll = 0 }) => {
     opening?.asked.abort();
-    const request = early?.href === href && Date.now() - early.at < 3000 ? early : load(href);
+    const mine = early?.href === href && Date.now() - early.at < 3000 ? early : load(href);
     early = undefined;
-    opening = request;
+    opening = mine;
+    // A search still under way would put its own Rule's address back; it is asked again for the Rule being opened.
+    const searching = box.value !== (new URL(shown, location).searchParams.get("q") ?? "");
+    clearTimeout(waiting);
+    request?.abort();
     const path = new URL(href).pathname;
     const marked = markCurrent(path);
     try {
-      const { ok, url, text } = await request.page;
-      if (opening !== request) return;
+      const { ok, url, text } = await mine.page;
+      if (opening !== mine) return;
       const page = new DOMParser().parseFromString(text, "text/html");
       const pane = $(".pane", page);
       // Another page, as when the session ended, or a refusal: the browser shows it as it is.
-      if (!ok || !pane || !$("#index", page) || new URL(url).pathname !== path) return location.assign(href);
-      if (push) {
+      if (!ok || !pane || !$("#index", page) || new URL(url).pathname !== path) return leave(href, push);
+      // A second tap must not land on Approve of a Rule that just came (the bar arms after a moment).
+      $(".bar", pane)?.classList.add("just-acted");
+      if (push && href !== location.href) {
         // From here on this script puts the scroll back, since the browser would do it before the page it belongs to shows.
         history.scrollRestoration = "manual";
         history.replaceState({ scroll: scrollY }, "");
         history.pushState({ scroll: 0 }, "", href);
       }
+      shown = location.pathname + location.search;
+      $(".skip")?.remove();
+      const skip = $(".skip", page);
+      if (skip) $(".app").prepend(skip);
       document.title = page.title;
       main.className = $("main", page).className;
       writeTimes(pane);
@@ -301,8 +315,9 @@ export const pageScript = `(() => {
       const after = main.classList.contains("home");
       if (after !== (pane.nextElementSibling === index)) main.insertBefore(index, after ? null : pane);
       // The row of the Rule shows it as it is now.
-      for (const row of marked) {
-        const found = all(".row", page).find((other) => other.getAttribute("href") === row.getAttribute("href"));
+      for (const [at, row] of marked.entries()) {
+        // A Rule can have a row in two groups, in the same order on both pages, each with its own text.
+        const found = all(".row", page).filter((other) => new URL(other.getAttribute("href"), url).pathname === path)[at];
         if (found) { writeTimes(found); row.replaceChildren(...found.childNodes); }
       }
       $("[data-clear]", index)?.setAttribute("href", location.pathname + location.search);
@@ -314,10 +329,13 @@ export const pageScript = `(() => {
       // The button that was pressed, as Next Rule, is gone: the Rule takes the focus, and Tab goes on from its start.
       if (document.activeElement === document.body) $("#rule").focus({ preventScroll: true });
       $("#found").textContent = $("#rule").getAttribute("aria-label") + " opened";
+      if (searching) box.dispatchEvent(new Event("input"));
     } catch (error) {
-      if (error.name !== "AbortError") location.assign(href);
+      if (error.name !== "AbortError") leave(href, push);
     }
   };
+  // On Back and Forward the address is already the one to show, so it is loaded again.
+  const leave = (href, push) => (push ? location.assign(href) : location.reload());
   const opens = (event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
     const link = event.target.closest?.("a.row, a.next");
@@ -327,14 +345,21 @@ export const pageScript = `(() => {
     const link = opens(event);
     if (link) early = load(link.href);
   });
+  // A finger that goes on to scroll the list opens nothing.
+  document.addEventListener("pointercancel", () => { early?.asked.abort(); early = undefined; });
   document.addEventListener("click", (event) => {
     const link = opens(event);
     if (!link) return;
     event.preventDefault();
     show(link.href, { push: true });
   });
-  // A link within the page, such as to the Rule, adds an entry without a state and shows nothing new.
-  addEventListener("popstate", (event) => { if (event.state) show(location.href, { push: false, scroll: event.state.scroll }); });
+  addEventListener("popstate", (event) => {
+    // A link within the page, such as to the Rule, shows nothing new.
+    if (location.pathname + location.search === shown) return;
+    // The list on the page was narrowed another way, so the page is loaded whole.
+    if (location.search !== new URL(shown, location).search) return location.reload();
+    show(location.href, { push: false, scroll: event.state?.scroll });
+  });
 
   addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
@@ -392,6 +417,7 @@ export const pageScript = `(() => {
           next.remove();
         }
         history.replaceState(history.state, "", url);
+        shown = location.pathname + location.search;
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
         const unpicked = $("[data-unpicked]", index).textContent;
         const heard = [rules === 1 ? "1 Rule found" : rules + " Rules found", $("[data-elsewhere]", index)?.textContent, unpicked];

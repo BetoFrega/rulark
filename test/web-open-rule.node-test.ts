@@ -5,8 +5,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { SpaceDb } from "../src/core/texts";
 import { start } from "../src/entry/node";
 import { databaseUrl } from "#test-env";
-import { withTestDb } from "./db";
 import { changeRule, createRule } from "./core";
+import { approvePending, withTestDb } from "./db";
 
 // RULARK-294, in a real browser: it is the page's script that opens a Rule.
 let browser: Browser;
@@ -114,5 +114,58 @@ describe("opening another Rule", () => {
     await row(20).waitFor();
     expect(await samePage()).toBe(true);
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(scrolled);
+  });
+
+  it("does not let a second tap approve a Rule that just came", async () => {
+    await row(2).click();
+    await opened(2);
+    expect(await page.locator(".bar button").first().evaluate((button) => getComputedStyle(button).animationName)).toBe("arm");
+  });
+
+  it("keeps each row's text when the Rule has a row in two groups", async () => {
+    await approvePending(db, rule(2));
+    await changeRule(db, rule(2), { sentence: "Waits now.", changeReason: "New." });
+    await page.reload();
+    await row(2).first().click();
+    await opened(2);
+    expect(await row(2).allTextContents()).toEqual([expect.stringContaining("Waits now."), expect.stringContaining("Sentence number 2.")]);
+  });
+
+  it("keeps the address of the Rule opened while a search was under way", async () => {
+    await page.getByRole("searchbox").fill("number");
+    await row(8).click();
+    await opened(8);
+    await expect.poll(() => new URL(page.url()).search).toBe("?q=number");
+    expect(new URL(page.url()).pathname).toBe(`/rules/${rule(8)}`);
+  });
+
+  it("shows the list of the address after Back past a search", async () => {
+    await row(2).click();
+    await opened(2);
+    await page.getByRole("searchbox").fill("number 2.");
+    await expect.poll(() => page.locator("#index a.row").count()).toBe(1);
+    await page.goBack();
+    await opened(1);
+    await expect.poll(() => page.locator("#index a.row").count()).toBe(30);
+  });
+
+  it("offers Skip to the Rule once one is open beside the list (RULARK-170 v1)", async () => {
+    await page.goto(base);
+    await row(2).click();
+    await opened(2);
+    expect(await page.locator("a.skip").count()).toBe(1);
+  });
+
+  it("opens a Rule with the keyboard, goes on from the Rule, and takes one Back to return", async () => {
+    await row(2).focus();
+    await page.keyboard.press("Enter");
+    await opened(2);
+    await page.locator("a.next").focus();
+    await page.keyboard.press("Enter");
+    await opened(3);
+    expect(await page.locator("#rule").evaluate((element) => element === document.activeElement)).toBe(true);
+    await row(3).click();
+    await page.goBack();
+    await opened(2);
   });
 });
