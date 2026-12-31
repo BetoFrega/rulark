@@ -301,6 +301,11 @@ export const pageScript = `(() => {
     preview?.remove();
     preview = previewOf = undefined;
   };
+  const beside = () => {
+    const at = previewOf.getBoundingClientRect();
+    preview.style.left = Math.max(8, Math.min(at.left, innerWidth - preview.offsetWidth - 8)) + "px";
+    preview.style.top = (at.bottom + preview.offsetHeight + 4 > innerHeight && at.top > preview.offsetHeight + 4 ? at.top - preview.offsetHeight - 2 : at.bottom + 2) + "px";
+  };
   const show = (link) => {
     hide();
     if (link.getAttribute("aria-expanded") === "true" || !template(link.dataset.cite) || link.closest(".cite-preview")) return;
@@ -310,9 +315,7 @@ export const pageScript = `(() => {
     preview.setAttribute("aria-label", "Preview of " + link.dataset.cite);
     preview.append(template(link.dataset.cite).content.cloneNode(true));
     $("main").append(preview);
-    const at = link.getBoundingClientRect();
-    preview.style.left = Math.max(8, Math.min(at.left, innerWidth - preview.offsetWidth - 8)) + "px";
-    preview.style.top = (at.bottom + preview.offsetHeight + 4 > innerHeight && at.top > preview.offsetHeight + 4 ? at.top - preview.offsetHeight - 2 : at.bottom + 2) + "px";
+    beside();
   };
   document.addEventListener("pointerover", (event) => {
     if (event.pointerType !== "mouse") return;
@@ -330,7 +333,12 @@ export const pageScript = `(() => {
     if (event.target.matches?.("a.cite:focus-visible")) show(event.target);
   });
   document.addEventListener("focusout", (event) => { if (event.target === previewOf) hiding = setTimeout(hide, 250); });
-  document.addEventListener("scroll", (event) => { if (preview && !preview.contains(event.target)) hide(); }, { capture: true, passive: true });
+  // A scroll can come after the focus, as from the Tab that brought the citation into view: the preview of the focus follows it.
+  document.addEventListener("scroll", (event) => {
+    if (!preview || preview.contains(event.target)) return;
+    if (previewOf === document.activeElement) beside();
+    else hide();
+  }, { capture: true, passive: true });
 
   document.addEventListener("click", (event) => {
     if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

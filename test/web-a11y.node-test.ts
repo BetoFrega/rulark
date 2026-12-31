@@ -1773,6 +1773,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
 
           await tabTo(citation);
           await preview.waitFor();
+          // A scroll that arrives after the focus leaves the preview of the focused citation.
+          await citation.dispatchEvent("scroll");
+          expect(await preview.count()).toBe(1);
           await expectNoViolations();
           await page.keyboard.press("Escape");
           await preview.waitFor({ state: "detached" });
