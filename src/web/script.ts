@@ -31,6 +31,9 @@ export const pageScript = `(() => {
   const theme = $("[name=theme]");
   if (theme) theme.value = document.documentElement.dataset.theme || "system";
 
+  // What someone typed, and what they chose, stay in this browser only until they sign out, from whichever page.
+  $("form[action='/sign-out']")?.addEventListener("submit", () => { try { sessionStorage.clear(); localStorage.removeItem("theme"); localStorage.removeItem("dates"); } catch {} });
+
   const menu = $(".menu");
   if (menu) {
     document.addEventListener("click", (event) => { if (!menu.contains(event.target)) menu.open = false; });
@@ -39,8 +42,6 @@ export const pageScript = `(() => {
       menu.open = false;
       $("summary", menu).focus();
     });
-    // What someone typed, and what they chose, stay in this browser only until they sign out.
-    $("form[action='/sign-out']", menu)?.addEventListener("submit", () => { try { sessionStorage.clear(); localStorage.removeItem("theme"); localStorage.removeItem("dates"); } catch {} });
   }
 
   // A menu of the filters closes like the settings menu. The list's contents are replaced while the person searches.
