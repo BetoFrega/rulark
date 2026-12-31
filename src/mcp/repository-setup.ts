@@ -15,7 +15,7 @@ This repository's product rules are in Rulark, at ${mcpUrl} (MCP). Product: ${na
 
 - Before changing behavior, read the Rules of each Area you are about to change, approved and pending (\`list_areas\`, \`list_rules\`, \`get_rule\`). Build only the approved version. Build the pending version of a Rule never approved only when the person asks for it.
 - When no Rule decides a behavior that someone who uses or sells the product would notice and could reasonably want otherwise, ask the person. Build their answer, and store it as a pending Rule (\`create_rule\`). When they cannot answer, store it as a pending Rule and record the open choice on it (\`question_version\`). Give the person the link of each Rule you store.
-- When you finish a pull request, list for the person, each with its link, the Rule versions the change implements that nobody approved yet, and apart from them each other pending Rule that describes a behavior in the change. Say when none wait.
+- When you finish a pull request, list for the person, each with its link, the Rule versions the change implements that nobody approved yet or that are approved and still waiting for a cited Rule, and apart from them each other pending Rule that describes a behavior in the change. Say when none wait.
 - When you cannot reach Rulark, say so. Do not guess what the Rules say.
 ${end}`;
 }

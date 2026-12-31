@@ -1803,6 +1803,30 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       });
     }
 
+    it("says on the approval screen what waits and what takes effect (RULARK-284 v1)", async () => {
+      const add = async (sentence: string) => (await createRule(db, { product: "SHOP", area: "Rules", sentence })).id;
+      const cited = await add("A refund goes to the card that paid.");
+      const citer = await add(`A return is refunded as [the refund rule](${cited}) says.`);
+      await approvePending(db, citer, "Beto");
+      const next = await add(`An exchange follows [a return](${citer}).`);
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(`${base}/rules/${cited}`);
+        await page.getByText("Approving puts it into effect.").waitFor();
+        await expectNoViolations();
+        await expectContrastInDark();
+      }
+      await page.goto(`${base}/rules/${next}`);
+      await page.getByRole("heading", { name: "Rules this version would wait for" }).waitFor();
+      await expectNoViolations();
+      await page.goto(`${base}/rules/${citer}`);
+      await page.getByText("v1 approved, waiting for").waitFor();
+      await expectNoViolations();
+      await tabTo(page.getByRole("link", { name: cited, exact: true }).first());
+      await page.keyboard.press("Enter");
+      await page.waitForURL(new RegExp(`/rules/${cited}`));
+    });
+
     it("links a citation to the cited Rule without the script", async () => {
       const { id: cited } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Refunds take five days." });
       const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `Returns follow [the refunds](${cited}).` });

@@ -6,6 +6,7 @@ import type { SpaceDb } from "../src/core/texts";
 import { registerProduct } from "../src/core/products";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
+import { waitingTransitions } from "./waiting-scenario";
 import { archiveRules, changeRule, createRule, moveRule, setRefinement, withdrawApproval } from "./core";
 
 let db: SpaceDb;
@@ -38,25 +39,41 @@ describe("citations", () => {
     expect(citationParts("See [taking a Delta](SHOP-006) and SHOP-007, [x].")).toEqual(["See ", { words: "taking a Delta", id: "SHOP-006" }, " and SHOP-007, [x]."]);
   });
 
-  it("refuses a citation of no Rule of the product, of the Rule itself, and one that closes a cycle (RULARK-282 v1, RULARK-283 v1)", async () => {
+  it("refuses a citation of no Rule of the product and of the Rule itself (RULARK-282 v2)", async () => {
     await registerProduct(db, { name: "Cafe", prefix: "CAFE" });
     const { id: elsewhere } = await createRule(db, { product: "CAFE", area: "Rules", sentence: "Coffee." });
     await expect(add("As [this](SHOP-900) says.")).rejects.toThrow("SHOP-900, which is not a Rule of SHOP");
     await expect(add(`As [coffee](${elsewhere}) says.`)).rejects.toThrow("which is not a Rule of SHOP");
     const a = await add("Options.");
-    const b = await add(`Uses [the options](${a}).`);
-    const c = await add(`Uses [that use](${b}).`);
     await expect(rewrite(a, `Options of [myself](${a}).`)).rejects.toThrow(`${a} cannot cite itself.`);
-    await expect(rewrite(a, `Options of [the last](${c}).`)).rejects.toThrow(`${a} cannot cite ${c}`);
     expect((await getRule(db, a)).pending!.sentence).toBe("Options.");
   });
 
-  it("RULARK-283 v1: refuses to approve a Rule that cites one with no approved version, and names it", async () => {
+  it("RULARK-283 v2: an approved version waits for the Rules it cites, and takes effect with them", async () => {
+    await registerProduct(db, { name: "Wait", prefix: "WAIT" });
+    await waitingTransitions(db, "WAIT");
+  });
+
+  it("RULARK-284 v1: shows, before approving, what the version waits for and what approving puts into effect", async () => {
+    const a = await add("Options are few.");
+    const b = await add(`Uses [the options](${a}).`, true);
+    const c = await add(`Also uses [the options](${a}).`, true);
+    const d = await add(`Counts [the uses](${b}).`);
+    expect(textOf(await page(`/rules/${d}`))).toContain(`Once approved, v1 waits for ${b} before it takes effect. Rules this version would wait for ${b}`);
+    const html = textOf(await page(`/rules/${a}`));
+    expect(html).toContain(`Rules that cite this one ${b} Approving puts it into effect. Uses the options . ${c} Approving puts it into effect.`);
+    expect(textOf(await page(`/rules/${b}`))).toContain(`v1 approved, waiting for ${a} No version in effect`);
+  });
+
+  it("RULARK-296 v1: offers a waiting version to build with what it waits for, and says it is not approved to be built", async () => {
     const a = await add("Options.");
-    const b = await add(`Uses [the options](${a}).`);
-    await expect(approvePending(db, b)).rejects.toThrow(`${b} cites ${a}`);
-    await approvePending(db, a);
-    await expect(approvePending(db, b)).resolves.toMatchObject({ status: "approved" });
+    const b = await add(`Uses [the options](${a}).`, true);
+    const client = await connectMcp({ db, log: failOnLog });
+    const { structuredContent: listed } = await client.callTool({ name: "list_deltas", arguments: { product: "SHOP" } });
+    expect(listed).toMatchObject({ deltas: [{ ruleId: b, toVersion: 1, waitingFor: [a] }] });
+    const { structuredContent: rule } = await client.callTool({ name: "get_rule", arguments: { id: b } });
+    expect(rule).toMatchObject({ approved: null, waiting: { number: 1 }, waitingFor: [a] });
+    expect((rule as { note: string }).note).toContain("not approved to be built until it takes effect");
   });
 
   it("RULARK-285 v1: marks the direct citers when the approved version is replaced or withdrawn, not for a pending one", async () => {

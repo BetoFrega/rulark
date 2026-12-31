@@ -207,6 +207,8 @@ describe("MCP", () => {
       priorityVia: null,
       refinement: null,
       approved: expect.objectContaining({ number: 1, reason: "Why." }),
+      waiting: null,
+      waitingFor: [],
       pending: null,
       moves: [],
       takes: [],

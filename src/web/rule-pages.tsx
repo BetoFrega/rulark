@@ -6,7 +6,7 @@ import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
-import { type ApprovalWithdrawal, approvalSeen, citersOf, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
+import { type ApprovalWithdrawal, approvalSeen, citersOf, currentVersions, latestApproved, newestVersion, previewApproval, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
 import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { citedAt, CitedRules, Sentence } from "./cited-rule";
 import { changeViewNames } from "./preferences-page";
@@ -161,7 +161,8 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
       )}
       {groups.map((group) => {
         const inGroup = found.filter(group.holds);
-        if (inGroup.length === 0 && (narrowed || (found.length === 0 && isFiltering(filter)))) return null;
+        // Few spaces have a version waiting for a cited Rule, so an empty group of them would only take room.
+        if (inGroup.length === 0 && (group.id === "approved-waiting" || narrowed || (found.length === 0 && isFiltering(filter)))) return null;
         return (
           <section class={`group ${group.id}`} aria-labelledby={group.id}>
             <h2 id={group.id}>
@@ -173,8 +174,8 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
                 <h3>{areaName(inArea[0]!, filter.product ? [] : products)}</h3>
                 <ul>
                   {inArea.map((r) => {
-                    // A Rule with a change waiting is listed twice. "All Rules" returns to it, and it is picked, where it waits.
-                    const again = group.id === "in-effect" && r.pending !== null;
+                    // A Rule can be listed in more than one group. "All Rules" returns to it, and it is picked, in the first.
+                    const again = groups.slice(0, groups.indexOf(group)).some((g) => g.holds(r));
                     return (
                       <li class="item" id={again ? undefined : `at-${r.id}`}>
                         <Row rule={r} group={group} filter={filter} open={r.id === openId} />
@@ -184,7 +185,7 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
                             <span class="hidden-text">Select {r.id} to archive</span>
                           </label>
                         )}
-                        {group.id === "in-effect" && <MarksView rule={r} />}
+                        {(group.id === "in-effect" || (group.id === "approved-waiting" && !r.approved)) && <MarksView rule={r} />}
                       </li>
                     );
                   })}
@@ -245,11 +246,14 @@ function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, c
 }
 
 function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: Filter; open: boolean }) {
-  const { approved, pending } = rule;
+  const { approved, waiting, pending } = rule;
   const inEffect = group.id === "in-effect";
+  const latest = latestApproved(rule);
+  const shown = inEffect ? approved! : group.id === "approved-waiting" ? waiting! : newestVersion(rule);
   const questions = openQuestions(rule).length;
   const state = {
-    waiting: pending && withdrawalOf(pending) ? "Approval withdrawn" : approved ? `Change to v${approved.number}` : rule.wasApproved ? "Change" : "New",
+    waiting: pending && withdrawalOf(pending) ? "Approval withdrawn" : latest ? `Change to v${latest.number}` : rule.wasApproved ? "Change" : "New",
+    "approved-waiting": `v${waiting?.number} waits for ${rule.waitingFor.join(", ")}`,
     "in-effect": pending ? `Change waits, v${pending.number}` : holder(rule) ? `Taken by ${holder(rule)!.takenBy}` : "Not taken to build",
     icebox: "",
     archived: "",
@@ -275,11 +279,11 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
           </span>
         )}
       </span>{" "}
-      <span class="sentence">{asWords((inEffect ? approved! : currentVersions(rule)[0]!).sentence)}</span>{" "}
+      <span class="sentence">{asWords(shown.sentence)}</span>{" "}
       {/* The mark goes with the text it is about: a row that shows the version in effect while another waits has none. */}
-      {agentWrote(rule) && !(inEffect && pending) && (
+      {agentWrote(rule) && shown === newestVersion(rule) && (
         <span class="wrote">
-          <Writer version={currentVersions(rule)[0]!} />
+          <Writer version={shown} />
         </span>
       )}{" "}
       {rule.place !== "active" && (
@@ -322,9 +326,9 @@ function withdrawalOf(pending: RuleVersion): ApprovalWithdrawal | undefined {
   return pending.approvalWithdrawals.at(-1);
 }
 
-function stateIcon({ place, pending, approved }: Rule): IconName {
+function stateIcon({ place, pending, waiting, approved }: Rule): IconName {
   if (place !== "active") return place;
-  if (!pending) return "in-effect";
+  if (!pending && !waiting) return "in-effect";
   return approved ? "change" : "new";
 }
 
@@ -370,8 +374,9 @@ function NoticeView({ notice: { text, refused, space, about }, context, open }: 
 
 export function RuleView({ rule, versions, history, position, context }: { rule: Rule; versions: RuleVersion[]; history: HistoryEntry[]; position?: string; context: Context }) {
   const canPrioritize = rule.place === "active" && context.rolesIn(rule.product.prefix).has("approves");
-  const { pending, approved } = rule;
-  const version = (pending ?? approved)!;
+  const { pending } = rule;
+  const approved = latestApproved(rule);
+  const version = newestVersion(rule);
   const changes = pending && approved ? delta(approved, pending) : null;
   return (
     <>
@@ -379,12 +384,12 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
         <span class="id">{rule.id}</span> <span class="position">{position}</span>
       </p>
       <p class="meta">
-        <span>{areaName(rule, context.products)}</span> <State rule={rule} /> {!canPrioritize && <PriorityText rule={rule} />}
+        <span>{areaName(rule, context.products)}</span> <State rule={rule} filter={context.filter} /> {!canPrioritize && <PriorityText rule={rule} />}
         {!canPrioritize && <PrioritySetter rule={rule} />}
       </p>
       <MarksView rule={rule} />
       {changes ? (
-        <ChangeViews approved={approved!} pending={pending!} changes={changes} open={context.changeView ?? "diff"} filter={context.filter} />
+        <ChangeViews approved={approved!} waiting={rule.waiting !== null} pending={pending!} changes={changes} open={context.changeView ?? "diff"} filter={context.filter} />
       ) : (
         <>
           <h1 class="rule">
@@ -394,22 +399,22 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
           <Details version={version} changes={null} heading="h2" />
         </>
       )}
-      {pending && <Citers rule={rule} context={context} />}
+      {pending && <ApprovalEffects rule={rule} context={context} />}
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
       {rule.place === "active" && <RefinementForm rule={rule} context={context} />}
       <History rule={rule} versions={versions} history={history} context={context} />
-      <CitedRules sentences={[...versions, ...citersOf(context.records, rule.id).flatMap((c) => currentVersions(c.rule))].map((v) => v.sentence)} rules={context.records.map((r) => r.rule)} filter={context.filter} />
+      <CitedRules sentences={[...versions, ...(pending ? affected(rule, context.records).flatMap((r) => currentVersions(r.rule)) : [])].map((v) => v.sentence)} rules={context.records.map((r) => r.rule)} filter={context.filter} />
     </>
   );
 }
 
 // A pending change in the three ways a person can read it. It opens in the one they chose; the page's script
 // switches between them.
-function ChangeViews({ approved, pending, changes, open, filter }: { approved: RuleVersion; pending: RuleVersion; changes: Delta; open: ChangeView; filter: Filter }) {
+function ChangeViews({ approved, waiting, pending, changes, open, filter }: { approved: RuleVersion; waiting: boolean; pending: RuleVersion; changes: Delta; open: ChangeView; filter: Filter }) {
   const reason = pending.changeReason && <ChangeReason reason={pending.changeReason} pending={true} />;
-  const inEffect = `v${approved.number}, in effect`;
+  const inEffect = `v${approved.number}, ${waiting ? "approved, not in effect yet" : "in effect"}`;
   const waits = `v${pending.number}, waits for approval`;
   return (
     <div class="change">
@@ -514,8 +519,35 @@ function RefinementForm({ rule, context }: { rule: Rule; context: Context }) {
   );
 }
 
-function State({ rule }: { rule: Rule }) {
-  const { place, pending, approved } = rule;
+// What an approved version waits for, and what stays in effect meanwhile.
+function Waits({ rule, filter }: { rule: Rule; filter: Filter }) {
+  const { waiting, waitingFor, approved } = rule;
+  if (!waiting) return null;
+  return (
+    <>
+      <b>
+        v{waiting.number} approved, waiting for <Ids ids={waitingFor} filter={filter} />
+      </b>{" "}
+      <span>{approved ? `v${approved.number} stays in effect until then` : "No version in effect"}</span>
+    </>
+  );
+}
+
+function Ids({ ids, filter }: { ids: string[]; filter: Filter }) {
+  return (
+    <>
+      {ids.map((id, i) => (
+        <>
+          {i > 0 && ", "}
+          <a href={rulePath(id, filter)}>{id}</a>
+        </>
+      ))}
+    </>
+  );
+}
+
+function State({ rule, filter }: { rule: Rule; filter: Filter }) {
+  const { place, pending, waiting, approved } = rule;
   const icon = <Icon name={stateIcon(rule)} />;
   if (place !== "active") {
     const move = rule.moves.at(-1)!;
@@ -526,6 +558,16 @@ function State({ rule }: { rule: Rule }) {
           by {move.movedBy} <Via via={move.movedVia} by={move.movedBy} /> on <Time at={move.movedAt} />: {move.reason}
         </span>{" "}
         {pending && <Writer version={pending} />}
+      </>
+    );
+  }
+  if (!pending && waiting) {
+    return (
+      <>
+        {icon} <Waits rule={rule} filter={filter} />{" "}
+        <span>
+          approved by {waiting.approvedBy} <Via via="web" by={waiting.approvedBy} /> on <Time at={waiting.approvedAt!} />
+        </span>
       </>
     );
   }
@@ -554,7 +596,7 @@ function State({ rule }: { rule: Rule }) {
         <Time at={withdrawal?.withdrawnAt ?? pending.createdAt} />
       </span>{" "}
       <Writer version={pending} />{" "}
-      <span>{approved ? `v${approved.number} stays in effect until then` : rule.wasApproved ? "No version in effect" : "New Rule"}</span>
+      {waiting ? <Waits rule={rule} filter={filter} /> : <span>{approved ? `v${approved.number} stays in effect until then` : rule.wasApproved ? "No version in effect" : "New Rule"}</span>}
     </>
   );
 }
@@ -726,6 +768,7 @@ function Build({ rule }: { rule: Rule }) {
     <div class="build">
       <Icon name="build" />
       <p>
+        {rule.waiting && <span>v{rule.waiting.number} is not approved to be built until it takes effect, after {rule.waitingFor.join(", ")}. </span>}
         {untaken ? (
           <>
             Nobody took v{untaken.to} to build yet. <span class="soft">{untaken.from === null ? "Its Delta is the whole Rule." : `Its Delta runs from v${untaken.from} to v${untaken.to}.`}</span>
@@ -828,35 +871,70 @@ function CitedThen({ version, at, context }: { version: RuleVersion; at: Date; c
   return <>. Cited then: {citedAt(version, at, context.records)}</>;
 }
 
-// Who cites this Rule, shown before a person approves a change to it (RULARK-284).
-function Citers({ rule, context }: { rule: Rule; context: Context }) {
+// The Rules that approving the pending version concerns: the ones it would wait for, the ones that cite this one and the
+// others it puts into effect.
+function affected(rule: Rule, records: RuleRecord[]): RuleRecord[] {
+  const { waitsFor, takeEffect } = previewApproval(records, rule.id);
+  const citers = citersOf(records, rule.id);
+  return records.filter((r) => r.rule.id !== rule.id && (waitsFor.includes(r.rule.id) || takeEffect.has(r.rule.id) || citers.includes(r)));
+}
+
+// Shown before a person approves (RULARK-284).
+function ApprovalEffects({ rule, context }: { rule: Rule; context: Context }) {
+  const { waitsFor, takeEffect } = previewApproval(context.records, rule.id);
   const citers = citersOf(context.records, rule.id);
-  if (citers.length === 0) return null;
+  const listed = affected(rule, context.records);
+  const groups = [
+    { id: "waits-for", title: "Rules this version would wait for", records: listed.filter((r) => waitsFor.includes(r.rule.id)) },
+    { id: "citers", title: "Rules that cite this one", records: listed.filter((r) => citers.includes(r)) },
+    { id: "takes-effect", title: "Other Rules this approval puts into effect", records: listed.filter((r) => takeEffect.has(r.rule.id) && !citers.includes(r)) },
+  ].filter((g) => g.records.length > 0);
+  if (groups.length === 0 && waitsFor.length === 0) return null;
   return (
-    <section class="citers" aria-labelledby="citers">
-      <h2 class="label" id="citers">
-        Rules that cite this one
-      </h2>
-      <ul>
-        {citers.map(({ rule: citer }) => {
-          const { approved, pending } = citer;
-          const differ = approved && pending && approved.sentence !== pending.sentence;
-          return (
-            <li>
-              <a class="id" href={rulePath(citer.id, context.filter)}>
-                {citer.id}
-              </a>
-              {(differ ? [approved, pending] : [(approved ?? pending)!]).map((v) => (
-                <p>
-                  {differ && <span class="soft">{v === approved ? `v${v.number}, in effect: ` : `v${v.number}, waits: `}</span>}
-                  <Sentence text={v.sentence} filter={context.filter} />
-                </p>
-              ))}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <>
+      {waitsFor.length > 0 && (
+        <p>
+          Once approved, v{rule.pending!.number} waits for <Ids ids={waitsFor} filter={context.filter} /> before it takes effect.
+        </p>
+      )}
+      {groups.map((g) => (
+        <section class="citers" aria-labelledby={g.id}>
+          <h2 class="label" id={g.id}>
+            {g.title}
+          </h2>
+          <ul>
+            {g.records.map((r) => (
+              <li>
+                <AffectedRule rule={r.rule} takesEffect={takeEffect.has(r.rule.id)} filter={context.filter} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </>
+  );
+}
+
+function AffectedRule({ rule, takesEffect, filter }: { rule: Rule; takesEffect: boolean; filter: Filter }) {
+  const versions = [
+    { version: rule.approved, state: "in effect" },
+    { version: rule.waiting, state: "approved, not in effect yet" },
+    { version: rule.pending, state: "waits" },
+  ].flatMap(({ version, state }) => (version ? [{ ...version, state }] : []));
+  const differ = new Set(versions.map((v) => v.sentence)).size > 1;
+  return (
+    <>
+      <a class="id" href={rulePath(rule.id, filter)}>
+        {rule.id}
+      </a>
+      {takesEffect && <span> Approving puts it into effect.</span>}
+      {(differ ? versions : versions.slice(0, 1)).map((v) => (
+        <p>
+          {differ && <span class="soft">{`v${v.number}, ${v.state}: `}</span>}
+          <Sentence text={v.sentence} filter={filter} />
+        </p>
+      ))}
+    </>
   );
 }
 
@@ -898,7 +976,7 @@ function HistoryVersion({ rule, versions, entry: { version, comparedWith, delta:
         {version.changeReason && <ChangeReason reason={version.changeReason} pending={false} />}
         <Details version={version} changes={changes} heading="h3" />
         {/* Questions on the version in effect are above. */}
-        {number !== rule.approved?.number && version.questions.map((q) => <QuestionView rule={rule} version={version} question={q} context={context} />)}
+        {!currentVersions(rule).some((v) => v.number === number) && version.questions.map((q) => <QuestionView rule={rule} version={version} question={q} context={context} />)}
       </div>
     </details>
   );
@@ -916,7 +994,8 @@ function canMove(rule: Rule, kind: MoveKind, rolesIn: RolesIn): boolean {
 // question is open.
 function allows(rule: Rule, action: FormAction, rolesIn: RolesIn, questionOpen = false, approvalLocked = false): boolean {
   const writes = rolesIn(rule.product.prefix).has("writes");
-  const { place, pending, approved } = rule;
+  const { place, pending } = rule;
+  const approved = latestApproved(rule);
   const active = place === "active";
   switch (action) {
     case "question":
@@ -943,21 +1022,24 @@ function blockedByMark({ place, pending, refinement }: Rule, roles: ReadonlySet<
 
 // Every action on the Rule itself, and the way to the next one waiting; answering is next to each question.
 function Actions({ rule, approvalLocked, endsTake, next, context }: { rule: Rule; approvalLocked: boolean; endsTake: Take | undefined; next: Rule | undefined; context: Context }) {
-  const { id, place, pending, approved } = rule;
+  const { id, place, pending } = rule;
+  const approved = latestApproved(rule);
+  const stays = rule.waiting ? "approved" : "in effect";
   const forms: { action: FormAction; name: string; label: string; send: string }[] = [
     { action: "question", name: "Ask", label: "Your question", send: "Ask" },
-    { action: "withdraw", name: "Withdraw", label: `Why withdraw v${pending?.number}? v${approved?.number} stays in effect.`, send: "Withdraw change" },
+    { action: "withdraw", name: "Withdraw", label: `Why withdraw v${pending?.number}? v${approved?.number} stays ${stays}.`, send: "Withdraw change" },
     { action: "withdraw_approval", name: "Withdraw approval", label: approved ? withdrawApprovalLabel(rule, endsTake) : "", send: "Withdraw approval" },
     { action: "take_out_of_icebox", name: "Take out of the icebox", label: `Why take ${id} out of the icebox? It waits for approval again.`, send: "Take out of the icebox" },
     { action: "put_in_icebox", name: "Icebox", label: `Why put ${id} in the icebox? It stops waiting for approval, and you can take it out at any time.`, send: "Put in the icebox" },
-    { action: "unarchive", name: "Unarchive", label: `Why unarchive ${id}? ${approved ? `v${approved.number} is in effect again.` : "It waits for approval again."}`, send: "Unarchive" },
+    { action: "unarchive", name: "Unarchive", label: `Why unarchive ${id}? ${rule.waiting ? `v${rule.waiting.number} is approved again.` : approved ? `v${approved.number} is in effect again.` : "It waits for approval again."}`, send: "Unarchive" },
     { action: "archive", name: "Archive", label: `Why archive ${id}? ${approved ? "Nobody will build it" : "It stops waiting for approval"}, and you can unarchive it at any time.`, send: "Archive" },
   ];
   const approves = context.rolesIn(rule.product.prefix).has("approves");
   const questions = openQuestions(rule).length;
   const waitingHint = questions === 0 ? approves ? "Agents get this version once you approve it" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
   const blocked = blockedByMark(rule, context.rolesIn(rule.product.prefix));
-  const hint = { active: pending && (blocked ? "Cannot be approved while marked for refinement" : waitingHint), icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
+  const waitsFor = pending && place === "active" ? previewApproval(context.records, id).waitsFor : [];
+  const hint = { active: pending && (blocked ? "Cannot be approved while marked for refinement" : approves && questions === 0 && waitsFor.length > 0 ? `Takes effect after ${waitsFor.join(", ")}` : waitingHint), icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];
   return (
     <div class="actions">
       {place === "active" && pending && approves && (blocked ? (
@@ -994,8 +1076,9 @@ function Actions({ rule, approvalLocked, endsTake, next, context }: { rule: Rule
 }
 
 // What happens, said before the person confirms.
-function withdrawApprovalLabel({ approved, pending }: Rule, take: Take | undefined): string {
-  const { number } = approved!;
+function withdrawApprovalLabel(rule: Rule, take: Take | undefined): string {
+  const { pending } = rule;
+  const { number } = latestApproved(rule)!;
   const then = pending ? `v${pending.number} still waits, and v${number} stays in the history.` : `v${number} waits for approval again.`;
   return `Why withdraw the approval of v${number}? ${then}${take ? ` ${take.takenBy} stops building it.` : ""}`;
 }
@@ -1029,7 +1112,7 @@ function TextAction(props: {
         {question !== undefined && <input type="hidden" name="target" value={String(question)} />}
         {action === "withdraw_approval" && (
           <>
-            <input type="hidden" name="target" value={String(rule.approved!.number)} />
+            <input type="hidden" name="target" value={String(latestApproved(rule)!.number)} />
             <input type="hidden" name="seen" value={approvalSeen(rule)} />
           </>
         )}
@@ -1068,7 +1151,7 @@ function TextAction(props: {
 // What the person saw, so the server can refuse when the version changed meanwhile.
 function Reviewed({ rule }: { rule: Rule }) {
   const { sentence, examples, reason, changeReason, approvalWithdrawals } = rule.pending!;
-  const reviewed = { sentence, examples, reason, changeReason, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt), approved: rule.approved?.number ?? null };
+  const reviewed = { sentence, examples, reason, changeReason, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt), approved: latestApproved(rule)?.number ?? null };
   return <input type="hidden" name="reviewed" value={JSON.stringify(reviewed)} />;
 }
 
@@ -1082,7 +1165,10 @@ export function archivedText(rules: Rule[], ids: string[]): string | undefined {
 // What to say about an action the URL reports. The Rule may have changed since, so the text says what is true now,
 // and nothing when the Rule shows no trace of the action.
 export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult): string | undefined {
-  const { id, place, pending, approved } = rule;
+  const { id, place, pending, waiting } = rule;
+  const approved = latestApproved(rule);
+  const stays = waiting ? "approved" : "in effect";
+  const waitsFor = waiting && `v${waiting.number} is approved and waits for ${rule.waitingFor.join(", ")}. It takes effect by itself.`;
   const nowWaiting = pending && approved ? ` A change to it, v${pending.number}, waits for approval.` : "";
   const moved = (to: Rule["place"], text: string) => {
     if (!rule.moves.some((m) => m.to === to)) return undefined;
@@ -1094,9 +1180,10 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
         ? `Nothing was approved or withdrawn: ${id} changed after you opened it. Read it again below, then decide.`
         : `Nothing was approved or withdrawn: ${id} no longer has a version waiting for approval.`;
     case "approved":
+      if (waitsFor) return `${id} ${waitsFor}${nowWaiting}`;
       return approved ? `${id} v${approved.number} is approved. Agents reading ${id} now get this version.${nowWaiting}` : undefined;
     case "nothing-to-approve":
-      return approved && !pending ? `Nothing was approved now: ${id} has no version waiting for approval, and v${approved.number} is in effect.` : undefined;
+      return approved && !pending ? `Nothing was approved now: ${id} has no version waiting for approval, and v${approved.number} is ${stays}.` : undefined;
     case "priority":
       return `${id} has ${priorityNames[rule.priority]} priority.`;
     case "marked":
@@ -1104,12 +1191,12 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
     case "refinement":
       return rule.refinement ? `${id} is marked for refinement.` : `${id} is not marked for refinement.`;
     case "withdraw":
-      return approved && versions.some((v) => v.withdrawnAt) ? `The change to ${id} is withdrawn. v${approved.number} stays in effect.${nowWaiting}` : undefined;
+      return approved && versions.some((v) => v.withdrawnAt) ? `The change to ${id} is withdrawn. v${approved.number} stays ${stays}.${nowWaiting}` : undefined;
     case "withdraw_approval": {
       const at = (v: RuleVersion) => (v.approvedAt === null ? (v.approvalWithdrawals.at(-1)?.withdrawnAt.getTime() ?? 0) : 0);
       const last = versions.filter((v) => at(v) > 0).sort((a, b) => at(a) - at(b)).at(-1);
       if (!last) return undefined;
-      const inEffect = approved ? ` Agents get v${approved.number}.` : " No version is in effect.";
+      const inEffect = rule.approved ? ` Agents get v${rule.approved.number}.` : " No version is in effect.";
       const waits = pending ? ` v${pending.number} waits for approval.` : "";
       return `The approval of ${id} v${last.number} is withdrawn.${inEffect}${waits}`;
     }
@@ -1123,6 +1210,6 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return moved("icebox", `${id} is in the icebox. You can take it out at any time.`);
     case "unarchive":
     case "take_out_of_icebox":
-      return moved("active", approved ? `${id} v${approved.number} is in effect again.${nowWaiting}` : `${id} waits for approval again, with the same version and questions.`);
+      return moved("active", waitsFor ? `${id} ${waitsFor}${nowWaiting}` : approved ? `${id} v${approved.number} is in effect again.${nowWaiting}` : `${id} waits for approval again, with the same version and questions.`);
   }
 }

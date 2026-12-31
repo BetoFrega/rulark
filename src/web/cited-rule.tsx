@@ -1,7 +1,7 @@
 // Citations in a sentence, and the one view of a cited Rule, which the page's script shows below the line, in a panel or
 // as a preview (RULARK-288 to 293).
 import { citationParts, citedIds } from "../core/citations";
-import type { Rule, RuleRecord, RuleVersion } from "../core/rules";
+import { inEffectAt, type Rule, type RuleRecord, type RuleVersion } from "../core/rules";
 import { type Filter, rulePath } from "./rule-index";
 
 // Without the script, a citation is a link to the cited Rule.
@@ -32,11 +32,12 @@ export function CitedRules({ sentences, rules, filter }: { sentences: string[]; 
       {[...cited].flatMap((id) => {
         const rule = byId.get(id);
         if (!rule) return [];
-        const { approved, pending, place } = rule;
+        const { approved, waiting, pending, place } = rule;
         return (
           <template data-cited={id}>
             <p class="cited-state">
               <span class="id">{id}</span> <span>{approved ? `v${approved.number} approved` : "Nothing is decided yet"}</span>
+              {waiting && <span>{`v${waiting.number} is approved and not in effect yet`}</span>}
               {pending && <span>{approved ? `A change waits, v${pending.number}` : `v${pending.number} waits for approval`}</span>}
               {place !== "active" && <span>{place === "icebox" ? "In the icebox" : "Archived"}</span>}
             </p>
@@ -57,12 +58,8 @@ export function CitedRules({ sentences, rules, filter }: { sentences: string[]; 
 
 // The versions of the cited Rules that were in effect when a version was approved (RULARK-286).
 export function citedAt(version: Pick<RuleVersion, "sentence">, at: Date, records: RuleRecord[]): string {
-  const inEffect = (v: RuleVersion) =>
-    v.approvalWithdrawals.some((w) => w.approvedAt <= at && at < w.withdrawnAt) || (v.approvedAt !== null && v.approvedAt <= at);
+  const then = inEffectAt(records, at);
   return citedIds(version.sentence)
-    .map((id) => {
-      const number = records.find((r) => r.rule.id === id)?.versions.findLast(inEffect)?.number;
-      return number === undefined ? `${id}, with nothing in effect` : `${id} v${number}`;
-    })
+    .map((id) => (then.has(id) ? `${id} v${then.get(id)}` : `${id}, with nothing in effect`))
     .join(", ");
 }

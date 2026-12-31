@@ -1,3 +1,4 @@
+import { waitingTransitions } from "../waiting-scenario";
 import { env } from "cloudflare:workers";
 import { applyD1Migrations, runInDurableObject } from "cloudflare:test";
 import { drizzle } from "drizzle-orm/d1";
@@ -33,5 +34,8 @@ test("RULARK-285 v1: marks more citers than one statement can name", { timeout: 
     await approvePending(db, id);
     expect((await listRules(db, { product: "CITE", markedForRefinement: true })).length).toBe(105);
     expect((await getRule(db, id)).approved!.number).toBe(2);
+    // The same states of waiting versions as on PostgreSQL (RULARK-283 v2).
+    await registerProduct(db, { name: "Wait", prefix: "WAIT" });
+    await waitingTransitions(db, "WAIT");
   });
 });
