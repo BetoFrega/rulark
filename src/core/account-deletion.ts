@@ -3,7 +3,8 @@
 import { and, asc, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
 import { fromNow, now } from "#store";
-import { spaceInvites, spaceMembers, spaces, users, verifications } from "../db/schema";
+import { directory, spaceInvites } from "#members";
+import { spaces, users, verifications } from "#shared-tables";
 import { addressOf, type InstanceData } from "./account";
 import { eraseSpace } from "./erase-space";
 import { InvalidMember, listMembers } from "./members";
@@ -27,9 +28,9 @@ export interface DeletionPlan {
 export async function deletionPlan(db: Db | Tx, userId: string): Promise<DeletionPlan & { erasedIds: number[] }> {
   const own = await db
     .select({ id: spaces.id, name: spaces.name })
-    .from(spaceMembers)
-    .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
-    .where(eq(spaceMembers.userId, userId))
+    .from(directory)
+    .innerJoin(spaces, eq(spaces.id, directory.spaceId))
+    .where(eq(directory.userId, userId))
     .orderBy(asc(spaces.id));
   const plan = { erased: [] as string[], erasedIds: [] as number[], blocking: [] as string[], left: [] as string[] };
   for (const { id, name } of own) {
@@ -75,7 +76,7 @@ export async function deleteAccount(db: Db, token: string, userId: string, insta
     // Nobody creates a space in their name meanwhile, which would be left with no members.
     await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for("update");
     // Locked in order, as every change to a space's members locks it, so nobody joins or stops administering meanwhile.
-    const mine = tx.select({ id: spaceMembers.spaceId }).from(spaceMembers).where(eq(spaceMembers.userId, userId));
+    const mine = tx.select({ id: directory.spaceId }).from(directory).where(eq(directory.userId, userId));
     await tx.select({ id: spaces.id }).from(spaces).where(inArray(spaces.id, mine)).orderBy(asc(spaces.id)).for("update");
     const { blocking, erasedIds } = await deletionPlan(tx, userId);
     if (blocking.length > 0) throw new InvalidMember(blockedText(blocking));
