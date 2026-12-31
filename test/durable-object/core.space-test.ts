@@ -3,6 +3,7 @@ import { runInDurableObject } from "cloudflare:test";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { expect, test } from "vitest";
 import { acceptEvidence, connectRepository, findProduct, registerProduct } from "../../src/core/products";
+import { listUntakenDeltas } from "../../src/core/deltas";
 import { getRule, listRules } from "../../src/core/rules";
 import { saveStatusReport } from "../../src/core/status-report";
 import { readableTexts, type SpaceDb, viewOf } from "../../src/core/texts";
@@ -57,5 +58,13 @@ test("the core registers a product and writes, approves, changes and lists a Rul
     const unbuilt = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Kept once.", examples: ["a"] });
     await moveRule(db, unbuilt.id, "archive", { by: "ana", reason: "Old.", refuse: () => null });
     expect((await listRules(db, { product: "SHOP" })).map((r) => r.id)).toEqual([id, other.id]);
+
+    // RULARK-251 v1: a take of a version that is not Merged is named on the Delta that starts from it.
+    const late = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Shipped once.", examples: ["a"] });
+    await approvePending(db, late.id);
+    await takeDelta(db, late.id, { by: "ana", version: 1 });
+    await changeRule(db, late.id, { sentence: "Shipped once only.", changeReason: "Clearer." });
+    await approvePending(db, late.id);
+    expect((await listUntakenDeltas(db, "SHOP")).find((d) => d.ruleId === late.id)?.holder).toMatchObject({ takenBy: "ana", takenAt: expect.any(Date), pullRequest: null });
   });
 });
