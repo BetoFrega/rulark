@@ -37,6 +37,7 @@ jobs:
         run: |
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_node;"
           PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_workers;"
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -c "create database rulark_test_copy;"
       # GitHub reads this file only when a job uses the action, which no run of a pull request does.
       - name: The send-status action loads
         run: python3 -c "import yaml; yaml.safe_load(open('send-status/action.yml'))"
@@ -88,3 +89,33 @@ jobs:
           rulark-url: https://rulark.frega.dev
           product: ${{ matrix.product }}
           test-reports: ${{ runner.temp }}/test-results/test-results.json
+
+  # Publishes the version of package.json when it has no v tag yet; 0.0.0 means none.
+  # A job of its own, because it is the only one that may write to the repository.
+  release:
+    needs: check
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$version" = "0.0.0" ]; then
+            echo "No version to release."
+            exit 0
+          fi
+          released=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq "map(select(.ref == \"refs/tags/v$version\")) | length")
+          if [ "$released" != "0" ]; then
+            echo "v$version already has a tag."
+            exit 0
+          fi
+          node scripts/release-notes.ts "$version" > "$RUNNER_TEMP/notes.md"
+          gh release create "v$version" --target "$GITHUB_SHA" --title "Rulark $version" --notes-file "$RUNNER_TEMP/notes.md"

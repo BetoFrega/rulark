@@ -5,6 +5,7 @@ import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, s
 import { SpaceFrozen } from "./frozen";
 import { type MemberLimit, type SpaceLimit, spaceFullText } from "./limits";
 import { administer, includeInProducts, InvalidMember, loginOf } from "./members";
+import { SpaceBlocked } from "./no-space";
 import type { Role } from "./roles";
 import type { Tx } from "./rules";
 
@@ -99,7 +100,8 @@ export async function acceptInvite(db: Db, token: string, userId: string, member
     // also waits for a deletion being scheduled. With a limit, those who join the space take turns, so that two cannot both
     // take the last place.
     const limit = memberLimit?.(spaceId);
-    const [locked] = await tx.select({ deletesAt: spaces.deletesAt }).from(spaces).where(eq(spaces.id, spaceId)).for(limit === undefined || limit.most === null ? "share" : "no key update");
+    const [locked] = await tx.select({ deletesAt: spaces.deletesAt, blockedAt: spaces.blockedAt }).from(spaces).where(eq(spaces.id, spaceId)).for(limit === undefined || limit.most === null ? "share" : "no key update");
+    if (locked?.blockedAt) throw new SpaceBlocked(space);
     if (locked?.deletesAt) throw new SpaceFrozen(locked.deletesAt);
     const full = await whyFull(tx, spaceId, userId, limit);
     if (full) throw new SpaceFull(full);
@@ -138,13 +140,14 @@ async function findInvite(q: Db | Tx, token: string, userId: string) {
     .having(sql`${spaceInvites.roles}::text[] <@ array_remove(array_agg(${productRoles.role}::text), null)`);
   const complete = sql<boolean>`case when ${productIds} is null then coalesce(${spaceMembers.whole}, false) and ${spaceInvites.roles}::text[] <@ array(${own})::text[] else ${productIds} <@ array(${completeProducts}) end`;
   const [found] = await q
-    .select({ id: spaceInvites.id, spaceId, space: spaces.name, roles: spaceInvites.roles, productIds, invitedBy: loginOf, closedAt: spaceInvites.closedAt, member: sql<boolean>`${spaceMembers.userId} is not null`, complete })
+    .select({ id: spaceInvites.id, spaceId, space: spaces.name, blockedAt: spaces.blockedAt, roles: spaceInvites.roles, productIds, invitedBy: loginOf, closedAt: spaceInvites.closedAt, member: sql<boolean>`${spaceMembers.userId} is not null`, complete })
     .from(spaceInvites)
     .innerJoin(spaces, eq(spaces.id, spaceInvites.spaceId))
     .innerJoin(users, eq(users.id, spaceInvites.invitedBy))
     .leftJoin(spaceMembers, and(eq(spaceMembers.spaceId, spaceInvites.spaceId), eq(spaceMembers.userId, userId)))
     .where(and(eq(spaceInvites.tokenHash, await hashOf(token)), recent));
   if (!found || (found.closedAt && !found.complete)) throw new InvalidInvite(NO_LONGER_VALID);
+  if (found.blockedAt) throw new SpaceBlocked(found.space);
   return found;
 }
 

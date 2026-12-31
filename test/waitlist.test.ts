@@ -1,3 +1,4 @@
+import { setPersonBlocked } from "../src/core/blocks";
 import { eq } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
@@ -358,6 +359,16 @@ describe("Rulark Cloud", () => {
       expect(asked.html).toContain("uses it to write to you about your access and about Rulark");
       await browser.post("/email/accept", { next: "/products" });
       expect(browser.url).toBe("/products");
+    });
+
+    it("is not taken from a person the operator blocked (RULARK-034 v2)", async () => {
+      github("Beto", 1);
+      const browser = new Browser();
+      await browser.open("/sign-in");
+      await browser.post("/sign-in/github", { next: "/products" });
+      await setPersonBlocked(db, "beto", true);
+      const refused = await browser.post("/email", { next: "/products", address: "beto@work.example" });
+      expect({ status: refused.status, html: refused.html, sent }).toEqual({ status: 403, html: expect.stringContaining("blocked your account"), sent: [] });
     });
 
     it("takes the address GitHub verified with no link, and no other one so (CLOUD-029 v1)", async () => {

@@ -10,6 +10,7 @@ export const spaces = sqliteTable("spaces", {
   name: text("name").notNull(),
   // See spaces in schema.ts.
   textKey: text("text_key"),
+  blockedAt: time("blocked_at"),
   deletesAt: time("deletes_at"),
   deletionCanceledBy: text("deletion_canceled_by"),
   deletionCanceledAt: time("deletion_canceled_at"),

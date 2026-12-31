@@ -185,6 +185,23 @@ export function OutcomePage({ title, message, refused = false }: { title: string
   );
 }
 
+// Why the operator refuses a signed-in person, or a space, with the way out. After a form, it is announced.
+export function RefusalPage({ title, message, sent }: { title: string; message: string; sent: boolean }) {
+  return (
+    <SinglePage title={title}>
+      <div class="message refused" {...(sent && { role: "status", tabindex: -1, autofocus: true })}>
+        <Icon name="refused" />
+        <p>{message}</p>
+      </div>
+      <form method="post" action="/sign-out">
+        <button type="submit" class="button">
+          Sign out
+        </button>
+      </form>
+    </SinglePage>
+  );
+}
+
 export function HiddenFields({ fields }: { fields: Record<string, string> }) {
   return (
     <>
