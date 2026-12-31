@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client";
-import { lockRows, takeKeyTurn } from "#store";
+import { lockRows, now, takeKeyTurn } from "#store";
 import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "#space-tables";
 import { type Evidence, isMerged, loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
@@ -649,7 +649,7 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     } else {
       // Before the insert: a Rule has at most one pending version.
       if (rule.pending && wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "replaced" });
-      else if (rule.pending) await updateVersion(tx, row, rule.pending, { replacedAt: new Date() });
+      else if (rule.pending) await updateVersion(tx, row, rule.pending, { replacedAt: now() });
       const latest = Math.max(...versions.map((v) => v.number));
       await tx.insert(ruleVersions).values({ ruleId: row, number: latest + 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row, number: latest + 1 }, next)) });
     }
@@ -681,7 +681,7 @@ async function settleWithdrawal(
   const id = await versionRowId(tx, row, version.number);
   await tx
     .update(approvalWithdrawals)
-    .set({ outcome, outcomeAt: new Date(), outcomeBy: by, outcomeVia: via, outcomeReason: reason === undefined ? undefined : await tx.texts.seal(reason, approvalOutcomePlace(id)) })
+    .set({ outcome, outcomeAt: now(), outcomeBy: by, outcomeVia: via, outcomeReason: reason === undefined ? undefined : await tx.texts.seal(reason, approvalOutcomePlace(id)) })
     .where(and(eq(approvalWithdrawals.versionId, id), isNull(approvalWithdrawals.outcome)));
 }
 
@@ -709,7 +709,7 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     if (!reviewed || approvalMoved(rule, reviewed) || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
     if (rule.refinement) throw new MarkedForRefinement(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
-    else await updateVersion(tx, row, rule.pending, { approvedAt: new Date(), approvedBy: approver });
+    else await updateVersion(tx, row, rule.pending, { approvedAt: now(), approvedBy: approver });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -735,7 +735,7 @@ export async function withdrawPending(db: SpaceDb, id: string, input: Actor & { 
     if (!rule.pending) throw new InvalidRule(`${rule.id} has no pending change to withdraw.`);
     if (input.reviewed && (approvalMoved(rule, input.reviewed) || !sameReviewed(rule.pending, input.reviewed))) throw new PendingChanged(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "withdrawn", by: input.by, via: input.via, reason });
-    else await updateVersion(tx, row, rule.pending, { withdrawnAt: new Date(), withdrawnBy: input.by, withdrawnVia: input.via, withdrawnReason: reason });
+    else await updateVersion(tx, row, rule.pending, { withdrawnAt: now(), withdrawnBy: input.by, withdrawnVia: input.via, withdrawnReason: reason });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -768,7 +768,7 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
     const versionId = await versionRowId(tx, row, version.number);
     const waits = rule.pending === null;
     // The withdrawal and the take it releases carry the same instant (builtBy in ./marks).
-    const at = new Date();
+    const at = now();
     await tx.insert(approvalWithdrawals).values({
       versionId,
       withdrawnAt: at,
@@ -815,7 +815,7 @@ export async function answerQuestion(db: SpaceDb, id: string, input: Actor & { q
     if (!question) throw new InvalidRule(`${rule.id} has no question ${input.question}.`);
     if (question.answeredBy === input.by && question.answer === answer) return rule;
     if (question.answeredAt) throw new InvalidRule(`${question.answeredBy} already answered this question on ${rule.id}: ${question.answer}`);
-    await tx.update(versionQuestions).set({ answer: await tx.texts.seal(answer, answerPlace(question.id)), answeredBy: input.by, answeredVia: input.via, answeredAt: new Date() }).where(eq(versionQuestions.id, question.id));
+    await tx.update(versionQuestions).set({ answer: await tx.texts.seal(answer, answerPlace(question.id)), answeredBy: input.by, answeredVia: input.via, answeredAt: now() }).where(eq(versionQuestions.id, question.id));
     return (await load(tx, rule.id)).rule;
   });
 }

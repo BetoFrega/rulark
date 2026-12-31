@@ -3,6 +3,11 @@ import { sql } from "drizzle-orm";
 import type { LockConfig, LockStrength } from "drizzle-orm/pg-core";
 import type { Tx } from "./client";
 
+// The database's clock, which its functions compare with too. It stays the same until the transaction ends.
+export const now = () => sql<Date>`now()`;
+
+export const fromNow = (milliseconds: number) => sql<Date>`now() + make_interval(secs => ${milliseconds / 1000})`;
+
 // Holds the rows that the query returns until the transaction ends.
 export const lockRows = <R>(query: { for: (strength: LockStrength, config?: LockConfig) => R }, strength: LockStrength, config?: LockConfig): R => query.for(strength, config);
 
