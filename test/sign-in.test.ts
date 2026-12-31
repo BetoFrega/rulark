@@ -125,6 +125,11 @@ describe("sign-in on the Workers entry", () => {
       "GET /api/auth/oauth2/authorize",
       "POST /api/auth/oauth2/register",
       "POST /api/auth/oauth2/token",
+      // The documentation, which anyone reads (RULARK-273).
+      "GET /docs",
+      "GET /docs/",
+      "GET /docs/*",
+      "GET /docs.md",
     ];
     expect(routes).toEqual(expect.arrayContaining(open));
 
@@ -221,6 +226,13 @@ describe("sign-in on the Workers entry", () => {
     const data = await browser.open("/account/data.json");
     expect(data.headers.get("content-disposition")).toBe('attachment; filename="rulark-Beto.json"');
     expect(await data.json()).toMatchObject({ profile: { githubLogin: "Beto" }, agents: [{ name: "Test Agent" }] });
+  });
+
+  it("returns a person to the preferences page after sign-in (RULARK-253 v1)", async () => {
+    const response = await hosted(new Request(`${origin}/preferences`, { redirect: "manual" }));
+    expect(response.headers.get("location")).toBe("/sign-in?next=%2Fpreferences");
+    const signIn = await (await hosted(new Request(`${origin}/sign-in?next=%2Fpreferences`))).text();
+    expect(signIn).toContain('value="/preferences"');
   });
 
   it("deletes the account only from the emailed link, and refuses the agent afterwards (RULARK-218 v1)", async () => {

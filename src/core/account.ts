@@ -31,7 +31,7 @@ const withoutGiver = (given: GivenRole[]) => given.map(({ role, givenAt }) => ({
 export async function personalData(db: Db, reach: Reach, person: Person & { userId: string }, instance?: InstanceData) {
   const { userId } = person;
   const [profile] = await db
-    .select({ name: users.name, email: users.email, image: users.image, githubId: users.githubId, githubLogin: users.githubLogin, createdAt: users.createdAt })
+    .select({ name: users.name, email: users.email, image: users.image, githubId: users.githubId, githubLogin: users.githubLogin, createdAt: users.createdAt, theme: users.theme, changeView: users.changeView, lastChangeView: users.lastChangeView, afterApproval: users.afterApproval, dateFormat: users.dateFormat })
     .from(users)
     .where(eq(users.id, userId));
   const signIns = await db.select({ createdAt: sessions.createdAt, expiresAt: sessions.expiresAt, ipAddress: sessions.ipAddress, userAgent: sessions.userAgent }).from(sessions).where(eq(sessions.userId, userId));

@@ -276,6 +276,14 @@ describe("products", () => {
       expect((await submit("/rules/MAIL-002/approve", { reviewed, product: "MAIL" })).headers.get("location")).toBe("/rules/MAIL-001?product=MAIL&result=approved&about=MAIL-002");
     });
 
+    it("do not count an Area of the same name in another product as the Area of the open Rule (RULARK-295)", async () => {
+      await newRule("SHOP", "Three.", "Returns");
+      // SHOP-002 is the last of its Area, with SHOP-001 above it: the Checkout of Mail comes after both.
+      const next = async (path: string) => /<a class="button next" href="([^"]*)"/.exec(await page(path))?.[1];
+      expect(await next("/rules/SHOP-002?all=MAIL")).toBe("/rules/SHOP-001?all=MAIL");
+      expect(await next("/rules/SHOP-003?all=MAIL")).toBe("/rules/MAIL-001?all=MAIL");
+    });
+
     it("say which product has no Rule, and offer to show all", async () => {
       await registerProduct(db, { name: "Maps", prefix: "MAPS" });
       expect(await page("/?product=MAPS")).toMatch(/No Rule in Maps\.\s*<a href="\/\?all=SHOP">Show all Rules<\/a>/);

@@ -19,6 +19,7 @@
     "start": "tsx src/entry/node-main.ts",
     "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.space.config.ts && drizzle-kit generate --config drizzle.sqlite.config.ts && drizzle-kit generate --config drizzle.d1.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
+    "docs:build": "tsx scripts/build-docs.ts",
     "block": "tsx scripts/block.ts block",
     "unblock": "tsx scripts/block.ts unblock",
     "delete-space": "tsx scripts/delete-space.ts",
@@ -38,6 +39,7 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.0",
     "jose": "^6.3.1",
+    "marked": "^18.4.5",
     "pg": "^8.23.1",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"
