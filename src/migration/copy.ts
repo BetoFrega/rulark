@@ -88,7 +88,10 @@ export async function readSpace(db: Db, spaceId: number): Promise<Table[]> {
 // owner counts and reads the sequences, outside the role that opens a space; reader reads the rows.
 async function readTable(owner: Db, reader: Db | Tx, from: PgTable, to: SQLiteTable, schema: string, spaceId?: number): Promise<Table> {
   const ofOne = spaceId === undefined ? undefined : sql`space_id = ${spaceId}`;
-  const found = await reader.select().from(from).where(ofOne);
+  // A derived Rule refers to one with a lower id, which must be inserted before it.
+  const { id } = getTableColumns(from);
+  const all = reader.select().from(from).where(ofOne);
+  const found = await (id ? all.orderBy(id) : all);
   const name = getTableConfig(from).name;
   const { rows: total } = await owner.execute<{ rows: string }>(sql`select count(*) as rows from ${sql.identifier(schema)}.${sql.identifier(name)} where ${ofOne ?? sql`true`}`);
   const counted = Number(total[0]!.rows);

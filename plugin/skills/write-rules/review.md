@@ -24,7 +24,7 @@ Not a finding: wording you would merely have chosen differently, a tighter phras
 
 ## Derived drafts
 
-For a draft whose reason names a Rule it derives from, say whether it follows from that approved Rule, its impact is low and it contradicts no Rule. Answer `ask` when any of the three is no or unsure. When all are yes, that nobody asked for it is not a finding.
+For a draft that derives from a Rule, say whether it follows from that approved Rule, its impact is low and it contradicts no Rule. Answer `ask` when any of the three is no or unsure. When all are yes, that nobody asked for it is not a finding.
 
 ## Answer
 

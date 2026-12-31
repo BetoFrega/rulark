@@ -44,7 +44,7 @@ Then act on each verdict:
 - `fix`: apply it and write, without troubling the person. A fix that changes what the product does is an `ask`.
 - `ask`: ask the person, and do not write that Rule before they answer, even when you disagree with the finding. The exceptions are written as pending without waiting: the rules found for a person who asked for those their code already follows; a Rule you derive from an approved one while building, when the review agrees that it follows from that Rule, is low impact and contradicts no Rule; and a choice met while building that the person could not answer or nobody was there to answer. Record the open choice on each with `question_version`, except on the derived one.
 
-Impact is high when the behavior touches money, personal data or permissions, or does something that cannot be undone. Otherwise it is low. Say which, and why, in the reason of every Rule you store, and raise it when a change to a Rule makes it high. The reason of a derived Rule also names the Rule it derives from.
+Impact is high when the behavior touches money, personal data or permissions, or does something that cannot be undone. Otherwise it is low. Say which, and why, in the reason of every Rule you store, and raise it when a change to a Rule makes it high. For a derived Rule, pass the approved Rule it follows from as `derivedFrom` to `create_rule`, and name it to the reviewer.
 
 When the person dictated the words, apply no fix: show them the findings and write after they choose.
 

@@ -374,6 +374,13 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
         <span>{areaName(rule, context.products)}</span> <State rule={rule} /> {!canPrioritize && <PriorityText rule={rule} />}
         {!canPrioritize && <PrioritySetter rule={rule} />}
       </p>
+      {rule.derivedFrom && (
+        <p class="meta">
+          <span>
+            Derived from <a href={rulePath(rule.derivedFrom, context.filter)}>{rule.derivedFrom}</a>
+          </span>
+        </p>
+      )}
       <MarksView rule={rule} />
       {changes ? (
         <ChangeViews approved={approved!} pending={pending!} changes={changes} />

@@ -1,6 +1,6 @@
 // The tables of one space, in the schema of that space (ADR 0005). src/core/spaces.ts opens it.
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { type AnyPgColumn, bigint, boolean, check, index, integer, jsonb, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 // Until when the approval of a version of the product can be withdrawn: until someone takes it to build, until it is Merged, or always.
 export const withdrawalLimits = ["taken", "merged", "always"] as const;
@@ -64,6 +64,8 @@ export const rules = pgTable(
     // Who set the priority last; null when nobody did.
     priorityBy: text("priority_by"),
     priorityVia: origin("priority_via"),
+    // The Rule this one derives from, named when it was created.
+    derivedFrom: integer("derived_from").references((): AnyPgColumn => rules.id),
     // Who marked the Rule for refinement; null while it is not marked.
     refinementBy: text("refinement_by"),
     refinementVia: origin("refinement_via"),

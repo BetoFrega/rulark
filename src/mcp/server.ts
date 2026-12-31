@@ -112,6 +112,7 @@ const ruleShape = z.object({
   id: z.string(),
   product: productShape,
   area: z.string(),
+  derivedFrom: z.string().nullable().describe("The id of the Rule this one derives from, or null."),
   priority: priorityField,
   priorityBy: z.string().nullable(),
   priorityVia: viaField,
@@ -333,6 +334,10 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
         request: requestField,
         area: z.string().describe("Part of the product the rule belongs to, e.g. 'Checkout'."),
         sentence: z.string().describe("The behavior, in one sentence."),
+        derivedFrom: z
+          .string()
+          .optional()
+          .describe("Optional: the id of an approved Rule of the same product that this one follows from. The new Rule is marked for refinement when that approved version changes or ends, or that Rule is archived."),
         examples: z
           .array(z.string())
           .optional()

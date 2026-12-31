@@ -108,6 +108,8 @@ export interface Rule {
   id: string;
   product: Product;
   area: string;
+  // The id of the Rule this one derives from, or null.
+  derivedFrom: string | null;
   status: RuleStatus;
   place: Place;
   priority: Priority;
@@ -147,6 +149,8 @@ export interface NewRule {
   reason?: string;
   // A caller that retries passes the same key and gets the Rule the first call created.
   idempotencyKey?: string;
+  // The id of a Rule of the same product with an approved version, which the new one follows from.
+  derivedFrom?: string;
 }
 
 // Fields left out keep their value; an empty examples list clears the examples, and null clears the reason.
@@ -256,6 +260,8 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
     // Creations with the same key run one at a time, and so do creations and changes of sentence in the same product, so
     // the checks below see each other. The key's lock comes first in every caller.
     if (givenKey) await takeKeyTurn(tx, givenKey);
+    // Before the product's lock: a change of sentence locks its Rule, then the product.
+    const source = input.derivedFrom === undefined ? null : await load(tx, input.derivedFrom, { lock: true });
     const product = await findProduct(tx, input.product, { lock: true });
 
     if (givenKey) {
@@ -264,21 +270,34 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
         const [existing] = await loadAll(tx, eq(rules.id, used.id));
         if (!existing) throw new InvalidRule(`The idempotency key ${givenKey} is already used. Use a new key for a new Rule.`);
         const { rule, versions } = existing;
-        if (rule.product.prefix === product.prefix && rule.area === area && sameContent(versions[0]!, content)) return rule.id;
+        if (rule.product.prefix === product.prefix && rule.area === area && rule.derivedFrom === (source?.rule.id ?? null) && sameContent(versions[0]!, content)) return rule.id;
         throw new InvalidRule(
           `The idempotency key ${givenKey} already created ${rule.id}, in another product or Area or with different content. Use a new key for a new Rule.`,
         );
       }
     }
+    // After the key: a retry returns the Rule already created, whatever happened to its source since.
+    if (source) requireSource(source.rule, product.prefix);
     await refuseDuplicate(tx, product.prefix, area, content.sentence);
 
     const [last] = await tx.select({ number: max(rules.number) }).from(rules).where(eq(rules.productId, product.id));
     const number = (last?.number ?? 0) + 1;
-    const [created] = await tx.insert(rules).values({ productId: product.id, number, area, idempotencyKey: keys[0] }).returning({ id: rules.id });
+    const [created] = await tx.insert(rules).values({ productId: product.id, number, area, idempotencyKey: keys[0], derivedFrom: source?.row }).returning({ id: rules.id });
     await tx.insert(ruleVersions).values({ ruleId: created!.id, number: 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row: created!.id, number: 1 }, content)) });
     return formatRuleId(product.prefix, number);
   });
   return getRule(db, id);
+}
+
+// Refuses a Rule that a new one of this product cannot derive from.
+function requireSource({ id, product, approved }: Rule, prefix: string): void {
+  if (product.prefix !== prefix) throw new InvalidRule(`${id} is in another product. A Rule derives only from a Rule of its own product.`);
+  if (!approved) throw new InvalidRule(`${id} has no approved version, so no Rule can derive from it.`);
+}
+
+// A Rule may no longer follow from one whose approved version changed or ended, or that was archived.
+async function markDependents(tx: SpaceTx, sources: number[], { by, via }: Actor): Promise<void> {
+  await tx.update(rules).set({ refinementBy: by, refinementVia: via }).where(and(inArray(rules.derivedFrom, sources), isNull(rules.refinementBy)));
 }
 
 export type { Tx };
@@ -463,7 +482,7 @@ async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
 // In the order they were created. where can use the columns of rules and products.
 export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const rows = await q
-    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, derivedFrom: rules.derivedFrom, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(and(where, q.visible))
@@ -471,6 +490,10 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const { texts } = q;
+  // A source is in the same product, so its number is all its id needs.
+  const sourceIds = rows.flatMap((r) => r.derivedFrom ?? []);
+  const sources = sourceIds.length === 0 ? [] : await q.select({ id: rules.id, number: rules.number }).from(rules).where(inArray(rules.id, sourceIds));
+  const sourceNumbers = new Map(sources.map((r) => [r.id, r.number]));
   const storedVersions = await q
     .select({ ruleId: ruleVersions.ruleId, rowId: ruleVersions.id, version: versionColumns })
     .from(ruleVersions)
@@ -526,6 +549,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       id: formatRuleId(row.product.prefix, row.number),
       product: row.product,
       area: row.area,
+      derivedFrom: row.derivedFrom === null ? null : formatRuleId(row.product.prefix, sourceNumbers.get(row.derivedFrom)!),
       status: pending ? "pending" : "approved",
       place,
       priority: row.priority,
@@ -710,6 +734,7 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     if (rule.refinement) throw new MarkedForRefinement(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
     else await updateVersion(tx, row, rule.pending, { approvedAt: now(), approvedBy: approver });
+    await markDependents(tx, [row], { by: approver, via: "web" });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -783,6 +808,7 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
         .set({ releasedAt: at, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
         .where(and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, version.number), isNull(deltaTakes.releasedAt)));
     }
+    await markDependents(tx, [row], input);
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -931,6 +957,7 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
   // Bringing a Rule back removes a mark too, so that one stored while it was set aside does not reappear.
   if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(inArray(rules.id, moving.map((m) => m.row)));
+  if (to === "archived" && moving.length > 0) await markDependents(tx, moving.map((m) => m.row), { by, via });
 }
 
 // product: the prefix of one. Left out, the call is refused with the products to choose from.
