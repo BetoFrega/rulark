@@ -8,7 +8,8 @@ import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents
 import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
 import { isPersonBlocked, PERSON_BLOCKED } from "../core/blocks";
 import { InvalidMember } from "../core/members";
-import { type Person, reachOf } from "../core/spaces";
+import type { Person } from "../core/reach";
+import { reachOf } from "../core/spaces";
 import type { Encryption } from "../core/texts";
 import type { Db } from "../db/client";
 import type { Log } from "../log";
@@ -145,7 +146,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
 
   app.get("/account/data.json", async (c) => {
     const person = c.get("person");
-    return download(`rulark-${person.login}.json`, await personalData(db, { ...person, userId: person.userId! }, encryption, instance));
+    return download(`rulark-${person.login}.json`, await personalData(db, reachOf(db, person, "web", encryption), { ...person, userId: person.userId! }, instance));
   });
 
   const deletionPage = async (userId: string, status: 200 | 422 | 502 = 200, refused?: string) =>

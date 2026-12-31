@@ -2,11 +2,9 @@ import { Hono } from "hono";
 import { createRemoteJWKSet, errors, type JWTVerifyGetKey, jwtVerify } from "jose";
 import { z } from "zod";
 import { SpaceFrozen } from "./core/frozen";
-import { acceptEvidence, InvalidProduct } from "./core/products";
+import { InvalidProduct } from "./core/products";
 import { SpaceBlocked } from "./core/no-space";
-import { saveStatusReport } from "./core/status-report";
-import { spaceOfPrefix } from "./core/spaces";
-import type { Db } from "./db/client";
+import type { SaveEvidence } from "./core/reach";
 
 export const STATUS_EVIDENCE_PATH = "/status-evidence";
 
@@ -26,7 +24,7 @@ const reportShape = z.object({
 
 // Receives what the CI of the repository connected to a product knows about its Rules. The run proves which repository it
 // is with its GitHub Actions token, made for this Rulark (ADR 0004). keys: the ones that sign those tokens.
-export function createStatusEvidenceApp({ db, audience, keys }: { db: Db; audience: string; keys: JWTVerifyGetKey }): Hono {
+export function createStatusEvidenceApp({ save, audience, keys }: { save: SaveEvidence; audience: string; keys: JWTVerifyGetKey }): Hono {
   return new Hono().post(STATUS_EVIDENCE_PATH, async (c) => {
     const token = /^Bearer (\S+)$/i.exec(c.req.header("authorization") ?? "")?.[1];
     const claims = token && (await verify(token, audience, keys));
@@ -36,15 +34,9 @@ export function createStatusEvidenceApp({ db, audience, keys }: { db: Db; audien
     const report = reportShape.safeParse(await c.req.json().catch(() => undefined));
     if (!report.success) return c.text(`This is not a status report: ${z.prettifyError(report.error)}`, 400);
     const repositoryId = Number(claims.repository_id);
-    const space = await spaceOfPrefix(db, report.data.product);
     let ignored;
     try {
-      ignored = await space?.run(async (tx) => {
-        const product = await acceptEvidence(tx, report.data.product, { githubId: repositoryId, name: claims.repository });
-        // Only a connected repository learns that the space is blocked, and its name.
-        if (product && space.blocked) throw space.blocked;
-        return product && saveStatusReport(tx, { product, repositoryId, repository: claims.repository, runId: claims.run_id }, report.data);
-      });
+      ignored = await save(report.data.product, { repositoryId, repository: claims.repository, runId: claims.run_id }, report.data);
     } catch (error) {
       if (error instanceof InvalidProduct && error.field === "repository") return c.text(error.message, 403);
       if (error instanceof SpaceBlocked) return c.text(error.message, 403);
