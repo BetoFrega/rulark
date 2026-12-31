@@ -12,7 +12,7 @@ import type { SignInConfig } from "../src/auth";
 import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
-import { clientConfig } from "#test-env";
+import { clientConfig, personLimits as durableObjects } from "#test-env";
 import { getRule } from "../src/core/rules";
 import { registerProduct } from "../src/core/products";
 import { createDb } from "../src/db/client";
@@ -728,7 +728,7 @@ function personLimits() {
     idFromName: (name) => name,
     get: (id) => {
       const stored = new Map<string, unknown>();
-      const storage = { get: async <T>(key: string) => stored.get(key) as T | undefined, put: async (key: string, value: unknown) => void stored.set(key, value) };
+      const storage = { get: async <T>(key: string) => stored.get(key) as T | undefined, put: async (key: string, value: unknown) => void stored.set(key, value), setAlarm: async () => {}, deleteAll: async () => stored.clear() };
       const object = objects.get(id) ?? new PersonLimit({ storage });
       objects.set(id, object);
       return object;
@@ -758,11 +758,13 @@ describe("the limit of requests of each person", () => {
     const refused = await ana.open("/");
     expect({ status: refused.status, waits: Number(refused.headers.get("retry-after")) > 0 }).toEqual({ status: 429, waits: true });
     expect(await refused.text()).toMatch(/Nothing was changed\. Try again in \d+ seconds?\./);
-    await expect(agent.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Checkout", sentence: "Refunds take 6 days." } })).rejects.toThrow();
+    await expect(agent.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Checkout", sentence: "Refunds take 6 days." } })).rejects.toThrow(/Try again in \d+ seconds?/);
+    const counted = limitPerson;
+    expect((await bruno.open("/")).status).toBe(200);
     limitPerson = undefined;
     expect(JSON.stringify(await tool(agent, "list_rules", { product: "SHOP" }))).not.toContain("6 days");
-    limitPerson = personLimits();
-    expect((await bruno.open("/")).status).toBe(200);
+    limitPerson = counted;
+    expect((await ana.open("/")).status).toBe(429);
   });
 
   it("refuses a batch of MCP messages, which the limit would count as one (RULARK-033 v2)", async () => {
@@ -882,6 +884,17 @@ describe("Workers entry configuration", () => {
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
     ALLOWED_GITHUB_IDS: " 1234, 5678 ,",
   };
+
+  // Node only: in the Workers runtime the connection to the database needs the socket of Hyperdrive.
+  it.runIf(!durableObjects)("counts the requests of each person on the Worker (RULARK-033 v2)", async () => {
+    const browser = await signedIn("Ana");
+    const headers = { cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ") };
+    const full = { ...env, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: config.secret, ALLOWED_GITHUB_IDS: "1", HYPERDRIVE: clientConfig(), PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("30") }) } };
+    const closing: Promise<unknown>[] = [];
+    const response = await worker.fetch(new Request(`${origin}/`, { headers }), full as unknown as Env, { waitUntil: (p) => void closing.push(p) });
+    await Promise.all(closing);
+    expect({ status: response.status, retryAfter: response.headers.get("retry-after") }).toEqual({ status: 429, retryAfter: "30" });
+  });
 
   it("reads the allowlist of account ids and the URL without its trailing slash", () => {
     expect(signInConfig(env)).toEqual({

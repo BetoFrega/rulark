@@ -20,7 +20,7 @@ import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence
 import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
 import { createWebApp, errorPage, LOCAL_PERSON, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
-import { blockedAccount, createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
+import { blockedAccount, createSignedInApp, createSignInApp, requireSignIn, tooManyOfPersonPage } from "./web/sign-in";
 import type { Extension } from "./extension";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
@@ -133,6 +133,8 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       for (const path of extension.limitedPaths) {
         app.use(path, async (c, next) => {
           const user = await context.session(c.req.raw.headers);
+          const refusal = user && (await refusalOf(limitPerson, user.id));
+          if (refusal) return tooManyOfPersonPage(c, refusal);
           if (user && (await isPersonBlocked(db, user.id))) return blockedAccount(c);
           await next();
         });

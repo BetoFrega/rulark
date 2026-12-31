@@ -7,6 +7,8 @@ const WINDOW_MS = 60_000;
 interface Storage {
   get<T>(key: string): Promise<T | undefined>;
   put(key: string, value: unknown): Promise<void>;
+  setAlarm(at: number): Promise<void>;
+  deleteAll(): Promise<void>;
 }
 
 export interface PersonLimitNamespace {
@@ -25,7 +27,13 @@ export class PersonLimit {
     // A refused request takes no place, or an agent in a loop would never be accepted again.
     if (recent.length >= PERSON_LIMIT) return new Response(String(Math.ceil((recent[0]! + WINDOW_MS - now) / 1000)));
     await this.state.storage.put("accepted", [...recent, now]);
+    // A minute after the last accepted request nothing here counts, so nothing is kept about the person.
+    await this.state.storage.setAlarm(now + WINDOW_MS);
     return new Response("0");
+  }
+
+  async alarm(): Promise<void> {
+    await this.state.storage.deleteAll();
   }
 }
 

@@ -2,7 +2,7 @@ import { type Context, Hono, type HonoRequest, type MiddlewareHandler } from "ho
 import { setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { APIError } from "better-auth/api";
-import { type LimitPerson, refusalOf } from "../admission";
+import { type LimitPerson, type Refusal, refusalOf } from "../admission";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import { type InstanceData, personalData } from "../core/account";
 import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
@@ -211,6 +211,8 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
   return app;
 }
 
+export const tooManyOfPersonPage = (c: Context, { message, headers }: Refusal) => c.html(<RefusalPage title="Too many requests" message={message} sent={c.req.method === "POST"} />, 429, headers);
+
 export const blockedAccount = (c: Context) =>
   c.html(
     <RefusalPage title="Account blocked" message={PERSON_BLOCKED} sent={c.req.method === "POST"}>
@@ -236,7 +238,7 @@ export function requireSignIn(auth: Auth, db: Db, config: SignInConfig, limitPer
     if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
     // Signing out stays open to a refused person, who may be on a shared browser.
     const refusal = c.req.path === "/sign-out" ? undefined : await refusalOf(limitPerson, session.user.id);
-    if (refusal) return c.html(<RefusalPage title="Too many requests" message={refusal.message} sent={c.req.method === "POST"} />, 429, refusal.headers);
+    if (refusal) return tooManyOfPersonPage(c, refusal);
     const blocked = await isPersonBlocked(db, session.user.id);
     if (blocked && !OPEN_TO_BLOCKED.includes(c.req.path)) return blockedAccount(c);
     c.set("blocked", blocked);
