@@ -70,7 +70,7 @@ Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--
 
 ### Blocking a person or a space
 
-Against abuse, block a person by their GitHub login, or a space by the prefix of one of its products (or its id, for a space with no product). It holds from the next request, needs no deploy and deletes nothing. A blocked space also refuses the evidence its repositories send, and a scheduled deletion of it waits until you unblock it.
+Against abuse, block a person by their GitHub login, or a space by the prefix of one of its products (or its id, for a space with no product). It holds from the next request, needs no deploy and deletes nothing. A blocked person can still download their personal data, delete their account and sign out in the web app. Nothing in a blocked space is erased, not even when a member deletes their account. A blocked space also refuses the evidence its repositories send, and a scheduled deletion of it waits until you unblock it.
 
 ```sh
 export DATABASE_URL='<connection string of the database>'

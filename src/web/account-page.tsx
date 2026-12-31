@@ -1,6 +1,6 @@
 import { SinglePage } from "./layout";
 
-export function AccountPage({ login }: { login: string }) {
+export function AccountPage({ login, blocked }: { login: string; blocked?: boolean }) {
   return (
     <SinglePage title="Your data">
       <p class="soft">Signed in as {login}.</p>
@@ -11,9 +11,11 @@ export function AccountPage({ login }: { login: string }) {
       <p>
         <a href="/account/delete">Delete my account</a>
       </p>
-      <p>
-        <a href="/">All Rules</a>
-      </p>
+      {!blocked && (
+        <p>
+          <a href="/">All Rules</a>
+        </p>
+      )}
     </SinglePage>
   );
 }

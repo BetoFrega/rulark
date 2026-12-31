@@ -21,17 +21,23 @@ export interface DeletionPlan {
   blocking: string[];
   // The ones they leave.
   left: string[];
+  // Blocked by the operator: nothing in them is erased, and they do not hold the deletion back.
+  kept: string[];
 }
 
 export async function deletionPlan(db: Db | Tx, userId: string): Promise<DeletionPlan & { erasedIds: number[] }> {
   const own = await db
-    .select({ id: spaces.id, name: spaces.name })
+    .select({ id: spaces.id, name: spaces.name, blockedAt: spaces.blockedAt })
     .from(spaceMembers)
     .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
     .where(eq(spaceMembers.userId, userId))
     .orderBy(asc(spaces.id));
-  const plan = { erased: [] as string[], erasedIds: [] as number[], blocking: [] as string[], left: [] as string[] };
-  for (const { id, name } of own) {
+  const plan = { erased: [] as string[], erasedIds: [] as number[], blocking: [] as string[], left: [] as string[], kept: [] as string[] };
+  for (const { id, name, blockedAt } of own) {
+    if (blockedAt) {
+      plan.kept.push(name);
+      continue;
+    }
     const members = await listMembers(db, id);
     const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers"));
     if (members.length === 1) {

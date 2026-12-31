@@ -808,7 +808,7 @@ describe("what the operator blocks", () => {
   }
   const form = (body: string) => ({ method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body });
 
-  it("refuses a blocked person everywhere, from the next request, and keeps their roles for when they are unblocked (RULARK-034 v2)", async () => {
+  it("refuses a blocked person everywhere, from the next request, and keeps their roles for when they are unblocked (RULARK-034 v3)", async () => {
     const { ana, agent } = await anaWithAgent();
     expect(await setPersonBlocked(db, "ana", true)).toBe(true);
     const page = await ana.open("/");
@@ -827,6 +827,27 @@ describe("what the operator blocks", () => {
     await setPersonBlocked(db, "Ana", false);
     await ana.open("/members");
     expect(ana.url).toContain("/sign-in");
+  });
+
+  it("lets a blocked person take their data and delete their account, and keeps a blocked space (RULARK-034 v3, RULARK-218 v2)", async () => {
+    const browser = await signedIn("Ana");
+    // Ana is the only member of the first space, which is blocked too.
+    await setSpaceBlocked(db, "SHOP", true);
+    await setPersonBlocked(db, "Ana", true);
+
+    const home = await (await browser.open("/")).text();
+    expect(home).toContain('href="/account/data.json"');
+    expect(home).toContain('href="/account/delete"');
+    expect((await browser.open("/account/data.json")).headers.get("content-disposition")).toContain("rulark-Ana.json");
+    expect(await (await browser.open("/account")).text()).not.toContain("All Rules</a>");
+    const asking = await browser.open("/account/delete");
+    expect(await asking.clone().text()).toContain("Everything in Rulark, which the operator blocked.");
+    await browser.submit(asking);
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    await browser.submit(await browser.open(link.pathname + link.search));
+
+    expect(await db.select().from(users)).toEqual([]);
+    expect((await db.execute(sql`select 1 from spaces where id = 1`)).rows).toHaveLength(1);
   });
 
   it("shows and changes nothing of a blocked space, on the web and to agents, and gives it back as it was (RULARK-035 v3)", async () => {
