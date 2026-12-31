@@ -18,7 +18,11 @@ export const pageScript = `(() => {
 
   // How this person reads a pending change: the choice on the page, and the one in the menu of their account, which
   // is kept on the account. A choice that could not be kept still holds on this page.
-  const keep = (values) => fetch("/account/change-view", { method: "POST", body: new URLSearchParams(values), keepalive: true }).catch(() => {});
+  // One write at a time, so that the last choice is the one kept. An ended session answers with a redirect.
+  let kept = Promise.resolve();
+  const keep = (values) => (kept = kept.then(() =>
+    fetch("/account/change-view", { method: "POST", body: new URLSearchParams(values), keepalive: true })
+      .then((response) => response.ok && !response.redirected, () => false)));
   const show = (view) => {
     document.documentElement.dataset.changeView = view;
     const choice = all(".views input").find((input) => input.value === view);
@@ -33,7 +37,10 @@ export const pageScript = `(() => {
       if (preference) keep({ used: value });
     } else if (name === "change-preference") {
       if (value !== "last") show(value);
-      keep({ preference: value });
+      // The menu's choice is a setting, so the person hears when it was not saved. A Rule's page only remembers.
+      const unsaved = $("#unsaved");
+      unsaved.textContent = "";
+      keep({ preference: value }).then((saved) => { if (!saved) unsaved.textContent = "Not saved. Reload the page and choose again."; });
     }
   });
 

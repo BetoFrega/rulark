@@ -1691,10 +1691,19 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.goto(`${origin}/rules/${id}`);
         return page.locator(".views input:checked").getAttribute("value");
       };
-      const choose = (name: string) => Promise.all([page.waitForResponse("**/account/change-view"), page.getByRole("radio", { name }).check()]);
+      const choose = async (name: "New only") => {
+        await tabTo(page.locator(".views input:checked"));
+        const radio = page.getByRole("radio", { name });
+        while (!(await radio.isChecked())) await Promise.all([page.waitForResponse("**/account/change-view"), page.keyboard.press("ArrowRight")]);
+      };
       const prefer = async (label: string) => {
-        await page.locator(".menu summary").click();
-        await Promise.all([page.waitForResponse("**/account/change-view"), page.getByLabel("Pending changes open as").selectOption({ label })]);
+        await tabTo(page.locator(".menu summary"));
+        await page.keyboard.press("Enter");
+        const select = page.getByLabel("Pending changes open as");
+        await tabTo(select);
+        // A closed list takes the letters of the option typed, which all start differently.
+        await Promise.all([page.waitForResponse("**/account/change-view"), page.keyboard.type(label)]);
+        await expect.poll(() => select.locator("option:checked").innerText()).toBe(label);
         await expectNoViolations();
       };
       expect(await open(rules[0]!)).toBe("diff");
@@ -1709,6 +1718,9 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       expect(await open(rules[0]!)).toBe("both");
       await prefer("The last one I used");
       expect(await open(rules[1]!)).toBe("new");
+      await page.route("**/account/change-view", (route) => route.fulfill({ status: 500 }));
+      await prefer("Differences");
+      await page.getByRole("alert").filter({ hasText: "Not saved" }).waitFor();
     });
   });
 

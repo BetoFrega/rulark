@@ -69,7 +69,7 @@ export function RulesPage(props: {
   mcpUrl: string;
 }) {
   const { rules, products, open, reading, home, filter, viewer, notice, selection, mcpUrl } = props;
-  const context = { filter, products, changeView: viewer.change?.open ?? "diff", rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
+  const context = { filter, products, changeView: viewer.change?.open, rolesIn: viewer.rolesIn, refused: typeof notice?.refused === "object" ? notice.refused : undefined };
   const waiting = home && rules.length > 0;
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;

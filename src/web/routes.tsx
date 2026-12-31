@@ -83,7 +83,8 @@ export function createWebApp({ reachOf, log, canSignOut, changeViews: views, sen
   // Without sign-in there is no account to keep a choice on.
   const viewer = async (c: Context<WebEnv>) => {
     const { login, userId } = c.get("person");
-    return { login, canSignOut, spaces: await c.get("reach").spaces.list(), change: userId === null ? undefined : await views?.read(userId) };
+    const [spaces, change] = await Promise.all([c.get("reach").spaces.list(), userId === null ? undefined : views?.read(userId)]);
+    return { login, canSignOut, spaces, change };
   };
 
   // Sent by the page's script: what the person set in the menu of their account, or chose on a Rule's page.

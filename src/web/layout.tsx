@@ -113,16 +113,19 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
             </select>
           </label>
           {viewer.change && (
-            <label hidden>
-              Pending changes open as
-              <select name="change-preference" autocomplete="off">
-                {changePreferences.map((p) => (
-                  <option value={p} selected={p === viewer.change!.preference}>
-                    {changePreferenceNames[p]}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <>
+              <label hidden>
+                Pending changes open as
+                <select name="change-preference" autocomplete="off">
+                  {changePreferences.map((p) => (
+                    <option value={p} selected={p === viewer.change!.preference}>
+                      {changePreferenceNames[p]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p id="unsaved" role="alert"></p>
+            </>
           )}
           {viewer.canSignOut && (
             <form method="post" action="/sign-out">
