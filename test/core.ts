@@ -2,7 +2,7 @@
 import * as deltas from "../src/core/deltas";
 import * as rules from "../src/core/rules";
 import type { Calls, SpaceActions } from "../src/core/space-actions";
-import type { Run } from "../src/core/spaces";
+import type { Run } from "../src/core/reach";
 
 const actor: rules.Actor = { by: "local user", via: "web" };
 type Db = Parameters<typeof rules.createRule>[0];

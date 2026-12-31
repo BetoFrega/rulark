@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { type Person, reachOf } from "../src/core/spaces";
+import type { Person } from "../src/core/reach";
+import { reachOf } from "../src/core/spaces";
 import { type Encryption, moveSpaceKeys, type SpaceDb } from "../src/core/texts";
 import { spaces } from "../src/db/schema";
 import { stepsIn } from "./core";

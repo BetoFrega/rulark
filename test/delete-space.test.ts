@@ -10,7 +10,8 @@ import { eraseSpace } from "../src/core/erase-space";
 import { SpaceFrozen } from "../src/core/frozen";
 import { makeInvite } from "../src/core/invites";
 import { type Role, roles } from "../src/core/roles";
-import { type Person, reachesOf, reachOf } from "../src/core/spaces";
+import type { Person } from "../src/core/reach";
+import { reachesOf, reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { spaceDeletionLinks, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import type { Log } from "../src/log";
@@ -73,7 +74,7 @@ describe("deleting a space", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, "web", undefined, preferred), log, canSignOut: true, sendEmail, instance }));
+    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, "web", undefined, preferred, undefined, instance), log, canSignOut: true, sendEmail }));
     const headers = { origin, cookie, "content-type": "application/x-www-form-urlencoded" };
     const response = await app.fetch(new Request(origin + path, method === "POST" ? { method, headers, body: new URLSearchParams(fields).toString() } : { headers: { cookie } }));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&") };

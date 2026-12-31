@@ -9,7 +9,8 @@ import { acceptEvidence, changeProduct, connectRepository, disconnectRepository,
 import { getRule, listRuleRecords, type Tx } from "../src/core/rules";
 import { listInvites, makeInvite } from "../src/core/invites";
 import { roles } from "../src/core/roles";
-import { inSpace, type Person, reachOf } from "../src/core/spaces";
+import type { Person } from "../src/core/reach";
+import { inSpace, reachOf } from "../src/core/spaces";
 import { createDb } from "../src/db/client";
 import { products } from "../src/db/space-schema";
 import { productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, users } from "../src/db/schema";

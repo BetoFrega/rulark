@@ -6,7 +6,8 @@ import { accounts, sessions, spaces, users } from "#shared-tables";
 import { listAgents } from "./agents";
 import type { RuleRecord, Tx } from "./rules";
 import type { GivenRole } from "./members";
-import { type Person, reachOf } from "./spaces";
+import type { Person } from "./reach";
+import { reachOf } from "./spaces";
 import type { Encryption } from "./texts";
 
 // What one instance keeps about a GitHub account besides what Rulark keeps (ADR 0008), which the person takes and erases

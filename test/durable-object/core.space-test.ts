@@ -1,22 +1,29 @@
 import { env } from "cloudflare:workers";
-import { runInDurableObject } from "cloudflare:test";
-import type { DurableObjectNamespace } from "@cloudflare/workers-types";
+import { applyD1Migrations, runInDurableObject } from "cloudflare:test";
+import { drizzle } from "drizzle-orm/d1";
+import type { D1Database, DurableObjectNamespace } from "@cloudflare/workers-types";
 import { expect, test } from "vitest";
 import { acceptEvidence, connectRepository, findProduct, registerProduct } from "../../src/core/products";
 import { getRule, listRules } from "../../src/core/rules";
 import { saveStatusReport } from "../../src/core/status-report";
 import { readableTexts, type SpaceDb, viewOf } from "../../src/core/texts";
+import { holdSpace } from "../../src/db/held-space";
+import { spaces } from "../../src/db/shared-sqlite-schema";
 import { openSpaceDatabase } from "../../src/db/space-sqlite";
 import { answerQuestion, askQuestion, changeRule, createRule, moveRule, recordPullRequest, setPriority, setRefinement, takeDelta, withdrawApproval, withdrawPending } from "../core";
 import { approvePending } from "../db";
 
-const { SPACE } = env as unknown as { SPACE: DurableObjectNamespace };
+const { DB, MIGRATIONS, SPACE } = env as unknown as { DB: D1Database; MIGRATIONS: Parameters<typeof applyD1Migrations>[1]; SPACE: DurableObjectNamespace };
 
 test("the core registers a product and writes, approves, changes and lists a Rule", async () => {
+  await applyD1Migrations(DB, MIGRATIONS);
+  const d1 = drizzle(DB);
+  await d1.insert(spaces).values({ id: 1, name: "Acme" });
   await runInDurableObject(SPACE.get(SPACE.idFromName("core")), async (_instance, state) => {
     const own = await openSpaceDatabase(state.storage);
     // As the object will: a transaction goes through its storage.
     Object.assign(own, { transaction: (work: (tx: unknown) => Promise<unknown>) => state.storage.transaction(() => work(own)) });
+    holdSpace({ space: 1, own: own as never, shared: d1 as never, refuseChanges: () => {}, after: () => {}, dropRepository: async () => {} });
     const db = viewOf(own as unknown as SpaceDb, { texts: readableTexts, visible: undefined });
     await registerProduct(db, { name: "Shop", prefix: "SHOP" });
     await connectRepository(db, "SHOP", { repository: "acme/shop", by: "ana" });

@@ -5,7 +5,6 @@ import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
-import type { InstanceData } from "../core/account";
 import type { LinkKind } from "../core/deletion";
 import { SpaceFrozen } from "../core/frozen";
 import { InvalidInvite, SpaceFull } from "../core/invites";
@@ -16,7 +15,7 @@ import { MissingRole, type Role, roles } from "../core/roles";
 import { rolesInOf } from "../core/access";
 import type { Call, Calls } from "../core/space-actions";
 import { InvalidSpaceName } from "../core/space-name";
-import { type MemberList, type Person, type Reach } from "../core/spaces";
+import type { MemberList, Person, Reach } from "../core/reach";
 import { describeEmailError, describeError, type Log } from "../log";
 import { type Email, inviteEmail, type SendEmail } from "./invite-email";
 import { JoinPage } from "./join-pages";
@@ -71,7 +70,7 @@ const formActions: Record<FormAction, (space: Calls, id: string, input: FormInpu
 const LAST_PRODUCT = "last_product";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail; instance?: InstanceData }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -469,7 +468,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   async function askToDelete(c: Context<WebEnv>, space: number, input: { kind: LinkKind; typedName?: string }) {
     return atSpace(c, space, async () => {
       if (!sendEmail) throw new InvalidMember("This Rulark sends no email, so its operator deletes spaces.");
-      const { token, name, email } = await c.get("reach").deletion.ask(space, input, instance);
+      const { token, name, email } = await c.get("reach").deletion.ask(space, input);
       const link = `${new URL(c.req.url).origin}/delete-space?${new URLSearchParams({ token })}`;
       if (!(await trySending(sendEmail, confirmDeletionEmail({ to: email, space: name, kind: input.kind, link }), "deletion.email_failed", { space }))) {
         return changedSpace(c, space, { text: "Rulark could not send the confirmation email, so nothing changed. Try again later.", refused: true });
@@ -504,7 +503,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   web.post("/delete-space", (c) =>
     confirmation(c, async () => {
       const { token } = await c.req.parseBody();
-      const { space, name, deletesAt, administrators, failure } = await c.get("reach").deletion.confirm(typeof token === "string" ? token : "", instance);
+      const { space, name, deletesAt, administrators, failure } = await c.get("reach").deletion.confirm(typeof token === "string" ? token : "");
       deleteCookie(c, DELETION_COOKIE, { path: "/delete-space" });
       if (failure) {
         log("space.erasure_failed", { space, error: describeError(failure) });
