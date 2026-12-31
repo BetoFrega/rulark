@@ -177,6 +177,10 @@ const account = () => {
       await page.evaluate(() => Object.assign(localStorage, { owner: "someone-else", theme: "dark" }));
       await page.reload();
       expect(await page.evaluate(() => [localStorage.theme ?? "", document.documentElement.dataset.theme])).toEqual(["", ""]);
+      // The same for what was kept before the browser named anyone.
+      await page.evaluate(() => { localStorage.removeItem("owner"); localStorage.theme = "dark"; });
+      await page.reload();
+      expect(await page.evaluate(() => [localStorage.theme ?? "", document.documentElement.dataset.theme])).toEqual(["", ""]);
       const [user] = await db.select({ id: users.id }).from(users);
       for (const [path, control] of [["/account", "Download my data"], ["/settings/space", "Download this space"]] as const) {
         await db.execute(sql`insert into space_members (space_id, user_id) values (1, ${user!.id}) on conflict do nothing`);

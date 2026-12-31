@@ -3,7 +3,7 @@
 // In the head, before the first paint: the theme and dates the person chose, and that the page can count on the script.
 // A page that says neither, such as the sign-in page, takes the ones of the last page that did, unless someone else
 // signed in since.
-export const headScript = `document.documentElement.classList.add("scripted"); try { const { dataset } = document.documentElement; if (dataset.owner) { if (localStorage.owner && localStorage.owner !== dataset.owner) { localStorage.removeItem("theme"); localStorage.removeItem("dates"); } localStorage.owner = dataset.owner; } for (const key of ["theme", "dates"]) { if (dataset[key] === undefined) dataset[key] = localStorage[key] || ""; else localStorage[key] = dataset[key]; } } catch {}`;
+export const headScript = `document.documentElement.classList.add("scripted"); try { const { dataset } = document.documentElement; if (dataset.owner) { if (localStorage.owner !== dataset.owner) { localStorage.removeItem("theme"); localStorage.removeItem("dates"); } localStorage.owner = dataset.owner; } for (const key of ["theme", "dates"]) { if (dataset[key] === undefined) dataset[key] = localStorage[key] || ""; else localStorage[key] = dataset[key]; } } catch {}`;
 
 export const pageScript = `(() => {
   const $ = (selector, root = document) => root.querySelector(selector);
