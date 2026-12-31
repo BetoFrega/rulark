@@ -1,7 +1,8 @@
 import { raw } from "hono/html";
-import type { Child } from "hono/jsx";
+import type { MiddlewareHandler } from "hono";
+import type { Child, PropsWithChildren } from "hono/jsx";
 import type { RolesIn } from "../core/access";
-import { openView, type Preferences } from "../core/preferences";
+import { openView, type Preferences, type PreferenceStore } from "../core/preferences";
 import type { Origin } from "../core/rules";
 import type { SpaceRef } from "../core/reach";
 import { FrozenNotice } from "./deletion-pages";
@@ -24,13 +25,34 @@ export interface Viewer {
   preferences: Preferences;
 }
 
+// What the page says of the theme and the dates a person chose. A theme not chosen is not said.
+const themeOf = ({ theme }: Preferences) => theme && (theme === "system" ? "" : theme);
+const datesOf = ({ dateFormat = "english" }: Preferences) => dateFormat;
+
+// For a signed-in person: names the account on the page, so that the browser keeps nothing of someone else, and gives a
+// page that was made without their preferences the theme and dates they chose.
+export function withAccount(store: PreferenceStore): MiddlewareHandler<{ Variables: { person: { userId: string | null } } }> {
+  return async (c, next) => {
+    await next();
+    const { userId } = c.get("person");
+    if (userId === null || !c.res.headers.get("content-type")?.startsWith("text/html")) return;
+    let html = await c.res.text();
+    if (html.includes('<html lang="en">')) {
+      const preferences = await store.read(userId);
+      const theme = themeOf(preferences);
+      html = html.replace('<html lang="en">', `<html lang="en"${theme === undefined ? "" : ` data-theme="${theme}"`} data-dates="${datesOf(preferences)}">`);
+    }
+    c.res = new Response(html.replace('<html lang="en"', `<html lang="en" data-owner="${userId}"`), c.res);
+  };
+}
+
 // preferences: the ones of who reads the page. The script keeps the theme and the dates of the last page that had them,
 // for the pages that are not anyone's.
 export function Document({ title, preferences, children }: { title: string; preferences?: Preferences; children: Child }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
-      <html lang="en" data-theme={preferences?.theme && (preferences.theme === "system" ? "" : preferences.theme)} data-dates={preferences && (preferences.dateFormat ?? "english")} data-change-view={preferences && openView(preferences)}>
+      <html lang="en" data-theme={preferences && themeOf(preferences)} data-dates={preferences && datesOf(preferences)} data-change-view={preferences && openView(preferences)}>
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -199,13 +221,14 @@ export function OutcomePage({ title, message, refused = false }: { title: string
 }
 
 // Why the operator refuses a signed-in person, or a space, with the way out. After a form, it is announced.
-export function RefusalPage({ title, message, sent }: { title: string; message: string; sent: boolean }) {
+export function RefusalPage({ title, message, sent, children }: PropsWithChildren<{ title: string; message: string; sent: boolean }>) {
   return (
     <SinglePage title={title}>
       <div class="message refused" {...(sent && { role: "status", tabindex: -1, autofocus: true })}>
         <Icon name="refused" />
         <p>{message}</p>
       </div>
+      {children}
       <form method="post" action="/sign-out">
         <button type="submit" class="button">
           Sign out
