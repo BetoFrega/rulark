@@ -92,14 +92,15 @@ export async function cancelDeletion(db: Db, space: number, by: string): Promise
 
 // Erases every space whose deletion is due, and the links that expired, which name who asked. A space that fails stays
 // frozen and due, so the next run tries it again. A blocked space waits: its members cannot cancel while the block holds.
-export async function eraseDueSpaces(db: Db): Promise<{ erased: number[]; failures: { space: number; error: unknown }[] }> {
+// erase: erases one of them.
+export async function eraseDueSpaces(db: Db, erase = (space: number): Promise<void> => eraseSpace(db, space)): Promise<{ erased: number[]; failures: { space: number; error: unknown }[] }> {
   const due = await db.select({ id: spaces.id }).from(spaces).where(and(isNotNull(spaces.deletesAt), isNull(spaces.blockedAt), lte(spaces.deletesAt, now())));
   const erased: number[] = [];
   const failures: { space: number; error: unknown }[] = [];
   await db.delete(spaceDeletionLinks).where(not(recent()));
   for (const { id } of due) {
     try {
-      await eraseSpace(db, id);
+      await erase(id);
       erased.push(id);
     } catch (error) {
       failures.push({ space: id, error });
