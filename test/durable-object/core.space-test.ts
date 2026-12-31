@@ -19,6 +19,7 @@ const { DB, MIGRATIONS, SPACE } = env as unknown as { DB: D1Database; MIGRATIONS
 // The core on the database of a space's object, as the object opens it.
 async function inSpace(name: string, work: (db: SpaceDb) => Promise<void>): Promise<void> {
   const d1 = drizzle(DB);
+  await d1.insert(spaces).values({ id: 1, name: "Acme" }).onConflictDoNothing();
   await runInDurableObject(SPACE.get(SPACE.idFromName(name)), async (_instance, state) => {
     const own = await openSpaceDatabase(state.storage);
     // As the object will: a transaction goes through its storage.
@@ -30,7 +31,6 @@ async function inSpace(name: string, work: (db: SpaceDb) => Promise<void>): Prom
 
 test("the core registers a product and writes, approves, changes and lists a Rule", async () => {
   await applyD1Migrations(DB, MIGRATIONS);
-  await drizzle(DB).insert(spaces).values({ id: 1, name: "Acme" });
   await inSpace("core", async (db) => {
     await registerProduct(db, { name: "Shop", prefix: "SHOP" });
     await connectRepository(db, "SHOP", { repository: "acme/shop", by: "ana" });
