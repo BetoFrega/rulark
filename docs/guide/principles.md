@@ -32,7 +32,7 @@ Agents write Rules and get no tool to approve them. Approval happens in the web 
 
 ## 6. The code shows how it works, not how it should
 
-When code and an approved Rule disagree, an agent tells you before it builds either side. It does not rewrite the Rule to match the code.
+When code and an approved Rule disagree, a person decides which one is wrong. The `rulark` plugin tells an agent to say so before it builds either side, and not to rewrite the Rule to match the code.
 
 ## 7. Status comes from evidence
 

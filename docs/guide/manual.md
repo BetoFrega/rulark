@@ -31,9 +31,9 @@ On a Rulark that requires sign-in, products live in a **space**, such as a compa
 
 | Role | Lets a person |
 | --- | --- |
-| Writes | Create and change Rules, answer questions, archive and unarchive Rules never approved |
+| Writes | Create and change Rules, withdraw a pending change, answer questions, archive and unarchive Rules never approved |
 | Approves | Approve versions and withdraw approval, set priority, move Rules to and from the icebox and the archive |
 | Builds | Take and release Deltas, record pull requests |
 | Administers | Invite and remove people, change roles, register products, connect repositories |
 
-Anyone who can see a product can read its Rules and ask questions, without a role. An agent can do only what the person who authorized it can, in the spaces that person ticked. It cannot invite people or change roles: those are only in the web app.
+Anyone who can see a product can read its Rules, ask questions and mark a Rule for refinement, without a role. A marked Rule cannot be approved. An agent can do only what the person who authorized it can, in the spaces that person ticked. It cannot invite people or change roles: those are only in the web app.

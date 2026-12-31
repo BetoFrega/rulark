@@ -235,6 +235,7 @@ describe("sign-in on the Workers entry", () => {
       "POST /api/auth/oauth2/token",
       // The documentation, which anyone reads (RULARK-273).
       "GET /docs",
+      "GET /docs/",
       "GET /docs/*",
       "GET /docs.md",
     ];

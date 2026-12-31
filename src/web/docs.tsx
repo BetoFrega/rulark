@@ -15,7 +15,7 @@ export function served(from: string, href: string, markdown = false): string {
   if (/^([a-z]+:|#|\/)/.test(href)) return href;
   const url = new URL(href, `file:///docs/guide/${from}.md`);
   const name = url.pathname.replace(/^\/docs\/guide\/|\.md$/g, "");
-  if (name in pages) return (markdown ? `${name === "README" ? "/docs" : `/docs/${name}`}.md` : address(name)) + url.hash;
+  if (name in pages) return address(name) + (markdown ? ".md" : "") + url.hash;
   return REPOSITORY + url.pathname.slice(1) + url.hash;
 }
 
@@ -46,8 +46,14 @@ const titleOf = (name: string) => /^# (.*)$/m.exec(pages[name]!)?.[1] ?? "Docume
 
 export function createDocsApp(): Hono {
   const app = new Hono();
-  app.get("/docs/*", (c, next) => page(c.req.path.slice("/docs/".length)) ?? next());
   app.get("/docs", () => page("README")!);
+  app.get("/docs/", (c) => c.redirect("/docs", 301));
+  // Answered here, so that a mistyped address does not ask anyone to sign in.
+  app.get("/docs/*", (c) => {
+    const path = c.req.path.slice("/docs/".length);
+    if (path.endsWith("/")) return c.redirect(c.req.path.slice(0, -1), 301);
+    return page(path) ?? c.text("There is no documentation page at this address. The index is at /docs.", 404);
+  });
   app.get("/docs.md", () => page("README.md")!);
   return app;
 }

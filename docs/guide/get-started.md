@@ -28,6 +28,8 @@ or
 codex mcp add rulark --url http://127.0.0.1:8787/mcp
 ```
 
+To connect to a Rulark that requires sign-in instead, use its address followed by `/mcp`. Your agent then has you sign in and tick the spaces it may reach. On [Rulark Cloud](https://rulark.frega.dev), new accounts join through its [waitlist](https://rulark.frega.dev/waitlist), and a space takes at most 3 members.
+
 ## 3. Write a Rule
 
 Ask your agent:

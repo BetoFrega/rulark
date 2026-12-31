@@ -1,6 +1,6 @@
 # Work as a team
 
-This needs a Rulark that requires sign-in, such as [Rulark Cloud](https://rulark.frega.dev). A local Rulark has one user and none of these pages.
+This needs a Rulark that requires sign-in, such as [Rulark Cloud](https://rulark.frega.dev). A local Rulark has one user: it has no spaces to create, no invites and no members.
 
 ## Create a space
 
@@ -26,4 +26,4 @@ On the product's page in Settings, **Restrict** it. Then only the people include
 
 ## Take your data
 
-On **Settings**, **Space**, press **Download this space**: one JSON file with what people wrote in it, with its history.
+With the Administers role on the whole space, open **Settings**, **Space**, and press **Download this space**: one JSON file with what people wrote in it, with its history.

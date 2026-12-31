@@ -4,7 +4,7 @@ People read, approve and question Rules here. Rules are written and changed thro
 
 ## The list of Rules
 
-It shows the Rules of one space, grouped as **Waiting for approval**, **In effect**, **Icebox** and **Archived**. Search it, or filter it by product, Area or mark for refinement.
+It shows the Rules of one space, grouped as **Waiting for approval**, **In effect**, **Icebox** and **Archived**. Search it, or filter it by product, open questions, mark for refinement, or what an agent wrote unasked. The link of an Area lists only its Rules.
 
 ## The page of a Rule
 

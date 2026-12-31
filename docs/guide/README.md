@@ -1,6 +1,6 @@
 # Rulark documentation
 
-Rulark stores a product's rules and shows, for each one, whether it is in a ticket, in the code, in production, and tested. Rulark is in **alpha**: how it works can still change.
+Rulark stores a product's rules and shows, for each one, whether it is in the code, in production, and tested. Rulark is in **alpha**: how it works can still change.
 
 ## Understand
 

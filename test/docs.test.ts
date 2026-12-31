@@ -37,4 +37,11 @@ describe("documentation", () => {
       }
     }
   });
+
+  it("answers a mistyped address without asking anyone to sign in (RULARK-273 v1)", async () => {
+    const app = createDocsApp();
+    expect((await app.request("/docs/")).headers.get("location")).toBe("/docs");
+    expect((await app.request("/docs/how-to/see-what-is-built/")).headers.get("location")).toBe("/docs/how-to/see-what-is-built");
+    expect((await app.request("/docs/nothing")).status).toBe(404);
+  });
 });
