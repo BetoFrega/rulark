@@ -289,18 +289,20 @@ const among = (only: readonly number[] | undefined) => only && inArray(spaceMemb
 
 // The access is read on every request, so a change to it holds from the next one.
 async function spaceOf(db: Db, userId: string, { id, prefix, preferred, only }: Wanted): Promise<Space | undefined> {
-  const [space] = await db
-    .select({ id: spaceMembers.spaceId, name: spaces.name, textKey: spaces.textKey, deletesAt: spaces.deletesAt, whole: spaceMembers.whole, blockedAt: spaces.blockedAt, prefix: spacePrefixes.prefix })
+  // One row for each role the person has on each space.
+  const rows = await db
+    .select({ role: spaceRoles.role, id: spaceMembers.spaceId, name: spaces.name, textKey: spaces.textKey, deletesAt: spaces.deletesAt, whole: spaceMembers.whole, blockedAt: spaces.blockedAt, prefix: spacePrefixes.prefix })
     .from(spaceMembers)
     .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
+    .leftJoin(spaceRoles, and(eq(spaceRoles.spaceId, spaceMembers.spaceId), eq(spaceRoles.userId, spaceMembers.userId)))
     .leftJoin(spacePrefixes, and(eq(spacePrefixes.spaceId, spaceMembers.spaceId), eq(spacePrefixes.prefix, prefix?.trim().toUpperCase() ?? "")))
     .where(and(eq(spaceMembers.userId, userId), among(only), id === undefined ? undefined : eq(spaceMembers.spaceId, id)))
-    .orderBy(asc(sql`${spacePrefixes.prefix} is null`), asc(sql`${spaces.blockedAt} is not null`), asc(sql`${spaceMembers.spaceId} <> ${preferred ?? 0}`), asc(spaceMembers.spaceId))
-    .limit(1);
+    .orderBy(asc(sql`${spacePrefixes.prefix} is null`), asc(sql`${spaces.blockedAt} is not null`), asc(sql`${spaceMembers.spaceId} <> ${preferred ?? 0}`), asc(spaceMembers.spaceId));
+  const [space] = rows;
   if (!space) return undefined;
-  const { whole, blockedAt, prefix: found, ...rest } = space;
-  const own = await db.select({ role: spaceRoles.role }).from(spaceRoles).where(and(eq(spaceRoles.spaceId, space.id), eq(spaceRoles.userId, userId)));
-  return { ...rest, blocked: blockedAt !== null, byPrefix: found !== null, access: { roles: new Set(own.map((r) => r.role)), whole, products: await includedProducts(db, space.id, userId) } };
+  const { id: spaceId, name, textKey, deletesAt, whole, blockedAt, prefix: found } = space;
+  const own = rows.flatMap((r) => (r.id === space.id && r.role ? [r.role] : []));
+  return { id: spaceId, name, textKey, deletesAt, blocked: blockedAt !== null, byPrefix: found !== null, access: { roles: new Set(own), whole, products: await includedProducts(db, space.id, userId) } };
 }
 
 async function includedProducts(db: Db, space: number, userId: string): Promise<Map<number, Set<Role>>> {
