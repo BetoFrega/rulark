@@ -55,6 +55,10 @@ test("the core registers a product and writes, approves, changes and lists a Rul
     const withdrawn = await getRule(db, other.id);
     expect(withdrawn.takes[0]!.releasedAt).toEqual(withdrawn.pending!.approvalWithdrawals[0]!.withdrawnAt);
     expect(withdrawn.marks.merged).toMatchObject({ version: 1, approvalWithdrawn: true });
+    const unbuilt = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Kept once.", examples: ["a"] });
+    await moveRule(db, unbuilt.id, "archive", { by: "ana", reason: "Old.", refuse: () => null });
+    expect((await listRules(db, { product: "SHOP" })).map((r) => r.id)).toEqual([id, other.id]);
+
     // RULARK-251 v1: a take of a version that is not Merged is named on the Delta that starts from it.
     const late = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Shipped once.", examples: ["a"] });
     await approvePending(db, late.id);
@@ -62,9 +66,5 @@ test("the core registers a product and writes, approves, changes and lists a Rul
     await changeRule(db, late.id, { sentence: "Shipped once only.", changeReason: "Clearer." });
     await approvePending(db, late.id);
     expect((await listUntakenDeltas(db, "SHOP")).find((d) => d.ruleId === late.id)?.holder).toMatchObject({ takenBy: "ana", takenAt: expect.any(Date), pullRequest: null });
-    await moveRule(db, late.id, "archive", { by: "ana", reason: "Old.", refuse: () => null });
-    const unbuilt = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Kept once.", examples: ["a"] });
-    await moveRule(db, unbuilt.id, "archive", { by: "ana", reason: "Old.", refuse: () => null });
-    expect((await listRules(db, { product: "SHOP" })).map((r) => r.id)).toEqual([id, other.id]);
   });
 });
