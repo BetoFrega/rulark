@@ -50,9 +50,11 @@ A wording the person approved after it passed this review is written without ano
 
 ## Creating
 
-- Call `list_rules` for the Area first. `create_rule` refuses a sentence that another Rule in the Area already has, but not a reworded duplicate or a Rule that contradicts this one. Bring a near duplicate or a conflict to the person.
+- Call `list_rules` for the product first: what a draft would repeat or contradict may sit in another Area. `create_rule` refuses a sentence that another Rule in the Area already has, but not a reworded duplicate or a Rule that contradicts this one. Bring a near duplicate or a conflict to the person.
 - Write one behavior per Rule. A sentence joined by "and" or "or" that a person could approve one half of is two Rules.
-- In a Rule's examples, name other Rules by role, such as "a new Rule" or "Rule A", not by id: an id like SHOP-001 reads as a reference to that real Rule.
+- When a Rule depends on what another Rule of the same product says, such as a list of options, a definition or a condition, write that Rule's id in the sentence and say only what this Rule adds. Do not copy what it says into the sentence or the reason, not even as a reminder: the copy stays behind when the other Rule changes. The sentence still says who does what without opening the cited Rule.
+- A list of options, definition or condition that several of your drafts share, and that no Rule of the product says yet, gets a Rule of its own. Create it first, then cite its id in the others.
+- In a Rule's examples, name the made-up Rules of a scenario by role, such as "a new Rule" or "Rule A", not by id: an id like SHOP-001 reads as a reference to that real Rule.
 - Pass an `idempotencyKey` so a retry after a timeout returns the Rule already created instead of creating a second one.
 
 ## Changing
