@@ -54,8 +54,10 @@ export default defineConfig({
         },
       },
       {
-        plugins: [sqlText, cloudflareTest({ remoteBindings: false, main: "./test/durable-object/worker.ts", miniflare: { compatibilityDate: "2026-08-01", compatibilityFlags: ["nodejs_compat"], durableObjects: { SPACE: { className: "Space", useSQLite: true } } } })],
-        resolve: { alias: { ...testEnv("env.workers.ts"), "#space-tables": path("src/db/space-sqlite-schema.ts"), "#store": path("src/db/sqlite-store.ts") } },
+        plugins: [sqlText, cloudflareTest(async () => ({ remoteBindings: false, main: "./test/durable-object/worker.ts", miniflare: { compatibilityDate: "2026-08-01", compatibilityFlags: ["nodejs_compat"], durableObjects: { SPACE: { className: "Space", useSQLite: true } }, d1Databases: ["DB"], bindings: { MIGRATIONS: await readD1Migrations("./drizzle/d1") } } }))],
+        resolve: {
+          alias: { ...testEnv("env.workers.ts"), "#space-tables": path("src/db/space-sqlite-schema.ts"), "#store": path("src/db/sqlite-store.ts"), "#members": path("src/db/sqlite-members.ts"), "#shared-tables": path("src/db/shared-sqlite-schema.ts") },
+        },
         test: { name: "space-core", include: ["test/durable-object/*.space-test.ts"] },
       },
     ],

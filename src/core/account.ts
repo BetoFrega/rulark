@@ -1,7 +1,8 @@
 // What a signed-in person takes with them from their own account (RULARK-219).
 import { asc, eq } from "drizzle-orm";
 import { type Db } from "../db/client";
-import { accounts, sessions, spaceMembers, spaces, users } from "../db/schema";
+import { directory } from "#members";
+import { accounts, sessions, spaces, users } from "#shared-tables";
 import { listAgents } from "./agents";
 import type { RuleRecord, Tx } from "./rules";
 import type { GivenRole } from "./members";
@@ -37,10 +38,10 @@ export async function personalData(db: Db, person: Person & { userId: string }, 
   const signIns = await db.select({ createdAt: sessions.createdAt, expiresAt: sessions.expiresAt, ipAddress: sessions.ipAddress, userAgent: sessions.userAgent }).from(sessions).where(eq(sessions.userId, userId));
   const providers = await db.select({ provider: accounts.providerId, accountId: accounts.accountId, scope: accounts.scope, createdAt: accounts.createdAt }).from(accounts).where(eq(accounts.userId, userId));
   const memberships = await db
-    .select({ id: spaces.id, space: spaces.name, joinedAt: spaceMembers.joinedAt, blockedAt: spaces.blockedAt })
-    .from(spaceMembers)
-    .innerJoin(spaces, eq(spaces.id, spaceMembers.spaceId))
-    .where(eq(spaceMembers.userId, userId))
+    .select({ id: spaces.id, space: spaces.name, joinedAt: directory.joinedAt, blockedAt: spaces.blockedAt })
+    .from(directory)
+    .innerJoin(spaces, eq(spaces.id, directory.spaceId))
+    .where(eq(directory.userId, userId))
     .orderBy(asc(spaces.id));
   const reach = reachOf(db, person, "web", encryption);
   const inSpaces = [];
