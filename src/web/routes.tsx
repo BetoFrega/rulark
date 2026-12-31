@@ -39,7 +39,7 @@ export const LOCAL_PERSON: Person = { login: "local user", userId: null };
 // person: who this request speaks for and signs as, set by app.ts for every request that reaches the web app.
 // reach: the spaces of that person.
 // ruleIds: the Rules a request acts on when its path does not name one, for the log.
-export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: string } };
+export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: string; blocked?: boolean } };
 
 // Holds the token of the invite link that the person opened, so that it stays out of the addresses that sign-in stores and logs keep.
 export const INVITE_COOKIE = "rulark_invite";
