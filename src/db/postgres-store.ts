@@ -1,5 +1,5 @@
 // What the core's queries need from PostgreSQL that SQLite says otherwise. The build of the space object takes sqlite-store.ts.
-import { DrizzleQueryError, sql } from "drizzle-orm";
+import { type AnyColumn, DrizzleQueryError, inArray, type SQL, sql } from "drizzle-orm";
 import type { LockConfig, LockStrength } from "drizzle-orm/pg-core";
 import { atomically, type Db, type Tx } from "./client";
 
@@ -53,6 +53,9 @@ async function unlessRefused<T>(constraint: string, save: () => PromiseLike<T>):
     throw error;
   }
 }
+
+// The rows whose column has one of the values.
+export const among = (column: AnyColumn, values: readonly (number | string)[]): SQL => inArray(column, [...values]);
 
 // Rows in as few inserts as the database takes.
 export const inChunks = <T>(rows: T[]): T[][] => (rows.length > 0 ? [rows] : []);

@@ -168,6 +168,12 @@ export async function eraseInviteAddresses(db: Db, madeBy: Date): Promise<void> 
   await spaceTables(db).update(spaceInvites).set({ email: null }).where(and(isNotNull(spaceInvites.email), lte(spaceInvites.madeAt, madeBy)));
 }
 
+// The same for a space with its own database, where the deletion of an account finds only the spaces with invites made since: the
+// whole invite goes, with who made it.
+export async function eraseInvites(db: Db, madeBy: Date): Promise<void> {
+  await spaceTables(db).delete(spaceInvites).where(lte(spaceInvites.madeAt, madeBy));
+}
+
 // Closes the open invites among these, and forgets the emails they went to. Says whether there was any.
 async function close(tx: Tx, which: ReturnType<typeof and>): Promise<boolean> {
   const closed = await tx.update(spaceInvites).set({ closedAt: now(), email: null }).where(and(which, open())).returning({ id: spaceInvites.id });

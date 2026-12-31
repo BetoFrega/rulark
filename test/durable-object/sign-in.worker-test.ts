@@ -14,11 +14,13 @@ let account: { id: number; login: string };
 let withinLimit: boolean;
 // The events that the Worker logged. Every fault that it handles is one.
 let logged: string[];
+let sent: { to: string; text: string }[];
 
 beforeEach(async () => {
   await applyD1Migrations(bindings.DB, bindings.MIGRATIONS);
   withinLimit = true;
   logged = [];
+  sent = [];
   vi.spyOn(console, "error").mockImplementation((line: string) => void logged.push((JSON.parse(line) as { event: string }).event));
   vi.stubGlobal("fetch", stubGitHub(() => account, globalThis.fetch));
 });
@@ -29,7 +31,7 @@ afterEach(() => {
 
 async function answer(request: Request): Promise<Response> {
   const after: Promise<unknown>[] = [];
-  const response = await worker.fetch(request, { ...bindings, RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: withinLimit }) } }, { waitUntil: (work) => void after.push(work) });
+  const response = await worker.fetch(request, { ...bindings, EMAIL: { send: async (email) => void sent.push(email) }, EMAIL_FROM: "rulark@example.com", RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: withinLimit }) } }, { waitUntil: (work) => void after.push(work) });
   await Promise.all(after);
   return response;
 }
@@ -85,6 +87,18 @@ test("refuses an account off the allowlist, and keeps nothing about it", async (
   const stranger = await signedIn("stranger", 3);
   expect(await (await stranger.open("/")).text()).toContain("Sign in");
   expect(await db.select().from(shared.users).where(eq(shared.users.githubId, "3"))).toEqual([]);
+});
+
+test("a person deletes their account from the emailed link (RULARK-218 v2)", async () => {
+  const dora = await signedIn("dora", 4);
+  await dora.submit(await dora.open("/account/delete"));
+  const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+  const done = await dora.submit(await dora.open(link.pathname + link.search));
+  expect(await done.text()).toContain("Your account was deleted.");
+  expect(await db.select().from(shared.users).where(eq(shared.users.githubId, "4"))).toEqual([]);
+  await dora.open("/account");
+  expect(new URL(dora.url).pathname).toBe("/sign-in");
+  expect(logged).toEqual(["account.deleted"]);
 });
 
 test("a request over the limit writes nothing", async () => {

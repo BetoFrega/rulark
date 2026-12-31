@@ -4,7 +4,8 @@ import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server"
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, mcpResource, type SignInConfig } from "./auth";
 import * as authSchema from "./db/auth-schema";
-import { preferenceStore } from "./core/preferences";
+import { type PreferenceStore, preferenceStore } from "./core/preferences";
+import { type Accounts, accountsIn } from "./core/account-deletion";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
 import { isPersonBlocked, PERSON_BLOCKED } from "./core/blocks";
 import type { Person, Reach, SaveEvidence } from "./core/reach";
@@ -40,21 +41,27 @@ const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/
 // Answers whether this request may go on, for example within a per-IP rate limit; the entry provides it.
 export type RequestLimit = (request: Request) => Promise<boolean>;
 
-// Where the spaces are, and Better Auth's tables. The shared data is in createApp's db.
+// Where the spaces are, Better Auth's tables, and what every page reads of its person. Other shared data is in createApp's db.
 export interface Store {
   auth: ReturnType<typeof authDatabase>;
   // preferred: the space the person chose last. only: for an agent, the only spaces it reaches, among those of the person.
   reachesOf(person: Person, among?: { preferred?: number; only?: readonly number[] }): (via: Origin) => Reach;
   saveEvidence: SaveEvidence;
+  accounts: Accounts;
+  isBlocked(userId: string): Promise<boolean>;
+  preferences: PreferenceStore;
 }
 
 const postgresStore = (db: Db, encryption?: Encryption, extension?: Extension): Store => ({
   auth: authDatabase(db, "pg", authSchema),
   reachesOf: (person, { preferred, only } = {}) => reachesOf(db, person, encryption, preferred, only, extension?.memberLimit, extension?.account),
   saveEvidence: saveEvidenceIn(db),
+  accounts: accountsIn(db),
+  isBlocked: (userId) => isPersonBlocked(db, userId),
+  preferences: preferenceStore(db),
 });
 
-// Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
+// Without signIn (the local entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in GitHub login that the instance lets in (the allowlist, or its extension), except the sign-in pages, the extension's open pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
 // store: without it, the spaces are in db, which is then PostgreSQL.
@@ -103,7 +110,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
         const login = await allowedLogin(signIn, user);
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
-        if (await isPersonBlocked(db, user.id)) return new Response(PERSON_BLOCKED, { status: 403 });
+        if (await store.isBlocked(user.id)) return new Response(PERSON_BLOCKED, { status: 403 });
         const agent = String(claims.azp ?? claims.client_id ?? "");
         const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
         if (!(await agentAllowed(db, user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
@@ -126,21 +133,21 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       for (const path of extension.limitedPaths) {
         app.use(path, async (c, next) => {
           const user = await context.session(c.req.raw.headers);
-          if (user && (await isPersonBlocked(db, user.id))) return blockedAccount(c);
+          if (user && (await store.isBlocked(user.id))) return blockedAccount(c);
           await next();
         });
       }
       app.route("/", extension.openRoutes(context));
     }
-    app.use(requireSignIn(auth, db, signIn));
-    app.use(withAccount(preferenceStore(db)));
+    app.use(requireSignIn(auth, store.isBlocked, signIn));
+    app.use(withAccount(store.preferences));
     if (extension) {
       const gate = extension.signedInGate(context);
       // A blocked person reaches only their data and account, which nothing of the extension's holds back.
       app.use((c, next) => (c.get("blocked") ? next() : gate(c, next)));
     }
     if (extension) app.route("/", extension.signedInRoutes(context));
-    app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), sendEmail, extension?.account));
+    app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), store.accounts, sendEmail, extension?.account));
   } else {
     app.route("/", createDocsApp());
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
@@ -150,7 +157,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => store.reachesOf(person, { preferred })("web"), log, canSignOut: signIn !== undefined, preferences: signIn && preferenceStore(db), sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => store.reachesOf(person, { preferred })("web"), log, canSignOut: signIn !== undefined, preferences: signIn && store.preferences, sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));
