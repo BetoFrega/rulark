@@ -283,4 +283,16 @@ describe("opening another Rule", () => {
     await page.getByRole("button", { name: "Archive selected" }).click();
     await page.getByRole("status").filter({ hasText: "1 Rule is archived" }).waitFor();
   });
+
+  it("gives the Rule that Back shows the search typed while it was on its way", async () => {
+    await row(2).click();
+    await opened(2);
+    const release = await hold(1);
+    await page.goBack();
+    await page.getByRole("searchbox").fill("number");
+    await expect.poll(() => new URL(page.url()).search).toBe("?q=number");
+    release();
+    await opened(1);
+    await expect.poll(() => page.locator("a.next").getAttribute("href")).toContain("q=number");
+  });
 });

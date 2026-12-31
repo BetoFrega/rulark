@@ -309,7 +309,7 @@ export const pageScript = `(() => {
     opening = mine;
     stopSearch();
     const path = new URL(href).pathname;
-    const marked = markCurrent(path);
+    markCurrent(path);
     try {
       const { ok, url, text } = await mine.page;
       if (opening !== mine) return;
@@ -342,7 +342,8 @@ export const pageScript = `(() => {
       // when that changes, because a moved list scrolls back to its top.
       const after = main.classList.contains("home");
       if (after !== (pane.nextElementSibling === index)) main.insertBefore(index, after ? null : pane);
-      // The row of the Rule shows it as it is now.
+      // The row of the Rule shows it as it is now. Marked again, since a search may have replaced the list meanwhile.
+      const marked = markCurrent(path);
       for (const row of marked) {
         // A Rule can have a row in two groups, each with its own text.
         const group = row.closest(".group").classList[1];
@@ -370,19 +371,20 @@ export const pageScript = `(() => {
       // The button that was pressed, as Next Rule, is gone: the Rule takes the focus, and Tab goes on from its start.
       if (document.activeElement === document.body) $("#rule").focus({ preventScroll: true });
       $("#found").textContent = $("#rule").getAttribute("aria-label") + " opened";
-      searchAgain();
+      // The pane was asked for with this address, which a search since then may have left behind.
+      searchAgain(href);
     } catch (error) {
       if (error.name !== "AbortError") leave(href, push);
     }
   };
   // A search still under way would put its own Rule's address back.
   const stopSearch = () => { clearTimeout(waiting); request?.abort(); };
-  // What the list was last searched for. Asked again when the box says something else than the list or the address.
+  // What the list was last searched for. Asked again when the box says something else than the list or the pane.
   const queryOf = (url) => new URL(url).searchParams.get("q") ?? "";
   let searched = queryOf(location.href);
-  const searchAgain = () => {
+  const searchAgain = (pane = location.href) => {
     const typed = box.value.trim();
-    if (typed !== searched.trim() || typed !== queryOf(location.href).trim()) box.dispatchEvent(new Event("input"));
+    if (typed !== searched.trim() || typed !== queryOf(pane).trim()) box.dispatchEvent(new Event("input"));
   };
   // On Back and Forward the address is already the one to show, so it is loaded again.
   const leave = (href, push) => (push ? location.assign(href) : location.reload());
