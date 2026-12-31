@@ -1,8 +1,8 @@
 // A person deletes their own account (RULARK-218). They ask, confirm with a link sent to their email, and what Rulark
-// keeps about them goes in one transaction. What they did in a space keeps their GitHub login.
+// keeps about them goes. What they did in a space keeps their GitHub login.
 import { and, asc, eq, gt, inArray, isNull, like, or, sql } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
-import { fromNow, now } from "#store";
+import { fromNow, now, together } from "#store";
 import { directory, spaceInvites } from "#members";
 import { spaces, users, verifications } from "#shared-tables";
 import { addressOf, type InstanceData } from "./account";
@@ -24,7 +24,35 @@ export interface DeletionPlan {
   personBlocked: boolean;
 }
 
-export async function deletionPlan(db: Db | Tx, userId: string): Promise<DeletionPlan> {
+// Where a person stands in one of their spaces: its only member, its only administrator, or free to leave. absent: they are not
+// in it, whatever the directory says.
+export type Standing = "alone" | "shared" | "free" | "absent";
+export type StandingIn = (space: number, userId: string) => Promise<Standing>;
+
+// What deleting an account does outside the tables that spaces share.
+export interface Accounts {
+  standingIn: StandingIn;
+  // Throws InvalidMember when the link does not hold, or a space holds the person back.
+  erase(token: string, userId: string, instance?: InstanceData): Promise<void>;
+}
+
+export function standingOf(userId: string, members: string[], administrators: string[]): Standing {
+  if (!members.includes(userId)) return "absent";
+  if (administrators.length !== 1 || administrators[0] !== userId) return "free";
+  return members.length === 1 ? "alone" : "shared";
+}
+
+const standingAmong =
+  (db: Db | Tx): StandingIn =>
+  async (space, userId) => {
+    const members = await listMembers(db, space);
+    const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers"));
+    return standingOf(userId, members.map((m) => m.userId), administrators.map((m) => m.userId));
+  };
+
+export const accountsIn = (db: Db): Accounts => ({ standingIn: standingAmong(db), erase: (token, userId, instance) => eraseAccount(db, token, userId, instance) });
+
+export async function deletionPlan(db: Db | Tx, standingIn: StandingIn, userId: string): Promise<DeletionPlan> {
   const own = await db
     .select({ id: spaces.id, name: spaces.name, blockedAt: spaces.blockedAt, deletesAt: spaces.deletesAt })
     .from(directory)
@@ -34,28 +62,32 @@ export async function deletionPlan(db: Db | Tx, userId: string): Promise<Deletio
   const [person] = await db.select({ blockedAt: users.blockedAt }).from(users).where(eq(users.id, userId));
   const plan: DeletionPlan = { blocking: [], left: [], personBlocked: person?.blockedAt != null };
   for (const { id, name, blockedAt, deletesAt } of own) {
-    const members = await listMembers(db, id);
-    const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers"));
-    if (administrators.length !== 1 || administrators[0]!.userId !== userId) plan.left.push(name);
-    else plan.blocking.push({ id, name, why: blockedAt ? "blocked" : deletesAt ? "scheduled" : members.length === 1 ? "alone" : "shared" });
+    const standing = await standingIn(id, userId);
+    if (standing === "free") plan.left.push(name);
+    else if (standing !== "absent") plan.blocking.push({ id, name, why: blockedAt ? "blocked" : deletesAt ? "scheduled" : standing });
   }
   return plan;
+}
+
+export async function refuseHeldBack(db: Db | Tx, standingIn: StandingIn, userId: string): Promise<void> {
+  const plan = await deletionPlan(db, standingIn, userId);
+  if (plan.blocking.length > 0) throw new InvalidMember(refusalText(plan));
 }
 
 const identifierOf = async (token: string) => `delete-account:${await hashOf(token)}`;
 
 // Returns the token of the link and where to send it. A new ask replaces the one before.
-export async function askAccountDeletion(db: Db, userId: string, instance?: InstanceData): Promise<{ token: string; email: string }> {
+export async function askAccountDeletion(db: Db, standingIn: StandingIn, userId: string, instance?: InstanceData): Promise<{ token: string; email: string }> {
   const token = newToken();
   const identifier = await identifierOf(token);
-  return atomically(db, async (tx) => {
-    const plan = await deletionPlan(tx, userId);
-    if (plan.blocking.length > 0) throw new InvalidMember(refusalText(plan));
-    await tx.delete(verifications).where(and(like(verifications.identifier, "delete-account:%"), eq(verifications.value, userId)));
-    await tx.insert(verifications).values({ id: identifier, identifier, value: userId, expiresAt: fromNow(DELETION_LINK_HOURS * 3_600_000) });
-    const [asker] = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, userId));
-    return { token, email: await addressOf(tx, asker!, instance) };
-  });
+  await refuseHeldBack(db, standingIn, userId);
+  const [asker] = await db.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, userId));
+  const email = await addressOf(db, asker!, instance);
+  await together(db, (q) => [
+    q.delete(verifications).where(and(like(verifications.identifier, "delete-account:%"), eq(verifications.value, userId))),
+    q.insert(verifications).values({ id: identifier, identifier, value: userId, expiresAt: fromNow(DELETION_LINK_HOURS * 3_600_000) }),
+  ]);
+  return { token, email };
 }
 
 const liveLink = async (token: string, userId: string) => and(eq(verifications.identifier, await identifierOf(token)), eq(verifications.value, userId), gt(verifications.expiresAt, now()));
@@ -65,7 +97,11 @@ export async function checkDeletionLink(db: Db, token: string, userId: string): 
   if (!found) throw new InvalidMember(NO_LONGER_VALID);
 }
 
-export async function deleteAccount(db: Db, token: string, userId: string, instance?: InstanceData): Promise<void> {
+// Other deletion links, and the authorization codes of agents not yet exchanged, which name the person with no foreign key.
+export const namesPerson = (userId: string) => or(eq(verifications.value, userId), like(verifications.value, `%"userId":${JSON.stringify(userId)}%`));
+
+// All of it in one transaction.
+async function eraseAccount(db: Db, token: string, userId: string, instance?: InstanceData): Promise<void> {
   const link = await liveLink(token, userId);
   return atomically(db, async (tx) => {
     const used = await tx.delete(verifications).where(link).returning({ id: verifications.id });
@@ -75,8 +111,7 @@ export async function deleteAccount(db: Db, token: string, userId: string, insta
     // Locked in order, as every change to a space's members locks it, so nobody joins or stops administering meanwhile.
     const mine = tx.select({ id: directory.spaceId }).from(directory).where(eq(directory.userId, userId));
     await tx.select({ id: spaces.id }).from(spaces).where(inArray(spaces.id, mine)).orderBy(asc(spaces.id)).for("update");
-    const plan = await deletionPlan(tx, userId);
-    if (plan.blocking.length > 0) throw new InvalidMember(refusalText(plan));
+    await refuseHeldBack(tx, standingAmong(tx), userId);
     const [gone] = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, userId));
     const addresses = [gone!.email];
     if (instance && gone!.githubId) {
@@ -87,8 +122,7 @@ export async function deleteAccount(db: Db, token: string, userId: string, insta
     const theirs = inArray(sql`lower(${spaceInvites.email})`, addresses.map((a) => a.toLowerCase()));
     await tx.update(spaceInvites).set({ closedAt: now() }).where(and(theirs, isNull(spaceInvites.closedAt)));
     await tx.update(spaceInvites).set({ email: null }).where(theirs);
-    // Other deletion links, and the authorization codes of agents not yet exchanged, which name the person with no foreign key.
-    await tx.delete(verifications).where(or(eq(verifications.value, userId), like(verifications.value, `%"userId":${JSON.stringify(userId)}%`)));
+    await tx.delete(verifications).where(namesPerson(userId));
     // Sign-ins, sessions, agents, memberships, roles and the invites they made go with the person.
     await tx.delete(users).where(eq(users.id, userId));
   });

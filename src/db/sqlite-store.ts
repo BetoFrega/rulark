@@ -1,5 +1,5 @@
 // What the core's queries need that SQLite says otherwise than PostgreSQL (postgres-store.ts). It runs inside a space's object.
-import { and, eq, isNull, ne, or, sql } from "drizzle-orm";
+import { type AnyColumn, and, eq, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { heldBy } from "./held-space";
@@ -23,7 +23,10 @@ export async function together(db: unknown, writes: (q: unknown) => unknown[]): 
   await (db as { batch: (queries: unknown[]) => Promise<unknown> }).batch(writes(db));
 }
 
-// A statement binds at most 100 values, and no row of these has more than 6.
+// A statement binds at most 100 values, and a list is one here, however long.
+export const among = (column: AnyColumn, values: readonly (number | string)[]): SQL => sql`${column} in (select value from json_each(${JSON.stringify(values)}))`;
+
+// For the same limit: no row of these has more than 6.
 export const inChunks = <T>(rows: T[]): T[][] => Array.from({ length: Math.ceil(rows.length / 16) }, (_, i) => rows.slice(i * 16, i * 16 + 16));
 
 type D1 = BaseSQLiteDatabase<"async", unknown>;
