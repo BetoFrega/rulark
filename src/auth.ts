@@ -5,7 +5,7 @@ import { betterAuth } from "better-auth/minimal";
 import { jwt } from "better-auth/plugins";
 import { describeError, type Log } from "./log";
 
-// Sign-in for the Workers entry (ADR 0003). The Node entries pass no SignInConfig and stay on localhost without login.
+// Sign-in for the Workers entry (ADR 0003). The local entries pass no SignInConfig and stay on localhost without login.
 export interface SignInConfig {
   // Public URL of this Rulark, without a trailing slash, for example https://rulark.example.com.
   baseUrl: string;

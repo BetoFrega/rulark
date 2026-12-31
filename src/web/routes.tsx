@@ -31,7 +31,7 @@ import { type Filter, filterInQuery, firstListed, isFiltering, matches, nextWait
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 import { settingsPath, type SettingsNotice } from "./settings-layout";
 
-// The Node entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
+// The local entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
 export const LOCAL_PERSON: Person = { login: "local user", userId: null };
 
 // person: who this request speaks for and signs as, set by app.ts for every request that reaches the web app.

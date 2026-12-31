@@ -18,7 +18,7 @@ import { validSpaceName } from "./space-name";
 import { type ReportSource, saveStatusReport, type StatusReport } from "./status-report";
 import { type Texts, viewOf } from "./texts";
 
-// Who a request speaks for. userId is null on the Node entries, where nobody signs in and all work is in the first space.
+// Who a request speaks for. userId is null on the local entries, where nobody signs in and all work is in the first space.
 export interface Person {
   login: string;
   userId: string | null;

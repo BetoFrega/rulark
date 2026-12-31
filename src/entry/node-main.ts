@@ -1,6 +1,7 @@
 // Starts Rulark on Node from environment variables (npm start, npm run dev, Docker).
 import { logToStderr } from "../log";
-import { HOST, start } from "./node";
+import { HOST } from "./local-host";
+import { start } from "./node";
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error("DATABASE_URL is not set");

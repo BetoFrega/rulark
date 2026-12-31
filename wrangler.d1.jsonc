@@ -6,7 +6,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
+  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1302", "simple": { "limit": 30, "period": 60 } }],
   "triggers": { "crons": ["17 4 * * *"] },
   "vars": {
     "BETTER_AUTH_URL": "",
@@ -26,5 +26,17 @@
     "#store": "./src/db/sqlite-store.ts",
     "#members": "./src/db/sqlite-members.ts",
     "#shared-tables": "./src/db/shared-sqlite-schema.ts"
+  },
+  "dev": { "ip": "127.0.0.1", "port": 8787 },
+  // npm run local: without sign-in, on this machine only.
+  "env": {
+    "local": {
+      // This name, the database_id and the name of the class say where the data is in .rulark-local. Changing one leaves the data behind.
+      "name": "rulark-local",
+      "main": "src/entry/local-worker.ts",
+      "workers_dev": false,
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "local", "migrations_dir": "drizzle/d1" }],
+      "durable_objects": { "bindings": [{ "name": "SPACE", "class_name": "Space" }] }
+    }
   }
 }

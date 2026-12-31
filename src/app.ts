@@ -51,7 +51,7 @@ const postgresStore = (db: Db, encryption?: Encryption, extension?: Extension): 
   saveEvidence: saveEvidenceIn(db),
 });
 
-// Without signIn (the Node entries, on localhost) nobody signs in. With it (the Workers entry), every route
+// Without signIn (the local entries, on localhost) nobody signs in. With it (the Workers entry), every route
 // below needs a signed-in GitHub login that the instance lets in (the allowlist, or its extension), except the sign-in pages, the extension's open pages, Better Auth's endpoints
 // (ADR 0003) and the route for the evidence of connected repositories, which checks their token (ADR 0004).
 // store: without it, the spaces are in db, which is then PostgreSQL.

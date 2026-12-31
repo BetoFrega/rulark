@@ -8,7 +8,7 @@ import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
 
-// Who uses the page; canSignOut is false on the Node entries, which have no sign-in.
+// Who uses the page; canSignOut is false on the local entries, which have no sign-in.
 export interface Viewer {
   login: string;
   canSignOut: boolean;
@@ -18,7 +18,7 @@ export interface Viewer {
   spaceId: number;
   // Set while the deletion of that space is scheduled.
   deletesAt: Date | null;
-  // All the spaces of the person. None on the Node entries.
+  // All the spaces of the person. None on the local entries.
   spaces: SpaceRef[];
 }
 

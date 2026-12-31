@@ -1,6 +1,8 @@
 // The spaces of a Rulark on Cloudflare: D1 says where each one is, and its Durable Object answers (src/space-object.ts).
 import { and, asc, eq, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { Store } from "./app";
+import { authDatabase } from "./auth";
 import { NoSpace, SpaceBlocked } from "./core/no-space";
 import { NO_LONGER_VALID as DELETION_LINK_GONE } from "./core/deletion";
 import { InvalidInvite, NO_LONGER_VALID } from "./core/invites";
@@ -10,11 +12,13 @@ import { errorOf } from "./core/refusals";
 import type { Origin } from "./core/rules";
 import { hashOf } from "./core/tokens";
 import type { Db } from "./db/client";
-import { inviteTokens, spaceMembers as directory, spacePrefixes, spaces } from "./db/shared-sqlite-schema";
+import * as shared from "./db/shared-sqlite-schema";
 import { describeError } from "./log";
 import type { Outcome, SpaceEnv } from "./space-object";
 
-const FIRST_SPACE = 1;
+const { inviteTokens, spaceMembers: directory, spacePrefixes, spaces } = shared;
+
+export const FIRST_SPACE = 1;
 
 // Every space is in the eastern United States, next to D1. Only the first call to an object counts.
 const objectOf = ({ SPACE }: SpaceEnv, space: number) => SPACE.getByName(String(space), { locationHint: "enam" });
@@ -91,6 +95,12 @@ export const saveEvidenceInD1 =
     if (!found) return undefined;
     return answerOf((await objectOf(env, found.id).visit(found.deletesAt, "saveEvidence", [{ name: found.name, blocked: found.blockedAt !== null }, prefix, source, report])) as never);
   };
+
+// What createApp works on.
+export function d1Store(env: SpaceEnv): { db: Db; store: Store } {
+  const db = drizzle(env.DB, { schema: shared });
+  return { db: db as unknown as Db, store: { auth: authDatabase(db, "sqlite", shared), reachesOf: (person, among) => d1ReachesOf(env, person, among), saveEvidence: saveEvidenceInD1(env) } };
+}
 
 // What the daily run asks of each space (eraseDueSpaces and eraseExpiredRecords).
 export const eraseInItsObject =
