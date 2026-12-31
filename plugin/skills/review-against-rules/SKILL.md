@@ -43,8 +43,8 @@ The repository's instructions say which of these block a merge. When they do not
 
 A Rule with `derivedFrom` was derived by whoever built it from another Rule, and its reason says its impact. For each pending one the change builds, `get_rule` the Rule it names and check:
 
-- **Impact.** It is high when the behavior touches money, personal data or permissions, or does something that cannot be undone. When it is high and the reason says low, call `change_rule` with only `reason`, keeping what it says and stating that the impact is high, with `request: step`. Report it. Never lower an impact.
-- **Source.** It must follow from the approved version of the Rule it names, and contradict no Rule. When it does not, call `set_refinement` with `marked: true` and `request: step`, and report why. Change the reason first: a change removes the mark.
+- **Impact.** It is high when the behavior touches money, personal data or permissions, or does something that cannot be undone. When it is high and the reason says low, call `change_rule` with `reason`, keeping what it says and stating that the impact is high, with `request: step` (on a Rule with an approved version, send the pending version's `changeReason` too). This needs no draft review or go-ahead. The change removes a `refinement` mark: mark the Rule again if it had one. Report it. Never lower an impact.
+- **Source.** It must follow from the approved version of the Rule it names, and contradict no Rule. When it does not, call `set_refinement` with `marked: true` and `request: step`, and report why. Do this after any change to the reason.
 
 A Rule that passes both gets no write and no finding. When Rulark refuses a call for a missing role, report which role is needed and what you would have changed.
 
