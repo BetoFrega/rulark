@@ -30,7 +30,7 @@ export interface Confirmed extends DeletionLink {
   failure?: unknown;
 }
 
-const NO_LONGER_VALID = "This link is no longer valid. It works once, for one hour, and only for the person who asked for it. Ask again from the space's page.";
+export const NO_LONGER_VALID = "This link is no longer valid. It works once, for one hour, and only for the person who asked for it. Ask again from the space's page.";
 const recent = () => gt(spaceDeletionLinks.madeAt, fromNow(-LINK_HOURS * 3_600_000));
 
 // Returns the token of the link and where to send it: the email of who asks.
@@ -63,6 +63,12 @@ export async function readDeletionLink(db: Db, token: string, userId: string): P
 export async function confirmDeletion(db: Db, token: string, userId: string, instance?: InstanceData): Promise<Confirmed> {
   const link = await readDeletionLink(db, token, userId);
   return administer(db, link.space, { by: userId, action: "delete the space", evenFrozen: true }, async (_tx, { members, deletesAt }, { shared }) => {
+    // Read before anything is written: a write to D1 stays when a later step fails, and a frozen space whose administrators were
+    // not told must not exist.
+    const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers")).map((m) => m.userId);
+    const told = await shared.select({ email: users.email, githubId: users.githubId }).from(users).where(inArray(users.id, administrators));
+    const emails: string[] = [];
+    for (const administrator of told) emails.push(await addressOf(shared, administrator, instance));
     const used = await shared.delete(spaceDeletionLinks).where(and(eq(spaceDeletionLinks.tokenHash, await hashOf(token)), recent())).returning({ kind: spaceDeletionLinks.kind });
     // A link to delete now does nothing once the deletion was cancelled.
     if (used.length === 0 || (link.kind === "now" && !deletesAt) || (link.kind === "schedule" && deletesAt)) throw new InvalidMember(NO_LONGER_VALID);
@@ -71,10 +77,6 @@ export async function confirmDeletion(db: Db, token: string, userId: string, ins
       .set({ deletesAt: link.kind === "now" ? now() : fromNow(FROZEN_DAYS * 86_400_000), deletionCanceledBy: null, deletionCanceledAt: null })
       .where(eq(spaces.id, link.space))
       .returning({ deletesAt: spaces.deletesAt });
-    const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers")).map((m) => m.userId);
-    const told = await shared.select({ email: users.email, githubId: users.githubId }).from(users).where(inArray(users.id, administrators));
-    const emails: string[] = [];
-    for (const administrator of told) emails.push(await addressOf(shared, administrator, instance));
     return { ...link, deletesAt: link.kind === "now" ? null : scheduled!.deletesAt, administrators: emails };
   });
 }

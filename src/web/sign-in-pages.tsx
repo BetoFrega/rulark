@@ -1,5 +1,5 @@
 import type { Agent } from "../core/agents";
-import type { SpaceRef } from "../core/spaces";
+import type { SpaceRef } from "../core/reach";
 import { HiddenFields, Icon, SinglePage, Time } from "./layout";
 
 const notices = {

@@ -7,7 +7,8 @@ import * as authSchema from "./db/auth-schema";
 import { preferenceStore } from "./core/preferences";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
 import { isPersonBlocked, PERSON_BLOCKED } from "./core/blocks";
-import { type Person, reachesOf, reachOf } from "./core/spaces";
+import type { Person } from "./core/reach";
+import { reachesOf, reachOf, saveEvidenceIn } from "./core/spaces";
 import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
@@ -96,7 +97,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     );
     app.all("/mcp", (c) => protectedMcp(c.req.raw));
     app.route("/", createSignInApp(auth, log, signIn.refusedPath));
-    if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
+    if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ save: saveEvidenceIn(db), audience: signIn.baseUrl, keys: githubActionsKeys }));
     const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
     if (extension) {
       // The extension's open pages act for whoever is signed in, such as sending them email.
@@ -121,7 +122,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, extension?.memberLimit), log, canSignOut: signIn !== undefined, preferences: signIn && preferenceStore(db), sendEmail, instance: extension?.account }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, extension?.memberLimit, extension?.account), log, canSignOut: signIn !== undefined, preferences: signIn && preferenceStore(db), sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

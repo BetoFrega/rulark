@@ -1,6 +1,6 @@
 // What a person chooses about how the web app behaves for them (RULARK-252 to 255).
 import { eq } from "drizzle-orm";
-import { users } from "../db/auth-schema";
+import { users } from "#shared-tables";
 import type { Db } from "../db/client";
 
 export const changeViews = ["diff", "both", "new"] as const;

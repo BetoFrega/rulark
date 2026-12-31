@@ -3,7 +3,7 @@ import type { Child } from "hono/jsx";
 import type { RolesIn } from "../core/access";
 import { openView, type Preferences } from "../core/preferences";
 import type { Origin } from "../core/rules";
-import type { SpaceRef } from "../core/spaces";
+import type { SpaceRef } from "../core/reach";
 import { FrozenNotice } from "./deletion-pages";
 import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
