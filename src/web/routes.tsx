@@ -5,24 +5,31 @@ import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
+import type { InstanceData } from "../core/account";
+import type { LinkKind } from "../core/deletion";
+import { SpaceFrozen } from "../core/frozen";
 import { InvalidInvite, SpaceFull } from "../core/invites";
 import { InvalidMember } from "../core/members";
+import { NoSpace, SpaceBlocked } from "../core/no-space";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
 import { MissingRole, type Role, roles } from "../core/roles";
 import type { SpaceActions } from "../core/space-actions";
 import { InvalidSpaceName } from "../core/space-name";
-import { type MemberList, NoSpace, type Person, type Reach } from "../core/spaces";
+import { type MemberList, type Person, type Reach } from "../core/spaces";
 import { describeEmailError, describeError, type Log } from "../log";
-import { inviteEmail, type SendEmail } from "./invite-email";
+import { type Email, inviteEmail, type SendEmail } from "./invite-email";
 import { JoinPage } from "./join-pages";
-import { MessagePage, OutcomePage } from "./layout";
+import { MessagePage, OutcomePage, RefusalPage } from "./layout";
+import { confirmDeletionEmail, scheduledDeletionEmail } from "./deletion-email";
+import { ConfirmDeletionPage } from "./deletion-pages";
 import { MembersPage, type MembersNotice, type MembersPageProps, type RefusedMembersForm } from "./member-page";
+import { download } from "./download";
 import { NoSpacePage } from "./sign-in-pages";
 import { NewSpacePage } from "./space-pages";
 import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
 import { type Filter, filterInQuery, firstListed, isFiltering, matches, nextWaiting, oneProduct, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
-import { settingsPath } from "./settings-layout";
+import { settingsPath, type SettingsNotice } from "./settings-layout";
 
 // The Node entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
 export const LOCAL_PERSON: Person = { login: "local user", userId: null };
@@ -34,6 +41,9 @@ export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: stri
 
 // Holds the token of the invite link that the person opened, so that it stays out of the addresses that sign-in stores and logs keep.
 export const INVITE_COOKIE = "rulark_invite";
+
+// The same for the link that confirms the deletion of a space.
+export const DELETION_COOKIE = "rulark_deletion";
 
 // The space the person chose last on this browser.
 const SPACE_COOKIE = "rulark_space";
@@ -60,7 +70,7 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
 const LAST_PRODUCT = "last_product";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail; instance?: InstanceData }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -83,7 +93,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   ) {
     const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
     const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
-    const { records, products, rolesIn, spaceId, name } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.rolesIn, spaceId: space.spaceId, name: space.name }));
+    const { records, products, rolesIn, spaceId, name, deletesAt } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.deletesAt ? () => new Set<Role>() : space.rolesIn, spaceId: space.spaceId, name: space.name, deletesAt: space.deletesAt }));
     const { login, canSignOut, spaces } = await viewer(c);
     rememberSpace(c, spaceId);
     const rules = records.map((r) => r.rule);
@@ -102,7 +112,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
         reading={id !== undefined}
         home={home}
         filter={shown}
-        viewer={{ login, canSignOut, spaces, rolesIn, spaceId }}
+        viewer={{ login, canSignOut, spaces, rolesIn, spaceId, deletesAt }}
         selection={selection}
         notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? ofShown(notice.created, `${name} is created. You are its only member, with every role.`) : "switched" in notice ? ofShown(notice.switched, `You are in ${name} now.`) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
@@ -263,8 +273,20 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
 
   web.get("/settings/space", async (c) => {
     const list = await spaceList(c, spaceInQuery(c));
-    rememberSpace(c, list.id);
-    return c.html(<SpacePage viewer={await viewer(c)} list={list} renamed={c.req.query("renamed") !== undefined} />);
+    return c.html(await spacePage(c, list, { renamed: c.req.query("renamed") !== undefined }));
+  });
+
+  web.get("/settings/space/data.json", async (c) => {
+    try {
+      const asked = spaceInQuery(c);
+      const data = await c.get("reach").in(asked)(async (space) => ({ format: "rulark.space/1", space: space.spaceId, ...(await space.exportSpace(undefined)) }));
+      const { space: name } = await c.get("reach").members.list(data.space);
+      return download(`rulark-space-${data.space}.json`, { ...data, name });
+    } catch (error) {
+      if (error instanceof InvalidMember) return c.html(<MessagePage title="Nothing was downloaded" message={error.message} />, 422);
+      if (isRefusal(error)) return c.html(<MessagePage title="Nothing was downloaded" message={refusalText(error)} />, refusalStatus(error));
+      throw error;
+    }
   });
 
   web.get("/settings/new-product", async (c) => {
@@ -430,7 +452,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       } catch (error) {
         if (!(error instanceof InvalidSpaceName)) throw error;
         const refused = { typed, text: `Nothing was changed: ${error.message}` };
-        return c.html(<SpacePage viewer={await viewer(c)} list={await spaceList(c, space)} refused={refused} />, 422);
+        return c.html(await spacePage(c, await spaceList(c, space), { refused }), 422);
       }
       return c.redirect(`${settingsPath.space(space)}&renamed`, 303);
     });
@@ -439,6 +461,102 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   async function membersPage(c: Context<WebEnv>, list: MemberList, outcome: Pick<MembersPageProps, "notice" | "refused"> = {}) {
     rememberSpace(c, list.id);
     return <MembersPage {...list} viewer={await viewer(c)} you={c.get("person").userId} canEmail={sendEmail !== undefined} {...outcome} />;
+  }
+
+  async function spacePage(c: Context<WebEnv>, list: MemberList, outcome: { renamed?: boolean; refused?: { typed: string; text: string }; notice?: SettingsNotice } = {}) {
+    rememberSpace(c, list.id);
+    return <SpacePage viewer={await viewer(c)} list={list} canEmail={sendEmail !== undefined} {...outcome} />;
+  }
+
+  // Emails the link that confirms a step of the deletion to who asked for it, on a Rulark that sends email.
+  async function askToDelete(c: Context<WebEnv>, space: number, input: { kind: LinkKind; typedName?: string }) {
+    return atSpace(c, space, async () => {
+      if (!sendEmail) throw new InvalidMember("This Rulark sends no email, so its operator deletes spaces.");
+      const { token, name, email } = await c.get("reach").deletion.ask(space, input, instance);
+      const link = `${new URL(c.req.url).origin}/delete-space?${new URLSearchParams({ token })}`;
+      if (!(await trySending(sendEmail, confirmDeletionEmail({ to: email, space: name, kind: input.kind, link }), "deletion.email_failed", { space }))) {
+        return changedSpace(c, space, { text: "Rulark could not send the confirmation email, so nothing changed. Try again later.", refused: true });
+      }
+      return changedSpace(c, space, { text: `Rulark sent a link to ${email}. Open it within an hour to confirm; nothing changes until you do.` });
+    });
+  }
+
+  web.post("/spaces/:space{[0-9]{1,9}}/delete", (c) => askToDelete(c, Number(c.req.param("space")), { kind: "schedule" }));
+
+  web.post("/spaces/:space{[0-9]{1,9}}/delete-now", async (c) => {
+    const { name } = await c.req.parseBody();
+    return askToDelete(c, Number(c.req.param("space")), { kind: "now", typedName: typeof name === "string" ? name : "" });
+  });
+
+  web.post("/spaces/:space{[0-9]{1,9}}/keep", (c) => {
+    const space = Number(c.req.param("space"));
+    return atSpace(c, space, async () => {
+      await c.get("reach").deletion.cancel(space);
+      return changedSpace(c, space, { text: "The deletion is canceled. The space takes changes again." });
+    });
+  });
+
+  // The page of a confirmation link, whose token waits in a cookie while the person signs in, as an invite's does.
+  web.get("/delete-space", (c) =>
+    confirmation(c, async () => {
+      const token = getCookie(c, DELETION_COOKIE) ?? "";
+      return c.html(<ConfirmDeletionPage link={await c.get("reach").deletion.read(token)} token={token} />);
+    }),
+  );
+
+  web.post("/delete-space", (c) =>
+    confirmation(c, async () => {
+      const { token } = await c.req.parseBody();
+      const { space, name, deletesAt, administrators, failure } = await c.get("reach").deletion.confirm(typeof token === "string" ? token : "", instance);
+      deleteCookie(c, DELETION_COOKIE, { path: "/delete-space" });
+      if (failure) {
+        log("space.erasure_failed", { space, error: describeError(failure) });
+        return c.html(<OutcomePage title={`${name} is not erased yet`} message={`Rulark could not erase ${name} now. It tries again within a day.`} refused />, 500);
+      }
+      if (!deletesAt) {
+        log("space.erased", { space });
+        return c.html(<OutcomePage title={`${name} is deleted`} message={`Everything in ${name} is erased.`} />);
+      }
+      const link = `${new URL(c.req.url).origin}${settingsPath.space(space)}`;
+      if (sendEmail) {
+        for (const to of administrators) await trySending(sendEmail, scheduledDeletionEmail({ to, space: name, by: c.get("person").login, deletesAt, link }), "deletion.email_failed", { space });
+      }
+      return c.html(<OutcomePage title={`${name} will be deleted`} message={`${name} takes no changes now, and everything in it is erased after ${deletesAt.toISOString().slice(0, 10)}. Who administers it can cancel until then.`} />);
+    }),
+  );
+
+  async function confirmation(c: Context<WebEnv>, run: () => Promise<Response>) {
+    try {
+      return await run();
+    } catch (error) {
+      if (!(error instanceof InvalidMember || error instanceof MissingRole)) throw error;
+      return c.html(c.req.method === "POST" ? <OutcomePage title="Nothing was deleted" message={error.message} refused /> : <MessagePage title="Link not valid" message={error.message} />, 404);
+    }
+  }
+
+  // Says whether the email went. The log gets no message, which can quote the address (OBSERVABILITY.md §4).
+  async function trySending(send: SendEmail, email: Email, event: string, context: { space?: number } = {}): Promise<boolean> {
+    try {
+      await send(email);
+      return true;
+    } catch (error) {
+      log(event, { ...context, error: describeEmailError(error) });
+      return false;
+    }
+  }
+
+  async function changedSpace(c: Context<WebEnv>, space: number, notice: SettingsNotice) {
+    return c.html(await spacePage(c, await c.get("reach").members.list(space), { notice }));
+  }
+
+  // Answers what the person asked for, or the page of the space with the reason Rulark refused it.
+  async function atSpace(c: Context<WebEnv>, space: number, answer: () => Promise<Response>) {
+    try {
+      return await answer();
+    } catch (error) {
+      if (!(error instanceof InvalidMember)) throw error;
+      return c.html(await spacePage(c, await spaceList(c, space), { notice: { text: error.message, refused: true } }), 422);
+    }
   }
 
   // Answers what the person asked for, or the page with the reason Rulark refused it: that of the product whose roles the form
@@ -559,10 +677,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       const { token, space: name } = await c.get("reach").members.invite(space, { roles: ticked, products: whole ? null : products, email: to });
       const link = `${new URL(c.req.url).origin}/join?${new URLSearchParams({ token })}`;
       if (!sendEmail || !to) return changedMembers(c, space, { text: "The invite is ready. Send this link to the person.", link });
-      try {
-        await sendEmail(inviteEmail({ to, invitedBy: c.get("person").login, space: name, partial: !whole, roles: ticked, link }));
-      } catch (error) {
-        log("invite.email_failed", { error: describeEmailError(error) });
+      if (!(await trySending(sendEmail, inviteEmail({ to, invitedBy: c.get("person").login, space: name, partial: !whole, roles: ticked, link }), "invite.email_failed"))) {
         return changedMembers(c, space, { text: `Rulark could not send the email to ${to}. The invite is open: send this link yourself.`, link, refused: true });
       }
       return changedMembers(c, space, { text: `The invite is on its way to ${to}. You can also send this link yourself.`, link });
@@ -609,7 +724,10 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
   }
 
   const otherErrors = errorPage(log);
-  web.onError((error, c) => (error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c)));
+  web.onError((error, c) => {
+    if (error instanceof SpaceBlocked) return c.html(<RefusalPage title="Space blocked" message={error.message} sent={c.req.method === "POST"} />, 403);
+    return error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c);
+  });
 
   return web;
 }
@@ -631,6 +749,7 @@ function refusalText({ message }: Error): string {
 export function errorPage(log: Log): ErrorHandler {
   return (error, c) => {
     if (error instanceof HTTPException) return error.getResponse();
+    if (error instanceof SpaceFrozen) return c.html(<MessagePage title="This space is being deleted" message={`Nothing was changed: ${error.message}`} />, 409);
     if (error instanceof RuleNotFound || error instanceof MalformedRuleId) {
       return c.html(<MessagePage title="Rule not found" message={`There is no Rule with the id ${c.req.param("id")}.`} />, 404);
     }

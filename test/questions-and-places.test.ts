@@ -170,7 +170,7 @@ it("repeating an action with the same text, as a double click does, changes noth
   expect(await moveRule(db, draft.id, "archive", { by, reason: "No" })).toEqual(archived);
 });
 
-describe("the icebox and the archive (RULARK-016 v2, RULARK-017 v2, RULARK-018 v1, RULARK-019 v1)", () => {
+describe("the icebox and the archive (RULARK-016 v3, RULARK-017 v2, RULARK-018 v1, RULARK-019 v1)", () => {
   it.each([
     { away: "archive", back: "unarchive", place: "archived" },
     { away: "put_in_icebox", back: "take_out_of_icebox", place: "icebox" },

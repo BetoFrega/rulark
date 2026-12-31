@@ -2,8 +2,10 @@ import { Hono } from "hono";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
-import { allowedLogin, AUTH_BASE_PATH, createAuth, mcpResource, type SignInConfig } from "./auth";
+import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, mcpResource, type SignInConfig } from "./auth";
+import * as authSchema from "./db/auth-schema";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
+import { isPersonBlocked, PERSON_BLOCKED } from "./core/blocks";
 import { type Person, reachesOf, reachOf } from "./core/spaces";
 import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
@@ -13,7 +15,7 @@ import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence
 import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
 import { createWebApp, errorPage, LOCAL_PERSON, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
-import { createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
+import { blockedAccount, createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
 import type { Extension } from "./extension";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
@@ -28,7 +30,7 @@ const AUTH_ROUTES = [
 ] as const;
 
 // The routes anyone can call on the Workers entry; several of them write to the database.
-const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/github", "/join", STATUS_EVIDENCE_PATH];
+const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/github", "/join", "/delete-space", STATUS_EVIDENCE_PATH];
 
 // Answers whether this request may go on, for example within a per-IP rate limit; the entry provides it.
 export type RequestLimit = (request: Request) => Promise<boolean>;
@@ -54,7 +56,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
   };
   const app = new Hono<WebEnv>();
   if (signIn) {
-    const auth = createAuth(db, signIn, log);
+    const auth = createAuth(authDatabase(db, "pg", authSchema), signIn, log);
     // Better Auth starts reading the database as soon as it is created. Every request waits for that, so it never
     // outlives the request's database connection.
     app.use(async (_c, next) => {
@@ -66,7 +68,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       for (const pattern of [...OPEN_ROUTE_PATTERNS, ...(extension?.limitedPaths ?? [])]) {
         app.use(pattern, async (c, next) => {
           if (await limitOpenRoutes(c.req.raw)) return next();
-          return ["/sign-in/github", "/join", ...(extension?.limitedPaths ?? [])].includes(c.req.path) ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
+          return ["/sign-in/github", "/join", "/delete-space", ...(extension?.limitedPaths ?? [])].includes(c.req.path) ? tooManyRequestsPage(c) : c.text(TOO_MANY_REQUESTS, 429, { "retry-after": "60" });
         });
       }
     }
@@ -77,6 +79,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
         const login = await allowedLogin(signIn, user);
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
+        if (await isPersonBlocked(db, user.id)) return new Response(PERSON_BLOCKED, { status: 403 });
         const agent = String(claims.azp ?? claims.client_id ?? "");
         const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
         if (!(await agentAllowed(db, user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
@@ -94,11 +97,21 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
     app.route("/", createSignInApp(auth, log, signIn.refusedPath));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ db, audience: signIn.baseUrl, keys: githubActionsKeys }));
     const context = { db, log, signIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
-    if (extension) app.route("/", extension.openRoutes(context));
-    app.use(requireSignIn(auth, signIn));
+    if (extension) {
+      // The extension's open pages act for whoever is signed in, such as sending them email.
+      for (const path of extension.limitedPaths) {
+        app.use(path, async (c, next) => {
+          const user = await context.session(c.req.raw.headers);
+          if (user && (await isPersonBlocked(db, user.id))) return blockedAccount(c);
+          await next();
+        });
+      }
+      app.route("/", extension.openRoutes(context));
+    }
+    app.use(requireSignIn(auth, db, signIn));
     if (extension) app.use(extension.signedInGate(context));
     if (extension) app.route("/", extension.signedInRoutes(context));
-    app.route("/", createSignedInApp(auth, db, log));
+    app.route("/", createSignedInApp(auth, db, log, encryption, sendEmail, extension?.account));
   } else {
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
@@ -107,7 +120,7 @@ export function createApp(options: { db: Db; log: Log; signIn?: SignInConfig; we
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, extension?.memberLimit), log, canSignOut: signIn !== undefined, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => reachOf(db, person, "web", encryption, preferred, extension?.memberLimit), log, canSignOut: signIn !== undefined, sendEmail, instance: extension?.account }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

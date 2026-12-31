@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
 import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
 import { createApp } from "../src/app";
+import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
+import type { Email } from "../src/web/invite-email";
 import { agentAllowed, reachedSpaces } from "../src/core/agents";
 import { removeMember } from "../src/core/members";
 import type { SignInConfig } from "../src/auth";
@@ -42,12 +44,15 @@ let githubLogin: string;
 let githubId: number;
 // Rulark's current URL in the tests where it moved there from origin.
 let movedTo: string | undefined;
+// The emails Rulark sent.
+let sent: Email[];
 
 beforeEach(async () => {
   ({ db, close } = await withTestDb());
   githubLogin = "Beto";
   githubId = 1;
   movedTo = undefined;
+  sent = [];
   config.allowedGithubIds = new Set(["1"]);
   vi.stubGlobal("fetch", stubGitHub(globalThis.fetch));
 });
@@ -76,7 +81,7 @@ async function hosted(request: Request): Promise<Response> {
   if (signIn instanceof Response) return signIn;
   const own = new pg.Client(clientConfig());
   await own.connect();
-  const response = await createApp({ db: createDb(own), log: failOnLog, signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false } }).fetch(request);
+  const response = await createApp({ db: createDb(own), log: (event, context) => void (event === "account.deleted" || failOnLog(event, context)), signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false }, sendEmail: async (email) => void sent.push(email) }).fetch(request);
   void own.end();
   return response;
 }
@@ -314,6 +319,77 @@ describe("sign-in on the Workers entry", () => {
     expect(await (await browser.open(`/rules/${stored.id}`)).text()).toContain("Stored encrypted.");
   });
 
+  it("lets the person download their data, with the agents they allowed (RULARK-219)", async () => {
+    const browser = await signedIn("Beto");
+    const provider = new TestOAuthClient();
+    const { page: consent, transport } = await startAuthorization(browser, provider);
+    const agent = await allow(browser, consent, provider, transport);
+    await agent.callTool({ name: "list_products", arguments: {} });
+
+    const data = await browser.open("/account/data.json");
+    expect(data.headers.get("content-disposition")).toBe('attachment; filename="rulark-Beto.json"');
+    expect(await data.json()).toMatchObject({ profile: { githubLogin: "Beto" }, agents: [{ name: "Test Agent" }] });
+  });
+
+  it("deletes the account only from the emailed link, and refuses the agent afterwards (RULARK-218 v1)", async () => {
+    const browser = await signedIn("Beto");
+    const provider = new TestOAuthClient();
+    const { page: consent, transport } = await startAuthorization(browser, provider);
+    const agent = await allow(browser, consent, provider, transport);
+    expect((await agent.listTools()).tools.filter((t) => /account/i.test(t.name))).toEqual([]);
+    // Someone else stays in the first space and administers it, and Beto is alone in a second one.
+    await db.execute(sql`insert into users (id, name, email, github_login) values ('ana', 'Ana', 'ana@example.com', 'Ana')`);
+    await joinFirstSpace();
+    const [{ id: own }] = (await db.execute<{ id: number }>(sql`select rulark_create_space('Globex', (select id from users where github_login = 'Beto')) as id`)).rows as [{ id: number }];
+
+    expect(await (await browser.submit(await browser.open("/account/delete"))).text()).toContain("Check your email");
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    expect(sent[0]!.to).toBe("beto@example.com");
+
+    await db.execute(sql`insert into verifications (id, identifier, value, expires_at) select 'code', 'code', '{"userId":"' || id || '"}', now() + interval '1 hour' from users where github_login = 'Beto'`);
+    const confirm = await browser.open(link.pathname + link.search);
+    // A session that ended comes back to the same link, and is told that nothing was changed.
+    const signedOut = await hosted(new Request(`${origin}/account/delete/confirm`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: link.searchParams.get("token")! }).toString() }));
+    expect(new URL(signedOut.headers.get("location")!, origin).searchParams.get("next")).toBe(link.pathname + link.search);
+    expect(await confirm.clone().text()).toContain("Everything in Globex");
+    expect(await db.select().from(users)).toHaveLength(2);
+    const done = await browser.submit(confirm);
+
+    expect(await done.text()).toContain("Your account was deleted.");
+    expect((await db.select().from(users)).map((u) => u.githubLogin)).toEqual(["Ana"]);
+    expect((await db.execute(sql`select 1 from verifications where id = 'code'`)).rows).toEqual([]);
+    expect((await db.execute(sql`select 1 from spaces where id = ${own}`)).rows).toEqual([]);
+    expect((await browser.open("/account")).status).toBe(200);
+    expect(browser.url).toContain("/sign-in");
+    await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
+  });
+
+  it("keeps the emailed link to delete a space through sign-in, and opens its confirmation (RULARK-054 v3)", async () => {
+    const browser = await signedIn("Beto");
+    await browser.submit(await browser.open("/spaces/1/delete", { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" } }));
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    browser.cookies.clear();
+
+    const signIn = await browser.open(link.pathname + link.search);
+    const page = await (await browser.submit(signIn)).text();
+
+    expect(page).toContain("Schedule the deletion of Rulark");
+  });
+
+  it("refuses the only administrator of a space that other people are in (RULARK-218 v1)", async () => {
+    const browser = await signedIn("Beto");
+    await db.execute(sql`insert into users (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
+    await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
+
+    const page = await (await browser.open("/account/delete")).text();
+
+    expect(page).toContain("only you administer");
+    expect(page).not.toContain('action="/account/delete"');
+    const post = await browser.open("/account/delete", { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" } });
+    expect(post.status).toBe(422);
+    expect(sent).toEqual([]);
+  });
+
   it("sends the MCP client back with access_denied when the PO denies it", async () => {
     const browser = await signedIn("Beto");
     const { page: consent } = await startAuthorization(browser, new TestOAuthClient());
@@ -354,7 +430,7 @@ describe("sign-in on the Workers entry", () => {
       return browser.url;
     };
     expect(await signInFrom(`/rules/${id}?q=pending+rules&questions=open`)).toBe(`${origin}/rules/${id}?q=pending+rules&questions=open`);
-    for (const path of [`/rules/${id}?product=SHOP`, "/products"]) expect(await signInFrom(path)).toBe(origin + path);
+    for (const path of [`/rules/${id}?product=SHOP`, "/products", "/settings/space?space=2"]) expect(await signInFrom(path)).toBe(origin + path);
     for (const q of ["a*b", "a/b: 'c'", "ação & 50%"]) {
       const path = `/?${new URLSearchParams({ q })}`;
       expect(await signInFrom(path)).toBe(origin + path);
@@ -490,6 +566,7 @@ describe("sign-in on the Workers entry", () => {
       const html = await response.text();
       expect(html).toContain("<title>Rulark: what does your product do today?");
       expect(html).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
+      expect(html).toContain(`codex mcp add rulark --url ${origin}/mcp`);
     }
   });
 
@@ -718,6 +795,69 @@ describe("the spaces an agent reaches", () => {
     await db.execute(sql`delete from agent_spaces`);
     await expect(old.client.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
     expect((await db.execute(sql`select 1 from oauth_consents`)).rows).toEqual([]);
+  });
+});
+
+// Blocks of the operator, in a block of its own: in the Workers runtime every test file shares one top level.
+describe("what the operator blocks", () => {
+  async function anaWithAgent() {
+    const browser = await signedIn("Ana");
+    const provider = new TestOAuthClient();
+    const { page, transport } = await startAuthorization(browser, provider);
+    return { ana: browser, agent: await allow(browser, page, provider, transport) };
+  }
+  const form = (body: string) => ({ method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body });
+
+  it("refuses a blocked person everywhere, from the next request, and keeps their roles for when they are unblocked (RULARK-034 v2)", async () => {
+    const { ana, agent } = await anaWithAgent();
+    expect(await setPersonBlocked(db, "ana", true)).toBe(true);
+    const page = await ana.open("/");
+    expect(page.status).toBe(403);
+    expect(await page.text()).toContain("The operator of this Rulark blocked your account.");
+    const sent = await ana.open("/products", form("name=Mail&prefix=MAIL"));
+    expect(await sent.text()).toContain('role="status"');
+    await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
+    await setPersonBlocked(db, "Ana", false);
+    expect((await ana.open("/members")).status).toBe(200);
+    expect(await tool(agent, "list_products", {})).toBeTruthy();
+    expect(await setPersonBlocked(db, "nobody", true)).toBe(false);
+    // Signing out stays open while blocked.
+    await setPersonBlocked(db, "Ana", true);
+    await ana.open("/sign-out", form(""));
+    await setPersonBlocked(db, "Ana", false);
+    await ana.open("/members");
+    expect(ana.url).toContain("/sign-in");
+  });
+
+  it("shows and changes nothing of a blocked space, on the web and to agents, and gives it back as it was (RULARK-035 v3)", async () => {
+    const { ana, agent } = await anaWithAgent();
+    const { id } = (await tool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." })) as { id: string };
+    expect(await setSpaceBlocked(db, "shop", true)).toBe("Rulark");
+    for (const path of ["/", `/rules/${id}`, "/members", "/products"]) {
+      const page = await ana.open(path);
+      const html = await page.text();
+      expect({ path, status: page.status }).toEqual({ path, status: 403 });
+      expect(html).toContain("blocked the space Rulark");
+      expect(html).not.toContain("Refunds take 5 days.");
+    }
+    const answer = await agent.callTool({ name: "get_rule", arguments: { id } });
+    expect(answer.isError).toBe(true);
+    expect(JSON.stringify(answer.content)).toContain("blocked the space Rulark");
+    const renamed = await ana.open("/spaces/1/name", form("name=Other"));
+    expect(renamed.status).toBe(403);
+    const data = await (await ana.open("/account/data.json")).text();
+    expect(data).toContain('"blocked": true');
+    expect(data).not.toContain(id);
+
+    // A person with another space works there meanwhile.
+    const [{ user }] = (await db.execute<{ user: string }>(sql`select id as user from users`)).rows as [{ user: string }];
+    await db.execute(sql`select rulark_create_space('Labs', ${user})`);
+    expect((await ana.open("/members")).status).toBe(200);
+
+    await setSpaceBlocked(db, "SHOP", false);
+    expect(await (await ana.open(`/rules/${id}`)).text()).toContain("Refunds take 5 days.");
+    expect((await db.execute(sql`select name from spaces where id = 1`)).rows).toEqual([{ name: "Rulark" }]);
+    expect(await setSpaceBlocked(db, "NONE", true)).toBeUndefined();
   });
 });
 

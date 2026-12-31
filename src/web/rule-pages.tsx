@@ -71,7 +71,7 @@ export function RulesPage(props: {
   const title = reading && open ? `${open.rule.id}: ${currentVersions(open.rule)[0]!.sentence}` : "Rules";
   const index = <RuleIndex rules={rules} products={products} filter={filter} openId={open?.rule.id} reading={reading} home={waiting} selection={selection} rolesIn={viewer.rolesIn} space={viewer.spaceId} />;
   return (
-    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} home={waiting}>
+    <RulesLayout title={title} viewer={viewer} filter={filter} reading={reading || rules.length === 0} hasRule={!waiting && open !== undefined} home={waiting}>
       {!waiting && index}
       <div class="pane">
         {/* It scrolls on its own, so the keyboard has to reach it. */}
@@ -112,8 +112,11 @@ function FirstSteps({ registered, roles, mcpUrl }: { registered: boolean; roles:
           {roles.has("administers") ? <a href="/settings/new-product">Register your product</a> : "Someone with the Administers role registers the product"}, with a name and the prefix of its Rules.
         </p>
       )}
-      <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect Claude Code:</p>
+      <p>Your agent writes Rules through Rulark's MCP server, and {roles.has("approves") ? "you approve them here" : "a person with the Approves role approves them here"}. Connect your agent with one of these commands.</p>
+      <p>Claude Code:</p>
       <pre>claude mcp add --transport http rulark {mcpUrl}</pre>
+      <p>Codex:</p>
+      <pre>codex mcp add rulark --url {mcpUrl}</pre>
       <p>Then ask it, for example: "Write a Rule that a refund never exceeds what the customer paid."</p>
     </div>
   );
@@ -194,7 +197,7 @@ function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, c
   const ids = (own: Rule[]) => own.map((r) => r.id).join(" ");
   const archivable = ids(rules.filter((r) => canMove(r, "archive", rolesIn)));
   // With these two, the script unpicks what the person can no longer archive because they lost a role.
-  const own = products.flatMap(({ prefix }) => [...rolesIn(prefix)].map((role) => `${prefix}:${role}`)).join(" ");
+  const own = products.flatMap(({ prefix }) => [...rolesIn(prefix)].map((role) => `${prefix}:${role}`)).sort().join(" ");
   const barred = ids(rules.filter((r) => !hasAny(rolesIn(r.product.prefix), rolesToMove(r, "archive"))));
   return (
     <>
@@ -372,11 +375,15 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
         {!canPrioritize && <PrioritySetter rule={rule} />}
       </p>
       <MarksView rule={rule} />
-      <h1 class="rule">
-        <Text text={version.sentence} change={changes?.sentence} />
-      </h1>
-      {version.changeReason && <ChangeReason reason={version.changeReason} pending={pending !== null} />}
-      <Details version={version} changes={changes} heading="h2" />
+      {changes ? (
+        <ChangeViews approved={approved!} pending={pending!} changes={changes} />
+      ) : (
+        <>
+          <h1 class="rule">{version.sentence}</h1>
+          {version.changeReason && <ChangeReason reason={version.changeReason} pending={pending !== null} />}
+          <Details version={version} changes={null} heading="h2" />
+        </>
+      )}
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
@@ -385,6 +392,54 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
     </>
   );
 }
+
+// A pending change in the three ways a person can read it. The page's script shows the one chosen; without the script,
+// the marked differences show.
+function ChangeViews({ approved, pending, changes }: { approved: RuleVersion; pending: RuleVersion; changes: Delta }) {
+  const reason = pending.changeReason && <ChangeReason reason={pending.changeReason} pending={true} />;
+  const inEffect = `v${approved.number}, in effect`;
+  const waits = `v${pending.number}, waits for approval`;
+  return (
+    <div class="change">
+      <fieldset class="views">
+        <legend class="hidden-text">Show this change as</legend>
+        {Object.entries(changeViews).map(([value, label]) => (
+          <label>
+            <input type="radio" name="change-view" value={value} checked={value === "diff"} autocomplete="off" />
+            <span>{label}</span>
+          </label>
+        ))}
+      </fieldset>
+      <div class="as-diff">
+        <h1 class="rule">
+          <Text text={pending.sentence} change={changes.sentence} />
+        </h1>
+        {reason}
+        <Details version={pending} changes={changes} heading="h2" />
+      </div>
+      {/* Before and after keeps the two sentences together, above what goes with each. */}
+      <div class="as-before">
+        <p class="label">{inEffect}</p>
+        <p class="rule">{approved.sentence}</p>
+      </div>
+      <div class="as-after">
+        <p class="label">{waits}</p>
+        <h1 class="rule">{pending.sentence}</h1>
+        {reason}
+      </div>
+      <div class="as-before">
+        <p class="label details">{inEffect}</p>
+        <Details version={approved} changes={null} heading="h2" of={`v${approved.number}`} />
+      </div>
+      <div class="as-after">
+        <p class="label details only-both">{waits}</p>
+        <Details version={pending} changes={null} heading="h2" of={`v${pending.number}`} />
+      </div>
+    </div>
+  );
+}
+
+const changeViews = { diff: "Differences", both: "Before and after", new: "New only" };
 
 // Normal is where every Rule starts, so only the others are worth a word.
 function PriorityText({ rule: { priority } }: { rule: Rule }) {
@@ -552,12 +607,14 @@ function Added({ text }: { text: string }) {
 }
 
 // heading: one level below what the version sits under.
-function Details({ version, changes, heading: H }: { version: RuleVersion; changes: Delta | null; heading: "h2" | "h3" }) {
+// of: tells the headings of two versions apart for someone who moves by heading.
+function Details({ version, changes, heading: H, of }: { version: RuleVersion; changes: Delta | null; heading: "h2" | "h3"; of?: string }) {
+  const which = of && <span class="hidden-text">, {of}</span>;
   const { examples, reason } = version;
   return (
     <div class="columns">
       <div>
-        <H class="label">Examples</H>
+        <H class="label">Examples{which}</H>
         {examples.length === 0 && !changes?.examples ? (
           <p class="soft">None</p>
         ) : changes?.examples ? (
@@ -571,7 +628,7 @@ function Details({ version, changes, heading: H }: { version: RuleVersion; chang
         )}
       </div>
       <div>
-        <H class="label">Why this Rule exists</H>
+        <H class="label">Why this Rule exists{which}</H>
         {reason || changes?.reason ? (
           <p>
             <Text text={reason ?? ""} change={changes?.reason} />

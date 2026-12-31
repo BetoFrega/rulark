@@ -65,9 +65,15 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
   };
   return {
     listProducts: () => listProducts(tx),
+    findProduct: (product: string | undefined) => findProduct(tx, product),
     countRules: () => countRules(tx),
     getRule: (id: string) => getRule(tx, id),
     listRuleRecords: () => listRuleRecords(tx),
+    // Only who administers the whole space, so no product is left out (RULARK-220).
+    exportSpace: only("administers", "download this space", () => undefined, async () => ({
+      products: await listProducts(tx),
+      rules: (await listRuleRecords(tx)).map(({ rule, versions }) => ({ id: rule.id, area: rule.area, priority: rule.priority, priorityBy: rule.priorityBy, priorityVia: rule.priorityVia, refinement: rule.refinement, place: rule.place, versions, moves: rule.moves, takes: rule.takes, marks: rule.marks })),
+    })),
     listRules: (filter: Parameters<typeof listRules>[1]) => listRules(tx, filter),
     listAreas: (product: string | undefined) => listAreas(tx, product),
     listOpenQuestions: (product: string | undefined) => listOpenQuestions(tx, product),

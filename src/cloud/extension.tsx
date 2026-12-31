@@ -6,10 +6,11 @@ import type { MemberLimit } from "../core/limits";
 import type { Extension, ExtensionContext } from "../extension";
 import { describeEmailError, describeError } from "../log";
 import { errorPage, notFoundPage, type WebEnv } from "../web/routes";
-import { addressOf, addressToConfirm, confirm, confirmationEmail, letInEmail, newLink } from "./email";
+import { addressOf, addressToConfirm, confirm, confirmationEmail, confirmLink, letInEmail, newLink } from "./email";
+import { account } from "./account";
 import { accountFor, authorizeUrl, WAITLIST_CALLBACK } from "./github";
-import { ConfirmPage, EmailPage, InPage, JoinPage, Note, OperatorPage, ReviewPage, WaitingPage } from "./pages";
-import { entry, isLetIn, join, letIn, queue, type Waiting } from "./waitlist";
+import { ConfirmPage, EmailPage, InPage, JoinPage, LeavePage, Note, OperatorPage, ReviewPage, WaitingPage } from "./pages";
+import { entry, isLetIn, join, leave, letIn, queue, type Waiting } from "./waitlist";
 
 // Who is waiting, which is not a session of Rulark; the link they came through; and the GitHub request under way.
 const WAITING = "rulark_waiting";
@@ -105,11 +106,27 @@ function openRoutes(context: ExtensionContext): Hono {
     return c.redirect("/waitlist", 303);
   });
 
+  app.get("/waitlist/leave", async (c) => {
+    const person = await waitingPerson(context, c);
+    return person ? c.html(<LeavePage />) : c.redirect("/waitlist", 303);
+  });
+
+  app.post("/waitlist/leave", async (c) => {
+    const person = await waitingPerson(context, c);
+    if (!person) return c.redirect("/waitlist", 303);
+    await leave(db, person.githubId);
+    // A person let in meanwhile stays, and /waitlist tells them they are in.
+    if (await entry(db, person.githubId)) return c.redirect("/waitlist", 303);
+    deleteCookie(c, WAITING, { path: "/" });
+    deleteCookie(c, BROUGHT, { path: "/" });
+    return c.html(<Note title="You left the waitlist" message="We erased your place, your points and your addresses." href="/waitlist" label="Join again" />);
+  });
+
   // typed: an address that was refused, which stays in the field.
   async function emailPage(c: Context, person: Person, next: string, refused?: { problem: string; status: 400 | 429 | 502; typed?: string }) {
     const row = await addressOf(db, person.githubId);
     return c.html(
-      <EmailPage next={next} github={person.github} confirmed={row?.confirmed ?? null} pending={refused ? null : (row?.pending ?? null)} canSend={sendEmail !== undefined} problem={refused?.problem} typed={refused?.typed} />,
+      <EmailPage next={next} leave={(await waitingPerson(context, c))?.githubId === person.githubId} github={person.github} confirmed={row?.confirmed ?? null} pending={refused ? null : (row?.pending ?? null)} canSend={sendEmail !== undefined} problem={refused?.problem} typed={refused?.typed} />,
       refused?.status ?? 200,
     );
   }
@@ -163,8 +180,7 @@ function openRoutes(context: ExtensionContext): Hono {
   app.post("/email/confirm", async (c) => {
     const { token, next } = await c.req.parseBody();
     const found = typeof token === "string" ? await addressToConfirm(db, token) : undefined;
-    if (!found) return c.html(expired, 410);
-    await confirm(db, found.githubId, found.address);
+    if (!found || !(await confirmLink(db, token as string, found.address))) return c.html(expired, 410);
     return c.html(<Note title="Address confirmed" message={`We will write to ${found.address}.`} href={localPath(next)} label="Continue" />);
   });
 
@@ -229,7 +245,8 @@ export function cloudExtension(operatorId: string, memberLimit?: MemberLimit): E
     memberLimit,
     admits: isLetIn,
     refusedPath: "/waitlist",
-    limitedPaths: ["/waitlist/join", "/email", "/email/accept", "/email/confirm"],
+    limitedPaths: ["/waitlist/join", "/waitlist/leave", "/email", "/email/accept", "/email/confirm"],
+    account,
     openRoutes,
     signedInGate: (context) => async (c, next) => {
       // Not the consent page: an agent can still be allowed, and at a former URL /email is at another host.

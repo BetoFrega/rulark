@@ -16,6 +16,11 @@ export const pageScript = `(() => {
   const format = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
   for (const time of all("time[datetime]")) time.textContent = format.format(new Date(time.dateTime));
 
+  // The way this person reads the pending change on this page.
+  document.addEventListener("change", (event) => {
+    if (event.target.name === "change-view") document.documentElement.dataset.changeView = event.target.value;
+  });
+
   const menu = $(".menu");
   if (menu) {
     const theme = $("[name=theme]", menu);

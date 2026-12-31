@@ -1,6 +1,6 @@
 {
   "name": "rulark",
-  "version": "0.19.0",
+  "version": "0.22.0",
   "description": "Gives Claude Code the MCP tools of Rulark's own Rulark at https://rulark.frega.dev (GitHub sign-in on first use) and skills to write Rules, refine them, settle the open questions on them, build from them, review changes against them, and request features in Rulark.",
   "homepage": "https://github.com/BetoFrega/rulark",
   "repository": "https://github.com/BetoFrega/rulark",

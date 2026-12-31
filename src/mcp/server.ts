@@ -4,9 +4,11 @@ import { z } from "zod";
 import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
 import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
-import { NoSpace, type Reach } from "../core/spaces";
+import { NoSpace } from "../core/no-space";
+import type { Reach } from "../core/spaces";
 import { withdrawalOutcomes } from "../db/space-schema";
 import { describeError, type Log } from "../log";
+import { repositorySetup } from "./repository-setup";
 import { readFilter, withQuery } from "../web/rule-index";
 
 const viaField = z
@@ -200,6 +202,9 @@ const requiredText = (error: string) => z.string({ error });
 
 type ToolResult = { content: { type: "text"; text: string }[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 
+// For the tools that only read: an agent's app may run them without asking the person, so no other tool has it (RULARK-202).
+const readOnly = { readOnlyHint: true };
+
 // reachAs: the spaces of the person signed in to this MCP session, who signs what the agent does, with what the agent declared.
 // webOrigin: the origin of this Rulark's web app, which each url opens.
 export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Origin) => Reach; log: Log; webOrigin: string }): McpServer {
@@ -235,11 +240,29 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_products",
     {
+      annotations: readOnly,
       description: "List the products of this Rulark, each with the prefix that starts the ids of its Rules and the GitHub repository connected to it.",
       inputSchema: z.object({}),
       outputSchema: z.object({ products: z.array(productWithRepositoryShape) }),
     },
     () => respond("list_products", undefined, async () => ({ products: await reach.own((space) => space.listProducts()) })),
+  );
+
+  server.registerTool(
+    "get_repository_setup",
+    {
+      annotations: readOnly,
+      description:
+        "Call this when the person asks to set up a repository for Rulark, to update that setup, or to remove Rulark from a repository. " +
+        "Returns the block for the repository's AGENTS.md and how to write it.",
+      inputSchema: z.object({ products: z.array(z.string()).min(1).describe("The prefixes of the products the repository is for, from list_products. When the repository has a block, include every product it names. If you cannot tell which, ask the person.") }),
+      outputSchema: z.object({ block: z.string(), instructions: z.string() }),
+    },
+    ({ products }) =>
+      respond("get_repository_setup", undefined, async () => {
+        const named = await Promise.all(products.map((prefix) => reach.at(prefix)((space) => space.findProduct(prefix))));
+        return repositorySetup(named, `${webOrigin}/mcp`);
+      }),
   );
 
   server.registerTool(
@@ -462,6 +485,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_deltas",
     {
+      annotations: readOnly,
       description:
         "List the Deltas of a product that nobody has taken: the approved changes that still lack someone to build them, most urgent first. " +
         "Each Rule has at most one, up to its latest approved version. Take one with take_delta before you build it.",
@@ -520,6 +544,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "get_rule",
     {
+      annotations: readOnly,
       description:
         "Read a Rule by id (e.g. SHOP-042), of any product. Returns the approved version and, when one exists, the pending version, each with its questions; " +
         "whether it is merged, deployed and tested; where the Rule is and how it got there; and who took its Deltas. The Rule's page has the earlier versions and their questions.",
@@ -532,6 +557,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_open_questions",
     {
+      annotations: readOnly,
       description:
         "List the questions nobody answered on the active Rules of a product, each with the Rule and the version it is on, pending or approved. " +
         "Answer one with answer_question, or with change_rule when the answer is a new wording.",
@@ -545,6 +571,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_areas",
     {
+      annotations: readOnly,
       description: "List the Areas of a product that have Rules, each with the address of its Rules in the web app.",
       inputSchema: z.object({ product: productField }),
       outputSchema: z.object({ areas: z.array(z.object({ name: z.string(), url: z.string().describe("The list of the Area's Rules in the Rulark web app.") })) }),
@@ -559,6 +586,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
   server.registerTool(
     "list_rules",
     {
+      annotations: readOnly,
       description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule with no approved version) and their status, with whether each is merged, deployed and tested, optionally only one Area, only the Rules that mention a text, or only the ones marked for refinement. Lists the active Rules unless place asks for the icebox or the archived ones.",
       inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app."), markedForRefinement: z.boolean().optional().describe("true: only the Rules marked for refinement.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),

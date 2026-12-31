@@ -289,8 +289,10 @@ describe("web app", () => {
     expect(gone.list).toContain("Refunds are free.");
   });
 
-  it("shows how to connect an agent while there are no Rules", async () => {
-    expect((await read("/")).rule).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
+  it("RULARK-203 v1: gives the command that connects Claude Code and the one that connects Codex, each named", async () => {
+    const { rule } = await read("/");
+    expect(rule).toContain(`Claude Code: claude mcp add --transport http rulark ${origin}/mcp`);
+    expect(rule).toContain(`Codex: codex mcp add rulark --url ${origin}/mcp`);
   });
 
   it("shows a withdrawn change in the history, compared with the approved version it would have replaced", async () => {
@@ -625,7 +627,7 @@ describe("web app", () => {
     expect((await read("/")).list).toContain("Agent wrote unasked 2");
   });
 
-  it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v2, RULARK-078 v1)", async () => {
+  it("archives the Rules picked in the list with one reason, or none of them (RULARK-016 v3, RULARK-078 v1)", async () => {
     const agent = await mcp();
     const ids: string[] = [];
     for (const sentence of ["Refunds.", "Gift cards.", "Taxes."]) ids.push((await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence })).id as string);
