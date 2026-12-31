@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
@@ -82,8 +82,8 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
     return isLegacy && response.body ? new Response(await response.text(), response) : response;
   };
   const app = new Hono<WebEnv>();
-  // Before anything reads a body.
-  app.use((c, next) => (c.req.path === STATUS_EVIDENCE_PATH ? evidenceLimit : requestLimit)(c, next));
+  // Goes before anything reads a body.
+  const limitSize: MiddlewareHandler = (c, next) => (c.req.path === STATUS_EVIDENCE_PATH ? evidenceLimit : requestLimit)(c, next);
   if (signIn) {
     const auth = createAuth(store.auth, signIn, log);
     // Better Auth starts reading the database as soon as it is created. Every request waits for that, so it never
@@ -92,6 +92,8 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       await auth.$context;
       await next();
     });
+    // After the wait above, which a refused request needs too.
+    app.use(limitSize);
     // Before sign-in, because anyone reads the documentation, and after the wait above: the Workers entry closes the
     // database connection once it has the response.
     app.route("/", createDocsApp());
@@ -147,6 +149,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
     if (extension) app.route("/", extension.signedInRoutes(context));
     app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), sendEmail, extension?.account));
   } else {
+    app.use(limitSize);
     app.route("/", createDocsApp());
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));

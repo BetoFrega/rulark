@@ -693,6 +693,8 @@ describe("the spaces an agent reaches", () => {
   const daysFromNow = (days: number) => new Date(Date.now() + days * DAY);
   const day = (at: Date) => at.toISOString().slice(0, 10);
   const agentsPage = async (browser: Browser) => (await browser.open("/agents")).text();
+  // The daily run of a later day also erases the sessions that expired by then, so the person signs in again.
+  const agentsPageLater = async () => agentsPage(await signedIn("Ana"));
   const count = async (table: string) => (await db.execute(sql.raw(`select 1 from ${table}`))).rows.length;
 
   it("shows the day an agent last made a request (RULARK-300 v1)", async () => {
@@ -700,7 +702,7 @@ describe("the spaces an agent reaches", () => {
     const { client } = await agentWith(ana, [1]);
     await client.callTool({ name: "list_products", arguments: {} });
     expect(await agentsPage(ana)).toContain(`Last request on <time datetime="${day(new Date())}">${day(new Date())}</time>`);
-    await db.execute(sql`update agent_uses set day = '2026-01-02'`);
+    await db.execute(sql`update agent_uses set last_request = '2026-01-02'`);
     await client.callTool({ name: "list_products", arguments: {} });
     expect(await agentsPage(ana)).toContain(`Last request on <time datetime="${day(new Date())}">`);
   });
@@ -710,7 +712,7 @@ describe("the spaces an agent reaches", () => {
     const { client } = await agentWith(ana, [1]);
     await client.callTool({ name: "list_products", arguments: {} });
     await eraseExpiredRecords(db, undefined, daysFromNow(90));
-    expect(await agentsPage(ana)).toContain("Test Agent");
+    expect(await agentsPageLater()).toContain("Test Agent");
   });
 
   it("cancels the permission of an agent idle for 91 days, which then asks again, and keeps its registration and Rules (RULARK-299 v1)", async () => {
@@ -718,7 +720,9 @@ describe("the spaces an agent reaches", () => {
     const { client } = await agentWith(ana, [1]);
     await client.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days.", request: "asked" } });
     await eraseExpiredRecords(db, undefined, daysFromNow(91));
-    expect(await agentsPage(ana)).not.toContain("Test Agent");
+    const page = await agentsPageLater();
+    expect(page).toContain("Agents you authorized");
+    expect(page).not.toContain("Test Agent");
     await expect(client.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
     expect(await count("oauth_clients")).toBe(1);
     expect(await count("rules")).toBe(1);

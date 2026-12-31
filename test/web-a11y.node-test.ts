@@ -1153,7 +1153,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
   });
 
   it("takes the outcome away when the person scrolls by keyboard or by the scrollbar (RULARK-223 v1)", async () => {
-    const examples = Array.from({ length: 40 }, (_, i) => `Given case ${i}, when the PO reads it, then the page needs scrolling.`);
+    const examples = Array.from({ length: 20 }, (_, i) => `Given case ${i}, when the PO reads it, then ${"the page needs scrolling, ".repeat(8)}and more.`);
     const ids: string[] = [];
     for (let i = 0; i < 2; i++) ids.push((await createRule(db, { product: "SHOP", area: "Rules", sentence: `Rule number ${i}.`, examples })).id);
     const toast = page.locator(".toast");

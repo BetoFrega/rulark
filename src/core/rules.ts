@@ -950,9 +950,15 @@ export async function moveRule(db: SpaceDb, id: string, kind: MoveKind, input: M
 // Archives every Rule named, or none of them. Answers their ids, in the order they were created and without repeats.
 export async function archiveRules(db: SpaceDb, ids: string[], input: MoveInput): Promise<string[]> {
   if (ids.length === 0) throw new InvalidRule("Name at least one Rule to archive.");
-  const reason = input.reason.trim();
+  let reason = "";
   // Refused together with the Rules that cannot be archived, so one answer names everything to fix.
-  const refusals = reason ? [] : ["reason must not be blank."];
+  const refusals: string[] = [];
+  try {
+    reason = bounded(input.reason, "reason", LONG_TEXT);
+  } catch (error) {
+    if (!(error instanceof InvalidRule)) throw error;
+    refusals.push(`${error.message}.`);
+  }
   const parsed = ids.flatMap((id) => {
     try {
       return normalizeRuleId(id);

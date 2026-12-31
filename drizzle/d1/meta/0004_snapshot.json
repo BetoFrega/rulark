@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "1381c643-5a7d-49c2-9b3e-c4ea447ab3dc",
+  "id": "85510b3e-6db4-485c-b5d8-14f4028d13c4",
   "prevId": "371486c0-6c57-472d-beb2-2fd7c9fa0f8f",
   "tables": {
     "agent_spaces": {
@@ -101,18 +101,18 @@
           "notNull": true,
           "autoincrement": false
         },
-        "day": {
-          "name": "day",
+        "counted_from": {
+          "name": "counted_from",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "requested": {
-          "name": "requested",
-          "type": "integer",
+        "last_request": {
+          "name": "last_request",
+          "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         }
       },

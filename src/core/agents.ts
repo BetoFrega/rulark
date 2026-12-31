@@ -21,21 +21,20 @@ const REGISTRATION_DAYS = 7;
 
 // Undefined unless the person allows this agent, and did so before the token was issued: an access token outlives a
 // canceled authorization. issuedAt: the token's iat, in seconds. lastRequest: the day of the last one recorded.
-export async function agentConsent(db: Db, userId: string, clientId: string, issuedAt: number): Promise<{ lastRequest: string | undefined } | undefined> {
+export async function agentConsent(db: Db, userId: string, clientId: string, issuedAt: number): Promise<{ lastRequest: string | null } | undefined> {
   const rows = await db
-    .select({ since: oauthConsents.createdAt, day: agentUses.day, requested: agentUses.requested })
+    .select({ since: oauthConsents.createdAt, lastRequest: agentUses.lastRequest })
     .from(oauthConsents)
     .leftJoin(agentUses, and(eq(agentUses.userId, oauthConsents.userId), eq(agentUses.clientId, oauthConsents.clientId)))
     .where(and(eq(oauthConsents.userId, userId), eq(oauthConsents.clientId, clientId)));
-  const consent = rows.find(({ since }) => since !== null && Math.floor(since.getTime() / 1000) <= issuedAt);
-  return consent && { lastRequest: consent.requested ? consent.day! : undefined };
+  return rows.find(({ since }) => since !== null && Math.floor(since.getTime() / 1000) <= issuedAt);
 }
 
 // Writes once a day, so most requests only read.
-export async function recordAgentRequest(db: Db, userId: string, clientId: string, { lastRequest }: { lastRequest: string | undefined }, now = new Date()): Promise<void> {
+export async function recordAgentRequest(db: Db, userId: string, clientId: string, { lastRequest }: { lastRequest: string | null }, now = new Date()): Promise<void> {
   const day = dayOf(now);
   if (lastRequest === day) return;
-  await db.insert(agentUses).values({ userId, clientId, day, requested: true }).onConflictDoUpdate({ target: [agentUses.userId, agentUses.clientId], set: { day, requested: true } });
+  await db.insert(agentUses).values({ userId, clientId, countedFrom: day, lastRequest: day }).onConflictDoUpdate({ target: [agentUses.userId, agentUses.clientId], set: { lastRequest: day } });
 }
 
 export async function reachedSpaces(db: Db, userId: string, clientId: string): Promise<number[]> {
@@ -54,7 +53,7 @@ export async function grantSpaces(db: Db, userId: string, clientId: string, ids:
   await together(db, (q) => [
     q.delete(agentSpaces).where(of(userId, clientId)),
     ...inChunks(rows).map((some) => q.insert(agentSpaces).values(some)),
-    q.insert(agentUses).values({ userId, clientId, day, requested: false }).onConflictDoUpdate({ target: [agentUses.userId, agentUses.clientId], set: { day, requested: false } }),
+    q.insert(agentUses).values({ userId, clientId, countedFrom: day }).onConflictDoUpdate({ target: [agentUses.userId, agentUses.clientId], set: { countedFrom: day } }),
     q.insert(authorizedClients).values({ clientId }).onConflictDoNothing(),
   ]);
 }
@@ -71,7 +70,7 @@ export interface Agent {
 
 export async function listAgents(db: Db, userId: string): Promise<Agent[]> {
   const rows = await db
-    .select({ clientId: oauthConsents.clientId, name: oauthClients.name, since: oauthConsents.createdAt, day: agentUses.day, requested: agentUses.requested, space: { id: spaces.id, name: spaces.name } })
+    .select({ clientId: oauthConsents.clientId, name: oauthClients.name, since: oauthConsents.createdAt, lastRequest: agentUses.lastRequest, space: { id: spaces.id, name: spaces.name } })
     .from(oauthConsents)
     .innerJoin(oauthClients, eq(oauthClients.clientId, oauthConsents.clientId))
     .leftJoin(agentUses, and(eq(agentUses.userId, oauthConsents.userId), eq(agentUses.clientId, oauthConsents.clientId)))
@@ -79,7 +78,7 @@ export async function listAgents(db: Db, userId: string): Promise<Agent[]> {
     .leftJoin(spaces, eq(spaces.id, agentSpaces.spaceId))
     .where(eq(oauthConsents.userId, userId))
     .orderBy(asc(oauthConsents.createdAt), asc(spaces.id));
-  return [...Map.groupBy(rows, (row) => row.clientId)].map(([clientId, own]) => ({ clientId, name: own[0]!.name ?? clientId, since: own[0]!.since!, lastRequest: own[0]!.requested ? own[0]!.day! : undefined, spaces: own.flatMap((row) => (row.space?.id == null ? [] : [row.space])) }));
+  return [...Map.groupBy(rows, (row) => row.clientId)].map(([clientId, own]) => ({ clientId, name: own[0]!.name ?? clientId, since: own[0]!.since!, lastRequest: own[0]!.lastRequest ?? undefined, spaces: own.flatMap((row) => (row.space?.id == null ? [] : [row.space])) }));
 }
 
 export async function clientName(db: Db, clientId: string): Promise<string | undefined> {
@@ -96,27 +95,28 @@ export async function forgetAgent(db: Db, userId: string, clientId: string): Pro
   ]);
 }
 
-// Cancels every permission whose agent made no request for more than 90 days, counting from its authorization while it
-// made none. What was done through the agent stays.
+// Cancels every permission whose agent made no request for more than 90 days, counted again from each authorization. What was done through the agent stays.
 export async function forgetIdleAgents(db: Db, now = new Date()): Promise<void> {
   const oldest = dayOf(new Date(now.getTime() - IDLE_DAYS * DAY_MS));
   const consents = await db
-    .select({ userId: oauthConsents.userId, clientId: oauthConsents.clientId, since: oauthConsents.createdAt, day: agentUses.day })
+    .select({ userId: oauthConsents.userId, clientId: oauthConsents.clientId, since: oauthConsents.createdAt, countedFrom: agentUses.countedFrom, lastRequest: agentUses.lastRequest })
     .from(oauthConsents)
     .leftJoin(agentUses, and(eq(agentUses.userId, oauthConsents.userId), eq(agentUses.clientId, oauthConsents.clientId)));
-  for (const { userId, clientId, since, day } of consents) {
-    const last = day ?? (since && dayOf(since));
+  for (const { userId, clientId, since, countedFrom, lastRequest } of consents) {
+    // The later of the two days. A consent with neither counts from when it was given.
+    const last = [countedFrom, lastRequest].filter((day) => day !== null).sort().at(-1) ?? (since && dayOf(since));
     if (userId && last && last < oldest) await forgetAgent(db, userId, clientId);
   }
 }
 
 // Erases the registrations older than 7 days that nobody ever authorized. One whose permission was canceled since stays,
-// so its agent can ask again.
+// so its agent can ask again. A consent given while a deploy was under way may lack its authorized_clients row.
 export async function eraseUnauthorizedClients(db: Db, now = new Date()): Promise<void> {
   await db.delete(oauthClients).where(
     and(
       lte(oauthClients.createdAt, new Date(now.getTime() - REGISTRATION_DAYS * DAY_MS)),
       notInArray(oauthClients.clientId, db.select({ id: authorizedClients.clientId }).from(authorizedClients)),
+      notInArray(oauthClients.clientId, db.select({ id: oauthConsents.clientId }).from(oauthConsents)),
     ),
   );
 }

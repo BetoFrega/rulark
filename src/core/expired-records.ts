@@ -12,12 +12,13 @@ import { eraseInviteAddresses, INVITE_DAYS } from "./invites";
 export async function eraseExpiredRecords(db: Db, instance?: InstanceData, now = new Date(), eraseAddresses = (madeBy: Date): Promise<void> => eraseInviteAddresses(db, madeBy)): Promise<void> {
   await db.delete(sessions).where(lte(sessions.expiresAt, now));
   await db.delete(verifications).where(lte(verifications.expiresAt, now));
-  await forgetIdleAgents(db, now);
-  await eraseUnauthorizedClients(db, now);
   // Neither of the two keeps the other from running.
   try {
     await instance?.expire(db, now);
   } finally {
     await eraseAddresses(new Date(now.getTime() - INVITE_DAYS * 86_400_000));
   }
+  // Last, so a failure here leaves the erasures above done.
+  await forgetIdleAgents(db, now);
+  await eraseUnauthorizedClients(db, now);
 }

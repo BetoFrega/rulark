@@ -127,15 +127,14 @@ export const agentSpaces = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.clientId, table.spaceId] })],
 );
 
-// Per permission of an agent: the day of its last request in UTC, as YYYY-MM-DD, or, while requested is false, the day
-// the 90 days of the permission count from (src/core/agents.ts).
+// Per permission of an agent, in days in UTC as YYYY-MM-DD: when it was last given, and its last request (src/core/agents.ts).
 export const agentUses = pgTable(
   "agent_uses",
   {
     userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     clientId: text("client_id").notNull().references(() => oauthClients.clientId, { onDelete: "cascade" }),
-    day: text("day").notNull(),
-    requested: boolean("requested").notNull(),
+    countedFrom: text("counted_from").notNull(),
+    lastRequest: text("last_request"),
   },
   (table) => [primaryKey({ columns: [table.userId, table.clientId] })],
 );

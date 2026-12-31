@@ -65,8 +65,8 @@ export const agentUses = sqliteTable(
   {
     userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     clientId: text("client_id").notNull().references(() => oauthClients.clientId, { onDelete: "cascade" }),
-    day: text("day").notNull(),
-    requested: integer("requested", { mode: "boolean" }).notNull(),
+    countedFrom: text("counted_from").notNull(),
+    lastRequest: text("last_request"),
   },
   (t) => [primaryKey({ columns: [t.userId, t.clientId] })],
 );

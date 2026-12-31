@@ -4,7 +4,7 @@ import { createApp } from "../src/app";
 import { getRule } from "../src/core/rules";
 import type { SpaceDb } from "../src/core/texts";
 import { approvePending, withTestDb } from "./db";
-import { changeRule, createRule } from "./core";
+import { archiveRules, changeRule, createRule } from "./core";
 import { failOnLog } from "./mcp-client";
 
 let db: SpaceDb;
@@ -40,6 +40,11 @@ describe("limits", () => {
     await expect(changeRule(db, id, { reason: text(4500), changeReason: "Faster" })).rejects.toThrow("at most 4,000");
     const changed = await changeRule(db, id, { sentence: "Refunds take 2 days.", changeReason: "Faster" });
     expect(changed.pending!.reason).toHaveLength(4500);
+  });
+
+  it("refuses to archive several Rules with a reason over the ceiling (RULARK-297 v1)", async () => {
+    const { id } = await createRule(db, rule);
+    await expect(archiveRules(db, [id], { by: "Beto", reason: text(4001) })).rejects.toThrow("at most 4,000");
   });
 
   it("keeps in the form a question over the ceiling (RULARK-297 v1)", async () => {
