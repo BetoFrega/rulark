@@ -174,6 +174,37 @@ describe("web app", () => {
     expect((await read("/")).list).toContain("No Rule waits for approval.");
   });
 
+  it("stays in the Area of the open Rule while another waits there", async () => {
+    const agent = await mcp();
+    const create = async (area: string, sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area, sentence })).id as string;
+    const next = async (path: string) => /<a class="button next" href="([^"]*)"/.exec((await read(path)).html)?.[1];
+    const first = await create("Checkout", "First.");
+    const other = await create("Returns", "Other.");
+    const last = await create("Checkout", "Last.");
+    const marked = await create("Checkout", "Marked.");
+    await callTool(agent, "set_refinement", { id: marked, marked: true, request: "asked" });
+
+    // Next Rule goes round the Area, the marked Rule included.
+    expect(await next(`/rules/${marked}`)).toBe(`/rules/${first}`);
+    expect(await next(`/rules/${first}`)).toBe(`/rules/${last}`);
+    // The one above in the Area comes before the next Area; the marked one cannot be approved.
+    expect((await approve(last)).headers.get("location")).toBe(`/rules/${first}?result=approved&about=${last}`);
+    expect((await approve(first)).headers.get("location")).toBe(`/rules/${other}?result=approved&about=${first}`);
+    // The only one waiting in its Area leads on.
+    expect(await next(`/rules/${other}`)).toBe(`/rules/${marked}`);
+    expect((await approve(other)).headers.get("location")).toBe(`/rules/${other}?result=approved`);
+  });
+
+  it("goes on to the Area below in the list, not the one of the Rule created next", async () => {
+    const agent = await mcp();
+    const create = async (area: string, sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area, sentence })).id as string;
+    const above = await create("Access", "Above.");
+    const open = await create("Checkout", "Open.");
+    const below = await create("Returns", "Below.");
+    expect((await approve(open)).headers.get("location")).toBe(`/rules/${below}?result=approved&about=${open}`);
+    expect((await approve(below)).headers.get("location")).toBe(`/rules/${above}?result=approved&about=${below}`);
+  });
+
   it("goes through the Rules waiting without deciding any, back to the first after the last", async () => {
     const agent = await mcp();
     const create = async (sentence: string) => (await callTool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence })).id as string;
@@ -911,5 +942,16 @@ describe("actions from a page that is out of date", () => {
     expect(await (await request(refused.headers.get("location")!)).text()).toContain("someone asked a question");
     await approve(id);
     expect((await rule(id)).status).toBe("approved");
+  });
+});
+
+describe("preferences without sign-in", () => {
+  it("keeps them in a cookie of the browser (RULARK-252 v1, RULARK-253 v1, RULARK-272 v1)", async () => {
+    const save = (path: string, fields: Record<string, string>, cookie = "") => request(path, { method: "POST", headers: { origin, cookie }, body: new URLSearchParams(fields) });
+    const cookieOf = (response: Response) => response.headers.get("set-cookie")!.split(";")[0]!;
+    const chosen = cookieOf(await save("/preferences", { theme: "dark" }));
+    const both = cookieOf(await save("/preferences/last-change-view", { lastChangeView: "both" }, chosen));
+    const page = await (await request("/preferences", { headers: { cookie: both } })).text();
+    expect(page).toMatch(/<html lang="en" data-theme="dark" data-dates="english" data-change-view="both">/);
   });
 });

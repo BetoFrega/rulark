@@ -1,4 +1,5 @@
 import { withdrawalLimits } from "../db/space-schema";
+import { type Preferences, type PreferenceStore, readPreferences } from "../core/preferences";
 import { type Context, type ErrorHandler, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
@@ -27,6 +28,7 @@ import { download } from "./download";
 import { NoSpacePage } from "./sign-in-pages";
 import { NewSpacePage } from "./space-pages";
 import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
+import { PreferencesPage } from "./preferences-page";
 import { type Filter, filterInQuery, firstListed, isFiltering, matches, nextWaiting, oneProduct, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 import { settingsPath, type SettingsNotice } from "./settings-layout";
@@ -37,7 +39,7 @@ export const LOCAL_PERSON: Person = { login: "local user", userId: null };
 // person: who this request speaks for and signs as, set by app.ts for every request that reaches the web app.
 // reach: the spaces of that person.
 // ruleIds: the Rules a request acts on when its path does not name one, for the log.
-export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: string } };
+export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: string; blocked?: boolean } };
 
 // Holds the token of the invite link that the person opened, so that it stays out of the addresses that sign-in stores and logs keep.
 export const INVITE_COOKIE = "rulark_invite";
@@ -69,9 +71,10 @@ const formActions: Record<FormAction, (space: Calls, id: string, input: FormInpu
 
 // The product of the last Rule the person had open in this browser.
 const LAST_PRODUCT = "last_product";
+const PREFERENCES_COOKIE = "preferences";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, preferences: store, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; preferences?: PreferenceStore; sendEmail?: SendEmail }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -80,7 +83,38 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     await next();
   });
 
-  const viewer = async (c: Context<WebEnv>) => ({ login: c.get("person").login, canSignOut, spaces: await c.get("reach").spaces.list() });
+  // Without sign-in there is no account, so the choices stay in a cookie of the browser.
+  const preferencesOf = async (c: Context<WebEnv>): Promise<Preferences> => {
+    const { userId } = c.get("person");
+    if (store && userId !== null) return store.read(userId);
+    return readPreferences(Object.fromEntries(new URLSearchParams(getCookie(c, PREFERENCES_COOKIE))));
+  };
+  const savePreferences = async (c: Context<WebEnv>, chosen: Preferences) => {
+    const { userId } = c.get("person");
+    if (store && userId !== null) return store.save(userId, chosen);
+    const value = new URLSearchParams({ ...(await preferencesOf(c)), ...chosen }).toString();
+    setCookie(c, PREFERENCES_COOKIE, value, { path: "/", httpOnly: true, sameSite: "Lax", secure: new URL(c.req.url).protocol === "https:", maxAge: 60 * 60 * 24 * 365 });
+  };
+
+  const viewer = async (c: Context<WebEnv>) => {
+    const [spaces, preferences] = await Promise.all([c.get("reach").spaces.list(), preferencesOf(c)]);
+    return { login: c.get("person").login, canSignOut, spaces, preferences };
+  };
+
+  web.get("/preferences", async (c) => c.html(<PreferencesPage preferences={await preferencesOf(c)} saved={c.req.query("saved") !== undefined} />));
+  web.post("/preferences", async (c) => {
+    const chosen = readPreferences(await c.req.parseBody());
+    if (Object.keys(chosen).length === 0) return c.redirect("/preferences", 303);
+    await savePreferences(c, chosen);
+    return c.redirect("/preferences?saved", 303);
+  });
+  // Sent by the page's script when the person chooses a way on a Rule's page.
+  web.post("/preferences/last-change-view", async (c) => {
+    const { lastChangeView } = readPreferences(await c.req.parseBody());
+    if (!lastChangeView) return c.body(null, 400);
+    await savePreferences(c, { lastChangeView });
+    return c.body(null, 204);
+  });
 
   // The space that has the Rule.
   const atRule = (c: Context<WebEnv>, id: string | undefined) => c.get("reach").at(id === undefined ? undefined : prefixOf(id));
@@ -97,7 +131,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
     const { records, products, roles, space } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))((s) => s.overview());
     const { id: spaceId, name, deletesAt } = space;
     const rolesIn = deletesAt ? () => new Set<Role>() : rolesInOf(roles);
-    const { login, canSignOut, spaces } = await viewer(c);
+    const { login, canSignOut, spaces, preferences } = await viewer(c);
     rememberSpace(c, spaceId);
     const rules = records.map((r) => r.rule);
     const named = id === undefined ? undefined : normalizeRuleId(id);
@@ -115,7 +149,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
         reading={id !== undefined}
         home={home}
         filter={shown}
-        viewer={{ login, canSignOut, spaces, rolesIn, spaceId, deletesAt }}
+        viewer={{ login, canSignOut, spaces, preferences, rolesIn, spaceId, deletesAt }}
         selection={selection}
         notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? ofShown(notice.created, `${name} is created. You are its only member, with every role.`) : "switched" in notice ? ofShown(notice.switched, `You are in ${name} now.`) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
@@ -160,7 +194,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail }: { reachOf:
       const inSpace = atRule(c, c.req.param("id"));
       const { id } = await inSpace((space) => space.approveRule(c.req.param("id"), readReviewed(form.reviewed)));
       const waiting = await inSpace((space) => space.listApprovable(id));
-      const next = nextWaiting(waiting, id, filter);
+      const next = (await preferencesOf(c)).afterApproval === "stay" ? undefined : nextWaiting(waiting, id, filter, true);
       return c.redirect(next ? rulePath(next.id, filter, { result: "approved", about: id }) : rulePath(id, filter, { result: "approved" }), 303);
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);

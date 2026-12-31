@@ -1,12 +1,12 @@
 // The pages and the email with which a person deletes their own account (RULARK-218).
-import { blockedText, DELETION_LINK_HOURS, type DeletionPlan } from "../core/account-deletion";
+import { DELETION_LINK_HOURS, refusalText, type DeletionPlan } from "../core/account-deletion";
 import { HiddenFields, Icon, SinglePage } from "./layout";
 import type { Email } from "./invite-email";
 
 const list = (names: string[]) => new Intl.ListFormat("en").format(names);
 
 // What goes and what stays, before the person asks for the link and again before they press the button.
-function Consequences({ erased, left }: DeletionPlan) {
+function Consequences({ left }: DeletionPlan) {
   return (
     <>
       <h2>Erased</h2>
@@ -14,21 +14,13 @@ function Consequences({ erased, left }: DeletionPlan) {
         <li>Your name, email addresses and sign-ins</li>
         <li>The access of your agents</li>
         <li>Your memberships, roles and the invites you made</li>
-        {erased.length > 0 && <li>Everything in {list(erased)}, where you are the only member</li>}
       </ul>
       <h2>Stays</h2>
       <p>
-        Your GitHub login on what you did {left.length > 0 ? `in ${list(left)}` : "in a space that other people are in"}, such as the Rules you approved. It also stays in any space you were in before.
+        Everything in your spaces, with your GitHub login on what you did {left.length > 0 ? `in ${list(left)}` : "in a space"}, such as the Rules you approved. It also stays in any space you were in before.
       </p>
       <p>
-        This cannot be undone. To keep a copy, <a href="/account/data.json">download your data</a>
-        {erased.length > 0 && (
-          <>
-            {" "}
-            and <a href="/settings/space">download each space</a>
-          </>
-        )}{" "}
-        first.
+        This cannot be undone. To keep a copy, <a href="/account/data.json">download your data</a> first.
       </p>
     </>
   );
@@ -50,11 +42,19 @@ const Back = () => (
 );
 
 export function DeleteAccountPage({ plan, canEmail, refused }: { plan: DeletionPlan; canEmail: boolean; refused?: string }) {
-  const blocked = plan.blocking.length > 0 ? blockedText(plan.blocking) : undefined;
+  const waits = plan.blocking.length > 0 ? refusalText(plan) : undefined;
   return (
     <SinglePage title="Delete your account">
-      {(refused ?? blocked) && <Refused message={(refused ?? blocked)!} />}
-      {!blocked && (
+      {(refused ?? waits) && <Refused message={(refused ?? waits)!} />}
+      {!plan.personBlocked &&
+        plan.blocking
+          .filter(({ why }) => why !== "blocked")
+          .map(({ id, name }) => (
+            <p>
+              <a href={`/settings/space?space=${id}`}>Open the settings of {name}</a>
+            </p>
+          ))}
+      {!waits && (
         <>
           <Consequences {...plan} />
           {canEmail ? (

@@ -4,6 +4,7 @@ import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server"
 import type { JWTVerifyGetKey } from "jose";
 import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, mcpResource, type SignInConfig } from "./auth";
 import * as authSchema from "./db/auth-schema";
+import { preferenceStore } from "./core/preferences";
 import { agentAllowed, forgetAgent, reachedSpaces } from "./core/agents";
 import { isPersonBlocked, PERSON_BLOCKED } from "./core/blocks";
 import type { Person, Reach, SaveEvidence } from "./core/reach";
@@ -13,6 +14,7 @@ import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
+import { createDocsApp } from "./web/docs";
 import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence";
 import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
@@ -81,6 +83,9 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       await auth.$context;
       await next();
     });
+    // Before sign-in, because anyone reads the documentation, and after the wait above: the Workers entry closes the
+    // database connection once it has the response.
+    app.route("/", createDocsApp());
     // Before Better Auth's routes, so a refused request writes nothing.
     if (limitOpenRoutes) {
       for (const pattern of [...OPEN_ROUTE_PATTERNS, ...(extension?.limitedPaths ?? [])]) {
@@ -127,10 +132,15 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       app.route("/", extension.openRoutes(context));
     }
     app.use(requireSignIn(auth, db, signIn));
-    if (extension) app.use(extension.signedInGate(context));
+    if (extension) {
+      const gate = extension.signedInGate(context);
+      // A blocked person reaches only their data and account, which nothing of the extension's holds back.
+      app.use((c, next) => (c.get("blocked") ? next() : gate(c, next)));
+    }
     if (extension) app.route("/", extension.signedInRoutes(context));
     app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), sendEmail, extension?.account));
   } else {
+    app.route("/", createDocsApp());
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
     app.use(async (c, next) => {
@@ -138,7 +148,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => store.reachesOf(person, { preferred })("web"), log, canSignOut: signIn !== undefined, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => store.reachesOf(person, { preferred })("web"), log, canSignOut: signIn !== undefined, preferences: signIn && preferenceStore(db), sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

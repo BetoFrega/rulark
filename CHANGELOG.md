@@ -7,6 +7,7 @@ Each released version has two parts: what changed since the released version bef
 ### Changes
 
 - Agents write Rules through MCP and a person approves them in the web app. Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of its product's repository sends.
+- The documentation is at `/docs` of every Rulark, and each page is also available as Markdown.
 
 ### To update
 
