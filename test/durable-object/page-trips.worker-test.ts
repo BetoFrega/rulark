@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
-import { applyD1Migrations } from "cloudflare:test";
+import { applyD1Migrations, runInDurableObject } from "cloudflare:test";
+import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -96,6 +97,20 @@ test("a page of Rules takes one trip, whichever space it shows", async () => {
   const members = await opened(ana, `/settings/members?space=${acme}`);
   expect(members.status).toBe(200);
   expect(members.trips).toEqual([`space ${acme}: openPage`, `space ${acme}: enter`]);
+  expect((await opened(ana, "/settings/products/glx")).trips).toEqual([`space ${acme}: openPage`, `space ${globex}: enter`]);
+});
+
+test("a space that fails is reported as the page's fault, not as one of the sign-in", async () => {
+  const ana = await signedIn("ana", 1);
+  const space = await withSpace(ana, "Broken", "BRK");
+  await runInDurableObject(bindings.SPACE.getByName(String(space)) as unknown as DurableObjectStub, (_object, state) => void state.storage.sql.exec("alter table products rename to lost"));
+  const logged: string[] = [];
+  const log = vi.spyOn(console, "error").mockImplementation((line: string) => void logged.push((JSON.parse(line) as { event: string }).event));
+
+  expect((await opened(ana, "/")).status).toBe(500);
+
+  log.mockRestore();
+  expect(logged).toEqual(["web.request_failed"]);
 });
 
 test("a session that ended, a blocked person and a blocked space are refused on the next page", async () => {
@@ -126,7 +141,7 @@ test("a session that ended, a blocked person and a blocked space are refused on 
 
 test("a person taken out of the space they saw last gets the page of the one they are still in", async () => {
   const ana = await signedIn("ana", 1);
-  const kept = await withSpace(ana, "Kept", "KPT");
+  await withSpace(ana, "Kept", "KPT");
   const [{ id } = { id: "" }] = await db.select({ id: shared.users.id }).from(shared.users).where(eq(shared.users.githubId, "1"));
   // The directory still lists a space whose object does not have the person.
   const [left] = await db.insert(shared.spaces).values({ name: "Umbrella" }).returning({ id: shared.spaces.id });
@@ -137,5 +152,5 @@ test("a person taken out of the space they saw last gets the page of the one the
 
   expect(page.status).toBe(200);
   expect(page.text).not.toContain("Umbrella");
-  expect(kept).not.toBe(left!.id);
+  expect(page.text).toContain("Kept");
 });

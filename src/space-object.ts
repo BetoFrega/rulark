@@ -10,7 +10,7 @@ import { type Standing, standingOf } from "./core/account-deletion";
 import type { InstanceData } from "./core/account";
 import { SpaceFrozen } from "./core/frozen";
 import type { MemberLimit } from "./core/limits";
-import { type Entered, everything, type MemberRequest, memberRequests, type Person, type SpaceRow, type Visited, type VisitRequest, visitRequests } from "./core/reach";
+import { type Entered, type MemberRequest, memberRequests, type Person, type SpaceRow, type Visited, type VisitRequest, visitRequests } from "./core/reach";
 import { asRefusal, type Refusal } from "./core/refusals";
 import { type Role, roles } from "./core/roles";
 import type { Origin } from "./core/rules";
@@ -66,9 +66,10 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
   async enter(space: SpaceRow, person: Person, via: Origin, name: MemberRequest, args: unknown[]): Promise<Outcome> {
     return this.#answer(name, async () => {
       const { own, visited } = await this.#open(space.deletesAt);
-      const access = person.userId === null ? everything : await accessOf(own, person.userId);
+      if (person.userId === null) throw new Error("Only who signed in reaches a space.");
+      const access = await accessOf(own, person.userId);
       if (!access) {
-        await leaveDirectory(visited.db, this.#id, person.userId!);
+        await leaveDirectory(visited.db, this.#id, person.userId);
         return { absent: true };
       }
       const at: Entered = { ...visited, ...space, deletesAt: this.#frozen(space.deletesAt), person, via, access, texts: () => textsOf(visited.db, this.#id, space.textKey, visited.encryption) };
@@ -77,7 +78,7 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
   }
 
   // Reads in D1 what a page starts from, and asks the space it leads to, which may be another one: from here both are near, and
-  // from the Worker each would be a trip across the ocean (ADR 0010). It opens nothing of this object's own space.
+  // from the Worker each would be a trip across the ocean (ADR 0010).
   async openPage(token: string, { preferred, act }: FirstAsk): Promise<OpenedPage> {
     const d1 = drizzleD1(this.env.DB);
     const whose = (session: SQL | undefined) => d1.select({ id: shared.sessions.userId }).from(shared.sessions).where(session);
@@ -94,8 +95,9 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     if (!signedIn || !act || !first || first.blocked || signedIn.user.blockedAt) return { signedIn, spaces };
     const { byPrefix, ...space } = first;
     const at = space.id === this.#id ? this : this.env.SPACE.getByName(String(space.id), { locationHint: "enam" });
-    const outcome: Outcome = await at.enter(space, { login: signedIn.user.githubLogin!, userId: signedIn.user.id }, "web", "act", [byPrefix ? act.prefix : undefined, act.call]);
-    return "absent" in outcome ? { signedIn } : { signedIn, spaces, outcome };
+    // A fault is left out: the page then asks the space itself, and reports it as its own rather than as one of the sign-in.
+    const outcome: Outcome | undefined = await at.enter(space, { login: signedIn.user.githubLogin!, userId: signedIn.user.id }, "web", "act", [byPrefix ? act.prefix : undefined, act.call]).catch(() => undefined);
+    return outcome && "absent" in outcome ? { signedIn } : { signedIn, spaces, outcome };
   }
 
   async visit(deletesAt: Date | null, name: VisitRequest, args: unknown[]): Promise<Outcome> {

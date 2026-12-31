@@ -14,6 +14,7 @@ export interface FirstAsk {
 
 export const SPACE_COOKIE = "rulark_space";
 
+// The space that a form, an address or the cookie names. 0 is no space, so one that names none changes nothing.
 export function readSpace(field: unknown): number {
   return typeof field === "string" && /^\d{1,9}$/.test(field) ? Number(field) : 0;
 }
@@ -26,6 +27,8 @@ export function firstAskOf(request: Request): FirstAsk | undefined {
   if (request.method !== "GET") return undefined;
   const { pathname, searchParams } = new URL(request.url);
   const preferred = readSpace(parse(request.headers.get("cookie") ?? "", SPACE_COOKIE)[SPACE_COOKIE]);
+  const product = /^\/settings\/products\/([^/]+)$/.exec(pathname)?.[1];
+  if (product) return { preferred, act: { prefix: product.toUpperCase(), call: calls.listCountedProducts() } };
   const rules = /^\/(?:rules\/([^/]+))?$/.exec(pathname);
   return { preferred, ...(rules && { act: { prefix: prefixAsked(rules[1], filterInQuery(searchParams)), call: calls.overview() } }) };
 }

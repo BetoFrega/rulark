@@ -806,7 +806,6 @@ export function notFoundPage(c: Context) {
   return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);
 }
 
-// The space that a form, an address or the cookie names. 0 is no space, so one that names none changes nothing.
 function readRoles(field: string | File | (string | File)[] | undefined): Role[] {
   return roles.filter((r) => [field ?? []].flat().includes(r));
 }

@@ -6,7 +6,7 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
+  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1302", "simple": { "limit": 30, "period": 60 } }],
   "triggers": { "crons": ["17 4 * * *"] },
   "vars": {
     "BETTER_AUTH_URL": "",

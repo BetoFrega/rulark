@@ -24,8 +24,6 @@ import type { FirstAsk } from "./web/first-ask";
 
 const { inviteTokens, spaceMembers: directory, spacePrefixes, spaces } = shared;
 
-export const FIRST_SPACE = 1;
-
 // Every space is in the eastern United States, next to D1. Only the first call to an object counts.
 const objectOf = ({ SPACE }: SpaceEnv, space: number) => SPACE.getByName(String(space), { locationHint: "enam" });
 
@@ -64,11 +62,6 @@ export function d1ReachesOf(env: SpaceEnv, person: Person, { preferred, only }: 
   let start = page;
 
   async function locate({ id, prefix }: Wanted): Promise<{ space: SpaceRow; byPrefix: boolean } | undefined> {
-    if (person.userId === null) {
-      if (id !== undefined && id !== FIRST_SPACE) return undefined;
-      const [first] = await db.select(rowColumns).from(spaces).where(eq(spaces.id, FIRST_SPACE));
-      return { space: { ...rowOf(first!), blocked: false }, byPrefix: false };
-    }
     const opened = only ? undefined : await start?.of(person.userId);
     const read = id !== undefined ? opened?.spaces?.find((s) => s.id === id) : prefix === start?.ask.act?.prefix ? opened?.spaces?.[0] : undefined;
     if (read) return { space: read, byPrefix: read.byPrefix };
@@ -105,7 +98,6 @@ export function d1ReachesOf(env: SpaceEnv, person: Person, { preferred, only }: 
       }) as Parameters<typeof reachThrough>[0]["visit"],
       shared: (work) => work(db as unknown as Db),
       list: async () => {
-        if (person.userId === null) return [];
         const read = only ? undefined : (await start?.of(person.userId))?.spaces;
         if (read) return read.map(({ id, name }) => ({ id, name })).sort((a, b) => a.id - b.id);
         return db.select({ id: spaces.id, name: spaces.name }).from(directory).innerJoin(spaces, eq(spaces.id, directory.spaceId)).where(mine).orderBy(asc(spaces.id));
