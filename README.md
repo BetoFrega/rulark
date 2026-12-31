@@ -68,6 +68,18 @@ It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no accoun
 
 Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `/join`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
 
+### Blocking a person or a space
+
+Against abuse, block a person by their GitHub login, or a space by the prefix of one of its products (or its id, for a space with no product). It holds from the next request, needs no deploy and deletes nothing. A blocked space also refuses the evidence its repositories send, and a scheduled deletion of it waits until you unblock it.
+
+```sh
+export DATABASE_URL='<connection string of the database>'
+npm run block -- person <login>
+npm run block -- space <prefix or id>
+npm run unblock -- person <login>
+npm run unblock -- space <prefix or id>
+```
+
 ### The master key
 
 The master key encrypts the text of each space in the database ([ADR 0006](docs/adr/0006-encrypted-text-per-space.md)). Whoever loses the master key loses every sentence, example, reason, question and answer.
@@ -95,6 +107,12 @@ Without this, an administrator copies the link of each invite and sends it. To h
 3. Set the variable `EMAIL_FROM` in the same file to that address, and deploy.
 
 When an email cannot be sent, the page shows the link to copy, and the log has `invite.email_failed` with the [error code](https://developers.cloudflare.com/email-service/api/send-emails/workers-api/#error-codes).
+
+### Deleting a space
+
+On a Rulark that sends email, who administers a space deletes it on its Settings, Space page. The space is frozen for 7 days, and a [cron trigger](https://developers.cloudflare.com/workers/configuration/cron-triggers/) of the Worker erases it once a day after that (`triggers` in the Wrangler configuration).
+
+Without email, or to delete a space yourself, run `DATABASE_URL=<direct connection string> npm run delete-space -- <id> "<name>"`. It erases the space at once, and nothing brings it back. The id and name are in the table `spaces`. Do not delete space 1 on a Rulark started with `npm start`, which works only in that space.
 
 ### Connecting a repository
 
@@ -154,6 +172,10 @@ Rulark's own Rulark, called Rulark Cloud, is at https://rulark.frega.dev. Its fo
 
 A space on Rulark Cloud takes at most 3 members ([CLOUD-035](https://rulark.frega.dev/rules/CLOUD-035)). To give a space its own limit, set the secret `SPACE_MEMBER_LIMITS` of the Worker to a list of `id:limit`, where the limit is a number or `none`, such as `12:10,15:none` (`npx wrangler secret put SPACE_MEMBER_LIMITS`). A secret stays through later deploys, and takes effect at once. An entry that cannot be read is logged as `member_limit.ignored`, and its space keeps the limit of 3.
 
+## Setting up your repository
+
+With your agent connected to a Rulark, ask it to "set up this repository for Rulark". It gets the text from the `get_repository_setup` tool, adds one marked block to `AGENTS.md` that names the product and tells any agent working there what to do with its Rules, and writes it only after you see the diff and say yes. Ask again to update the block, or ask it to remove Rulark from the repository.
+
 ## Claude Code plugin
 
 The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.dev/mcp`, and skills that teach the agent to find the rules a codebase already follows (`find-rules`), write Rules (`write-rules`), refine them with a person (`refine-rules`), settle the open questions on them (`resolve-questions`), build from the approved ones (`build-from-rules`), and write a feature request when Rulark itself gets in the way (`request-feature`):
@@ -181,13 +203,17 @@ Codex runs the tools that only read without asking, and asks before one that cha
 default_tools_approval_mode = "approve"
 ```
 
+## Releases
+
+[CHANGELOG.md](CHANGELOG.md) says what each version changes and what to do to update to it. On a push to `main` whose checks pass, CI publishes a release, with its `v` tag, when the version in `package.json` has no tag yet, and takes its notes from the section of that version. The tag goes on the commit of that CI run. To release, a pull request sets the version and renames `## Unreleased` to it. Merging it publishes the release, so keep it a draft until the maintainer says to publish.
+
 ## Develop
 
 ```sh
 npm run check   # lint, typecheck, tests on Node and inside the Workers runtime, both Workers builds
 ```
 
-The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need two databases: `rulark_test_node` and `rulark_test_workers`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.hosted.jsonc`).
+The accessibility tests run axe in Chromium through Playwright (`npx playwright install chromium` once). Tests need three databases: `rulark_test_node`, `rulark_test_workers` and `rulark_test_copy`. Both run on `postgres://postgres:postgres@127.0.0.1:5432`; set `TEST_DATABASE_URL` to point the Node tests elsewhere (the Workers tests use the Hyperdrive `localConnectionString` in `wrangler.hosted.jsonc`).
 
 Architecture decisions live in [docs/adr](docs/adr). Work for the current slice lives in [.scratch/slice-4/issues](.scratch/slice-4/issues).
 

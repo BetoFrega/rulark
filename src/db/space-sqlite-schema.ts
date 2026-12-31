@@ -7,6 +7,8 @@ import { roles } from "../core/roles";
 import { origins, places, priorities, type StatusEvidence, withdrawalLimits, withdrawalOutcomes } from "./space-schema";
 import { id, now, time } from "./sqlite-columns";
 
+export { origins, places, priorities, requests, type StatusEvidence, type WithdrawalLimit, withdrawalLimits, withdrawalOutcomes } from "./space-schema";
+
 const origin = (column: string) => text(column, { enum: origins });
 
 export const products = sqliteTable(

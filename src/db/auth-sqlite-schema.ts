@@ -13,6 +13,7 @@ export const users = sqliteTable("users", {
   updatedAt: now("updated_at").$onUpdate(() => new Date()),
   githubId: text("github_id"),
   githubLogin: text("github_login"),
+  blockedAt: time("blocked_at"),
 });
 
 export const sessions = sqliteTable("sessions", {

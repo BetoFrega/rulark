@@ -46,5 +46,13 @@ async function eraseDaily(env: Env): Promise<void> {
   }
 }
 
-const rularkCloud: Worker = { ...worker, scheduled: (_event, env) => eraseDaily(env) };
+// Each run goes on when the other fails.
+const rularkCloud: Worker = {
+  ...worker,
+  async scheduled(event, env) {
+    const runs = await Promise.allSettled([worker.scheduled(event, env), eraseDaily(env)]);
+    const failed = runs.find((run) => run.status === "rejected");
+    if (failed) throw failed.reason;
+  },
+};
 export default rularkCloud;

@@ -44,7 +44,7 @@ export async function join(db: Db, account: Account, linkCode: string | undefine
 // Everyone still waiting, in queue order (CLOUD-023). Joining with GitHub takes a place, and counts for the person who
 // brought them, only once an address is confirmed.
 export async function queue(db: Db): Promise<Waiting[]> {
-  const points = sql<number>`(select count(*)::int from cloud_waitlist b join cloud_emails e on e.github_id = b.github_id where b.brought_by = cloud_waitlist.github_id and b.counted and e.confirmed is not null)`;
+  const points = sql<number>`(select cast(count(*) as integer) from cloud_waitlist b join cloud_emails e on e.github_id = b.github_id where b.brought_by = cloud_waitlist.github_id and b.counted and e.confirmed is not null)`;
   const rows = await db
     .select({
       githubId: waitlist.githubId,

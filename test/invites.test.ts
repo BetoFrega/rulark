@@ -2,6 +2,7 @@ import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import type pg from "pg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { setSpaceBlocked } from "../src/core/blocks";
 import { acceptInvite, InvalidInvite, makeInvite } from "../src/core/invites";
 import { type Role, roles } from "../src/core/roles";
 import { createRule } from "./core";
@@ -66,7 +67,7 @@ describe("invites", () => {
   const membersOf = async (space = 1) => (await db.select({ id: spaceMembers.userId }).from(spaceMembers).where(eq(spaceMembers.spaceId, space))).map((m) => m.id).sort();
   const NOT_VALID = "This invite is no longer valid.";
 
-  it("by email, the person joins with the roles of the invite, given by who made it, who can also copy the link (RULARK-044 v1, RULARK-045 v2)", async () => {
+  it("by email, the person joins with the roles of the invite, given by who made it, who can also copy the link (RULARK-044 v2, RULARK-045 v2)", async () => {
     const made = await invite(ana, ["builds"], " lead@example.com ");
     expect(made.html).toContain("The invite is on its way to lead@example.com.");
     expect(sent.map((e) => e.to)).toEqual(["lead@example.com"]);
@@ -135,6 +136,15 @@ describe("invites", () => {
       await join(bruno, token);
       await expectNotValid(carla, token);
       expect((await join(bruno, token)).html).toContain("You joined Acme");
+    });
+
+    it("while the operator blocks the space (RULARK-035 v3)", async () => {
+      const token = tokenIn((await invite(ana, [])).html);
+      await setSpaceBlocked(db, "SHOP", true);
+      const refused = await open(bruno, token);
+      expect({ status: refused.status, html: refused.html }).toEqual({ status: 403, html: expect.stringContaining("blocked the space") });
+      await setSpaceBlocked(db, "SHOP", false);
+      expect((await open(bruno, token)).status).toBe(200);
     });
 
     it("once an administrator cancels it (RULARK-046 v2)", async () => {

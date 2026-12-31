@@ -42,7 +42,7 @@ Start one agent for all the drafts you have at once. Brief it with the path of [
 Then act on each verdict:
 
 - `fix`: apply it and write, without troubling the person. A fix that changes what the product does is an `ask`.
-- `ask`: ask the person, and do not write that Rule before they answer, even when you disagree with the finding. The exception is a person who asked for the rules their code already follows: write each one found as pending and record the choice on it with `question_version`.
+- `ask`: ask the person, and do not write that Rule before they answer, even when you disagree with the finding. Two exceptions are written as pending with the choice recorded on them with `question_version`: the rules found for a person who asked for those their code already follows, and a choice met while building that the person could not answer when asked.
 
 When the person dictated the words, apply no fix: show them the findings and write after they choose.
 

@@ -4,6 +4,10 @@
   "version": "0.0.0",
   "type": "module",
   "license": "AGPL-3.0-only",
+  "imports": {
+    "#space-tables": "./src/db/space-schema.ts",
+    "#store": "./src/db/postgres-store.ts"
+  },
   "engines": {
     "node": ">=22"
   },
@@ -12,6 +16,9 @@
     "start": "tsx src/entry/node-main.ts",
     "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.space.config.ts && drizzle-kit generate --config drizzle.sqlite.config.ts && drizzle-kit generate --config drizzle.d1.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
+    "block": "tsx scripts/block.ts block",
+    "unblock": "tsx scripts/block.ts unblock",
+    "delete-space": "tsx scripts/delete-space.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -51,6 +58,7 @@
   "overrides": {
     "@esbuild-kit/core-utils": {
       "esbuild": "^0.25.0"
-    }
+    },
+    "ws": "^8.23.2"
   }
 }
