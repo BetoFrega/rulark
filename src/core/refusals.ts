@@ -5,13 +5,13 @@ import { NoSpace, SpaceBlocked } from "./no-space";
 import { InvalidProduct } from "./products";
 import { NotInSpace } from "./reach";
 import { MissingRole } from "./roles";
-import { InvalidRule, MalformedRuleId, MarkedForRefinement, NothingToApprove, PendingChanged, RuleNotFound } from "./rules";
+import { InvalidRule, MalformedRuleId, MarkedForRefinement, NothingToApprove, OutdatedPage, PendingChanged, QuestionAsked, RuleNotFound } from "./rules";
 import { InvalidSpaceName } from "./space-name";
 
 // Every error of the core that a caller tells from the others by its class. A call to a Durable Object loses the class of what it
 // throws, so a refusal travels as data.
 export const refusalClasses = {
-  InvalidInvite, InvalidMember, InvalidProduct, InvalidRule, InvalidSpaceName, MalformedRuleId, MarkedForRefinement, MissingRole, NoSpace, NothingToApprove, NotInSpace, PendingChanged, RuleNotFound, SpaceBlocked, SpaceFrozen, SpaceFull,
+  InvalidInvite, InvalidMember, InvalidProduct, InvalidRule, InvalidSpaceName, MalformedRuleId, MarkedForRefinement, MissingRole, NoSpace, NothingToApprove, NotInSpace, OutdatedPage, PendingChanged, QuestionAsked, RuleNotFound, SpaceBlocked, SpaceFrozen, SpaceFull,
 };
 
 export interface Refusal {

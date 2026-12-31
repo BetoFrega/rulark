@@ -4,7 +4,7 @@ import { type MarkName, markNames } from "../core/marks";
 import { type Product, productLabel } from "../core/products";
 import type { RolesIn } from "../core/access";
 import { hasAny, type Role, rolesToMove } from "../core/roles";
-import { type ApprovalWithdrawal, approvalSeen, currentVersions, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
+import { type ApprovalWithdrawal, approvalSeen, archiveSeen, currentVersions, lastQuestion, type Delta, delta, type HistoryEntry, type MoveKind, moveRefusal, openQuestions, priorities, type Question, questionSeen, type Rule, type RuleRecord, type RuleVersion, type Take, wasApproved } from "../core/rules";
 import { HiddenFields, Icon, type IconName, RulesLayout, Time, type Viewer, Via } from "./layout";
 import { exampleDiff } from "./example-diff";
 import { FilterBar } from "./filter-bar";
@@ -15,7 +15,7 @@ import { wordDiff } from "./word-diff";
 const formActionNames = ["withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
-export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "priority", "refinement", "marked", ...formActionNames] as const;
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "question-asked", "priority", "refinement", "marked", ...formActionNames] as const;
 export type ActionResult = (typeof actionResults)[number];
 
 // A form Rulark refused, with what the person typed, so they can send it again.
@@ -40,6 +40,8 @@ export interface Selection {
   ids: string[];
   text: string;
   refused: string;
+  // Those refused because they changed after the page was loaded.
+  changed: string[];
 }
 
 // Everything a Rule page shows besides the Rule itself.
@@ -174,6 +176,7 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
                           <label class="pick">
                             <input type="checkbox" name="id" value={r.id} form="archive" checked={selection?.ids.includes(r.id)} />
                             <span class="hidden-text">Select {r.id} to archive</span>
+                            <input type="hidden" name="textSeen" value={archiveSeen(r)} form="archive" />
                           </label>
                         )}
                         {group.id === "in-effect" && <MarksView rule={r} />}
@@ -212,8 +215,10 @@ function ArchiveSelected({ space, rules, products, rolesIn, filter, selection, c
         </a>
       </p>
       {/* autocomplete: a browser that goes back must not tick again what the person unpicked. */}
-      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-space={space} data-archivable={archivable} data-roles={own} data-barred={barred}>
+      <form id="archive" class="fields" method="post" action="/archive" autocomplete="off" data-space={space} data-archivable={archivable} data-roles={own} data-barred={barred} data-changed={selection?.changed.join(" ")}>
         <HiddenFields fields={filterFields(filter)} />
+        {/* The search can leave a changed Rule out of the list; its new mark still has to go with the next try. */}
+        {rules.filter((r) => selection?.changed.includes(r.id)).map((r) => <input type="hidden" name="textSeen" value={archiveSeen(r)} />)}
         {selection && (
           <div class="message refused" role="status" tabindex={-1} autofocus data-url={withQuery("/", filter)}>
             <Icon name="refused" />
@@ -979,6 +984,8 @@ function TextAction(props: {
         <HiddenFields fields={filterFields(context.filter)} />
         {action === "withdraw" && <Reviewed rule={rule} />}
         {question !== undefined && <input type="hidden" name="target" value={String(question)} />}
+        {action === "question" && <input type="hidden" name="textSeen" value={questionSeen(rule)} />}
+        {action === "archive" && <input type="hidden" name="textSeen" value={archiveSeen(rule)} />}
         {action === "withdraw_approval" && (
           <>
             <input type="hidden" name="target" value={String(rule.approved!.number)} />
@@ -1020,7 +1027,7 @@ function TextAction(props: {
 // What the person saw, so the server can refuse when the version changed meanwhile.
 function Reviewed({ rule }: { rule: Rule }) {
   const { sentence, examples, reason, changeReason, approvalWithdrawals } = rule.pending!;
-  const reviewed = { sentence, examples, reason, changeReason, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt), approved: rule.approved?.number ?? null };
+  const reviewed = { sentence, examples, reason, changeReason, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt), approved: rule.approved?.number ?? null, lastQuestion: lastQuestion(rule) };
   return <input type="hidden" name="reviewed" value={JSON.stringify(reviewed)} />;
 }
 
@@ -1045,6 +1052,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return pending
         ? `Nothing was approved or withdrawn: ${id} changed after you opened it. Read it again below, then decide.`
         : `Nothing was approved or withdrawn: ${id} no longer has a version waiting for approval.`;
+    case "question-asked":
+      return pending ? `Nothing was approved: someone asked a question on ${id} after you opened it. Read the question below, then decide.` : undefined;
     case "approved":
       return approved ? `${id} v${approved.number} is approved. Agents reading ${id} now get this version.${nowWaiting}` : undefined;
     case "nothing-to-approve":

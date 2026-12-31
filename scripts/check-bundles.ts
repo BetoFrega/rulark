@@ -1,5 +1,5 @@
-// Builds the Worker of a hosted Rulark and the one of Rulark Cloud without publishing them, and fails when code of
-// src/cloud is in the first one (ADR 0008). It reads what the bundler included, so a dynamic import() counts too.
+// Builds the Worker of a hosted Rulark, the one on D1 and the one of Rulark Cloud without publishing them, and fails when code of
+// src/cloud is in the first two (ADR 0008). It reads what the bundler included, so a dynamic import() counts too.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -7,6 +7,7 @@ import { experimental_readRawConfig } from "wrangler";
 
 const HOSTED = "wrangler.hosted.jsonc";
 const CLOUD = "wrangler.jsonc";
+const D1 = "wrangler.d1.jsonc";
 
 function cloudFilesIn(config: string, outdir: string): string[] {
   execFileSync("wrangler", ["deploy", "--dry-run", "--config", config, "--outdir", outdir, "--metafile"], {
@@ -34,7 +35,7 @@ function runtimeSettings(config: string) {
 
 const failures: string[] = [];
 
-const leaked = cloudFilesIn(HOSTED, "dist/hosted");
+const leaked = [...cloudFilesIn(HOSTED, "dist/hosted"), ...cloudFilesIn(D1, "dist/d1")];
 if (leaked.length) failures.push(`A hosted Rulark must not contain code of Rulark Cloud: ${leaked.join(", ")}`);
 // Without this, a change in how the bundler writes paths would make the check above pass for any code.
 if (!cloudFilesIn(CLOUD, "dist/cloud").includes("src/cloud/worker.ts")) failures.push("The bundle of Rulark Cloud does not list src/cloud/worker.ts");
@@ -48,6 +49,17 @@ if (!isDeepStrictEqual(hosted.shared, cloud.shared)) {
 }
 const missing = hosted.vars.filter((name) => !cloud.vars.includes(name));
 if (missing.length) failures.push(`${CLOUD} lacks variables of ${HOSTED}: ${missing.join(", ")}`);
+
+// The configuration on D1 takes the place of the hosted one at the switch, so only the database may differ.
+const d1 = runtimeSettings(D1);
+if (!isDeepStrictEqual({ ...hosted.shared, databases: undefined }, d1.shared) || !isDeepStrictEqual(hosted.vars, d1.vars)) {
+  failures.push(`Runtime settings differ. ${HOSTED}: ${JSON.stringify(hosted)} ${D1}: ${JSON.stringify(d1)}`);
+}
+// A seam without its alias would bundle the PostgreSQL side, which only fails when a query runs.
+const { imports } = JSON.parse(readFileSync("package.json", "utf8")) as { imports: Record<string, string> };
+const aliases = experimental_readRawConfig({ config: D1 }).rawConfig.alias ?? {};
+const unaliased = Object.keys(imports).filter((seam) => !(seam in aliases));
+if (unaliased.length) failures.push(`${D1} lacks the alias of ${unaliased.join(", ")}`);
 
 for (const failure of failures) console.error(failure);
 process.exitCode = failures.length ? 1 : 0;
