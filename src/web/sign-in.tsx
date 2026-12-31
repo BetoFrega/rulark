@@ -146,7 +146,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
 
   app.get("/account/data.json", async (c) => {
     const person = c.get("person");
-    return download(`rulark-${person.login}.json`, await personalData(db, { ...person, userId: person.userId! }, encryption, instance));
+    return download(`rulark-${person.login}.json`, await personalData(db, reachOf(db, person, "web", encryption), { ...person, userId: person.userId! }, instance));
   });
 
   const deletionPage = async (userId: string, status: 200 | 422 | 502 = 200, refused?: string) =>
