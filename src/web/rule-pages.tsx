@@ -375,11 +375,15 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
         {!canPrioritize && <PrioritySetter rule={rule} />}
       </p>
       <MarksView rule={rule} />
-      <h1 class="rule">
-        <Text text={version.sentence} change={changes?.sentence} />
-      </h1>
-      {version.changeReason && <ChangeReason reason={version.changeReason} pending={pending !== null} />}
-      <Details version={version} changes={changes} heading="h2" />
+      {changes ? (
+        <ChangeViews approved={approved!} pending={pending!} changes={changes} />
+      ) : (
+        <>
+          <h1 class="rule">{version.sentence}</h1>
+          {version.changeReason && <ChangeReason reason={version.changeReason} pending={pending !== null} />}
+          <Details version={version} changes={null} heading="h2" />
+        </>
+      )}
       <Questions rule={rule} context={context} />
       {rule.place === "active" && approved && <Build rule={rule} />}
       {canPrioritize && <PriorityForm rule={rule} context={context} />}
@@ -388,6 +392,54 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
     </>
   );
 }
+
+// A pending change in the three ways a person can read it. The page's script shows the one chosen; without the script,
+// the marked differences show.
+function ChangeViews({ approved, pending, changes }: { approved: RuleVersion; pending: RuleVersion; changes: Delta }) {
+  const reason = pending.changeReason && <ChangeReason reason={pending.changeReason} pending={true} />;
+  const inEffect = `v${approved.number}, in effect`;
+  const waits = `v${pending.number}, waits for approval`;
+  return (
+    <div class="change">
+      <fieldset class="views">
+        <legend class="hidden-text">Show this change as</legend>
+        {Object.entries(changeViews).map(([value, label]) => (
+          <label>
+            <input type="radio" name="change-view" value={value} checked={value === "diff"} autocomplete="off" />
+            <span>{label}</span>
+          </label>
+        ))}
+      </fieldset>
+      <div class="as-diff">
+        <h1 class="rule">
+          <Text text={pending.sentence} change={changes.sentence} />
+        </h1>
+        {reason}
+        <Details version={pending} changes={changes} heading="h2" />
+      </div>
+      {/* Before and after keeps the two sentences together, above what goes with each. */}
+      <div class="as-before">
+        <p class="label">{inEffect}</p>
+        <p class="rule">{approved.sentence}</p>
+      </div>
+      <div class="as-after">
+        <p class="label">{waits}</p>
+        <h1 class="rule">{pending.sentence}</h1>
+        {reason}
+      </div>
+      <div class="as-before">
+        <p class="label details">{inEffect}</p>
+        <Details version={approved} changes={null} heading="h2" of={`v${approved.number}`} />
+      </div>
+      <div class="as-after">
+        <p class="label details only-both">{waits}</p>
+        <Details version={pending} changes={null} heading="h2" of={`v${pending.number}`} />
+      </div>
+    </div>
+  );
+}
+
+const changeViews = { diff: "Differences", both: "Before and after", new: "New only" };
 
 // Normal is where every Rule starts, so only the others are worth a word.
 function PriorityText({ rule: { priority } }: { rule: Rule }) {
@@ -555,12 +607,14 @@ function Added({ text }: { text: string }) {
 }
 
 // heading: one level below what the version sits under.
-function Details({ version, changes, heading: H }: { version: RuleVersion; changes: Delta | null; heading: "h2" | "h3" }) {
+// of: tells the headings of two versions apart for someone who moves by heading.
+function Details({ version, changes, heading: H, of }: { version: RuleVersion; changes: Delta | null; heading: "h2" | "h3"; of?: string }) {
+  const which = of && <span class="hidden-text">, {of}</span>;
   const { examples, reason } = version;
   return (
     <div class="columns">
       <div>
-        <H class="label">Examples</H>
+        <H class="label">Examples{which}</H>
         {examples.length === 0 && !changes?.examples ? (
           <p class="soft">None</p>
         ) : changes?.examples ? (
@@ -574,7 +628,7 @@ function Details({ version, changes, heading: H }: { version: RuleVersion; chang
         )}
       </div>
       <div>
-        <H class="label">Why this Rule exists</H>
+        <H class="label">Why this Rule exists{which}</H>
         {reason || changes?.reason ? (
           <p>
             <Text text={reason ?? ""} change={changes?.reason} />
