@@ -13,7 +13,7 @@ export function WaitingPane({ rules, products, rolesIn }: { rules: Rule[]; produ
   return (
     <div class="queues">
       <h1>{yours > 0 ? waits(yours, "you") : total(rows) > 0 ? waits(total(rows), "approval") : "Nothing waits for approval"}</h1>
-      <p class="soft">Agents build a Rule only after a person approves it.</p>
+      <p class="soft">Only a person can approve a Rule.</p>
       <ul>
         {rows.map(({ product, waiting, approves }) => (
           <li>
