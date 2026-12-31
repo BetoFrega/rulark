@@ -1513,6 +1513,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     });
   });
 
+  it("archives no picked Rule whose text changed, though the list loaded again since (RULARK-258 v1)", async () => {
+    const [mine, theirs] = [await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." }), await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." })];
+    await asAna(["writes"], async (origin) => {
+      await page.goto(origin);
+      for (const { id } of [mine, theirs]) await page.getByLabel(`Select ${id} to archive`).check();
+      await changeRule(db, theirs.id, { examples: ["Given points, when a year passes, then they stay."] });
+      await page.reload();
+      await page.getByLabel(/^Why archive the/).fill("We gave up");
+      await page.getByRole("button", { name: "Archive selected" }).click();
+      await page.getByText(`Nothing was changed: ${theirs.id} changed after you opened this page.`).waitFor();
+      expect((await listRules(db, { product: "SHOP" })).map((r) => r.id).sort()).toEqual([mine.id, theirs.id]);
+      // Told once, the person can archive both.
+      await page.getByRole("button", { name: "Archive selected" }).click();
+      await expect.poll(() => listRules(db, { product: "SHOP" })).toEqual([]);
+    });
+  });
+
   it("asks and approves without the browser script (RULARK-162 v1)", async () => {
     const rule = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Gift cards expire." });
     page = await (await browser.newContext({ javaScriptEnabled: false })).newPage();
