@@ -8,9 +8,7 @@ import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents
 import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
 import { isPersonBlocked, PERSON_BLOCKED } from "../core/blocks";
 import { InvalidMember } from "../core/members";
-import type { Person } from "../core/reach";
-import { reachOf } from "../core/spaces";
-import type { Encryption } from "../core/texts";
+import type { Person, Reach } from "../core/reach";
 import type { Db } from "../db/client";
 import type { Log } from "../log";
 import { AccountPage } from "./account-page";
@@ -77,12 +75,12 @@ export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hon
 }
 
 // The pages about the person's own sign-in: the consent an MCP client's authorization request lands on, and signing out.
-export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Encryption, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
+export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person: Person) => Reach, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   app.use(csrf());
   app.onError(errorPage(log));
 
-  const spacesOf = (person: Person) => reachOf(db, person, "web").spaces.list();
+  const spacesOf = (person: Person) => reachOf(person).spaces.list();
 
   // The consent page of an authorization request, which names the client and where the access goes.
   async function consentPage(c: Context<WebEnv>, { oauthQuery, clientId, redirectUri, unticked }: { oauthQuery: string; clientId: string | null; redirectUri: string | null; unticked?: boolean }) {
@@ -146,7 +144,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, encryption?: Enc
 
   app.get("/account/data.json", async (c) => {
     const person = c.get("person");
-    return download(`rulark-${person.login}.json`, await personalData(db, { ...person, userId: person.userId! }, encryption, instance));
+    return download(`rulark-${person.login}.json`, await personalData(db, reachOf(person), { ...person, userId: person.userId! }, instance));
   });
 
   const deletionPage = async (userId: string, status: 200 | 422 | 502 = 200, refused?: string) =>
