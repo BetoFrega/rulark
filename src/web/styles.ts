@@ -49,7 +49,13 @@ summary::-webkit-details-marker { display: none; }
 .settings { flex: none; font-size: 14px; color: var(--soft); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
 .settings:hover { color: var(--ink); }
 .settings[aria-current] { color: var(--ink); background: var(--selected); }
-.find + .settings { margin-right: -8px; }
+.find ~ .settings { margin-right: -8px; }
+.docs { flex: none; margin-left: auto; font-size: 14px; color: var(--soft); text-decoration: none; padding: 6px 8px; border-radius: 6px; }
+.docs:hover { color: var(--ink); }
+.page-foot { max-width: 560px; margin: 0 auto; padding: 0 14px 24px; }
+.find ~ .docs { margin: 0 -8px 0 0; }
+.menu .docs { display: none; }
+@media (max-width: 480px) { .top > .docs { display: none; } .menu .docs { display: block; margin: 0; padding-inline: 0; } }
 .menu { position: relative; flex: none; }
 .menu > summary { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; font-size: 14px; color: var(--soft); }
 .menu > summary:hover { color: var(--ink); }
@@ -228,6 +234,18 @@ textarea { width: 100%; min-height: 76px; border: 1px solid var(--edge); border-
 .page h1 { font: 500 28px/1.25 var(--title); letter-spacing: -.02em; text-wrap: balance; }
 .page :is(h2, h3) { font: 600 15px/1.4 var(--sans); margin-bottom: 4px; }
 .page .message { margin: 0; }
+.page.doc { max-width: 720px; padding-top: 32px; }
+.doc ol { padding-left: 20px; }
+/* 24 px between the centers of links in a list (WCAG 2.5.8). */
+.doc li + li { margin-top: 4px; }
+.doc li a { display: inline-block; min-height: 24px; }
+.doc pre { overflow-x: auto; padding: 12px 16px; border: 1px solid var(--edge); border-radius: 8px; }
+.doc code { font: 13px/1.6 var(--mono); }
+.doc .wide { overflow-x: auto; }
+.doc :is(th, td):first-child { white-space: nowrap; }
+.doc table { border-collapse: collapse; }
+.doc :is(th, td) { text-align: left; vertical-align: top; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--line); }
+.doc blockquote { border-left: 3px solid var(--edge); padding-left: 12px; }
 .page ul { padding-left: 20px; }
 .page form { display: flex; flex-wrap: wrap; gap: 10px; }
 .page form.fields { display: grid; gap: 14px; }

@@ -704,6 +704,17 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
+  it("has no axe violations in the documentation, which a keyboard reaches from the list (RULARK-275 v1)", async () => {
+    await expectAccessible("/");
+    const link = page.locator(".top > .docs");
+    await tabTo(link);
+    const [docs] = await Promise.all([page.context().waitForEvent("page"), page.keyboard.press("Enter")]);
+    await docs.waitForURL(/\/docs$/);
+    await docs.close();
+    await expectAccessible("/docs");
+    await expectAccessible("/docs/how-to/see-what-is-built");
+  });
+
   describe("waitlist of Rulark Cloud", () => {
     const sent: { text: string }[] = [];
     const env = {

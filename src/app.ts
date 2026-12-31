@@ -14,6 +14,7 @@ import type { Encryption } from "./core/texts";
 import type { Db } from "./db/client";
 import type { Log } from "./log";
 import { createMcpServer } from "./mcp/server";
+import { createDocsApp } from "./web/docs";
 import { createStatusEvidenceApp, STATUS_EVIDENCE_PATH } from "./status-evidence";
 import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
@@ -82,6 +83,9 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       await auth.$context;
       await next();
     });
+    // Before sign-in, because anyone reads the documentation, and after the wait above: the Workers entry closes the
+    // database connection once it has the response.
+    app.route("/", createDocsApp());
     // Before Better Auth's routes, so a refused request writes nothing.
     if (limitOpenRoutes) {
       for (const pattern of [...OPEN_ROUTE_PATTERNS, ...(extension?.limitedPaths ?? [])]) {
@@ -132,6 +136,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
     if (extension) app.route("/", extension.signedInRoutes(context));
     app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), sendEmail, extension?.account));
   } else {
+    app.route("/", createDocsApp());
     app.get("/fonts/*", (c) => fontResponse(c.req.path) ?? notFoundPage(c));
     app.all("/mcp", (c) => serveMcp(c.req.raw, LOCAL_PERSON));
     app.use(async (c, next) => {
