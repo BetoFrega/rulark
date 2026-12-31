@@ -1,6 +1,6 @@
 import { raw } from "hono/html";
 import type { MiddlewareHandler } from "hono";
-import type { Child } from "hono/jsx";
+import type { Child, PropsWithChildren } from "hono/jsx";
 import type { RolesIn } from "../core/access";
 import { openView, type Preferences, type PreferenceStore } from "../core/preferences";
 import type { Origin } from "../core/rules";
@@ -221,13 +221,14 @@ export function OutcomePage({ title, message, refused = false }: { title: string
 }
 
 // Why the operator refuses a signed-in person, or a space, with the way out. After a form, it is announced.
-export function RefusalPage({ title, message, sent }: { title: string; message: string; sent: boolean }) {
+export function RefusalPage({ title, message, sent, children }: PropsWithChildren<{ title: string; message: string; sent: boolean }>) {
   return (
     <SinglePage title={title}>
       <div class="message refused" {...(sent && { role: "status", tabindex: -1, autofocus: true })}>
         <Icon name="refused" />
         <p>{message}</p>
       </div>
+      {children}
       <form method="post" action="/sign-out">
         <button type="submit" class="button">
           Sign out

@@ -39,7 +39,7 @@ export const LOCAL_PERSON: Person = { login: "local user", userId: null };
 // person: who this request speaks for and signs as, set by app.ts for every request that reaches the web app.
 // reach: the spaces of that person.
 // ruleIds: the Rules a request acts on when its path does not name one, for the log.
-export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: string } };
+export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: string; blocked?: boolean } };
 
 // Holds the token of the invite link that the person opened, so that it stays out of the addresses that sign-in stores and logs keep.
 export const INVITE_COOKIE = "rulark_invite";
@@ -194,7 +194,7 @@ export function createWebApp({ reachOf, log, canSignOut, preferences: store, sen
       const inSpace = atRule(c, c.req.param("id"));
       const { id } = await inSpace((space) => space.approveRule(c.req.param("id"), readReviewed(form.reviewed)));
       const waiting = await inSpace((space) => space.listApprovable(id));
-      const next = (await preferencesOf(c)).afterApproval === "stay" ? undefined : nextWaiting(waiting, id, filter);
+      const next = (await preferencesOf(c)).afterApproval === "stay" ? undefined : nextWaiting(waiting, id, filter, true);
       return c.redirect(next ? rulePath(next.id, filter, { result: "approved", about: id }) : rulePath(id, filter, { result: "approved" }), 303);
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);

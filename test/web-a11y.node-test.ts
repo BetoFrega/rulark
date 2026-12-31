@@ -24,7 +24,7 @@ import { reachOf } from "../src/core/spaces";
 import type { SendEmail } from "../src/web/invite-email";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
 import { RefusalPage } from "../src/web/layout";
-import { setSpaceBlocked } from "../src/core/blocks";
+import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
@@ -191,16 +191,22 @@ const account = () => {
         await page.keyboard.press("Enter");
         expect((await saved).suggestedFilename()).toMatch(/^rulark-.+\.json$/);
       }
-      // Someone else stays, so that the first space, which every test uses, is not erased with the account.
       await db.execute(sql`insert into users (id, name, email) values ('other', 'Ana', 'ana@example.com')`);
       await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'other')`);
-      // Refused: only the person administers a space that other people are in. Then a link that no longer works.
+      // Refused: only the person administers a space. Then a link that no longer works.
       await expectAccessible("/account/delete", origin);
-      await page.getByRole("alert").filter({ hasText: "only you administer" }).waitFor();
+      await page.getByRole("alert").filter({ hasText: "the only person who administers" }).waitFor();
       await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'other', 'administers')`);
       await expectAccessible(`/account/delete?token=${"0".repeat(64)}`, origin);
       await page.getByRole("alert").filter({ hasText: "no longer valid" }).waitFor();
-      await expectAccessible("/account/delete", origin);
+      // A blocked person deletes the account from the page that refuses them everything else.
+      await setPersonBlocked(db, "Beto", true);
+      await expectAccessible("/account", origin);
+      await expectAccessible("/", origin);
+      await tabTo(page.getByRole("link", { name: "Delete my account" }));
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Email me the link to delete my account" }).waitFor();
+      await expectNoViolations();
       await tabTo(page.getByRole("button", { name: "Email me the link to delete my account" }));
       await page.keyboard.press("Enter");
       await expectOutcome("Rulark sent a link");
@@ -232,7 +238,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
-  it("has no axe violations on the pages of the downloads and of deleting the account, used with the keyboard alone (RULARK-218 v1, RULARK-219 v1, RULARK-220 v1)", { timeout: 30_000 }, async () => {
+  it("has no axe violations on the pages of the downloads and of deleting the account, used with the keyboard alone (RULARK-218 v2, RULARK-219 v1, RULARK-220 v1)", { timeout: 30_000 }, async () => {
     await account();
   });
 

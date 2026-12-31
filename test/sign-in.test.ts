@@ -241,16 +241,15 @@ describe("sign-in on the Workers entry", () => {
     expect(await (await browser.open("/account")).text()).toMatch(/<html lang="en" data-owner="[^"]+" data-theme="dark" data-dates="english">/);
   });
 
-  it("deletes the account only from the emailed link, and refuses the agent afterwards (RULARK-218 v1)", async () => {
+  it("deletes the account only from the emailed link, and refuses the agent afterwards (RULARK-218 v2)", async () => {
     const browser = await signedIn("Beto");
     const provider = new TestOAuthClient();
     const { page: consent, transport } = await startAuthorization(browser, provider);
     const agent = await allow(browser, consent, provider, transport);
     expect((await agent.listTools()).tools.filter((t) => /account/i.test(t.name))).toEqual([]);
-    // Someone else stays in the first space and administers it, and Beto is alone in a second one.
+    // Someone else stays in the first space and administers it.
     await db.execute(sql`insert into users (id, name, email, github_login) values ('ana', 'Ana', 'ana@example.com', 'Ana')`);
     await joinFirstSpace();
-    const [{ id: own }] = (await db.execute<{ id: number }>(sql`select rulark_create_space('Globex', (select id from users where github_login = 'Beto')) as id`)).rows as [{ id: number }];
 
     expect(await (await browser.submit(await browser.open("/account/delete"))).text()).toContain("Check your email");
     const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
@@ -261,14 +260,14 @@ describe("sign-in on the Workers entry", () => {
     // A session that ended comes back to the same link, and is told that nothing was changed.
     const signedOut = await hosted(new Request(`${origin}/account/delete/confirm`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: link.searchParams.get("token")! }).toString() }));
     expect(new URL(signedOut.headers.get("location")!, origin).searchParams.get("next")).toBe(link.pathname + link.search);
-    expect(await confirm.clone().text()).toContain("Everything in Globex");
+    expect(await confirm.clone().text()).toContain("Everything in your spaces");
     expect(await db.select().from(users)).toHaveLength(2);
     const done = await browser.submit(confirm);
 
     expect(await done.text()).toContain("Your account was deleted.");
     expect((await db.select().from(users)).map((u) => u.githubLogin)).toEqual(["Ana"]);
     expect((await db.execute(sql`select 1 from verifications where id = 'code'`)).rows).toEqual([]);
-    expect((await db.execute(sql`select 1 from spaces where id = ${own}`)).rows).toEqual([]);
+    expect((await db.execute(sql`select 1 from spaces`)).rows).toHaveLength(1);
     expect((await browser.open("/account")).status).toBe(200);
     expect(browser.url).toContain("/sign-in");
     await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
@@ -286,18 +285,32 @@ describe("sign-in on the Workers entry", () => {
     expect(page).toContain("Schedule the deletion of Rulark");
   });
 
-  it("refuses the only administrator of a space that other people are in (RULARK-218 v1)", async () => {
+  it("refuses the only administrator of a space, alone in it or not (RULARK-218 v2)", async () => {
     const browser = await signedIn("Beto");
-    await db.execute(sql`insert into users (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
-    await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
 
     const page = await (await browser.open("/account/delete")).text();
 
-    expect(page).toContain("only you administer");
+    expect(page).toContain("you are the only person who administers Rulark. Delete Rulark first: nobody else is a member.");
     expect(page).not.toContain('action="/account/delete"');
     const post = await browser.open("/account/delete", { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" } });
     expect(post.status).toBe(422);
     expect(sent).toEqual([]);
+  });
+
+  it("refuses at the confirmation a person who became the only administrator of a shared space since asking (RULARK-218 v2)", async () => {
+    const browser = await signedIn("Beto");
+    await db.execute(sql`insert into users (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
+    await joinFirstSpace();
+    await browser.submit(await browser.open("/account/delete"));
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    const confirm = await browser.open(link.pathname + link.search);
+    await db.execute(sql`delete from space_roles where user_id = 'ana'`);
+
+    const refused = await (await browser.submit(confirm)).text();
+
+    expect(refused).toContain("Give the Administers role to someone else in Rulark, or delete the space.");
+    expect(refused).toContain('href="/settings/space?space=1"');
+    expect(await db.select().from(users)).toHaveLength(2);
   });
 
   it("sends the MCP client back with access_denied when the PO denies it", async () => {
@@ -718,7 +731,7 @@ describe("what the operator blocks", () => {
   }
   const form = (body: string) => ({ method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body });
 
-  it("refuses a blocked person everywhere, from the next request, and keeps their roles for when they are unblocked (RULARK-034 v2)", async () => {
+  it("refuses a blocked person everywhere, from the next request, and keeps their roles for when they are unblocked (RULARK-034 v3)", async () => {
     const { ana, agent } = await anaWithAgent();
     expect(await setPersonBlocked(db, "ana", true)).toBe(true);
     const page = await ana.open("/");
@@ -737,6 +750,29 @@ describe("what the operator blocks", () => {
     await setPersonBlocked(db, "Ana", false);
     await ana.open("/members");
     expect(ana.url).toContain("/sign-in");
+  });
+
+  it("lets a blocked person take their data, and delete their account unless they are the only administrator of a space (RULARK-034 v3)", async () => {
+    const browser = await signedIn("Ana");
+    await setPersonBlocked(db, "Ana", true);
+
+    const home = await (await browser.open("/")).text();
+    expect(home).toContain('href="/account/data.json"');
+    expect(home).toContain('href="/account/delete"');
+    expect((await browser.open("/account/data.json")).headers.get("content-disposition")).toContain("rulark-Ana.json");
+    expect(await (await browser.open("/account")).text()).not.toContain("All Rules</a>");
+    const refused = await (await browser.open("/account/delete")).text();
+    expect(refused).toContain("While your account is blocked, you cannot hand over or delete Rulark.");
+    expect(refused).not.toContain('href="/settings/space"');
+
+    // Someone else administers the space too.
+    await db.execute(sql`insert into users (id, name, email) values ('bruno', 'Bruno', 'bruno@example.com')`);
+    await joinFirstSpace();
+    await browser.submit(await browser.open("/account/delete"));
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    await browser.submit(await browser.open(link.pathname + link.search));
+
+    expect((await db.select().from(users)).map((u) => u.id)).toEqual(["bruno"]);
   });
 
   it("shows and changes nothing of a blocked space, on the web and to agents, and gives it back as it was (RULARK-035 v3)", async () => {
