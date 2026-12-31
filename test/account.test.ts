@@ -42,7 +42,7 @@ describe("the person's own account", () => {
     const text = JSON.stringify(data);
     expect(text).not.toContain("Bruno");
     expect(text).not.toContain("refresh-Ana");
-    expect(data.spaces[0]!.activity.map(({ rule, action }) => [rule, action])).toEqual([[id, "wrote a version"]]);
+    expect(data.spaces[0]!.activity!.map(({ rule, action }) => [rule, action])).toEqual([[id, "wrote a version"]]);
   });
 
   it("downloads a whole space with every Rule and its history (RULARK-220)", async () => {

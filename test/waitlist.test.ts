@@ -1,3 +1,4 @@
+import { setPersonBlocked } from "../src/core/blocks";
 import { eq } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
@@ -9,7 +10,7 @@ import { account as cloudData } from "../src/cloud/account";
 import { LINKS_A_DAY } from "../src/cloud/email";
 import { cloudExtension } from "../src/cloud/extension";
 import { emails, waitlist } from "../src/cloud/schema";
-import { isLetIn, join, queue } from "../src/cloud/waitlist";
+import { eraseStale, isLetIn, join, queue } from "../src/cloud/waitlist";
 import type { SpaceDb } from "../src/core/texts";
 import { personalData } from "../src/core/account";
 import { askAccountDeletion, deleteAccount } from "../src/core/account-deletion";
@@ -256,6 +257,53 @@ describe("Rulark Cloud", () => {
     });
   });
 
+  describe("leaving the waitlist", () => {
+    it("erases the person once they confirm, with the point they gave and the points they had (CLOUD-039 v2)", async () => {
+      await joined("ana", 2);
+      const bruno = await joined("bruno", 3, await codeOf("2"));
+      await joined("carla", 4, await codeOf("3"));
+      expect((await bruno.open("/waitlist/leave")).html).toContain("Leave and erase");
+      expect(await queue(db)).toHaveLength(3);
+
+      expect((await bruno.post("/waitlist/leave")).html).toContain("You left the waitlist");
+      expect((await bruno.open("/waitlist")).html).toContain("Join with GitHub");
+      expect((await queue(db)).map((w) => [w.githubLogin, w.points, w.broughtBy])).toEqual([["ana", 0, null], ["carla", 0, null]]);
+      // Bruno accepted the address GitHub verified, so no link was sent and nothing of him stays.
+      expect((await db.select().from(emails)).map((e) => e.githubId).sort()).toEqual(["2", "4"]);
+    });
+
+    it("keeps only the count of links, for a day, so that leaving does not lift the limit (CLOUD-039 v2, CLOUD-034 v2)", async () => {
+      const bruno = await joined("bruno", 3);
+      await bruno.post("/email", { next: "/waitlist", address: "someone@work.example" });
+      await bruno.post("/waitlist/leave");
+      const [kept] = await db.select().from(emails);
+      expect(kept).toMatchObject({ githubId: "3", confirmed: null, pending: null, tokenHash: null, sentCount: 1 });
+
+      await bruno.post("/waitlist/join");
+      expect((await bruno.post("/email", { next: "/waitlist", address: "someone@work.example" })).html).toContain("wait a minute");
+      await bruno.post("/email/accept", { next: "/waitlist" });
+      await bruno.post("/waitlist/leave");
+      await eraseStale(db, new Date(Date.now() + 25 * 60 * 60 * 1000));
+      expect(await db.select().from(emails)).toEqual([]);
+    });
+
+    it("offers leaving before any address is confirmed (CLOUD-039 v2, CLOUD-028 v2)", async () => {
+      const bruno = new Browser();
+      expect((await bruno.post("/waitlist/join")).html).toContain('href="/waitlist/leave"');
+      await bruno.post("/waitlist/leave");
+      expect(await db.select().from(waitlist)).toEqual([]);
+    });
+
+    it("erases by itself who did not confirm an address within 30 days (CLOUD-042 v1)", async () => {
+      await joined("ana", 2);
+      github("bruno", 3);
+      await new Browser().post("/waitlist/join");
+      expect(await eraseStale(db, new Date(Date.now() + 29 * 24 * 60 * 60 * 1000))).toBe(0);
+      expect(await eraseStale(db, new Date(Date.now() + 31 * 24 * 60 * 60 * 1000))).toBe(1);
+      expect((await db.select().from(waitlist)).map((w) => w.githubLogin)).toEqual(["ana"]);
+    });
+  });
+
   describe("the page of who runs Rulark Cloud", () => {
     it("lists the queue with who brought whom, and is no page for anyone else (CLOUD-024 v1)", async () => {
       await joined("ana", 2);
@@ -311,6 +359,16 @@ describe("Rulark Cloud", () => {
       expect(asked.html).toContain("uses it to write to you about your access and about Rulark");
       await browser.post("/email/accept", { next: "/products" });
       expect(browser.url).toBe("/products");
+    });
+
+    it("is not taken from a person the operator blocked (RULARK-034 v2)", async () => {
+      github("Beto", 1);
+      const browser = new Browser();
+      await browser.open("/sign-in");
+      await browser.post("/sign-in/github", { next: "/products" });
+      await setPersonBlocked(db, "beto", true);
+      const refused = await browser.post("/email", { next: "/products", address: "beto@work.example" });
+      expect({ status: refused.status, html: refused.html, sent }).toEqual({ status: 403, html: expect.stringContaining("blocked your account"), sent: [] });
     });
 
     it("takes the address GitHub verified with no link, and no other one so (CLOUD-029 v1)", async () => {

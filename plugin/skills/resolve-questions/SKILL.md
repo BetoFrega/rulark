@@ -36,7 +36,7 @@ When the person only asked which questions are open, stop here and offer to sett
 
 Answers are recorded under the login of the person signed in, so write none before they agree. Ask for one go-ahead for all the facts. Then ask the decisions one at a time, in the format that [refine-rules](../refine-rules/SKILL.md) gives under "Ask". Go Rule by Rule, starting with the ones that have a question on a pending version or a Delta someone is building.
 
-Decide every open question of a Rule before you write to it. `change_rule` starts from the pending version when there is one, even when the question is on the approved version, and a questioned pending version it replaces goes to the history with its questions, out of `get_rule` and `list_open_questions`. When any of them changes the wording, confirm with the person a single wording that covers them all.
+Decide every open question of a Rule before you write to it. `change_rule` starts from the pending version when there is one, even when the question is on the approved version, and a questioned pending version it replaces goes to the history with its questions, out of `get_rule` and `list_open_questions`. When any of them changes the wording, confirm with the person a single wording that covers them all. Pass that wording through "Review before writing" in `write-rules` before you show it to them.
 
 After that confirmation, take these steps in order. Read the Rule with `get_rule` before the first write, and again right before `change_rule`, with no other call in between. When either read shows a version, a wording or an open question that the person did not decide on, stop, show what changed and settle it with them first.
 

@@ -41,9 +41,9 @@ Today's page costs about 6 database round trips without sign-in and more with it
 A push to `main` deploys Rulark Cloud. Until the switch, the new store has its own Worker entry and Wrangler configuration, which that deploy does not publish, and production keeps running on PostgreSQL with the same bindings.
 
 1. `atomically` in `src/db/client.ts` is the core's one interface for transactions, still on PostgreSQL. Gate: lint refuses any other `.transaction(` in `src`.
-2. SQLite schema and the space's object. The tables of a space exist (`src/db/space-sqlite-schema.ts`); a test fails when a PostgreSQL one gains a table, column, index, check or foreign key that they lack. It does not compare triggers. The core's queries are still PostgreSQL ones. Gate: the suite passes on the Workers runtime, including the rollback and the approved-version trigger.
-3. D1 for the shared data, the Worker placed next to it, and a local entry without sign-in. Gate: the Rule list measured end to end on a deployed preview, from GRU.
-4. Copy and check tool, rehearsed on a Neon branch copy. Gate: see below.
+2. SQLite schema and the space's object. The tables of a space, its members' roles and invites included, exist (`src/db/space-sqlite-schema.ts`); a test fails when a PostgreSQL one gains a table, column, index, check or foreign key that they lack. It does not compare triggers. The core's operations on products, Rules, Deltas and evidence run on both stores: `#space-tables` and `#store` in `package.json` name the PostgreSQL tables and queries, and the `space-core` test project swaps in the SQLite ones. The queries that join shared and space tables, creating, erasing and entering a space, and the prefix and repository claims that PostgreSQL makes with triggers are still PostgreSQL ones. Gate: the suite passes on the Workers runtime, including the rollback and the approved-version trigger.
+3. D1 for the shared data, the Worker placed next to it, and a local entry without sign-in. The tables of D1 exist (`src/db/shared-sqlite-schema.ts`, `drizzle/d1`), under the same drift test, and a test signs in and registers an agent on them through Better Auth. Gate: the Rule list measured end to end on a deployed preview, from GRU.
+4. Copy and check tool, rehearsed on a Neon branch copy. The copy and the row comparison exist (`src/migration/copy.ts`), run by a test on a local PostgreSQL; refusing writes, running it on the deployed Workers, the comparison over MCP, opening each encrypted text and the way back do not. Gate: see below.
 5. Switch, only on Beto's word. After acceptance, remove PostgreSQL, the Node entries and the Docker image.
 
 ## What promises Node, Docker, Kubernetes or PostgreSQL
@@ -69,7 +69,7 @@ No open pull request blocks a slice that only adds files. Whatever production ha
 ## Data copy, check and way back
 
 - **Copy:** Rulark refuses writes, the tool reads PostgreSQL and writes D1 and each space's object, keeping every id. Encrypted text is bound to its space, row and version, so it is copied as stored and the master key does not change. Sessions and agent tokens are copied, so nobody signs in again.
-- **Check:** per table, the same row count and the same hash of the rows in a canonical form; every encrypted text opens in the new store; the Rule list and each Rule read the same over MCP before and after.
+- **Check:** per table, the same row count and the same rows in a canonical form, times to the millisecond, and the same next id; every encrypted text opens in the new store; the Rule list and each Rule read the same over MCP before and after.
 - **Read-only time:** expected under 10 minutes for 14 MB. The rehearsal measures it.
 - **Way back:** Neon stays untouched until Beto accepts the migration. Going back is a new deploy of the PostgreSQL code that still exports the Durable Object class, because Cloudflare refuses a rollback across a change of classes. After the first write on the new store, the writes exist only on Cloudflare: the tool MUST first copy them to a new Neon branch, leaving the production branch as it was, and the rehearsal covers that direction. Pointing Rulark at that branch needs Beto's word.
 - **Release:** an update MUST NOT lose Rules or approvals. The same tool and check serve anyone who runs Rulark with data in PostgreSQL, hosted or local.
