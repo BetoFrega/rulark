@@ -3,7 +3,8 @@ import { defineConfig } from "vitest/config";
 
 const COPY_DATABASE = "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_copy";
 
-const testEnv = (file: string) => ({ "#test-env": new URL(`./test/${file}`, import.meta.url).pathname });
+const path = (file: string) => new URL(`./${file}`, import.meta.url).pathname;
+const testEnv = (file: string) => ({ "#test-env": path(`test/${file}`) });
 
 // The migrations of a space's SQLite database are imported as text, as Wrangler imports them with a Text rule.
 const sqlText = { name: "sql-text", transform: (code: string, id: string) => (id.endsWith(".sql") ? `export default ${JSON.stringify(code)};` : undefined) };
@@ -51,6 +52,11 @@ export default defineConfig({
           name: "durable-object",
           include: ["test/durable-object/*.do-test.ts"],
         },
+      },
+      {
+        plugins: [sqlText, cloudflareTest({ remoteBindings: false, main: "./test/durable-object/worker.ts", miniflare: { compatibilityDate: "2026-08-01", compatibilityFlags: ["nodejs_compat"], durableObjects: { SPACE: { className: "Space", useSQLite: true } } } })],
+        resolve: { alias: { ...testEnv("env.workers.ts"), "#space-tables": path("src/db/space-sqlite-schema.ts"), "#store": path("src/db/sqlite-store.ts") } },
+        test: { name: "space-core", include: ["test/durable-object/*.space-test.ts"] },
       },
     ],
   },

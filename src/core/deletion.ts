@@ -1,5 +1,6 @@
-import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, lte, not } from "drizzle-orm";
 import type { Db } from "../db/client";
+import { fromNow, now } from "#store";
 import { spaceDeletionLinks, spaces, users } from "../db/schema";
 import { addressOf, type InstanceData } from "./account";
 import { eraseSpace } from "./erase-space";
@@ -29,7 +30,7 @@ export interface Confirmed extends DeletionLink {
 }
 
 const NO_LONGER_VALID = "This link is no longer valid. It works once, for one hour, and only for the person who asked for it. Ask again from the space's page.";
-const recent = sql`${spaceDeletionLinks.madeAt} > now() - make_interval(hours => ${LINK_HOURS})`;
+const recent = () => gt(spaceDeletionLinks.madeAt, fromNow(-LINK_HOURS * 3_600_000));
 
 // Returns the token of the link and where to send it: the email of who asks.
 export async function askDeletion(db: Db, space: number, input: { kind: LinkKind; by: string; typedName?: string }, instance?: InstanceData): Promise<{ token: string; name: string; email: string }> {
@@ -40,7 +41,7 @@ export async function askDeletion(db: Db, space: number, input: { kind: LinkKind
       if (!deletesAt) throw new InvalidMember("The deletion of this space is not scheduled.");
       if (input.typedName?.trim().normalize("NFC") !== name) throw new InvalidMember(`Nothing was sent: type ${name}, the name of the space, to delete it now.`);
     }
-    await tx.delete(spaceDeletionLinks).where(sql`not ${recent}`);
+    await tx.delete(spaceDeletionLinks).where(not(recent()));
     await tx.insert(spaceDeletionLinks).values({ tokenHash: await hashOf(token), spaceId: space, userId: input.by, kind: input.kind });
     const [asker] = await tx.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, input.by));
     return { token, name, email: await addressOf(tx, asker!, instance) };
@@ -52,7 +53,7 @@ export async function readDeletionLink(db: Db, token: string, userId: string): P
     .select({ space: spaceDeletionLinks.spaceId, name: spaces.name, kind: spaceDeletionLinks.kind })
     .from(spaceDeletionLinks)
     .innerJoin(spaces, eq(spaces.id, spaceDeletionLinks.spaceId))
-    .where(and(eq(spaceDeletionLinks.tokenHash, await hashOf(token)), eq(spaceDeletionLinks.userId, userId), recent));
+    .where(and(eq(spaceDeletionLinks.tokenHash, await hashOf(token)), eq(spaceDeletionLinks.userId, userId), recent()));
   if (!found) throw new InvalidMember(NO_LONGER_VALID);
   return found;
 }
@@ -61,12 +62,12 @@ export async function readDeletionLink(db: Db, token: string, userId: string): P
 export async function confirmDeletion(db: Db, token: string, userId: string, instance?: InstanceData): Promise<Confirmed> {
   const link = await readDeletionLink(db, token, userId);
   return administer(db, link.space, { by: userId, action: "delete the space", evenFrozen: true }, async (tx, { members, deletesAt }) => {
-    const used = await tx.delete(spaceDeletionLinks).where(and(eq(spaceDeletionLinks.tokenHash, await hashOf(token)), recent)).returning({ kind: spaceDeletionLinks.kind });
+    const used = await tx.delete(spaceDeletionLinks).where(and(eq(spaceDeletionLinks.tokenHash, await hashOf(token)), recent())).returning({ kind: spaceDeletionLinks.kind });
     // A link to delete now does nothing once the deletion was cancelled.
     if (used.length === 0 || (link.kind === "now" && !deletesAt) || (link.kind === "schedule" && deletesAt)) throw new InvalidMember(NO_LONGER_VALID);
     const [scheduled] = await tx
       .update(spaces)
-      .set({ deletesAt: link.kind === "now" ? sql`now()` : sql`now() + make_interval(days => ${FROZEN_DAYS})`, deletionCanceledBy: null, deletionCanceledAt: null })
+      .set({ deletesAt: link.kind === "now" ? now() : fromNow(FROZEN_DAYS * 86_400_000), deletionCanceledBy: null, deletionCanceledAt: null })
       .where(eq(spaces.id, link.space))
       .returning({ deletesAt: spaces.deletesAt });
     const administrators = members.filter((m) => m.roles.some((r) => r.role === "administers")).map((m) => m.userId);
@@ -82,17 +83,17 @@ export async function cancelDeletion(db: Db, space: number, by: string): Promise
     if (!deletesAt) throw new InvalidMember("The deletion of this space is not scheduled.");
     const [who] = await tx.select({ login: loginOf }).from(users).where(eq(users.id, by));
     await tx.delete(spaceDeletionLinks).where(eq(spaceDeletionLinks.spaceId, space));
-    await tx.update(spaces).set({ deletesAt: null, deletionCanceledBy: who!.login, deletionCanceledAt: sql`now()` }).where(eq(spaces.id, space));
+    await tx.update(spaces).set({ deletesAt: null, deletionCanceledBy: who!.login, deletionCanceledAt: now() }).where(eq(spaces.id, space));
   });
 }
 
 // Erases every space whose deletion is due, and the links that expired, which name who asked. A space that fails stays
 // frozen and due, so the next run tries it again. A blocked space waits: its members cannot cancel while the block holds.
 export async function eraseDueSpaces(db: Db): Promise<{ erased: number[]; failures: { space: number; error: unknown }[] }> {
-  const due = await db.select({ id: spaces.id }).from(spaces).where(and(isNotNull(spaces.deletesAt), isNull(spaces.blockedAt), sql`${spaces.deletesAt} <= now()`));
+  const due = await db.select({ id: spaces.id }).from(spaces).where(and(isNotNull(spaces.deletesAt), isNull(spaces.blockedAt), lte(spaces.deletesAt, now())));
   const erased: number[] = [];
   const failures: { space: number; error: unknown }[] = [];
-  await db.delete(spaceDeletionLinks).where(sql`not ${recent}`);
+  await db.delete(spaceDeletionLinks).where(not(recent()));
   for (const { id } of due) {
     try {
       await eraseSpace(db, id);
