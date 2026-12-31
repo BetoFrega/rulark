@@ -78,7 +78,7 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
     listAreas: (product: string | undefined) => listAreas(tx, product),
     listOpenQuestions: (product: string | undefined) => listOpenQuestions(tx, product),
     listUntakenDeltas: (product: string | undefined) => listUntakenDeltas(tx, product),
-    askQuestion: (id: string, input: { version: number; reason: string }) => askQuestion(tx, id, { ...input, ...actor }),
+    askQuestion: (id: string, input: { version: number; reason: string; seen?: string }) => askQuestion(tx, id, { ...input, ...actor }),
 
     createRule: inProduct("writes", "create a Rule", ({ product }: NewRule) => product, (input: NewRule) => createRule(tx, input, actor)),
     changeRule: only("writes", "change a Rule", ofRule, (id: string, change: RuleChange) => changeRule(tx, id, change, actor)),
@@ -90,8 +90,8 @@ export function spaceActions(tx: SpaceTx, { login: by, via, rolesIn }: Membershi
     // Everybody, as a question: marking says that a Rule needs another look.
     setRefinement: (id: string, marked: boolean) => setRefinement(tx, id, marked, actor),
     setPriority: only("approves", "set the priority of a Rule", ofRule, (id: string, priority: Priority) => setPriority(tx, id, priority, actor)),
-    moveRule: (id: string, kind: MoveKind, reason: string) => moveRule(tx, id, kind, { ...actor, reason, refuse }),
-    archiveRules: (ids: string[], reason: string) => archiveRules(tx, ids, { ...actor, reason, refuse }),
+    moveRule: (id: string, kind: MoveKind, reason: string, seen?: string[]) => moveRule(tx, id, kind, { ...actor, reason, refuse, seen }),
+    archiveRules: (ids: string[], reason: string, seen?: string[]) => archiveRules(tx, ids, { ...actor, reason, refuse, seen }),
 
     takeDelta: only("builds", "take a Delta", ofRule, (id: string, version: number) => takeDelta(tx, id, { version, ...actor })),
     recordPullRequest: only("builds", "record a pull request", ofRule, (id: string, input: { version: number; pullRequest: string }) => recordPullRequest(tx, id, { ...input, ...actor })),

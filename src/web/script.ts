@@ -181,8 +181,10 @@ export const pageScript = `(() => {
     const count = picks().length;
     $("[data-count]", index).textContent = count === 1 ? "1 selected Rule" : count + " selected Rules";
   };
+  // What the list showed of each picked Rule, so that Rulark refuses when one that left the list changed meanwhile.
+  const seenOf = (ids) => all("[name=textSeen]", index).map((input) => input.value).filter((value) => ids.some((id) => value.startsWith(id + ":")));
   const keepPicks = () => {
-    store.set("picks", JSON.stringify({ ids: picks(), text: $("textarea", several()).value, roles: rolesThen, space: several().dataset.space }));
+    store.set("picks", JSON.stringify({ ids: picks(), seen: seenOf(picks()), text: $("textarea", several()).value, roles: rolesThen, space: several().dataset.space }));
     showCount();
   };
   const rolesNow = () => several().dataset.roles.split(" ");
@@ -211,7 +213,7 @@ export const pageScript = `(() => {
     $("#found").textContent = $("[data-unpicked]", index).textContent;
     return ids.filter((id) => !lost.includes(id));
   };
-  const restorePicks = ({ ids: before, text }) => {
+  const restorePicks = ({ ids: before, seen = [], text }) => {
     const form = several();
     const ids = withoutLost(before);
     for (const box of all("[name=id]", index)) box.checked = ids.includes(box.value);
@@ -223,6 +225,9 @@ export const pageScript = `(() => {
     for (const id of kept.filter((id) => !shown.includes(id))) {
       const wrap = Object.assign(document.createElement("span"), { className: "pick", hidden: true });
       wrap.append(Object.assign(document.createElement("input"), { type: "checkbox", name: "id", value: id, checked: true }));
+      // After a refusal the person has been told, so the old mark is not sent again.
+      const mark = !$(".refused", form) && seen.find((value) => value.startsWith(id + ":"));
+      if (mark) wrap.append(Object.assign(document.createElement("input"), { type: "hidden", name: "textSeen", value: mark }));
       form.append(wrap);
     }
     $("textarea", form).value = text;
@@ -278,7 +283,7 @@ export const pageScript = `(() => {
         const found = $("#index", page);
         // Without a list, as when the session ended, the page the server wants to show takes over.
         if (!found) return location.assign(url);
-        const picked = { ids: picks(), text: $("textarea", several()).value };
+        const picked = { ids: picks(), seen: seenOf(picks()), text: $("textarea", several()).value };
         const said = $("[data-unpicked]", index).textContent;
         index.replaceChildren(...found.childNodes);
         watchFilters();
