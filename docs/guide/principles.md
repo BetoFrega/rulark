@@ -18,7 +18,7 @@ That is mostly good. The risk is that the choice stays in the code, where nobody
 
 Two things that are easy to mix up:
 
-- **A rule reaches production only after a person approves it.**
+- **By default, a rule reaches production only after a person approves it.**
 - **A rule that is not approved yet does not stop development.**
 
 Rulark does not enforce either today:
