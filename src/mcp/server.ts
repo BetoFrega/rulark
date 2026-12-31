@@ -5,7 +5,7 @@ import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
 import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import { NoSpace } from "../core/no-space";
-import type { Reach } from "../core/spaces";
+import type { Reach } from "../core/reach";
 import { withdrawalOutcomes } from "../db/space-schema";
 import { describeError, type Log } from "../log";
 import { repositorySetup } from "./repository-setup";
@@ -162,6 +162,10 @@ const deltaShape = z.object({
     .nullable()
     .describe("What changed since fromVersion, null where a field did not; null as a whole when the Delta starts from nothing."),
   changeReasons: z.array(z.object({ version: z.number(), reason: z.string() })).describe("Why the Rule changed, for each version the Delta covers."),
+  holder: z
+    .object({ takenBy: z.string(), takenVia: viaField, takenAt: z.string(), pullRequest: z.string().nullable() })
+    .nullable()
+    .describe("Who holds fromVersion while neither it nor a later version is Merged, so that work may still be under way; null otherwise, and in a product with no connected repository."),
 });
 
 // Agents must not mistake a pending version, or a Rule set aside, for the rule in effect.

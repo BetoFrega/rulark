@@ -7,6 +7,7 @@ import { createDb, type Db } from "../src/db/client";
 import { describeError, type Log } from "../src/log";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { clientConfig } from "#test-env";
+import { connect as connectRepository } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, declaring, failOnLog } from "./mcp-client";
 
@@ -298,6 +299,18 @@ describe("MCP", () => {
     expect(await call("list_deltas", { product: "SHOP" })).toEqual({ deltas: [] });
     await call("release_delta", { id, version: 1, reason: "Later" });
     expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
+  });
+
+  it("names on a Delta who holds the version it starts from (RULARK-251 v1)", async () => {
+    await connectRepository(db);
+    const client = await connect();
+    const call = async (name: string, args: object) => data(await client.callTool({ name, arguments: { ...args } }));
+    const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })) as { id: string };
+    await approvePending(db, id);
+    await call("take_delta", { id, version: 1 });
+    await call("change_rule", { id, sentence: "Refunds are partial.", changeReason: "Partial ones exist." });
+    await approvePending(db, id);
+    expect(await call("list_deltas", { product: "SHOP" })).toMatchObject({ deltas: [{ fromVersion: 1, holder: { takenBy: "local user", takenAt: expect.any(String), pullRequest: null } }] });
   });
 
   it("marks Rules for refinement, lists only those, and removes the mark when the text changes (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1)", async () => {

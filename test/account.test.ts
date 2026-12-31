@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { personalData } from "../src/core/account";
 import { askAccountDeletion, deletionPlan, refusalText } from "../src/core/account-deletion";
+import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { oauthClients, oauthConsents, oauthRefreshTokens, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import { createApp } from "../src/app";
@@ -36,7 +37,7 @@ describe("the person's own account", () => {
     const { id } = await rules.createRule(db, { product: "SHOP", area: "Rules", sentence: "A sentence." }, { by: "Ana", via: "web" });
     await rules.askQuestion(db, id, { version: 1, reason: "Why?", by: "Bruno", via: "web" });
 
-    const data = await personalData(db, { login: "Ana", userId: "Ana" });
+    const data = await personalData(db, reachOf(db, { login: "Ana", userId: "Ana" }, "web"), { login: "Ana", userId: "Ana" });
 
     expect(data.profile).toMatchObject({ email: "Ana@example.com", githubLogin: "Ana" });
     expect(data.agents.map((a) => a.name)).toEqual(["Agent one"]);
@@ -77,10 +78,10 @@ describe("the personal file after access is lost", () => {
     await db.update(products).set({ restricted: true });
     await db.update(spaceMembers).set({ whole: false });
 
-    const hidden = await personalData(db, { login: "Ana", userId: "Ana" });
+    const hidden = await personalData(db, reachOf(db, { login: "Ana", userId: "Ana" }, "web"), { login: "Ana", userId: "Ana" });
     expect(hidden.spaces[0]!.activity).toEqual([]);
 
     await db.delete(spaceMembers);
-    expect((await personalData(db, { login: "Ana", userId: "Ana" })).spaces).toEqual([]);
+    expect((await personalData(db, reachOf(db, { login: "Ana", userId: "Ana" }, "web"), { login: "Ana", userId: "Ana" })).spaces).toEqual([]);
   });
 });

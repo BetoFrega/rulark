@@ -4,7 +4,7 @@ import { type Product, productLabel, type ProductWithRepository } from "../core/
 import { FROZEN_DAYS } from "../core/deletion";
 import { memberSees } from "../core/access";
 import { type Role, roleNames, roles } from "../core/roles";
-import type { MemberList, SeenMember } from "../core/spaces";
+import type { MemberList, SeenMember } from "../core/reach";
 import { HiddenFields, Icon, Time } from "./layout";
 import { Refusal, type RefusedMembersForm, RoleTicks } from "./member-page";
 import { noFilter, withQuery } from "./rule-index";

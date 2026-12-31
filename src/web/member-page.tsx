@@ -3,7 +3,7 @@ import { INVITE_DAYS } from "../core/invites";
 import type { GivenRole } from "../core/members";
 import { type Product, productLabel } from "../core/products";
 import { type Role, roleNames, roles } from "../core/roles";
-import type { MemberList, SeenInvite, SeenMember } from "../core/spaces";
+import type { MemberList, SeenInvite, SeenMember } from "../core/reach";
 import { HiddenFields, Icon, Time } from "./layout";
 import { Outcome, SettingsLayout, settingsPath, type SettingsNotice, type SettingsViewer } from "./settings-layout";
 

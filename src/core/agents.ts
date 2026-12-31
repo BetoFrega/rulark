@@ -5,7 +5,7 @@ import type { Db } from "../db/client";
 import { inChunks, together } from "#store";
 import { agentSpaces, oauthAccessTokens, oauthClients, oauthConsents, oauthRefreshTokens, spaces } from "#shared-tables";
 import { directory } from "#members";
-import type { SpaceRef } from "./spaces";
+import type { SpaceRef } from "./reach";
 
 const of = (userId: string, clientId: string) => and(eq(agentSpaces.userId, userId), eq(agentSpaces.clientId, clientId));
 
