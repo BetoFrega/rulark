@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
+import type { Log } from "../src/log";
 import { pages } from "../src/docs/pages";
 import { createDocsApp } from "../src/web/docs";
 import { withTestDb } from "./db";
@@ -10,13 +11,14 @@ const signIn = { baseUrl: "https://rulark.test", secret: "s".repeat(32), github:
 describe("documentation", () => {
   it("opens a page without signing in, and leaves the database free (RULARK-273 v1)", async () => {
     const { db, close } = await withTestDb();
-    const logged: unknown[] = [];
+    const logged: Parameters<Log>[] = [];
     const app = createApp({ db, log: (...entry) => void logged.push(entry), signIn });
     expect((await app.request(signIn.baseUrl + "/docs")).status).toBe(200);
     // The Workers entry closes the connection once it has the response: Better Auth must be done with the database by then.
     await close();
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(logged).toEqual([]);
+    // Better Auth also warns about the test's secret.
+    expect(logged.filter(([, fields]) => fields?.level === "error")).toEqual([]);
   });
 
   it("gives each page as Markdown at its address ending in .md (RULARK-274 v1)", async () => {
