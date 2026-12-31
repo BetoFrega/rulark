@@ -108,6 +108,8 @@ export function createAuth(database: ReturnType<typeof authDatabase>, config: Si
         loginPage: "/sign-in",
         consentPage: "/consent",
         resource: mcpResource(config),
+        // Its row is checked once per process, not on every request.
+        resourceSeedScope: "process",
         // Tokens only reach Rulark's MCP tools; offline_access lets a connector refresh without a new sign-in.
         scopes: ["offline_access"],
         allowDynamicClientRegistration: true,

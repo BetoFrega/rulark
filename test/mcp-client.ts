@@ -33,8 +33,8 @@ export function connectAs(db: Db, person: Person): Promise<Client> {
   return connect((request) => createMcpHandler(() => createMcpServer({ reachAs: (via) => reachOf(db, person, via), log: failOnLog, webOrigin: "http://rulark.test" })).fetch(request));
 }
 
-export async function connect(answer: (request: Request) => Response | Promise<Response>, url = "http://rulark.test/mcp"): Promise<Client> {
-  const transport = new StreamableHTTPClientTransport(new URL(url), { fetch: async (input, init) => answer(new Request(input, init)) });
+async function connect(answer: (request: Request) => Response | Promise<Response>): Promise<Client> {
+  const transport = new StreamableHTTPClientTransport(new URL("http://rulark.test/mcp"), { fetch: async (input, init) => answer(new Request(input, init)) });
   const client = new Client({ name: "test", version: "0.0.0" });
   await client.connect(transport);
   return declare(client);

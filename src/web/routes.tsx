@@ -19,6 +19,7 @@ import { InvalidSpaceName } from "../core/space-name";
 import type { MemberList, Person, Reach } from "../core/reach";
 import { describeEmailError, describeError, type Log } from "../log";
 import { type Email, inviteEmail, type SendEmail } from "./invite-email";
+import { prefixAsked, readSpace, SPACE_COOKIE } from "./first-ask";
 import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage, RefusalPage } from "./layout";
 import { confirmDeletionEmail, scheduledDeletionEmail } from "./deletion-email";
@@ -46,9 +47,6 @@ export const INVITE_COOKIE = "rulark_invite";
 
 // The same for the link that confirms the deletion of a space.
 export const DELETION_COOKIE = "rulark_deletion";
-
-// The space the person chose last on this browser.
-const SPACE_COOKIE = "rulark_space";
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
 const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null, approvalWithdrawals: [] };
@@ -128,7 +126,7 @@ export function createWebApp({ reachOf, log, canSignOut, preferences: store, sen
   ) {
     const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
     const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
-    const { records, products, roles, space } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))((s) => s.overview());
+    const { records, products, roles, space } = await c.get("reach").at(prefixAsked(id, filter))((s) => s.overview());
     const { id: spaceId, name, deletesAt } = space;
     const rolesIn = deletesAt ? () => new Set<Role>() : rolesInOf(roles);
     const { login, canSignOut, spaces, preferences } = await viewer(c);
@@ -809,10 +807,6 @@ export function notFoundPage(c: Context) {
 }
 
 // The space that a form, an address or the cookie names. 0 is no space, so one that names none changes nothing.
-function readSpace(field: unknown): number {
-  return typeof field === "string" && /^\d{1,9}$/.test(field) ? Number(field) : 0;
-}
-
 function readRoles(field: string | File | (string | File)[] | undefined): Role[] {
   return roles.filter((r) => [field ?? []].flat().includes(r));
 }

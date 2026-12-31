@@ -1,6 +1,7 @@
 // The Worker of a Rulark that keeps everything on Cloudflare: D1 and one Durable Object per space (ADR 0010). No Rulark runs it
 // before the switch (docs/slices/cloudflare-migration.md).
 import { d1Store, eraseAddressesInObjects, eraseInItsObject } from "../d1-spaces";
+import { firstAskOf } from "../web/first-ask";
 import { type SpaceEnv, SpaceObject, type SpaceSettings } from "../space-object";
 import { createWorker, type Database, encryptionConfig, type Env } from "./worker";
 
@@ -12,9 +13,9 @@ export class Space extends SpaceObject {
   }
 }
 
-async function openD1(env: Env): Promise<Database> {
+async function openD1(env: Env, request?: Request): Promise<Database> {
   const spaces = env as D1Env;
-  return { ...d1Store(spaces), eraseSpace: eraseInItsObject(spaces), eraseAddresses: eraseAddressesInObjects(spaces), close: async () => {} };
+  return { ...d1Store(spaces, request && firstAskOf(request)), eraseSpace: eraseInItsObject(spaces), eraseAddresses: eraseAddressesInObjects(spaces), close: async () => {} };
 }
 
 export default createWorker(undefined, undefined, openD1);

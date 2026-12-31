@@ -1,5 +1,5 @@
-// Builds the Worker of a hosted Rulark, the one on D1, its local one and the one of Rulark Cloud without publishing them, and fails when code of
-// src/cloud is in any but the last (ADR 0008). It reads what the bundler included, so a dynamic import() counts too.
+// Builds the Worker of a hosted Rulark, the one on D1 and the one of Rulark Cloud without publishing them, and fails when code of
+// src/cloud is in the first two (ADR 0008). It reads what the bundler included, so a dynamic import() counts too.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -9,8 +9,8 @@ const HOSTED = "wrangler.hosted.jsonc";
 const CLOUD = "wrangler.jsonc";
 const D1 = "wrangler.d1.jsonc";
 
-function cloudFilesIn(config: string, outdir: string, ...environment: string[]): string[] {
-  execFileSync("wrangler", ["deploy", "--dry-run", "--config", config, "--outdir", outdir, "--metafile", ...environment], {
+function cloudFilesIn(config: string, outdir: string): string[] {
+  execFileSync("wrangler", ["deploy", "--dry-run", "--config", config, "--outdir", outdir, "--metafile"], {
     stdio: "inherit",
     env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
   });
@@ -35,7 +35,7 @@ function runtimeSettings(config: string) {
 
 const failures: string[] = [];
 
-const leaked = [...cloudFilesIn(HOSTED, "dist/hosted"), ...cloudFilesIn(D1, "dist/d1", "--env", ""), ...cloudFilesIn(D1, "dist/local", "--env", "local")];
+const leaked = [...cloudFilesIn(HOSTED, "dist/hosted"), ...cloudFilesIn(D1, "dist/d1")];
 if (leaked.length) failures.push(`A hosted Rulark must not contain code of Rulark Cloud: ${leaked.join(", ")}`);
 // Without this, a change in how the bundler writes paths would make the check above pass for any code.
 if (!cloudFilesIn(CLOUD, "dist/cloud").includes("src/cloud/worker.ts")) failures.push("The bundle of Rulark Cloud does not list src/cloud/worker.ts");

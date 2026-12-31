@@ -6,7 +6,7 @@ import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from ".
 import { type InstanceData, personalData } from "../core/account";
 import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
 import { type Accounts, askAccountDeletion, checkDeletionLink, deletionPlan } from "../core/account-deletion";
-import { isPersonBlocked, PERSON_BLOCKED } from "../core/blocks";
+import { PERSON_BLOCKED } from "../core/blocks";
 import { InvalidMember } from "../core/members";
 import type { Person, Reach } from "../core/reach";
 import type { Db } from "../db/client";
@@ -227,13 +227,13 @@ export const blockedAccount = (c: Context) =>
 const OPEN_TO_BLOCKED = ["/sign-out", "/account", "/account/data.json", "/account/delete", "/account/delete/confirm"];
 
 // Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
-export function requireSignIn(auth: Auth, db: Db, config: SignInConfig): MiddlewareHandler<WebEnv> {
+export function requireSignIn(auth: Auth, isBlocked: (userId: string) => Promise<boolean>, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
     const login = await allowedLogin(config, session.user);
     if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
-    const blocked = await isPersonBlocked(db, session.user.id);
+    const blocked = await isBlocked(session.user.id);
     if (blocked && !OPEN_TO_BLOCKED.includes(c.req.path)) return blockedAccount(c);
     c.set("blocked", blocked);
     c.set("person", { login, userId: session.user.id });
