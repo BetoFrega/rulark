@@ -132,7 +132,11 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       app.route("/", extension.openRoutes(context));
     }
     app.use(requireSignIn(auth, db, signIn));
-    if (extension) app.use(extension.signedInGate(context));
+    if (extension) {
+      const gate = extension.signedInGate(context);
+      // A blocked person reaches only their data and account, which nothing of the extension's holds back.
+      app.use((c, next) => (c.get("blocked") ? next() : gate(c, next)));
+    }
     if (extension) app.route("/", extension.signedInRoutes(context));
     app.route("/", createSignedInApp(auth, db, log, (person) => store.reachesOf(person)("web"), sendEmail, extension?.account));
   } else {
