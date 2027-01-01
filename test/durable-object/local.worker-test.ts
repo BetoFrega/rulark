@@ -19,6 +19,12 @@ async function start(token: string): Promise<string> {
   return `/sign-in/link?token=${token}`;
 }
 
+test("serves the fonts that the sign-in page names", async () => {
+  const browser = newBrowser();
+  const font = /\/fonts\/[^)"]+\.woff2/.exec(await (await browser.open("/sign-in")).text())![0];
+  expect((await browser.open(font)).headers.get("content-type")).toBe("font/woff2");
+});
+
 test("the link of the terminal signs the person in, and they authorize their agent (RULARK-302 v2)", async () => {
   const browser = newBrowser();
   expect(await (await startAuthorization(browser, new TestOAuthClient())).page.text()).toContain("Then connect your agent again");

@@ -5,6 +5,7 @@ import { d1Store } from "../d1-spaces";
 import { LOCAL_ACCOUNT } from "../link-sign-in";
 import { logToStderr } from "../log";
 import { firstAskOf } from "../web/first-ask";
+import { fontResponse } from "../web/font-response";
 import type { D1Env } from "./d1-worker";
 import { onlyLocalHost } from "./local-host";
 
@@ -15,7 +16,9 @@ export default {
   // past it with a header that Wrangler turns into the address. It has no session, so it reaches no Rule.
   fetch: (request: Request, env: D1Env) =>
     onlyLocalHost((local) => {
-      const { origin } = new URL(local.url);
+      const { origin, pathname } = new URL(local.url);
+      const font = fontResponse(pathname);
+      if (font) return font;
       const signIn = { baseUrl: origin, secret: env.BETTER_AUTH_SECRET, allowedGithubIds: new Set([LOCAL_ACCOUNT.githubId]) };
       return createApp({ ...d1Store(env, firstAskOf(local)), log: logToStderr, signIn }).fetch(local);
     })(request),
