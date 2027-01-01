@@ -19,6 +19,7 @@ import { InvalidSpaceName } from "../core/space-name";
 import type { MemberList, Person, Reach } from "../core/reach";
 import { describeEmailError, describeError, type Log } from "../log";
 import { type Email, inviteEmail, type SendEmail } from "./invite-email";
+import { prefixAsked, readSpace, SPACE_COOKIE } from "./first-ask";
 import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage, RefusalPage } from "./layout";
 import { confirmDeletionEmail, scheduledDeletionEmail } from "./deletion-email";
@@ -33,7 +34,7 @@ import { type Filter, filterInQuery, firstListed, isFiltering, matches, nextWait
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 import { settingsPath, type SettingsNotice } from "./settings-layout";
 
-// The Node entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
+// The local entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
 export const LOCAL_PERSON: Person = { login: "local user", userId: null };
 
 // person: who this request speaks for and signs as, set by app.ts for every request that reaches the web app.
@@ -46,9 +47,6 @@ export const INVITE_COOKIE = "rulark_invite";
 
 // The same for the link that confirms the deletion of a space.
 export const DELETION_COOKIE = "rulark_deletion";
-
-// The space the person chose last on this browser.
-const SPACE_COOKIE = "rulark_space";
 
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
 const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null, approvalWithdrawals: [] };
@@ -74,7 +72,7 @@ const LAST_PRODUCT = "last_product";
 const PREFERENCES_COOKIE = "preferences";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, preferences: store, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; preferences?: PreferenceStore; sendEmail?: SendEmail }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, withGitHub = true, preferences: store, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; withGitHub?: boolean; preferences?: PreferenceStore; sendEmail?: SendEmail }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -128,7 +126,7 @@ export function createWebApp({ reachOf, log, canSignOut, preferences: store, sen
   ) {
     const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
     const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
-    const { records, products, roles, space } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))((s) => s.overview());
+    const { records, products, roles, space } = await c.get("reach").at(prefixAsked(id, filter))((s) => s.overview());
     const { id: spaceId, name, deletesAt } = space;
     const rolesIn = deletesAt ? () => new Set<Role>() : rolesInOf(roles);
     const { login, canSignOut, spaces, preferences } = await viewer(c);
@@ -758,7 +756,7 @@ export function createWebApp({ reachOf, log, canSignOut, preferences: store, sen
   const otherErrors = errorPage(log);
   web.onError((error, c) => {
     if (error instanceof SpaceBlocked) return c.html(<RefusalPage title="Space blocked" message={error.message} sent={c.req.method === "POST"} />, 403);
-    return error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c);
+    return error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} withGitHub={withGitHub} />, 403) : otherErrors(error, c);
   });
 
   return web;
@@ -806,11 +804,6 @@ export function tooManyRequestsPage(c: Context) {
 // For the whole app: a sub-app's notFound handler does not apply once it is mounted.
 export function notFoundPage(c: Context) {
   return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);
-}
-
-// The space that a form, an address or the cookie names. 0 is no space, so one that names none changes nothing.
-function readSpace(field: unknown): number {
-  return typeof field === "string" && /^\d{1,9}$/.test(field) ? Number(field) : 0;
 }
 
 function readRoles(field: string | File | (string | File)[] | undefined): Role[] {

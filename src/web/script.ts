@@ -1,8 +1,9 @@
 // Runs in the browser, on every page. Every journey also works without it.
 
 // In the head, before the first paint: the theme and dates the person chose, and that the page can count on the script.
-// A page that says neither, such as the sign-in page, takes the ones of the last page that did.
-export const headScript = `document.documentElement.classList.add("scripted"); try { const { dataset } = document.documentElement; for (const key of ["theme", "dates"]) { if (dataset[key] === undefined) dataset[key] = localStorage[key] || ""; else localStorage[key] = dataset[key]; } } catch {}`;
+// A page that says neither, such as the sign-in page, takes the ones of the last page that did, unless someone else
+// signed in since.
+export const headScript = `document.documentElement.classList.add("scripted"); try { const { dataset } = document.documentElement; if (dataset.owner) { if (localStorage.owner !== dataset.owner) { localStorage.removeItem("theme"); localStorage.removeItem("dates"); } localStorage.owner = dataset.owner; } for (const key of ["theme", "dates"]) { if (dataset[key] === undefined) dataset[key] = localStorage[key] || ""; else localStorage[key] = dataset[key]; } } catch {}`;
 
 export const pageScript = `(() => {
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -15,7 +16,8 @@ export const pageScript = `(() => {
   };
 
   const format = new Intl.DateTimeFormat(document.documentElement.dataset.dates === "browser" ? undefined : "en", { dateStyle: "medium", timeStyle: "short" });
-  for (const time of all("time[datetime]")) time.textContent = format.format(new Date(time.dateTime));
+  const writeTimes = (root) => { for (const time of all("time[datetime]", root)) time.textContent = format.format(new Date(time.dateTime)); };
+  writeTimes();
 
   // The way this person reads the pending change on this page, kept as the last one they used.
   // One write at a time, so that the last choice is the one kept. One that could not be kept still holds on this page.
@@ -70,7 +72,7 @@ export const pageScript = `(() => {
 
   // The outcome was shown; reloading the page or sharing its address must not show it again.
   const message = $(".message[data-url]");
-  if (message) history.replaceState(null, "", message.dataset.url);
+  if (message) history.replaceState(history.state, "", message.dataset.url);
 
   // An outcome stays until the person does something else. No time limit, so there is as long as they need to read it.
   const toast = $(".toast");
@@ -102,46 +104,51 @@ export const pageScript = `(() => {
   if (sent) store.remove("sent");
   const saved = message && !message.classList.contains("refused");
   if (sent && saved) store.remove(sent);
-  for (const details of all(".action")) {
-    const form = $("form", details);
-    const text = $("textarea", form);
-    const summary = $("summary", details);
-    const key = draftKey(form);
-    const close = () => {
-      details.open = false;
-      summary.focus();
-    };
-    const cancel = $("[data-cancel]", form);
-    cancel.hidden = false;
-    cancel.addEventListener("click", () => {
-      text.value = "";
-      store.remove(key);
-      close();
-    });
-    summary.addEventListener("click", () => requestAnimationFrame(() => { if (details.open) text.focus({ preventScroll: details.closest(".bar") !== null }); }));
-    const versions = all("[type=radio]", form);
-    form.addEventListener("input", () => store.set(key, JSON.stringify({ text: text.value, version: versions.find((v) => v.checked)?.value })));
-    form.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
-    form.addEventListener("submit", () => store.set("sent", key));
-    const draft = !text.value && JSON.parse(store.get(key));
-    if (!draft) continue;
-    text.value = draft.text;
-    // A version that is no longer offered leaves the choice open, instead of moving the question to another one.
-    if (draft.version) for (const v of versions) v.checked = v.value === draft.version;
-    // Opens again only what the person sent and Rulark did not save; an open form hides Approve.
-    if (key === sent) for (let el = details; el; el = el.parentElement.closest("details")) el.open = true;
-  }
+  const keepDrafts = (root) => {
+    for (const details of all(".action", root)) {
+      const form = $("form", details);
+      const text = $("textarea", form);
+      const summary = $("summary", details);
+      const key = draftKey(form);
+      const close = () => {
+        details.open = false;
+        summary.focus();
+      };
+      const cancel = $("[data-cancel]", form);
+      cancel.hidden = false;
+      cancel.addEventListener("click", () => {
+        text.value = "";
+        store.remove(key);
+        close();
+      });
+      summary.addEventListener("click", () => requestAnimationFrame(() => { if (details.open) text.focus({ preventScroll: details.closest(".bar") !== null }); }));
+      const versions = all("[type=radio]", form);
+      form.addEventListener("input", () => store.set(key, JSON.stringify({ text: text.value, version: versions.find((v) => v.checked)?.value })));
+      form.addEventListener("keydown", (event) => { if (event.key === "Escape") close(); });
+      form.addEventListener("submit", () => store.set("sent", key));
+      const draft = !text.value && JSON.parse(store.get(key));
+      if (!draft) continue;
+      text.value = draft.text;
+      // A version that is no longer offered leaves the choice open, instead of moving the question to another one.
+      if (draft.version) for (const v of versions) v.checked = v.value === draft.version;
+      // Opens again only what the person sent and Rulark did not save; an open form hides Approve.
+      if (key === sent) for (let el = details; el; el = el.parentElement.closest("details")) el.open = true;
+    }
+  };
+  keepDrafts();
 
   // Every Rule's page has the same shape, so another one than the last read in this tab slides in. The narrow list
   // hides the Rule, which then was not read.
-  const rule = $("#rule");
-  if (rule?.dataset.rule && rule.offsetParent) {
+  const slideIn = () => {
+    const rule = $("#rule");
+    if (!rule?.dataset.rule || !rule.offsetParent) return;
     const last = store.get("rule");
     if (last && last !== rule.dataset.rule) rule.classList.add("entered");
     store.set("rule", rule.dataset.rule);
-    // Going back can show a page without running this again.
-    addEventListener("pageshow", (event) => { if (event.persisted) store.set("rule", rule.dataset.rule); });
-  }
+  };
+  slideIn();
+  // Going back can show a page without running this again.
+  addEventListener("pageshow", (event) => { const id = $("#rule")?.dataset.rule; if (event.persisted && id) store.set("rule", id); });
 
   const search = $(".find");
   const box = search && $("[name=q]", search);
@@ -274,6 +281,160 @@ export const pageScript = `(() => {
     else if (event.persisted) restorePicks({ ids: [], text: "" });
   });
 
+  // Opening a Rule changes only the Rule: the list stays where it is (RULARK-294). Where anything goes wrong, the browser loads the page itself.
+  const main = $("main");
+  let opening;
+  // The address of what the page shows.
+  let shown = location.pathname + location.search;
+  // A full load restores the scroll itself again; this page stops that once it swaps Rules.
+  addEventListener("pagehide", () => { history.scrollRestoration = "auto"; });
+  // The page asked for when the finger or the button went down, for the click that follows.
+  let early;
+  const load = (href) => {
+    const asked = new AbortController();
+    return { href, asked, at: Date.now(), page: fetch(href, { signal: asked.signal }).then(async (response) => ({ ok: response.ok, url: response.url, text: await response.text() })) };
+  };
+  const markCurrent = (path) => {
+    const rows = all(".row", index);
+    for (const row of rows) new URL(row.href).pathname === path ? row.setAttribute("aria-current", "page") : row.removeAttribute("aria-current");
+    return rows.filter((row) => row.hasAttribute("aria-current"));
+  };
+  // Where each entry of the history was scrolled to when it was left, and the entry on the page.
+  const scrolls = new Map();
+  let at = history.state?.at ?? 0;
+  // A wide screen scrolls the Rule inside its own pane, a narrow one scrolls the page.
+  const place = () => [scrollY, $("#rule").scrollTop];
+  const show = async (href, { push, scroll = [0, 0] }) => {
+    opening?.asked.abort();
+    const mine = early?.href === href && Date.now() - early.at < 3000 ? early : load(href);
+    early = undefined;
+    opening = mine;
+    stopSearch();
+    const path = new URL(href).pathname;
+    markCurrent(path);
+    try {
+      const { ok, url, text } = await mine.page;
+      if (opening !== mine) return;
+      const page = new DOMParser().parseFromString(text, "text/html");
+      const pane = $(".pane", page);
+      // Another page, as when the session ended, or a refusal: the browser shows it as it is.
+      if (!ok || !pane || !$("#index", page) || new URL(url).pathname !== path) return leave(href, push);
+      opening = undefined;
+      // The person may have typed while the Rule was on its way.
+      stopSearch();
+      // A second tap must not land on Approve of a Rule that just came (the bar arms after a moment).
+      $(".bar", pane)?.classList.add("just-acted");
+      if (push && href !== location.href) {
+        // From here on this script puts the scroll back, since the browser would do it before the page it belongs to shows.
+        history.scrollRestoration = "manual";
+        scrolls.set(at, place());
+        history.replaceState({ at }, "");
+        at = Date.now();
+        history.pushState({ at }, "", href);
+      }
+      shown = location.pathname + location.search;
+      $(".skip")?.remove();
+      const skip = $(".skip", page);
+      if (skip) $(".app").prepend(skip);
+      document.title = page.title;
+      main.className = $("main", page).className;
+      writeTimes(pane);
+      $(".pane").replaceWith(pane);
+      // Read before the list moves, which resets its scroll and drops its focus.
+      const held = index.contains(document.activeElement) ? document.activeElement : null;
+      const top = index.scrollTop;
+      // What waits comes before the list at the app's own address, and after it everywhere else. The list is moved only
+      // when that changes, because a moved list scrolls back to its top.
+      const after = main.classList.contains("home");
+      if (after !== (pane.nextElementSibling === index)) main.insertBefore(index, after ? null : pane);
+      // The list comes with the Rule, as the two are now: rows, groups, marks and what the person may archive.
+      const list = $("#index", page);
+      writeTimes(list);
+      replaceList(list, location.pathname + location.search);
+      index.scrollTop = top;
+      const marked = markCurrent(path);
+      // The list's new elements are not the ones that had the focus.
+      if (held) {
+        let same;
+        if (held.matches("a.row")) {
+          // A Rule with a change that waits has a row in two groups.
+          const group = held.closest(".group").classList[1];
+          const rows = all("a.row", index).filter((row) => row.pathname === held.pathname);
+          same = rows.find((row) => row.closest(".group").classList[1] === group) ?? rows[0];
+        } else same = $(held.matches("a") ? '[href="' + held.getAttribute("href") + '"]' : held.id ? "#" + held.id : '[name="' + held.name + '"][value="' + held.value + '"]', index);
+        same?.focus({ preventScroll: true });
+      }
+      // How a change that waits opens is what the fetched page says.
+      const view = page.documentElement.dataset.changeView;
+      if (view) document.documentElement.dataset.changeView = view;
+      else delete document.documentElement.dataset.changeView;
+      keepDrafts(pane);
+      slideIn();
+      scrollTo(0, scroll[0]);
+      $("#rule").scrollTop = scroll[1];
+      if (marked.length && !marked.some(inView) && index.offsetParent) marked[0].scrollIntoView({ block: "nearest" });
+      // The button that was pressed, as Next Rule, is gone: the Rule takes the focus, and Tab goes on from its start.
+      if (document.activeElement === document.body) $("#rule").focus({ preventScroll: true });
+      $("#found").textContent = $("#rule").getAttribute("aria-label") + " opened";
+      // The pane was asked for with this address, which a search since then may have left behind.
+      searchAgain(href);
+    } catch (error) {
+      if (error.name !== "AbortError") leave(href, push);
+    }
+  };
+  // A search still under way would put its own Rule's address back.
+  const stopSearch = () => { clearTimeout(waiting); request?.abort(); };
+  // What the list was last searched for. Asked again when the box says something else than the list or the pane.
+  const queryOf = (url) => new URL(url).searchParams.get("q") ?? "";
+  let searched = queryOf(location.href);
+  const searchAgain = (pane = location.href) => {
+    const typed = box.value.trim();
+    if (typed !== searched.trim() || typed !== queryOf(pane).trim()) box.dispatchEvent(new Event("input"));
+  };
+  // On Back and Forward the address is already the one to show, so it is loaded again.
+  const leave = (href, push) => (push ? location.assign(href) : location.reload());
+  const opens = (event) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
+    const link = event.target.closest?.("a.row, a.next");
+    return link && new URL(link.href).origin === location.origin ? link : undefined;
+  };
+  document.addEventListener("pointerdown", (event) => {
+    const link = opens(event);
+    if (link) early = load(link.href);
+  });
+  // A finger that goes on to scroll the list opens nothing.
+  document.addEventListener("pointercancel", () => { early?.asked.abort(); early = undefined; });
+  document.addEventListener("click", (event) => {
+    const link = opens(event);
+    if (!link) return;
+    event.preventDefault();
+    show(link.href, { push: true });
+  });
+  addEventListener("popstate", (event) => {
+    // A link within the page adds an entry with no state of this script's.
+    if (event.state) {
+      if (!opening) scrolls.set(at, place());
+      at = event.state.at ?? 0;
+    }
+    // A link within the page, such as to the Rule, shows nothing new, and neither does Forward after a Back that had not
+    // loaded yet: what was on its way is dropped.
+    if (location.pathname + location.search === shown) {
+      if (opening) {
+        opening.asked.abort();
+        opening = undefined;
+        // A search started meanwhile was for the address that Back left.
+        stopSearch();
+        markCurrent(location.pathname);
+        box.value = queryOf(location.href);
+        searchAgain();
+      }
+      return;
+    }
+    // Back past a search: the box says what the address says, and the list is searched again once the Rule shows.
+    box.value = queryOf(location.href);
+    show(location.href, { push: false, scroll: scrolls.get(at) });
+  });
+
   addEventListener("keydown", (event) => {
     if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
@@ -282,6 +443,16 @@ export const pageScript = `(() => {
   // Narrows the list while the person types; the Rule they are reading stays open.
   let waiting;
   let request;
+  // Puts another list in place of this one, with what the person picked in it.
+  const replaceList = (found, cancel) => {
+    const picked = { ids: picks(), seen: seenOf(picks()), text: $("textarea", several()).value };
+    const said = $("[data-unpicked]", index).textContent;
+    index.replaceChildren(...found.childNodes);
+    watchFilters();
+    sayUnpicked(said);
+    restorePicks(picked);
+    $("[data-clear]", index).href = cancel;
+  };
   box.addEventListener("input", () => {
     // On a narrow screen the open Rule hides the list; Enter then shows what was found.
     if (!index.offsetParent) return;
@@ -300,14 +471,8 @@ export const pageScript = `(() => {
         const found = $("#index", page);
         // Without a list, as when the session ended, the page the server wants to show takes over.
         if (!found) return location.assign(url);
-        const picked = { ids: picks(), seen: seenOf(picks()), text: $("textarea", several()).value };
-        const said = $("[data-unpicked]", index).textContent;
-        index.replaceChildren(...found.childNodes);
-        watchFilters();
-        sayUnpicked(said);
-        restorePicks(picked);
         // The list came from a Rule's page; Cancel stays on the page the person is on.
-        $("[data-clear]", index).href = location.pathname + url.search;
+        replaceList(found, location.pathname + url.search);
         index.scrollTop = 0;
         // On a narrow screen the page is what scrolls the list.
         scrollTo(0, 0);
@@ -329,7 +494,10 @@ export const pageScript = `(() => {
           if (next === document.activeElement) box.focus();
           next.remove();
         }
-        history.replaceState(null, "", url);
+        searched = queryOf(url);
+        history.replaceState(history.state, "", url);
+        // Until the Rule that Back asked for arrives, the address is not the one of the pane on the page.
+        if (shown.split("?")[0] === location.pathname) shown = location.pathname + location.search;
         const rules = new Set(all(".row", index).map((row) => new URL(row.href).pathname)).size;
         const unpicked = $("[data-unpicked]", index).textContent;
         const heard = [rules === 1 ? "1 Rule found" : rules + " Rules found", $("[data-elsewhere]", index)?.textContent, unpicked];

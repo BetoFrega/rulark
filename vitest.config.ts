@@ -19,7 +19,7 @@ const signInVars = {
   BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
   GITHUB_CLIENT_ID: "test-github-client-id",
   GITHUB_CLIENT_SECRET: "test-github-client-secret",
-  ALLOWED_GITHUB_IDS: "1,2",
+  ALLOWED_GITHUB_IDS: "1,2,4",
   RULARK_MASTER_KEY: "test-master-key-not-for-production",
 };
 
@@ -79,6 +79,18 @@ export default defineConfig({
         plugins: [sqlText, cloudflareTest(async () => ({ remoteBindings: false, wrangler: { configPath: "./wrangler.d1.jsonc" }, miniflare: { bindings: { MIGRATIONS: await readD1Migrations("./drizzle/d1"), ...signInVars } } }))],
         resolve: { alias: { ...testEnv("env.workers.ts"), ...sqliteSide } },
         test: { name: "d1-worker", include: ["test/durable-object/*.worker-test.ts"] },
+      },
+      {
+        // The same for Rulark Cloud.
+        plugins: [sqlText, cloudflareTest(async () => ({ remoteBindings: false, wrangler: { configPath: "./wrangler.d1.jsonc", environment: "cloud" }, miniflare: { bindings: { MIGRATIONS: await readD1Migrations("./drizzle/d1"), ...signInVars, OPERATOR_GITHUB_ID: "1" } } }))],
+        resolve: { alias: { ...testEnv("env.workers.ts"), ...sqliteSide } },
+        test: { name: "d1-cloud", include: ["test/durable-object/*.cloud-test.ts"] },
+      },
+      {
+        // The Worker that moves Rulark Cloud there, from the PostgreSQL that test/copy-seed.ts fills.
+        plugins: [sqlText, cloudflareTest(async () => ({ remoteBindings: false, wrangler: { configPath: "./wrangler.d1.jsonc", environment: "copy" }, miniflare: { bindings: { MIGRATIONS: await readD1Migrations("./drizzle/d1"), ...signInVars } } }))],
+        resolve: { alias: { ...testEnv("env.workers.ts"), ...sqliteSide } },
+        test: { name: "d1-copy", globalSetup: ["test/copy-setup.ts"], include: ["test/durable-object/*.copy-test.ts"] },
       },
     ],
   },

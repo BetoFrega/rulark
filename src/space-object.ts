@@ -2,14 +2,18 @@
 // answers the requests of src/core/reach.ts, which src/d1-spaces.ts sends.
 import { DurableObject } from "cloudflare:workers";
 import type { D1Database } from "@cloudflare/workers-types";
-import { and, eq, lte, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, lte, type SQL, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
+import type { InstanceRead } from "./app";
 import type { Access } from "./core/access";
+import { type Standing, standingOf } from "./core/account-deletion";
 import type { InstanceData } from "./core/account";
+import { consentsTo } from "./core/agents";
 import { SpaceFrozen } from "./core/frozen";
 import type { MemberLimit } from "./core/limits";
-import { type Entered, everything, type MemberRequest, memberRequests, type Person, type SpaceRow, type Visited, type VisitRequest, visitRequests } from "./core/reach";
+import { type Entered, type MemberRequest, memberRequests, type Person, type SpaceRow, type Visited, type VisitRequest, visitRequests } from "./core/reach";
 import { asRefusal, type Refusal } from "./core/refusals";
 import { type Role, roles } from "./core/roles";
 import type { Origin } from "./core/rules";
@@ -17,14 +21,16 @@ import { type Encryption, textsOf } from "./core/texts";
 import type { Db, Tx } from "./db/client";
 import { holdSpace } from "./db/held-space";
 import * as shared from "./db/shared-sqlite-schema";
+import { rowOf, spacesWhere } from "./d1-directory";
+import type { FirstAsk } from "./web/first-ask";
 import { joinDirectory, leaveDirectory, loginOf } from "./db/sqlite-members";
 import { openSpaceDatabase } from "./db/space-sqlite";
-import { productMembers, productRepositories, productRoles, spaceMembers, spaceRoles } from "./db/space-sqlite-schema";
+import { productMembers, productRepositories, productRoles, spaceInvites, spaceMembers, spaceRoles } from "./db/space-sqlite-schema";
 import { withoutParameters } from "./log";
 
 export interface SpaceEnv {
   DB: D1Database;
-  SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "enter" | "visit" | "create" | "erase" | "dropRepository"> };
+  SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "openPage" | "openAgent" | "enter" | "visit" | "create" | "erase" | "standing" | "forget" | "dropRepository"> };
 }
 
 export interface SpaceSettings {
@@ -36,11 +42,33 @@ export interface SpaceSettings {
 // absent: the person is not in the space, whatever the directory said.
 export type Outcome = { answer: unknown } | { refusal: Refusal } | { absent: true };
 
+// What a page starts from: who the session is of, their spaces, and the answer to what it asks first.
+export interface OpenedPage {
+  signedIn?: { session: typeof shared.sessions.$inferSelect; user: typeof shared.users.$inferSelect };
+  // What the instance keeps about them, when this Rulark is an instance that keeps something.
+  instance?: InstanceRead;
+  // In the order of spacesWhere. Undefined when the directory listed a space that the person is not in, which it no longer does.
+  spaces?: (SpaceRow & { byPrefix: boolean })[];
+  // Of the first of those spaces.
+  outcome?: Exclude<Outcome, { absent: true }>;
+}
+
+// What an agent's request starts from: what checks its token, who it speaks for, and the spaces it reaches, oldest first.
+export interface OpenedAgent {
+  keys: (typeof shared.jwks.$inferSelect)[];
+  user?: typeof shared.users.$inferSelect;
+  consents: { since: Date | null }[];
+  spaces: SpaceRow[];
+  prefixes: { prefix: string; space: number }[];
+  instance?: InstanceRead;
+}
+
 export abstract class SpaceObject extends DurableObject<SpaceEnv> {
   protected abstract settings(): SpaceSettings;
 
   #opened: Promise<unknown> | undefined;
-  // Undefined until this object changes it: a request read it in D1 just before, and only this object changes it.
+  // Undefined until this object changes it: a request read it in D1 just before. Besides this object, only the operator changes it,
+  // to erase the space at once (eraseNow).
   #deletesAt: Date | null | undefined;
   // Set while D1 could not say what a change left there: then nothing changes the space.
   #unsure = false;
@@ -54,14 +82,69 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
   async enter(space: SpaceRow, person: Person, via: Origin, name: MemberRequest, args: unknown[]): Promise<Outcome> {
     return this.#answer(name, async () => {
       const { own, visited } = await this.#open(space.deletesAt);
-      const access = person.userId === null ? everything : await accessOf(own, person.userId);
+      if (person.userId === null) throw new Error("Only who signed in reaches a space.");
+      const access = await accessOf(own, person.userId);
       if (!access) {
-        await leaveDirectory(visited.db, this.#id, person.userId!);
+        await leaveDirectory(visited.db, this.#id, person.userId);
         return { absent: true };
       }
       const at: Entered = { ...visited, ...space, deletesAt: this.#frozen(space.deletesAt), person, via, access, texts: () => textsOf(visited.db, this.#id, space.textKey, visited.encryption) };
       return { answer: await (memberRequests[name] as (at: Entered, ...rest: unknown[]) => Promise<unknown>)(at, ...args) };
     });
+  }
+
+  // Reads in D1 what a page starts from, and asks the space it leads to, which may be another one: from here both are near, and
+  // from the Worker each would be a trip across the ocean (ADR 0010).
+  async openPage(token: string, { preferred, act }: FirstAsk): Promise<OpenedPage> {
+    const d1 = drizzleD1(this.env.DB);
+    const whose = (session: SQL | undefined) => d1.select({ id: shared.sessions.userId }).from(shared.sessions).where(session);
+    const byToken = eq(shared.sessions.token, token);
+    // A batch gives each row by the names of its columns, so none of these may select two columns of the same name.
+    const [[session], [user], found] = await d1.batch([
+      d1.select().from(shared.sessions).where(byToken),
+      d1.select().from(shared.users).where(inArray(shared.users.id, whose(byToken))),
+      spacesWhere(d1, inArray(shared.spaceMembers.userId, whose(and(byToken, gt(shared.sessions.expiresAt, new Date())))), act?.prefix, preferred),
+    ]);
+    const signedIn = session && user && { session, user };
+    const spaces = found.map((space) => ({ ...rowOf(space), byPrefix: space.prefix !== null }));
+    const [first] = spaces;
+    const kept = signedIn?.user.githubId ? this.#instanceOf(signedIn.user.githubId) : undefined;
+    if (!signedIn || !act?.call || !first || first.blocked || signedIn.user.blockedAt) return { signedIn, instance: await kept, spaces };
+    const { byPrefix, ...space } = first;
+    const at = space.id === this.#id ? this : this.env.SPACE.getByName(String(space.id), { locationHint: "enam" });
+    // A fault is left out: the page then asks the space itself, and reports it as its own rather than as one of the sign-in.
+    const answering: Promise<Outcome | undefined> = at.enter(space, { login: signedIn.user.githubLogin!, userId: signedIn.user.id }, "web", "act", [byPrefix ? act.prefix : undefined, act.call]).catch(() => undefined);
+    const [instance, outcome] = await Promise.all([kept, answering]);
+    return outcome && "absent" in outcome ? { signedIn, instance } : { signedIn, instance, spaces, outcome };
+  }
+
+  // The same for an agent's request. Its token is not verified yet, so this only says what to read.
+  async openAgent(userId: string, clientId: string): Promise<OpenedAgent> {
+    const d1 = drizzleD1(this.env.DB);
+    const reached = and(
+      eq(shared.spaceMembers.userId, userId),
+      inArray(shared.spaceMembers.spaceId, d1.select({ id: shared.agentSpaces.spaceId }).from(shared.agentSpaces).where(and(eq(shared.agentSpaces.userId, userId), eq(shared.agentSpaces.clientId, clientId)))),
+    );
+    const [keys, [user], consents, spaces, prefixes] = await d1.batch([
+      d1.select().from(shared.jwks),
+      d1.select().from(shared.users).where(eq(shared.users.id, userId)),
+      consentsTo(d1 as unknown as Db, userId, clientId) as unknown as BatchItem<"sqlite"> & PromiseLike<{ since: Date | null }[]>,
+      spacesWhere(d1, reached, undefined),
+      d1.select({ prefix: shared.spacePrefixes.prefix, space: shared.spaceMembers.spaceId }).from(shared.spacePrefixes).innerJoin(shared.spaceMembers, eq(shared.spaceMembers.spaceId, shared.spacePrefixes.spaceId)).where(reached),
+    ]);
+    return { keys, user, consents: consents as { since: Date | null }[], spaces: spaces.map(rowOf), prefixes, instance: user?.githubId ? await this.#instanceOf(user.githubId) : undefined };
+  }
+
+  async #instanceOf(githubId: string): Promise<InstanceRead | undefined> {
+    const { instance } = this.settings();
+    const db = drizzleD1(this.env.DB) as unknown as Db;
+    if (!instance) return undefined;
+    try {
+      const [admitted, address] = await Promise.all([instance.admits(db, githubId), instance.address(db, githubId)]);
+      return { admitted, address };
+    } catch (error) {
+      throw withoutParameters(error);
+    }
   }
 
   async visit(deletesAt: Date | null, name: VisitRequest, args: unknown[]): Promise<Outcome> {
@@ -93,6 +176,40 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
       await this.ctx.storage.deleteAll();
       this.#opened = undefined;
       await d1.delete(shared.spaces).where(due);
+    });
+  }
+
+  async standing(userId: string): Promise<Standing> {
+    const { own } = await this.#open(null);
+    const members = await own.select({ userId: spaceMembers.userId }).from(spaceMembers);
+    const administrators = await own.select({ userId: spaceRoles.userId }).from(spaceRoles).where(eq(spaceRoles.role, "administers"));
+    return standingOf(userId, members.map((m) => m.userId), administrators.map((a) => a.userId));
+  }
+
+  // Erases what the space keeps about a person who deletes their account, in or out of the space: their membership, the invites
+  // they made, and their addresses. Says whether it did: it keeps its only administrator. It holds in a frozen space too.
+  async forget(userId: string, addresses: string[]): Promise<boolean> {
+    const { own, visited, evenFrozen } = await this.#open(null);
+    const forgotten = evenFrozen(async () => {
+      const standing = await this.standing(userId);
+      if (standing === "alone" || standing === "shared") return false;
+      // Before the membership, as when a member leaves: an agent authorized earlier gets no space back (RULARK-029).
+      if (standing === "free") await drizzleD1(this.env.DB).delete(shared.agentSpaces).where(and(eq(shared.agentSpaces.spaceId, this.#id), eq(shared.agentSpaces.userId, userId)));
+      await own.delete(spaceInvites).where(eq(spaceInvites.invitedBy, userId));
+      await own
+        .update(spaceInvites)
+        .set({ closedAt: sql`coalesce(${spaceInvites.closedAt}, ${Date.now()})`, email: null })
+        .where(inArray(sql`lower(${spaceInvites.email})`, addresses.map((a) => a.toLowerCase())));
+      await own.delete(spaceMembers).where(eq(spaceMembers.userId, userId));
+      return true;
+    });
+    const left = async () => {
+      const gone = await forgotten;
+      if (gone) await leaveDirectory(visited.db, this.#id, userId);
+      return gone;
+    };
+    return left().catch((error: unknown) => {
+      throw withoutParameters(error);
     });
   }
 
@@ -166,7 +283,7 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     };
     // A transaction inside another is part of it: the core lets every failure undo the whole request. While the deletion of the
     // space is scheduled, one that changed something is undone, so no action can forget to refuse (RULARK-055).
-    const transaction = async <T>(work: (tx: Tx) => Promise<T>): Promise<T> => {
+    const transaction = async <T>(work: (tx: Tx) => Promise<T>, check = refuseChanges): Promise<T> => {
       const tx = own as unknown as Tx;
       if (running) return work(tx);
       // eslint-disable-next-line no-restricted-syntax -- what atomically runs on
@@ -174,13 +291,13 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
         running = true;
         changesBefore = changes();
         try {
-          return await work(tx).finally(refuseChanges);
+          return await work(tx).finally(check);
         } finally {
           running = false;
         }
       });
     };
-    Object.assign(own, { transaction });
+    Object.assign(own, { transaction: (work: (tx: Tx) => Promise<unknown>) => transaction(work) });
     const inSpace: Visited["inSpace"] = async (work) => {
       const result = await transaction(work);
       for (const step of steps.splice(0)) await step();
@@ -188,7 +305,7 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     };
     const dropRepository = (space: number, product: number, name: string) => this.env.SPACE.getByName(String(space)).dropRepository(product, name);
     holdSpace({ space: this.#id, own: own as unknown as Db, shared: db, refuseChanges, after: (step) => steps.push(step), dropRepository });
-    return { own, visited: { ...this.settings(), db, inSpace, erase: () => this.erase() } };
+    return { own, evenFrozen: <T>(work: () => Promise<T>) => transaction(work, () => {}), visited: { ...this.settings(), db, inSpace, erase: () => this.erase() } };
   }
 }
 

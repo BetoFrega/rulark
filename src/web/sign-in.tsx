@@ -5,8 +5,8 @@ import { APIError } from "better-auth/api";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import { type InstanceData, personalData } from "../core/account";
 import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
-import { askAccountDeletion, checkDeletionLink, deleteAccount, deletionPlan } from "../core/account-deletion";
-import { isPersonBlocked, PERSON_BLOCKED } from "../core/blocks";
+import { type Accounts, askAccountDeletion, checkDeletionLink, deletionPlan } from "../core/account-deletion";
+import { PERSON_BLOCKED } from "../core/blocks";
 import { InvalidMember } from "../core/members";
 import type { Person, Reach } from "../core/reach";
 import type { Db } from "../db/client";
@@ -20,8 +20,8 @@ import { filterInQuery, readFilter, withQuery } from "./rule-index";
 import { DELETION_COOKIE, errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
-// Pages anyone may open: they start GitHub sign-in (ADR 0003).
-export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hono {
+// Pages anyone may open: they start the sign-in, with GitHub (ADR 0003) or, on one's own machine, with the link of the terminal.
+export function createSignInApp(auth: Auth, log: Log, { refusedPath, github }: Pick<SignInConfig, "refusedPath" | "github">): Hono {
   const app = new Hono();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -47,8 +47,17 @@ export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hon
     const next = returnPath(c.req.query("next"));
     if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} waitlist={refusedPath} />, 403);
     const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : c.req.query("deleted") ? "deleted" : undefined;
-    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
+    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} link={!github} />);
   });
+
+  if (!github) {
+    app.get("/sign-in/link", async (c) => {
+      const { headers, response } = await auth.api.signInWithLink({ body: { token: c.req.query("token") ?? "" }, returnHeaders: true });
+      if (!response.signedIn) return c.html(<SignInPage oauthQuery={undefined} next="/" notice="used" link />, 403);
+      return new Response(null, { status: 303, headers: [...headers, ["location", "/"]] });
+    });
+    return app;
+  }
 
   app.post("/sign-in/github", async (c) => {
     const form = await c.req.parseBody();
@@ -75,7 +84,7 @@ export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hon
 }
 
 // The pages about the person's own sign-in: the consent an MCP client's authorization request lands on, and signing out.
-export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person: Person) => Reach, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
+export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person: Person) => Reach, accounts: Accounts, sendEmail?: SendEmail, instance?: InstanceData): Hono<WebEnv> {
   const app = new Hono<WebEnv>();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -148,7 +157,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
   });
 
   const deletionPage = async (c: Context<WebEnv>, status: 200 | 422 | 502 = 200, refused?: string) =>
-    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, c.get("person").userId!)} canEmail={sendEmail !== undefined} refused={refused} />), {
+    new Response(String(<DeleteAccountPage plan={await deletionPlan(db, accounts.standingIn, c.get("person").userId!)} canEmail={sendEmail !== undefined} refused={refused} />), {
       status,
       headers: { "content-type": "text/html; charset=UTF-8" },
     });
@@ -164,14 +173,14 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
       if (!(error instanceof InvalidMember)) throw error;
       return deletionPage(c, 422, error.message);
     }
-    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, userId)} token={token} />);
+    return c.html(<ConfirmDeletionPage plan={await deletionPlan(db, accounts.standingIn, userId)} token={token} />);
   });
 
   app.post("/account/delete", async (c) => {
     const { login, userId } = c.get("person");
     if (!sendEmail) return deletionPage(c, 422);
     try {
-      const { token, email } = await askAccountDeletion(db, userId!, instance);
+      const { token, email } = await askAccountDeletion(db, accounts.standingIn, userId!, instance);
       const link = `${new URL(c.req.url).origin}/account/delete?${new URLSearchParams({ token })}`;
       try {
         await sendEmail(deletionEmail({ to: email, login, link }));
@@ -191,7 +200,7 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
     const userId = c.get("person").userId!;
     const { token } = await c.req.parseBody();
     try {
-      await deleteAccount(db, typeof token === "string" ? token : "", userId, instance);
+      await accounts.erase(typeof token === "string" ? token : "", userId, instance);
       log("account.deleted", {});
     } catch (error) {
       if (!(error instanceof InvalidMember)) throw error;
@@ -227,13 +236,13 @@ export const blockedAccount = (c: Context) =>
 const OPEN_TO_BLOCKED = ["/sign-out", "/account", "/account/data.json", "/account/delete", "/account/delete/confirm"];
 
 // Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
-export function requireSignIn(auth: Auth, db: Db, config: SignInConfig): MiddlewareHandler<WebEnv> {
+export function requireSignIn(auth: Auth, isBlocked: (userId: string) => Promise<boolean>, config: SignInConfig): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
     const login = await allowedLogin(config, session.user);
     if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
-    const blocked = await isPersonBlocked(db, session.user.id);
+    const blocked = await isBlocked(session.user.id);
     if (blocked && !OPEN_TO_BLOCKED.includes(c.req.path)) return blockedAccount(c);
     c.set("blocked", blocked);
     c.set("person", { login, userId: session.user.id });

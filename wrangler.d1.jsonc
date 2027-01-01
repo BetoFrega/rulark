@@ -6,15 +6,13 @@
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": { "enabled": true },
-  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
+  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1302", "simple": { "limit": 30, "period": 60 } }],
   "triggers": { "crons": ["17 4 * * *"] },
   "vars": {
     "BETTER_AUTH_URL": "",
     "GITHUB_CLIENT_ID": "",
     "ALLOWED_GITHUB_IDS": ""
   },
-  // Next to D1 and the spaces, so that a request crosses from its person to them once.
-  "placement": { "region": "aws:us-east-1" },
   "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
   "durable_objects": { "bindings": [{ "name": "SPACE", "class_name": "Space" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Space"] }],
@@ -25,6 +23,39 @@
     "#space-tables": "./src/db/space-sqlite-schema.ts",
     "#store": "./src/db/sqlite-store.ts",
     "#members": "./src/db/sqlite-members.ts",
-    "#shared-tables": "./src/db/shared-sqlite-schema.ts"
+    "#shared-tables": "./src/db/shared-sqlite-schema.ts",
+    "#cloud-tables": "./src/cloud/sqlite-schema.ts"
+  },
+  "env": {
+    // Rulark Cloud, which adds src/cloud. wrangler.jsonc has its name, routes and values, which come here at the switch.
+    "cloud": {
+      "main": "src/cloud/d1-worker.ts",
+      "workers_dev": false,
+      "send_email": [{ "name": "EMAIL" }],
+      "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1302", "simple": { "limit": 30, "period": 60 } }],
+      "vars": { "BETTER_AUTH_URL": "", "GITHUB_CLIENT_ID": "", "ALLOWED_GITHUB_IDS": "", "FORMER_URL": "", "OPERATOR_GITHUB_ID": "", "EMAIL_FROM": "" },
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
+      "durable_objects": { "bindings": [{ "name": "SPACE", "class_name": "Space" }] }
+    },
+    // Moves the data of Rulark Cloud here from PostgreSQL (src/cloud/copy-worker.ts). It has the name of the Worker
+    // of env.cloud, which it stands in for during the copy, because the objects belong to the Worker of that name.
+    "copy": {
+      "name": "rulark-d1-cloud",
+      "main": "src/cloud/copy-worker.ts",
+      "workers_dev": false,
+      "triggers": { "crons": [] },
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
+      "durable_objects": { "bindings": [{ "name": "SPACE", "class_name": "Space" }] },
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id of your Hyperdrive>", "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_move" }]
+    },
+    // npm run local: on this machine only, with the secrets in .rulark-local/secrets.env.
+    "local": {
+      // This name, the database_id and the name of the class say where the data is in .rulark-local. Changing one leaves the data behind.
+      "name": "rulark-local",
+      "main": "src/entry/local-worker.ts",
+      "workers_dev": false,
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "local", "migrations_dir": "drizzle/d1" }],
+      "durable_objects": { "bindings": [{ "name": "SPACE", "class_name": "Space" }] }
+    }
   }
 }

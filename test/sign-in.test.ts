@@ -6,7 +6,7 @@ import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
 import type { Email } from "../src/web/invite-email";
 import { agentAllowed, reachedSpaces } from "../src/core/agents";
 import { removeMember } from "../src/core/members";
-import type { SignInConfig } from "../src/auth";
+import type { GitHubSignIn } from "../src/auth";
 import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
@@ -27,7 +27,7 @@ import { allow, Browser, mcpTransport, origin, startAuthorization, stubGitHub, T
 import { createRule } from "./core";
 
 // The Workers entry's app (ADR 0003), with GitHub replaced by a stub at the network boundary.
-const config: SignInConfig = {
+const config: GitHubSignIn = {
   baseUrl: origin,
   secret: "test-secret-not-for-production-0123456789abcdef",
   github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
@@ -233,6 +233,12 @@ describe("sign-in on the Workers entry", () => {
     expect(response.headers.get("location")).toBe("/sign-in?next=%2Fpreferences");
     const signIn = await (await hosted(new Request(`${origin}/sign-in?next=%2Fpreferences`))).text();
     expect(signIn).toContain('value="/preferences"');
+  });
+
+  it("gives a page made without the preferences the theme chosen, and names the account on it (RULARK-253 v1, RULARK-255 v1)", async () => {
+    const browser = await signedIn("Beto");
+    await db.update(users).set({ theme: "dark" });
+    expect(await (await browser.open("/account")).text()).toMatch(/<html lang="en" data-owner="[^"]+" data-theme="dark" data-dates="english">/);
   });
 
   it("deletes the account only from the emailed link, and refuses the agent afterwards (RULARK-218 v2)", async () => {

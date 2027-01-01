@@ -156,9 +156,10 @@ export interface Database {
   close(): Promise<void>;
 }
 
-type Open = (env: Env) => Promise<Database>;
+// request: the one to answer, when there is one.
+export type Open = (env: Env, request?: Request) => Promise<Database>;
 
-async function openPostgres(env: Env): Promise<Database> {
+export async function openPostgres(env: Env): Promise<Database> {
   const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
   await client.connect();
   return { db: createDb(client), close: () => client.end() };
@@ -186,7 +187,7 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
     const signIn = atRequestedUrl(request, configured, env.FORMER_URL);
     if (signIn instanceof Response) return signIn;
     return handle(request, signIn, async () => {
-      const { db, store, close } = await open(env);
+      const { db, store, close } = await open(env, request);
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
       const response = await createApp({ db, store, log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
       ctx.waitUntil(close());

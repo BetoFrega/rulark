@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client";
-import { lockRows, now, takeKeyTurn } from "#store";
+import { among, inChunks, lockRows, now, takeKeyTurn } from "#store";
 import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "#space-tables";
 import { type Evidence, isMerged, loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
@@ -241,6 +241,11 @@ function idIs(id: string): SQL {
   return and(eq(products.prefix, prefix), eq(rules.number, number))!;
 }
 
+function idsAre(ids: string[]): SQL {
+  const byPrefix = Map.groupBy(ids.map(parseRuleId), (id) => id.prefix);
+  return or(sql`false`, ...[...byPrefix].map(([prefix, named]) => and(eq(products.prefix, prefix), among(rules.number, named.map((id) => id.number)))))!;
+}
+
 export function required(value: string, field: string, hint = ""): string {
   const trimmed = value.trim();
   if (!trimmed) throw new InvalidRule(`${field} must not be blank${hint}`);
@@ -302,7 +307,7 @@ function requireSource({ id, product, approved }: Rule, prefix: string): void {
 
 // A Rule may no longer follow from one whose approved version changed or ended, or that was archived.
 async function markDependents(tx: SpaceTx, sources: number[], { by, via }: Actor): Promise<void> {
-  await tx.update(rules).set({ refinementBy: by, refinementVia: via }).where(and(inArray(rules.derivedFrom, sources), isNull(rules.refinementBy)));
+  await tx.update(rules).set({ refinementBy: by, refinementVia: via }).where(and(among(rules.derivedFrom, sources), isNull(rules.refinementBy)));
 }
 
 export type { Tx };
@@ -497,18 +502,18 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const { texts } = q;
   // A source is in the same product, so its number is all its id needs.
   const sourceIds = rows.flatMap((r) => r.derivedFrom ?? []);
-  const sources = sourceIds.length === 0 ? [] : await q.select({ id: rules.id, number: rules.number }).from(rules).where(inArray(rules.id, sourceIds));
+  const sources = sourceIds.length === 0 ? [] : await q.select({ id: rules.id, number: rules.number }).from(rules).where(among(rules.id, sourceIds));
   const sourceNumbers = new Map(sources.map((r) => [r.id, r.number]));
   const storedVersions = await q
     .select({ ruleId: ruleVersions.ruleId, rowId: ruleVersions.id, version: versionColumns })
     .from(ruleVersions)
-    .where(inArray(ruleVersions.ruleId, ids))
+    .where(among(ruleVersions.ruleId, ids))
     .orderBy(asc(ruleVersions.number));
   const versions = await Promise.all(storedVersions.map(async (v) => ({ ...v, version: await openVersion(texts, v.ruleId, v.version) })));
   const storedQuestions = await q
     .select({ versionId: versionQuestions.versionId, question: questionColumns })
     .from(versionQuestions)
-    .where(inArray(versionQuestions.versionId, versions.map((v) => v.rowId)))
+    .where(among(versionQuestions.versionId, versions.map((v) => v.rowId)))
     .orderBy(asc(versionQuestions.id));
   const questions = await Promise.all(
     storedQuestions.map(async ({ versionId, question: { reason, answer, ...rest } }) => ({
@@ -519,7 +524,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const storedWithdrawals = await q
     .select()
     .from(approvalWithdrawals)
-    .where(inArray(approvalWithdrawals.versionId, versions.map((v) => v.rowId)))
+    .where(among(approvalWithdrawals.versionId, versions.map((v) => v.rowId)))
     .orderBy(asc(approvalWithdrawals.id));
   const withdrawals = await Promise.all(
     storedWithdrawals.map(async (w) => ({
@@ -528,9 +533,9 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       outcomeReason: w.outcomeReason === null ? null : await texts.open(w.outcomeReason, approvalOutcomePlace(w.versionId)),
     })),
   );
-  const storedMoves = await q.select({ ruleId: ruleMoves.ruleId, move: moveColumns }).from(ruleMoves).where(inArray(ruleMoves.ruleId, ids)).orderBy(asc(ruleMoves.id));
+  const storedMoves = await q.select({ ruleId: ruleMoves.ruleId, move: moveColumns }).from(ruleMoves).where(among(ruleMoves.ruleId, ids)).orderBy(asc(ruleMoves.id));
   const moves = await Promise.all(storedMoves.map(async ({ ruleId, move }) => ({ ruleId, move: { ...move, reason: await texts.open(move.reason, movePlace(ruleId)) } })));
-  const storedTakes = await q.select({ ruleId: deltaTakes.ruleId, take: takeColumns }).from(deltaTakes).where(inArray(deltaTakes.ruleId, ids)).orderBy(asc(deltaTakes.id));
+  const storedTakes = await q.select({ ruleId: deltaTakes.ruleId, take: takeColumns }).from(deltaTakes).where(among(deltaTakes.ruleId, ids)).orderBy(asc(deltaTakes.id));
   const takes = await Promise.all(
     storedTakes.map(async ({ ruleId, take }) => ({ ruleId, take: { ...take, releaseReason: take.releaseReason === null ? null : await texts.open(take.releaseReason, releasePlace(ruleId)) } })),
   );
@@ -975,7 +980,7 @@ export async function archiveRules(db: SpaceDb, ids: string[], input: MoveInput)
     }
   });
   const unique = [...new Set(parsed)];
-  const named = or(sql`false`, ...unique.map(idIs))!;
+  const named = idsAre(unique);
   return transaction(db, async (tx) => {
     await lockRules(tx, named);
     const found = await loadAll(tx, named);
@@ -999,9 +1004,9 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   const all = [...refusals, ...moving.flatMap(({ rule }) => refuse?.(rule, kind) ?? moveRefusal(rule, kind) ?? [])];
   if (all.length > 0) throw new InvalidRule(all.join(" "));
   const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by, movedVia: via })));
-  if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
+  for (const some of inChunks(moves)) await tx.insert(ruleMoves).values(some);
   // Bringing a Rule back removes a mark too, so that one stored while it was set aside does not reappear.
-  if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(inArray(rules.id, moving.map((m) => m.row)));
+  if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(among(rules.id, moving.map((m) => m.row)));
   if (to === "archived" && moving.length > 0) await markDependents(tx, moving.map((m) => m.row), { by, via });
 }
 

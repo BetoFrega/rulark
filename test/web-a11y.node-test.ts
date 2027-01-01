@@ -173,6 +173,14 @@ const account = () => {
       await page.goto(`${origin}/sign-in`);
       await page.getByRole("button", { name: /GitHub/ }).click();
       await page.waitForURL(`${origin}/`);
+      // What this browser kept for someone else, whose session ended without a sign-out, is dropped.
+      await page.evaluate(() => Object.assign(localStorage, { owner: "someone-else", theme: "dark" }));
+      await page.reload();
+      expect(await page.evaluate(() => [localStorage.theme ?? "", document.documentElement.dataset.theme])).toEqual(["", ""]);
+      // The same for what was kept before the browser named anyone.
+      await page.evaluate(() => { localStorage.removeItem("owner"); localStorage.theme = "dark"; });
+      await page.reload();
+      expect(await page.evaluate(() => [localStorage.theme ?? "", document.documentElement.dataset.theme])).toEqual(["", ""]);
       const [user] = await db.select({ id: users.id }).from(users);
       for (const [path, control] of [["/account", "Download my data"], ["/settings/space", "Download this space"]] as const) {
         await db.execute(sql`insert into space_members (space_id, user_id) values (1, ${user!.id}) on conflict do nothing`);
@@ -1103,6 +1111,20 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
+  it("opens a Rule from the list and goes back with the keyboard alone, announced (RULARK-294 v1)", async () => {
+    for (const sentence of ["First.", "Second."]) await createRule(db, { product: "SHOP", area: "Checkout", sentence });
+    await page.goto(`${base}/rules/SHOP-001`);
+    const row = page.locator("#index").getByRole("link", { name: /SHOP-002/ });
+    await tabTo(row);
+    await page.keyboard.press("Enter");
+    await page.locator("[aria-live]", { hasText: "SHOP-002 opened" }).waitFor();
+    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true);
+    await expectNoViolations();
+    await page.goBack();
+    await page.locator("[aria-live]", { hasText: "SHOP-001 opened" }).waitFor();
+    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true);
+  });
+
   it("approves Rule after Rule with the button in one place, and ignores the second click of a double click", async () => {
     const examples = Array.from({ length: 12 }, (_, i) => `Given case ${i}, when the PO reads the Rule, then its text is long enough to need scrolling.`);
     const ids: string[] = [];
@@ -1502,6 +1524,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await bar("1 selected Rule").waitFor();
       await expectNoViolations();
       await expectContrastInDark();
+
+      // Opening another Rule, which loads no page, says it too.
+      await giveAna("approves");
+      await pickBoth();
+      await db.execute(sql`delete from space_roles where role = 'approves'`);
+      await page.locator("#index a.row", { hasText: mine.id }).first().click();
+      await unpicked(`it: ${theirs.id}`);
+      await bar("1 selected Rule").waitFor();
 
       await db.execute(sql`delete from space_roles`);
       await page.getByRole("searchbox").fill("points");
