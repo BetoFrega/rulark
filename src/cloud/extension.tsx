@@ -243,7 +243,6 @@ function operatorRoutes({ db, log, signIn, sendEmail, session }: ExtensionContex
 export function cloudExtension(operatorId: string, memberLimit?: MemberLimit): Extension {
   return {
     memberLimit,
-    admits: isLetIn,
     refusedPath: "/waitlist",
     limitedPaths: ["/waitlist/join", "/waitlist/leave", "/email", "/email/accept", "/email/confirm"],
     account,
@@ -253,7 +252,7 @@ export function cloudExtension(operatorId: string, memberLimit?: MemberLimit): E
       if (["/sign-out", "/consent"].includes(c.req.path)) return next();
       const person = await signedInPerson(context, c.req.raw.headers);
       // CLOUD-028. The agent's way in (/mcp) is not behind this.
-      if (person && !(await addressOf(context.db, person.githubId))?.confirmed) {
+      if (person && !(await context.address(person.githubId))) {
         const back = c.req.method === "GET" ? c.req.path + new URL(c.req.url).search : "/";
         return c.redirect(`/email?next=${encodeURIComponent(back)}`, 303);
       }

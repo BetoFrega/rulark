@@ -3,10 +3,11 @@
 import { and, eq, isNotNull, lte } from "drizzle-orm";
 import type { InstanceData } from "../core/account";
 import { addressOf, LINK_HOURS } from "./email";
-import { emails, waitlist } from "./schema";
-import { entry } from "./waitlist";
+import { emails, waitlist } from "#cloud-tables";
+import { entry, isLetIn } from "./waitlist";
 
 export const account: InstanceData = {
+  admits: isLetIn,
   // No token, and not who brought them, who is another person.
   async data(db, githubId) {
     const address = await addressOf(db, githubId);
@@ -23,11 +24,11 @@ export const account: InstanceData = {
     return row?.confirmed ?? undefined;
   },
   // Whoever brought them loses the point, and whoever they brought stops naming them.
-  async erase(tx, githubId) {
-    await tx.update(waitlist).set({ broughtBy: null, counted: false }).where(eq(waitlist.broughtBy, githubId));
-    await tx.delete(waitlist).where(eq(waitlist.githubId, githubId));
-    await tx.delete(emails).where(eq(emails.githubId, githubId));
-  },
+  erase: (q, githubId, when) => [
+    q.update(waitlist).set({ broughtBy: null, counted: false }).where(and(eq(waitlist.broughtBy, githubId), when)),
+    q.delete(waitlist).where(and(eq(waitlist.githubId, githubId), when)),
+    q.delete(emails).where(and(eq(emails.githubId, githubId), when)),
+  ],
   // A link nobody opened in time: its address goes, and the counts that limit new links stay.
   async expire(db, now) {
     await db.update(emails).set({ pending: null, tokenHash: null }).where(and(isNotNull(emails.pending), lte(emails.sentAt, new Date(now.getTime() - LINK_HOURS * 60 * 60 * 1000))));

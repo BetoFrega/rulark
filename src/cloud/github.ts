@@ -1,12 +1,12 @@
 // What the waitlist asks GitHub about an account. It is not a sign-in: Better Auth never sees these tokens, so joining
 // gives no session (CLOUD-019). The callback is under the one of sign-in, as GitHub requires of a redirect_uri.
 import { z } from "zod";
-import type { SignInConfig } from "../auth";
+import type { GitHubSignIn } from "../auth";
 import type { Account } from "./waitlist";
 
 export const WAITLIST_CALLBACK = "/api/auth/callback/github/waitlist";
 
-export function authorizeUrl(signIn: SignInConfig, state: string): string {
+export function authorizeUrl(signIn: GitHubSignIn, state: string): string {
   const query = new URLSearchParams({ client_id: signIn.github.clientId, redirect_uri: signIn.baseUrl + WAITLIST_CALLBACK, scope: "read:user user:email", state });
   return `https://github.com/login/oauth/authorize?${query}`;
 }
@@ -22,7 +22,7 @@ async function read(url: string, init: RequestInit): Promise<unknown> {
   return response.json();
 }
 
-export async function accountFor(signIn: SignInConfig, code: string): Promise<Account> {
+export async function accountFor(signIn: GitHubSignIn, code: string): Promise<Account> {
   const answer = tokenAnswer.parse(
     await read("https://github.com/login/oauth/access_token", {
       method: "POST",
