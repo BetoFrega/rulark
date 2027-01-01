@@ -5,6 +5,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { and, eq, gt, inArray, lte, type SQL, sql } from "drizzle-orm";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
+import type { InstanceRead } from "./app";
 import type { Access } from "./core/access";
 import { type Standing, standingOf } from "./core/account-deletion";
 import type { InstanceData } from "./core/account";
@@ -42,6 +43,8 @@ export type Outcome = { answer: unknown } | { refusal: Refusal } | { absent: tru
 // What a page starts from: who the session is of, their spaces, and the answer to what it asks first.
 export interface OpenedPage {
   signedIn?: { session: typeof shared.sessions.$inferSelect; user: typeof shared.users.$inferSelect };
+  // What the instance keeps about them, when this Rulark is an instance that keeps something.
+  instance?: InstanceRead;
   // In the order of spacesWhere. Undefined when the directory listed a space that the person is not in, which it no longer does.
   spaces?: (SpaceRow & { byPrefix: boolean })[];
   // Of the first of those spaces.
@@ -92,12 +95,26 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     const signedIn = session && user && { session, user };
     const spaces = found.map((space) => ({ ...rowOf(space), byPrefix: space.prefix !== null }));
     const [first] = spaces;
-    if (!signedIn || !act || !first || first.blocked || signedIn.user.blockedAt) return { signedIn, spaces };
+    const kept = signedIn?.user.githubId ? this.#instanceOf(signedIn.user.githubId) : undefined;
+    if (!signedIn || !act || !first || first.blocked || signedIn.user.blockedAt) return { signedIn, instance: await kept, spaces };
     const { byPrefix, ...space } = first;
     const at = space.id === this.#id ? this : this.env.SPACE.getByName(String(space.id), { locationHint: "enam" });
     // A fault is left out: the page then asks the space itself, and reports it as its own rather than as one of the sign-in.
-    const outcome: Outcome | undefined = await at.enter(space, { login: signedIn.user.githubLogin!, userId: signedIn.user.id }, "web", "act", [byPrefix ? act.prefix : undefined, act.call]).catch(() => undefined);
-    return outcome && "absent" in outcome ? { signedIn } : { signedIn, spaces, outcome };
+    const answering: Promise<Outcome | undefined> = at.enter(space, { login: signedIn.user.githubLogin!, userId: signedIn.user.id }, "web", "act", [byPrefix ? act.prefix : undefined, act.call]).catch(() => undefined);
+    const [instance, outcome] = await Promise.all([kept, answering]);
+    return outcome && "absent" in outcome ? { signedIn, instance } : { signedIn, instance, spaces, outcome };
+  }
+
+  async #instanceOf(githubId: string): Promise<InstanceRead | undefined> {
+    const { instance } = this.settings();
+    const db = drizzleD1(this.env.DB) as unknown as Db;
+    if (!instance) return undefined;
+    try {
+      const [admitted, address] = await Promise.all([instance.admits(db, githubId), instance.address(db, githubId)]);
+      return { admitted, address };
+    } catch (error) {
+      throw withoutParameters(error);
+    }
   }
 
   async visit(deletesAt: Date | null, name: VisitRequest, args: unknown[]): Promise<Outcome> {

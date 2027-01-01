@@ -21,8 +21,8 @@ import { filterInQuery, readFilter, withQuery } from "./rule-index";
 import { DELETION_COOKIE, errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
-// Pages anyone may open: they start GitHub sign-in (ADR 0003).
-export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hono {
+// Pages anyone may open: they start the sign-in, with GitHub (ADR 0003) or, on one's own machine, with the link of the terminal.
+export function createSignInApp(auth: Auth, log: Log, { refusedPath, github }: Pick<SignInConfig, "refusedPath" | "github">): Hono {
   const app = new Hono();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -48,8 +48,17 @@ export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hon
     const next = returnPath(c.req.query("next"));
     if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} waitlist={refusedPath} />, 403);
     const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : c.req.query("deleted") ? "deleted" : undefined;
-    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
+    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} link={!github} />);
   });
+
+  if (!github) {
+    app.get("/sign-in/link", async (c) => {
+      const { headers, response } = await auth.api.signInWithLink({ body: { token: c.req.query("token") ?? "" }, returnHeaders: true });
+      if (!response.signedIn) return c.html(<SignInPage oauthQuery={undefined} next="/" notice="used" link />, 403);
+      return new Response(null, { status: 303, headers: [...headers, ["location", "/"]] });
+    });
+    return app;
+  }
 
   app.post("/sign-in/github", async (c) => {
     const form = await c.req.parseBody();

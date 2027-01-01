@@ -5,12 +5,14 @@ import { HiddenFields, Icon, SinglePage, Time } from "./layout";
 const notices = {
   failed: "GitHub did not complete the sign-in, so you are not signed in. Try again.",
   deleted: "Your account was deleted.",
+  used: "This link was already used, or Rulark started again since. You are not signed in.",
   unsaved: "Your session ended before Rulark could save. Nothing was changed. Sign in, then send it again.",
 };
 
 // oauthQuery is the signed authorization request an MCP client started, carried through sign-in (ADR 0003).
 // next is the page of Rulark the person goes to after signing in.
-export function SignInPage({ oauthQuery, next, notice }: { oauthQuery: string | undefined; next: string; notice: keyof typeof notices | undefined }) {
+// link: this Rulark is on the person's own machine, where a link in the terminal signs them in.
+export function SignInPage({ oauthQuery, next, notice, link }: { oauthQuery: string | undefined; next: string; notice: keyof typeof notices | undefined; link?: boolean }) {
   return (
     <SinglePage title="Sign in" heading="Sign in to Rulark">
       {notice && (
@@ -20,13 +22,19 @@ export function SignInPage({ oauthQuery, next, notice }: { oauthQuery: string | 
         </div>
       )}
       <p>Rulark keeps a product's Rules. People approve them here, and coding agents read them.</p>
-      <form method="post" action="/sign-in/github">
-        <HiddenFields fields={{ ...(oauthQuery && { oauth_query: oauthQuery }), next }} />
-        <button type="submit" class="button main">
-          Sign in with GitHub
-        </button>
-      </form>
-      <p class="soft">Only the GitHub accounts on this Rulark's allowlist get in.</p>
+      {link ? (
+        <p>Open the link that the terminal showed when Rulark started. It works once: if you already used it, stop Rulark and start it again for a new one.{oauthQuery && " Then connect your agent again, and authorize it."}</p>
+      ) : (
+        <>
+          <form method="post" action="/sign-in/github">
+            <HiddenFields fields={{ ...(oauthQuery && { oauth_query: oauthQuery }), next }} />
+            <button type="submit" class="button main">
+              Sign in with GitHub
+            </button>
+          </form>
+          <p class="soft">Only the GitHub accounts on this Rulark's allowlist get in.</p>
+        </>
+      )}
     </SinglePage>
   );
 }
@@ -85,7 +93,20 @@ export function AgentsPage({ agents, canceled }: { agents: Agent[]; canceled?: s
   );
 }
 
-export function NoSpacePage({ login, message }: { login: string; message: string }) {
+// withGitHub: false on one's own machine, where nobody else can invite the person and there is no other account to choose.
+export function NoSpacePage({ login, message, withGitHub }: { login: string; message: string; withGitHub: boolean }) {
+  if (!withGitHub) {
+    return (
+      <SinglePage title="Create a space" heading="Create a space">
+        <p>A space holds your products and their Rules. Create one to start.</p>
+        <div class="actions">
+          <a class="button main" href="/spaces/new">
+            Create a space
+          </a>
+        </div>
+      </SinglePage>
+    );
+  }
   return (
     <SinglePage title="No space" heading="You are not in any space">
       <p>{message}</p>

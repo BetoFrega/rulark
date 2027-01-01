@@ -117,7 +117,7 @@ async function eraseAccount(db: Db, token: string, userId: string, instance?: In
     if (instance && gone!.githubId) {
       const confirmed = await instance.address(tx, gone!.githubId);
       if (confirmed) addresses.push(confirmed);
-      await instance.erase(tx, gone!.githubId);
+      for (const write of instance.erase(tx, gone!.githubId)) await write;
     }
     const theirs = inArray(sql`lower(${spaceInvites.email})`, addresses.map((a) => a.toLowerCase()));
     await tx.update(spaceInvites).set({ closedAt: now() }).where(and(theirs, isNull(spaceInvites.closedAt)));

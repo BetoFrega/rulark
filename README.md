@@ -32,6 +32,17 @@ codex mcp add rulark --url http://127.0.0.1:8787/mcp
 
 The server listens on 127.0.0.1 only, because the Node entries have no login.
 
+### Without PostgreSQL
+
+The Rulark that will replace this one on Cloudflare ([ADR 0010](docs/adr/0010-only-cloudflare.md)) also runs on your machine. It needs only Node 22, and no Cloudflare or GitHub account:
+
+```sh
+npm install
+npm run local                    # http://127.0.0.1:8787, MCP at /mcp
+```
+
+Open the link that the terminal shows to sign in. It works once; start Rulark again for a new one. An agent connects at `http://127.0.0.1:8787/mcp`, and you authorize it in the browser. The data, and the key that encrypts it, are in `.rulark-local`: whoever can read that folder can read the Rules. It does not share data with the one on PostgreSQL.
+
 ## Products
 
 One Rulark holds the Rules of several products. Register each one in **Settings** or through an agent, with a name and a prefix. The prefix starts the ids of its Rules, as in `SHOP-001`, and cannot change once the product has a Rule.

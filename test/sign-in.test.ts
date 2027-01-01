@@ -8,7 +8,7 @@ import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
 import type { Email } from "../src/web/invite-email";
 import { agentAllowed, reachedSpaces } from "../src/core/agents";
 import { removeMember } from "../src/core/members";
-import type { SignInConfig } from "../src/auth";
+import type { GitHubSignIn } from "../src/auth";
 import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
@@ -29,7 +29,7 @@ import { allow, Browser, mcpTransport, origin, startAuthorization, stubGitHub, T
 import { createRule } from "./core";
 
 // The Workers entry's app (ADR 0003), with GitHub replaced by a stub at the network boundary.
-const config: SignInConfig = {
+const config: GitHubSignIn = {
   baseUrl: origin,
   secret: "test-secret-not-for-production-0123456789abcdef",
   github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
