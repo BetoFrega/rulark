@@ -13,7 +13,7 @@ export class Space extends SpaceObject {
   }
 }
 
-async function openD1(env: Env, request?: Request): Promise<Database> {
+export async function openD1(env: Env, request?: Request): Promise<Database> {
   const spaces = env as D1Env;
   return { ...d1Store(spaces, request && firstAskOf(request)), eraseSpace: eraseInItsObject(spaces), eraseAddresses: eraseAddressesInObjects(spaces), close: async () => {} };
 }

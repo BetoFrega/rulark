@@ -12,6 +12,8 @@ export interface ExtensionContext {
   log: Log;
   signIn: GitHubSignIn;
   sendEmail?: SendEmail;
+  // The address that the instance confirmed of this person, as its account data has it.
+  address(person: { id: string; githubId: string }): Promise<string | undefined>;
   // The user of the request's session, when it has one.
   session(headers: Headers): Promise<{ id: string } | undefined>;
 }

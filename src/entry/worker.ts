@@ -157,9 +157,9 @@ export interface Database {
 }
 
 // request: the one to answer, when there is one.
-type Open = (env: Env, request?: Request) => Promise<Database>;
+export type Open = (env: Env, request?: Request) => Promise<Database>;
 
-async function openPostgres(env: Env): Promise<Database> {
+export async function openPostgres(env: Env): Promise<Database> {
   const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
   await client.connect();
   return { db: createDb(client), close: () => client.end() };
