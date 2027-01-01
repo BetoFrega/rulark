@@ -10,12 +10,15 @@ import * as shared from "../db/schema";
 import * as sharedLite from "../db/shared-sqlite-schema";
 import * as space from "../db/space-schema";
 import * as spaceLite from "../db/space-sqlite-schema";
+import { withoutParameters } from "../log";
 
 export type Pair = [from: PgTable, to: SQLiteTable];
-type Target = BaseSQLiteDatabase<"sync" | "async", unknown, Record<string, unknown>>;
+export type Target = BaseSQLiteDatabase<"sync" | "async", unknown, Record<string, unknown>>;
 
 export interface Table {
   to: SQLiteTable;
+  // Lists and JSON that SQLite keeps as text.
+  encoded: string[];
   rows: Record<string, unknown>[];
   // The last id that PostgreSQL gave out, so that an id is never used again. Undefined for a table that numbers nothing.
   lastId?: number;
@@ -77,21 +80,29 @@ export interface Source {
 
 export const sourcesOf = (space: number): Source[] => [...ofSpace.map((pair) => ({ pair, space, own: true })), ...membersOfSpace.map((pair) => ({ pair, space }))];
 
+const isNumbered = ([, to]: Pair) => Object.values(getTableColumns(to)).some((column) => (column as { autoIncrement?: boolean }).autoIncrement);
+
+// Better Auth keeps lists and JSON as text in SQLite.
+export const encodedColumns = ([from, to]: Pair): string[] => {
+  const columns = getTableColumns(from);
+  return Object.entries(getTableColumns(to)).flatMap(([name, { dataType }]) => (["json", "array"].includes(columns[name]?.dataType ?? "") && dataType !== "json" ? [name] : []));
+};
+
 export async function readTables(db: Db, sources: Source[]): Promise<Table[]> {
   const tables: Table[] = [];
   for (const source of sources) tables.push(await readTable(db, source));
   return tables;
 }
 
-async function readTable(db: Db, { pair: [from, to], space, own }: Source): Promise<Table> {
+async function readTable(db: Db, { pair, space, own }: Source): Promise<Table> {
+  const [from, to] = pair;
   const schema = own ? `space_${space}` : "public";
   const ofOne = space === undefined || own ? undefined : sql`space_id = ${space}`;
   const { name } = getTableConfig(from);
   // Before the rows, and as the owner: the role of the space would also miss here a row that it misses there.
   const { rows: total } = await db.execute<{ rows: string }>(sql`select count(*) as rows from ${sql.identifier(schema)}.${sql.identifier(name)} where ${ofOne ?? sql`true`}`);
   const counted = Number(total[0]!.rows);
-  const numbered = Object.values(getTableColumns(to)).some((column) => (column as { autoIncrement?: boolean }).autoIncrement);
-  const lastId = numbered ? await lastIdOf(db, `${schema}.${name}`) : undefined;
+  const lastId = isNumbered(pair) ? await lastIdOf(db, `${schema}.${name}`) : undefined;
   const select = (q: Db | Tx): Promise<Record<string, unknown>[]> => q.select().from(from).where(ofOne) as never;
   const found = own
     ? await atomically(db, async (tx) => {
@@ -100,19 +111,18 @@ async function readTable(db: Db, { pair: [from, to], space, own }: Source): Prom
         return select(tx);
       })
     : await select(db);
-  const columns = Object.entries(getTableColumns(to));
+  const columns = columnsOf(to);
+  const encoded = encodedColumns(pair);
   const rows = found.map((row) =>
     Object.fromEntries(
-      columns.map(([name, column]) => {
+      columns.map((name) => {
         if (!(name in row)) throw new Error(`${getTableName(from)} has no ${name}`);
         const value = row[name];
-        // Better Auth keeps lists and JSON as text in SQLite.
-        const encoded = value !== null && typeof value === "object" && !(value instanceof Date) && column.dataType !== "json";
-        return [name, encoded ? JSON.stringify(value) : value];
+        return [name, value !== null && encoded.includes(name) ? JSON.stringify(value) : value];
       }),
     ),
   );
-  return { to, rows, counted, lastId };
+  return { to, encoded, rows, counted, lastId };
 }
 
 async function lastIdOf(db: Db, table: string): Promise<number> {
@@ -121,7 +131,7 @@ async function lastIdOf(db: Db, table: string): Promise<number> {
 }
 
 // Where SQLite keeps the last id of each table that numbers its rows.
-const sequences = sqliteTable("sqlite_sequence", { name: text().notNull(), seq: integer().notNull() });
+export const sequences = sqliteTable("sqlite_sequence", { name: text().notNull(), seq: integer().notNull() });
 
 // D1 and a space's object take at most 100 values in one statement.
 const VALUES_PER_STATEMENT = 100;
@@ -134,7 +144,10 @@ export async function write(target: Target, tables: Table[], together: (statemen
     if (found!.rows > 0) return false;
   }
   if (tables.every(({ rows, lastId }) => rows.length === 0 && !lastId)) return true;
-  await together(() => statementsFor(target, tables));
+  await together(() => statementsFor(target, tables)).catch((error: unknown) => {
+    // The values of a statement can be tokens and addresses of people.
+    throw withoutParameters(error);
+  });
   return true;
 }
 
@@ -151,16 +164,33 @@ function statementsFor(target: Target, tables: Table[]): PromiseLike<unknown>[] 
   return statements;
 }
 
-const canonical = (to: SQLiteTable, rows: Record<string, unknown>[]) => JSON.stringify(rows.map((row) => JSON.stringify(Object.keys(getTableColumns(to)).map((column) => row[column]))).sort());
+// encoded: columns of JSON kept as text. PostgreSQL stores the keys of an object in its own order.
+const canonical = (columns: string[], rows: Record<string, unknown>[], encoded: string[] = [], back = false) => {
+  const value = (row: Record<string, unknown>, column: string): unknown => (encoded.includes(column) && row[column] !== null ? JSON.parse(row[column] as string) : row[column]);
+  return JSON.stringify(rows.map((row) => JSON.stringify(columns.map((column) => (back ? storable(value(row, column)) : value(row, column))), inKeyOrder)).sort());
+};
+const inKeyOrder = (_key: string, value: unknown) => (value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
+// PostgreSQL refuses two things that SQLite keeps in a text: the character U+0000 and half of a pair of UTF-16.
+export const storable = (value: unknown): unknown => {
+  if (typeof value === "string") return value.replaceAll("\0", "").toWellFormed();
+  if (value === null || typeof value !== "object" || value instanceof Date) return value;
+  return Array.isArray(value) ? value.map(storable) : Object.fromEntries(Object.entries(value).map(([key, of]) => [storable(key), storable(of)]));
+};
+const columnsOf = (to: SQLiteTable) => Object.keys(getTableColumns(to));
 
 // What does not hold exactly what PostgreSQL does, one line for each table. Says nothing of what the rows are.
-export async function differences(target: Target, tables: Table[]): Promise<string[]> {
+// back: PostgreSQL got what it holds from the way back.
+export async function differences(target: Target, tables: Table[], back = false): Promise<string[]> {
   const different: string[] = [];
-  for (const { to, rows, counted, lastId } of tables) {
+  for (const { to, encoded, rows, counted, lastId } of tables) {
+    // PostgreSQL numbers the invites of every space together, and each object its own, so the way back gives them other ids. Nothing
+    // refers to one.
+    const renumbered = back && to === spaceLite.spaceInvites;
+    const columns = columnsOf(to).filter((column) => !(renumbered && column === "id"));
     const { name } = sqliteConfig(to);
     const found = await target.select().from(to);
-    if (found.length !== counted || canonical(to, found) !== canonical(to, rows)) different.push(`${name}: ${counted} rows in PostgreSQL, ${found.length} in SQLite`);
-    if (!lastId) continue;
+    if (found.length !== counted || canonical(columns, found, encoded, back) !== canonical(columns, rows, encoded, back)) different.push(`${name}: ${counted} rows in PostgreSQL, ${found.length} in SQLite`);
+    if (!lastId || renumbered) continue;
     const [last] = await target.values<[number]>(sql`select seq from sqlite_sequence where name = ${name}`);
     if (last?.[0] !== lastId) different.push(`${name}: the next id would not follow the ${lastId} of PostgreSQL`);
   }
@@ -174,12 +204,12 @@ export interface Checked {
 }
 
 // Reads PostgreSQL again and compares one table at a time, because a Worker has 128 MB.
-export async function check(db: Db, target: Target, sources: Source[]): Promise<Checked> {
+export async function check(db: Db, target: Target, sources: Source[], back = false): Promise<Checked> {
   const checked: Checked = { rows: 0, different: [] };
   for (const source of sources) {
     const table = await readTable(db, source);
     checked.rows += table.rows.length;
-    checked.different.push(...(await differences(target, [table])));
+    checked.different.push(...(await differences(target, [table], back)));
   }
   return checked;
 }
@@ -192,7 +222,7 @@ export async function digestsOf(tables: Table[]): Promise<string[]> {
 }
 
 async function digestOf(to: SQLiteTable, rows: Record<string, unknown>[]): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(to, rows)));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(columnsOf(to), rows)));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 

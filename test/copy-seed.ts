@@ -16,13 +16,16 @@ const connect = async (connectionString: string) => {
 };
 
 const server = await connect(databaseUrl());
-await server.query(`drop database if exists ${NAME} with (force)`);
-await server.query(`create database ${NAME}`);
+const urlOf = (name: string) => databaseUrl().replace(/\/[^/]+$/, `/${name}`);
+// The way back writes in the second, which stays empty here.
+for (const name of [NAME, `${NAME}_back`]) {
+  await server.query(`drop database if exists ${name} with (force)`);
+  await server.query(`create database ${name}`);
+  await migrateDatabase(urlOf(name));
+}
 await server.end();
-const url = databaseUrl().replace(/\/[^/]+$/, `/${NAME}`);
-await migrateDatabase(url);
 
-const client = await connect(url);
+const client = await connect(urlOf(NAME));
 const db = createDb(client);
 await db.insert(users).values(["ana", "bruno"].map((id) => ({ id, name: id, email: `${id}@example.com`, githubLogin: id })));
 await db.insert(waitlist).values({ githubId: "9", githubLogin: "gil", linkCode: "g" });
