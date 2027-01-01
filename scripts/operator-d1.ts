@@ -13,7 +13,8 @@ export async function askOperator<Operator, T>(environment: string | undefined, 
     writeFileSync(configPath, JSON.stringify({ name: "rulark-operator", account_id, compatibility_date, services: [{ binding: "OPERATOR", service, entrypoint: "Operator", remote: true }] }));
     const { env, dispose } = await getPlatformProxy<{ OPERATOR: Operator }>({ configPath, persist: false });
     try {
-      return await ask(env.OPERATOR);
+      // The answer is a proxy that stops working with dispose, so the caller gets a copy.
+      return JSON.parse(JSON.stringify((await ask(env.OPERATOR)) ?? null)) as T;
     } finally {
       await dispose();
     }
