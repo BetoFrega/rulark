@@ -10,17 +10,20 @@ import * as shared from "../../src/db/shared-sqlite-schema";
 import { d1Store } from "../../src/d1-spaces";
 import type { D1Env } from "../../src/entry/d1-worker";
 import { openPostgres } from "../../src/entry/worker";
-import { clientConfig } from "#test-env";
+import { clientConfig, databaseUrl } from "#test-env";
+
+// Which PostgreSQL of test/copy-seed.ts the Worker reaches.
+let database = "rulark_test_move";
 
 // The Worker makes its own clients, which need the socket of test/env.workers.ts here.
 pg.Client = class extends pg.Client {
   constructor() {
-    super(clientConfig());
+    super({ ...clientConfig(), connectionString: databaseUrl().replace("rulark_test_move", database) });
   }
 };
 
 const bindings = env as unknown as D1Env & { MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
-const { Operator } = exports as unknown as { Operator: Pick<OperatorEntrypoint, "copy" | "check" | "reset"> };
+const { Operator } = exports as unknown as { Operator: Pick<OperatorEntrypoint, "copy" | "check" | "reset" | "back"> };
 const d1 = drizzle(bindings.DB);
 
 const inSpace = <T>(space: number, work: (sql: DurableObjectState["storage"]["sql"]) => T) => runInDurableObject(bindings.SPACE.getByName(String(space)) as never, (_object, state) => work(state.storage.sql as never));
@@ -37,6 +40,7 @@ const spaceNamed = async (name: string) => (await d1.select({ id: shared.spaces.
 const objectOf = (space: number) => bindings.SPACE.getByName(String(space)) as unknown as Pick<Space, "copy" | "check" | "refuseUsed" | "reset">;
 
 beforeEach(async () => {
+  database = "rulark_test_move";
   await applyD1Migrations(bindings.DB, bindings.MIGRATIONS);
   // The object erases also what a test changed, which the operator's command refuses.
   for (const { id } of await d1.select({ id: shared.spaces.id }).from(shared.spaces)) await objectOf(id).reset();
@@ -129,4 +133,42 @@ test("nothing is erased once somebody changed the copy, also when the change lea
   // Ana reads her Rules as before.
   const reach = d1Store(bindings).store.reachesOf({ login: "ana", userId: "ana" })("web");
   expect(await reach.at("SHOP")((calls) => calls.getRule("SHOP-001"))).toMatchObject({ id: "SHOP-001" });
+});
+
+test("what people wrote after the switch goes to a new PostgreSQL, and never to one in use", async () => {
+  await Operator.copy();
+  const { store } = d1Store(bindings);
+  for (const [login, space, product] of [["ana", "Acme", "SHOP"], ["bruno", "Globex", "MAPS"]] as const) {
+    const reach = store.reachesOf({ login, userId: login })("web");
+    await reach.at(product)((calls) => calls.createRule({ product, area: "Checkout", sentence: "Cards are kept.", examples: [] }));
+    // Both objects give their invite the same id.
+    await reach.members.invite(await spaceNamed(space), { roles: ["builds"], products: null, email: null });
+  }
+  const made = await store.reachesOf({ login: "ana", userId: "ana" })("web").spaces.create("Initech");
+  const initech = store.reachesOf({ login: "ana", userId: "ana" })("web").in(made);
+  await initech((calls) => calls.registerProduct({ name: "Printer", prefix: "INK" }));
+  // INK stays reserved, which only D1 and the former prefixes say.
+  await initech((calls) => calls.changeProduct("INK", { prefix: "PAPER" }));
+  // D1 forgets an invite a day after its object does.
+  await d1.insert(shared.inviteTokens).values({ tokenHash: "old", spaceId: made, invitedBy: "ana", madeAt: new Date() });
+  // Typed in a space that an interrupted run left behind when another proved it.
+  await initech((calls) => calls.connectRepository("PAPER", "acme/shop"));
+  await inSpace(await spaceNamed("Acme"), (own) => own.exec("insert into product_repositories (product_id, name, github_id, connected_by) select id, 'acme/shop', 7, 'ana' from products"));
+  await d1.insert(shared.spaceRepositories).values({ spaceId: await spaceNamed("Acme"), productId: 1, name: "acme/shop", githubId: 7 });
+  // Better Auth writes JSON as text, with the keys in any order, and anyone registers an agent with any name.
+  await d1.insert(shared.oauthClients).values({ name: "a\0b", id: "c", clientId: "agent", redirectUris: '["http://localhost/cb"]', metadata: '{"b":1,"a":"\\u0000"}' });
+
+  await expect((async () => Operator.back())()).rejects.toThrow("in use");
+  database = "rulark_test_move_back";
+  // A Rulark that nobody joined yet may have only a waitlist.
+  await withPostgres((run) => run("insert into cloud_waitlist (github_id, github_login, link_code) values ('5', 'eva', 'e')"));
+  await expect((async () => Operator.back())()).rejects.toThrow("in use");
+  await withPostgres((run) => run("delete from cloud_waitlist"));
+  expect(await Operator.back()).toMatchObject({ spaces: 4, rules: 4, different: [] });
+  await expect((async () => Operator.back())()).rejects.toThrow("in use");
+  // The next space and the next Rule get an id that nobody had.
+  await withPostgres(async (run) => {
+    const { rows } = (await run("select rulark_create_space('Next', 'ana') as id")) as { rows: { id: number }[] };
+    expect(rows[0]!.id).toBe(made + 1);
+  });
 });

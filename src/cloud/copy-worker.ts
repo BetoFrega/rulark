@@ -1,4 +1,4 @@
-// The Worker that moves Rulark Cloud from PostgreSQL to D1 and the objects (docs/slices/cloudflare-migration.md). It takes the place of the
+// The Worker that moves Rulark Cloud from PostgreSQL to D1 and the objects, and back (docs/slices/cloudflare-migration.md). It takes the place of the
 // Worker of Rulark Cloud during the move, so nobody writes meanwhile, and only the operator's command makes it do anything. Delete with
 // PostgreSQL.
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -13,6 +13,7 @@ import { openSpaceDatabase } from "../db/space-sqlite";
 import type { D1Env } from "../entry/d1-worker";
 import { openPostgres } from "../entry/worker";
 import { describeError } from "../log";
+import { type Kept, keptByD1, keptIn, writeBack } from "../migration/back";
 import { check, type Checked, digestsOf, readTables, refuseUsed, sharedTables, type Source, sourcesOf, write } from "../migration/copy";
 import { cloudTables } from "./copy";
 import { Space as CloudSpace } from "./d1-worker";
@@ -24,13 +25,14 @@ export interface Report extends Checked {
 }
 
 const OF_D1 = "copy of D1";
-const sharedSources: Source[] = [...sharedTables, ...cloudTables].map((pair) => ({ pair }));
+const sharedPairs = [...sharedTables, ...cloudTables];
+const sharedSources: Source[] = sharedPairs.map((pair) => ({ pair }));
+const backSources: Source[] = keptByD1(sharedPairs).map((pair) => ({ pair }));
 
-// What a read of PostgreSQL needs, which ends with the connection.
-async function fromPostgres<T>(env: D1Env, read: (db: Db) => Promise<T>): Promise<T> {
+async function withPostgres<T>(env: D1Env, work: (db: Db) => Promise<T>): Promise<T> {
   const { db, close } = await openPostgres(env);
   try {
-    return await read(db);
+    return await work(db);
   } finally {
     await close();
   }
@@ -43,7 +45,7 @@ export class Space extends CloudSpace {
 
   // Does nothing in an object that already has rows, so that a run that stopped can start again.
   async copy(): Promise<void> {
-    const tables = await fromPostgres(this.env as D1Env, (db) => readTables(db, sourcesOf(this.#space)));
+    const tables = await withPostgres(this.env as D1Env, (db) => readTables(db, sourcesOf(this.#space)));
     const own = await openSpaceDatabase(this.ctx.storage);
     const digests = await digestsOf(tables);
     await write(own, tables, (statements) =>
@@ -56,7 +58,7 @@ export class Space extends CloudSpace {
   }
 
   // Opens every text too: the Rules are read as the app reads them.
-  async check(): Promise<Checked & { rules: number }> {
+  async check(back = false): Promise<Checked & { rules: number }> {
     const own = await openSpaceDatabase(this.ctx.storage);
     const d1 = drizzle(this.env.DB);
     const [space] = await d1.select({ textKey: shared.spaces.textKey }).from(shared.spaces).where(eq(shared.spaces.id, this.#space));
@@ -65,13 +67,17 @@ export class Space extends CloudSpace {
       const texts = space?.textKey ? await textsOf(d1 as unknown as Db, this.#space, space.textKey, this.settings().encryption) : readableTexts;
       return listRuleRecords(viewOf(own as unknown as Db, { texts, visible: undefined }));
     };
-    const { rows, different } = await fromPostgres(this.env as D1Env, (db) => check(db, own, sourcesOf(this.#space)));
+    const { rows, different } = await withPostgres(this.env as D1Env, (db) => check(db, own, sourcesOf(this.#space), back));
     // The error names the place of the text that does not open, never the text. A rehearsal without the master key says so here.
     const rules = await open().catch((error: unknown) => {
       different.push(describeError(error).message);
       return [];
     });
     return { rows, different: different.map((line) => `space ${this.#space}: ${line}`), rules: rules.length };
+  }
+
+  async kept(): Promise<Kept[]> {
+    return keptIn(await openSpaceDatabase(this.ctx.storage), sourcesOf(this.#space));
   }
 
   async refuseUsed(): Promise<void> {
@@ -97,7 +103,7 @@ export class Operator extends WorkerEntrypoint<D1Env> {
   // Keeps every row of PostgreSQL as it is and changes nothing there. After a failure, the same call goes on from where it stopped.
   async copy(): Promise<Report> {
     const d1 = drizzle(this.env.DB);
-    const tables = await fromPostgres(this.env, (db) => readTables(db, sharedSources));
+    const tables = await withPostgres(this.env, (db) => readTables(db, sharedSources));
     const digests = await digestsOf(tables);
     await write(d1, tables, async (statements) => {
       await this.#object(OF_D1).remember(digests);
@@ -108,16 +114,24 @@ export class Operator extends WorkerEntrypoint<D1Env> {
   }
 
   // Reads PostgreSQL again, so it also finds what was written there while the copy ran.
-  async check(): Promise<Report> {
-    const report: Report = { spaces: 0, rules: 0, ...(await fromPostgres(this.env, (db) => check(db, drizzle(this.env.DB), sharedSources))) };
+  // back: after back, which changes what PostgreSQL has to hold.
+  async check(back = false): Promise<Report> {
+    const report: Report = { spaces: 0, rules: 0, ...(await withPostgres(this.env, (db) => check(db, drizzle(this.env.DB), back ? backSources : sharedSources, back))) };
     for (const { id } of await this.#spaces()) {
-      const { rows, rules, different } = await this.#object(id).check();
+      const { rows, rules, different } = await this.#object(id).check(back);
       report.spaces++;
       report.rows += rows;
       report.rules += rules;
       report.different.push(...different);
     }
     return report;
+  }
+
+  // The way back: HYPERDRIVE leads to a PostgreSQL database that was just made and migrated, and gets what D1 and the objects hold.
+  async back(): Promise<Report> {
+    const kept = await keptIn(drizzle(this.env.DB), backSources);
+    await withPostgres(this.env, (db) => writeBack(db, keptByD1(sharedPairs), kept, (space) => this.#object(space).kept()));
+    return this.check(true);
   }
 
   // Empties D1 and the objects, for a copy that PostgreSQL left behind. Refuses once somebody wrote in them.
@@ -138,7 +152,7 @@ export class Operator extends WorkerEntrypoint<D1Env> {
   }
 
   #object(space: number | typeof OF_D1) {
-    return this.env.SPACE.getByName(String(space), { locationHint: "enam" }) as unknown as Pick<Space, "copy" | "check" | "refuseUsed" | "reset" | "remember" | "remembered">;
+    return this.env.SPACE.getByName(String(space), { locationHint: "enam" }) as unknown as Pick<Space, "copy" | "check" | "kept" | "refuseUsed" | "reset" | "remember" | "remembered">;
   }
 }
 
