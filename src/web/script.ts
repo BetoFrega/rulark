@@ -340,13 +340,14 @@ export const pageScript = `(() => {
       main.className = $("main", page).className;
       writeTimes(pane);
       $(".pane").replaceWith(pane);
+      // Read before the list moves, which resets its scroll and drops its focus.
+      const held = index.contains(document.activeElement) ? document.activeElement : null;
+      const top = index.scrollTop;
       // What waits comes before the list at the app's own address, and after it everywhere else. The list is moved only
       // when that changes, because a moved list scrolls back to its top.
       const after = main.classList.contains("home");
       if (after !== (pane.nextElementSibling === index)) main.insertBefore(index, after ? null : pane);
       // The list comes with the Rule, as the two are now: rows, groups, marks and what the person may archive.
-      const held = index.contains(document.activeElement) ? document.activeElement : null;
-      const top = index.scrollTop;
       const list = $("#index", page);
       writeTimes(list);
       replaceList(list, location.pathname + location.search);

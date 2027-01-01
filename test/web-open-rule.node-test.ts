@@ -335,6 +335,17 @@ describe("opening another Rule", () => {
     expect(await page.evaluate(() => document.activeElement?.closest(".group")?.classList[1])).toBe("in-effect");
   });
 
+  it("leaves the list and the focus where they are when a Rule opens from the start page (RULARK-294 v1)", async () => {
+    await page.goto(base);
+    await row(20).focus();
+    const scrolled = await listScroll();
+    expect(scrolled).toBeGreaterThan(0);
+    await row(20).press("Enter");
+    await opened(20);
+    expect(await listScroll()).toBe(scrolled);
+    expect(await row(20).evaluate((link) => link === document.activeElement)).toBe(true);
+  });
+
   it("drops the search typed after Back when Forward comes before the Rule asked by Back", async () => {
     await row(2).click();
     await opened(2);
