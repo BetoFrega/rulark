@@ -13,7 +13,7 @@ import { openSpaceDatabase } from "../db/space-sqlite";
 import type { D1Env } from "../entry/d1-worker";
 import { openPostgres } from "../entry/worker";
 import { describeError } from "../log";
-import { check, type Checked, readTables, refuseUsed, sharedTables, type Source, sourcesOf, write } from "../migration/copy";
+import { check, type Checked, digestsOf, readTables, refuseUsed, sharedTables, type Source, sourcesOf, write } from "../migration/copy";
 import { cloudTables } from "./copy";
 import { Space as CloudSpace } from "./d1-worker";
 
@@ -23,6 +23,7 @@ export interface Report extends Checked {
   rules: number;
 }
 
+const OF_D1 = "copy of D1";
 const sharedSources: Source[] = [...sharedTables, ...cloudTables].map((pair) => ({ pair }));
 
 // What a read of PostgreSQL needs, which ends with the connection.
@@ -44,10 +45,12 @@ export class Space extends CloudSpace {
   async copy(): Promise<void> {
     const tables = await fromPostgres(this.env as D1Env, (db) => readTables(db, sourcesOf(this.#space)));
     const own = await openSpaceDatabase(this.ctx.storage);
+    const digests = await digestsOf(tables);
     await write(own, tables, (statements) =>
       // eslint-disable-next-line no-restricted-syntax -- an object holds a transaction through its storage
       this.ctx.storage.transaction(async () => {
         for (const statement of statements()) await statement;
+        await this.remember(digests);
       }),
     );
   }
@@ -73,7 +76,16 @@ export class Space extends CloudSpace {
 
   async refuseUsed(): Promise<void> {
     const own = await openSpaceDatabase(this.ctx.storage);
-    await fromPostgres(this.env as D1Env, (db) => refuseUsed(db, own, sourcesOf(this.#space)));
+    await refuseUsed(own, sourcesOf(this.#space), await this.remembered());
+  }
+
+  // The digests of what was copied. An object of its own keeps those of D1, which has no table for it.
+  async remember(digests: string[]): Promise<void> {
+    await this.ctx.storage.put("copied", digests);
+  }
+
+  remembered(): Promise<string[] | undefined> {
+    return this.ctx.storage.get<string[]>("copied");
   }
 
   async reset(): Promise<void> {
@@ -86,7 +98,11 @@ export class Operator extends WorkerEntrypoint<D1Env> {
   async copy(): Promise<Report> {
     const d1 = drizzle(this.env.DB);
     const tables = await fromPostgres(this.env, (db) => readTables(db, sharedSources));
-    await write(d1, tables, (statements) => d1.batch(statements() as unknown as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]));
+    const digests = await digestsOf(tables);
+    await write(d1, tables, async (statements) => {
+      await this.#object(OF_D1).remember(digests);
+      await d1.batch(statements() as unknown as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+    });
     for (const { id } of await this.#spaces()) await this.#object(id).copy();
     return this.check();
   }
@@ -108,20 +124,21 @@ export class Operator extends WorkerEntrypoint<D1Env> {
   async reset(): Promise<void> {
     const d1 = drizzle(this.env.DB);
     const spaces = await this.#spaces();
-    await fromPostgres(this.env, (db) => refuseUsed(db, d1, sharedSources));
+    await refuseUsed(d1, sharedSources, await this.#object(OF_D1).remembered());
     for (const { id } of spaces) await this.#object(id).refuseUsed();
     for (const { id } of spaces) await this.#object(id).reset();
     // Last, because it says where the objects are, and the rows that others refer to after those.
     const [first, ...rest] = sharedSources.map(({ pair: [, to] }) => d1.delete(to)).reverse();
     await d1.batch([first!, ...rest]);
+    await this.#object(OF_D1).reset();
   }
 
   #spaces() {
     return drizzle(this.env.DB).select({ id: shared.spaces.id }).from(shared.spaces).orderBy(shared.spaces.id);
   }
 
-  #object(space: number) {
-    return this.env.SPACE.getByName(String(space), { locationHint: "enam" }) as unknown as Pick<Space, "copy" | "check" | "refuseUsed" | "reset">;
+  #object(space: number | typeof OF_D1) {
+    return this.env.SPACE.getByName(String(space), { locationHint: "enam" }) as unknown as Pick<Space, "copy" | "check" | "refuseUsed" | "reset" | "remember" | "remembered">;
   }
 }
 

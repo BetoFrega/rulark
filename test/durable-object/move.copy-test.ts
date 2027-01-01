@@ -34,8 +34,12 @@ async function withPostgres<T>(work: (run: (statement: string) => Promise<unknow
 }
 const spaceNamed = async (name: string) => (await d1.select({ id: shared.spaces.id, name: shared.spaces.name }).from(shared.spaces)).find((space) => space.name === name)!.id;
 
+const objectOf = (space: number) => bindings.SPACE.getByName(String(space)) as unknown as Pick<Space, "copy" | "check" | "refuseUsed" | "reset">;
+
 beforeEach(async () => {
   await applyD1Migrations(bindings.DB, bindings.MIGRATIONS);
+  // The object erases also what a test changed, which the operator's command refuses.
+  for (const { id } of await d1.select({ id: shared.spaces.id }).from(shared.spaces)) await objectOf(id).reset();
   await Operator.reset();
 });
 
@@ -101,7 +105,7 @@ test("a space whose copy fails holds nothing, and the same command goes on", asy
   await Operator.copy();
   const acme = await spaceNamed("Acme");
   await Operator.reset();
-  const object = bindings.SPACE.getByName(String(acme)) as unknown as Pick<Space, "copy" | "check">;
+  const object = objectOf(acme);
   // Makes the tables.
   await object.check();
   await inSpace(acme, (sql) => sql.exec("create trigger stop before insert on version_questions begin select raise(abort, 'stopped'); end"));
@@ -111,12 +115,18 @@ test("a space whose copy fails holds nothing, and the same command goes on", asy
   expect(await Operator.copy()).toMatchObject({ rules: 2, different: [] });
 });
 
-test("nothing is erased once somebody wrote in the copy", async () => {
+test("nothing is erased once somebody changed the copy, also when the change leaves no time behind", async () => {
+  const refused = () => expect((async () => Operator.reset())()).rejects.toThrow("Nothing was erased");
   await Operator.copy();
+  await d1.run(sql`update users set name = 'Ana Lima' where id = 'ana'`);
+  await refused();
+  await d1.run(sql`update users set name = 'ana' where id = 'ana'`);
   const acme = await spaceNamed("Acme");
-  const object = bindings.SPACE.getByName(String(acme)) as unknown as Pick<Space, "refuseUsed">;
-  await object.refuseUsed();
+  await objectOf(acme).refuseUsed();
+  const removed = await inSpace(acme, (own) => own.exec("delete from version_questions returning id").toArray());
+  expect(removed).toHaveLength(1);
+  await refused();
+  // Ana reads her Rules as before.
   const reach = d1Store(bindings).store.reachesOf({ login: "ana", userId: "ana" })("web");
-  await reach.at("SHOP")((calls) => calls.createRule({ product: "SHOP", area: "Cart", sentence: "A cart holds 50 items." }));
-  await expect((async () => object.refuseUsed())()).rejects.toThrow("Nothing was erased");
+  expect(await reach.at("SHOP")((calls) => calls.getRule("SHOP-001"))).toMatchObject({ id: "SHOP-001" });
 });

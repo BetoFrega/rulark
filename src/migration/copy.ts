@@ -151,14 +151,15 @@ function statementsFor(target: Target, tables: Table[]): PromiseLike<unknown>[] 
   return statements;
 }
 
+const canonical = (to: SQLiteTable, rows: Record<string, unknown>[]) => JSON.stringify(rows.map((row) => JSON.stringify(Object.keys(getTableColumns(to)).map((column) => row[column]))).sort());
+
 // What does not hold exactly what PostgreSQL does, one line for each table. Says nothing of what the rows are.
 export async function differences(target: Target, tables: Table[]): Promise<string[]> {
   const different: string[] = [];
   for (const { to, rows, counted, lastId } of tables) {
     const { name } = sqliteConfig(to);
     const found = await target.select().from(to);
-    const canonical = (all: Record<string, unknown>[]) => JSON.stringify(all.map((row) => JSON.stringify(Object.keys(getTableColumns(to)).map((column) => row[column]))).sort());
-    if (found.length !== counted || canonical(found) !== canonical(rows)) different.push(`${name}: ${counted} rows in PostgreSQL, ${found.length} in SQLite`);
+    if (found.length !== counted || canonical(to, found) !== canonical(to, rows)) different.push(`${name}: ${counted} rows in PostgreSQL, ${found.length} in SQLite`);
     if (!lastId) continue;
     const [last] = await target.values<[number]>(sql`select seq from sqlite_sequence where name = ${name}`);
     if (last?.[0] !== lastId) different.push(`${name}: the next id would not follow the ${lastId} of PostgreSQL`);
@@ -183,15 +184,23 @@ export async function check(db: Db, target: Target, sources: Source[]): Promise<
   return checked;
 }
 
-// Throws when the copy holds something written later than all that PostgreSQL has: somebody already uses it, and it may not be erased.
-export async function refuseUsed(db: Db, target: Target, sources: Source[]): Promise<void> {
-  const until = Date.now();
-  // Every change that a person or an agent makes writes its time. An expiry that is still to come says nothing.
-  const newest = (rows: Record<string, unknown>[]) => rows.reduce((last, row) => Object.values(row).reduce<number>((l, value) => (value instanceof Date && value.getTime() <= until ? Math.max(l, value.getTime()) : l), last), 0);
-  let [inPostgres, inCopy] = [0, 0];
-  for (const source of sources) {
-    inPostgres = Math.max(inPostgres, newest((await readTable(db, source)).rows));
-    inCopy = Math.max(inCopy, newest(await target.select().from(source.pair[1])));
+// What was written into each table, in one short text that any change of a row makes another, an update or a deletion included.
+export async function digestsOf(tables: Table[]): Promise<string[]> {
+  const digests: string[] = [];
+  for (const { to, rows } of tables) digests.push(await digestOf(to, rows));
+  return digests;
+}
+
+async function digestOf(to: SQLiteTable, rows: Record<string, unknown>[]): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(to, rows)));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// Throws when a table does not hold exactly what was copied into it: somebody already uses it, and it may not be erased. Without digests
+// nothing was copied, and only empty tables pass.
+export async function refuseUsed(target: Target, sources: Source[], copied: string[] | undefined): Promise<void> {
+  for (const [i, { pair: [, to] }] of sources.entries()) {
+    const rows = await target.select().from(to);
+    if (copied ? (await digestOf(to, rows)) !== copied[i] : rows.length > 0) throw new Error("Nothing was erased: somebody changed the copy.");
   }
-  if (inCopy > inPostgres) throw new Error("Nothing was erased: the copy has changes that PostgreSQL does not.");
 }
