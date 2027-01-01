@@ -1,5 +1,5 @@
 // What a signed-in person takes with them from their own account (RULARK-219).
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, type SQL } from "drizzle-orm";
 import { type Db } from "../db/client";
 import { directory } from "#members";
 import { accounts, sessions, spaces, users } from "#shared-tables";
@@ -14,7 +14,8 @@ export interface InstanceData {
   data(db: Db, githubId: string): Promise<object>;
   // The address the instance writes to, when the person confirmed one.
   address(db: Db | Tx, githubId: string): Promise<string | undefined>;
-  erase(tx: Tx, githubId: string): Promise<void>;
+  // The writes that erase it, for the transaction that erases the account. when: each one changes nothing unless this holds.
+  erase(q: Tx, githubId: string, when?: SQL): PromiseLike<unknown>[];
   // Erases what of it has expired by now (RULARK-222).
   expire(db: Db, now: Date): Promise<void>;
 }

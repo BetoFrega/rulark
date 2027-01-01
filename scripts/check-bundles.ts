@@ -1,5 +1,5 @@
-// Builds the Worker of a hosted Rulark, the one on D1, its local one and the one of Rulark Cloud without publishing them, and fails when code of
-// src/cloud is in any but the last (ADR 0008). It reads what the bundler included, so a dynamic import() counts too.
+// Builds the Worker of a hosted Rulark, the one on D1, its local one and the two of Rulark Cloud without publishing them, and fails when code of
+// src/cloud is in any but the last two (ADR 0008). It reads what the bundler included, so a dynamic import() counts too.
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
@@ -39,6 +39,7 @@ const leaked = [...cloudFilesIn(HOSTED, "dist/hosted"), ...cloudFilesIn(D1, "dis
 if (leaked.length) failures.push(`A hosted Rulark must not contain code of Rulark Cloud: ${leaked.join(", ")}`);
 // Without this, a change in how the bundler writes paths would make the check above pass for any code.
 if (!cloudFilesIn(CLOUD, "dist/cloud").includes("src/cloud/worker.ts")) failures.push("The bundle of Rulark Cloud does not list src/cloud/worker.ts");
+cloudFilesIn(D1, "dist/d1-cloud", "--env", "cloud");
 
 // The tests run with the hosted configuration, so Rulark Cloud has to run with the same runtime settings and have every
 // binding and variable of it. The name, address and ids belong to each instance.
@@ -55,6 +56,15 @@ const d1 = runtimeSettings(D1);
 if (!isDeepStrictEqual({ ...hosted.shared, databases: undefined }, d1.shared) || !isDeepStrictEqual(hosted.vars, d1.vars)) {
   failures.push(`Runtime settings differ. ${HOSTED}: ${JSON.stringify(hosted)} ${D1}: ${JSON.stringify(d1)}`);
 }
+// The same for Rulark Cloud, whose values come over at the switch.
+const named = ({ vars, send_email: email, ratelimits }: { vars?: object; send_email?: { name: string }[]; ratelimits?: { name: string; simple: unknown }[] } = {}) => ({
+  vars: Object.keys(vars ?? {}).sort(),
+  email: email?.map(({ name }) => name),
+  rateLimits: ratelimits?.map(({ name, simple }) => ({ name, simple })),
+});
+const cloudNow = named(experimental_readRawConfig({ config: CLOUD }).rawConfig);
+const cloudNext = named(experimental_readRawConfig({ config: D1 }).rawConfig.env?.cloud);
+if (!isDeepStrictEqual(cloudNow, cloudNext)) failures.push(`Settings differ. ${CLOUD}: ${JSON.stringify(cloudNow)} ${D1}, env.cloud: ${JSON.stringify(cloudNext)}`);
 // A seam without its alias would bundle the PostgreSQL side, which only fails when a query runs.
 const { imports } = JSON.parse(readFileSync("package.json", "utf8")) as { imports: Record<string, string> };
 const aliases = experimental_readRawConfig({ config: D1 }).rawConfig.alias ?? {};

@@ -1,8 +1,8 @@
-import { and, eq, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, eq, gt, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { hashOf, newToken } from "../core/tokens";
-import type { Db } from "../db/client";
+import type { Db, Tx } from "../db/client";
 import type { Email } from "../web/invite-email";
-import { emails } from "./schema";
+import { emails } from "#cloud-tables";
 
 export const LINK_HOURS = 24;
 // Anyone with a GitHub account can have Rulark write to an address they type, so a person gets few links.
@@ -33,12 +33,12 @@ export async function confirmLink(db: Db, token: string, address: string): Promi
   return rows.length > 0;
 }
 
-// Erases people's addresses. After a link in the last day, the count of links stays until eraseSpentCounts, so that
-// erasing does not lift the limit of CLOUD-034.
-export async function forgetAddresses(db: Db, githubIds: string[], now = new Date()): Promise<void> {
-  await db.delete(emails).where(and(inArray(emails.githubId, githubIds), spent(now)));
-  await db.update(emails).set({ confirmed: null, pending: null, tokenHash: null }).where(inArray(emails.githubId, githubIds));
-}
+// The writes that erase people's addresses. After a link in the last day, the count of links stays until eraseSpentCounts, so
+// that erasing does not lift the limit of CLOUD-034.
+export const forgetAddresses = (q: Db | Tx, whose: SQL | undefined, now: Date) => [
+  q.delete(emails).where(and(whose, spent(now))),
+  q.update(emails).set({ confirmed: null, pending: null, tokenHash: null }).where(whose),
+];
 
 // Removes the rows that forgetAddresses left with a count only.
 export async function eraseSpentCounts(db: Db, now = new Date()): Promise<void> {
@@ -50,7 +50,7 @@ export async function eraseSpentCounts(db: Db, now = new Date()): Promise<void> 
 export async function newLink(db: Db, githubId: string, address: string, now = new Date()): Promise<{ token: string } | { refused: "minute" | "day" }> {
   const token = newToken();
   const link = { pending: address, tokenHash: await hashOf(token), sentAt: now };
-  const sameDay = sql`${emails.sentSince} > ${new Date(now.getTime() - DAY).toISOString()}::timestamptz`;
+  const sameDay = gt(emails.sentSince, new Date(now.getTime() - DAY));
   const rows = await db
     .insert(emails)
     .values({ githubId, ...link, sentSince: now, sentCount: 1 })
@@ -58,10 +58,13 @@ export async function newLink(db: Db, githubId: string, address: string, now = n
       target: emails.githubId,
       set: {
         ...link,
-        sentSince: sql`case when ${sameDay} then ${emails.sentSince} else ${now.toISOString()}::timestamptz end`,
+        sentSince: sql`case when ${sameDay} then ${emails.sentSince} else ${sql.param(now, emails.sentSince)} end`,
         sentCount: sql`case when ${sameDay} then ${emails.sentCount} + 1 else 1 end`,
       },
-      setWhere: sql`(${emails.sentAt} is null or ${emails.sentAt} <= ${new Date(now.getTime() - SECONDS_BETWEEN_LINKS * 1000).toISOString()}::timestamptz) and not (coalesce(${sameDay}, false) and ${emails.sentCount} >= ${LINKS_A_DAY})`,
+      setWhere: and(
+        or(isNull(emails.sentAt), lte(emails.sentAt, new Date(now.getTime() - SECONDS_BETWEEN_LINKS * 1000))),
+        sql`not (coalesce(${sameDay}, false) and ${emails.sentCount} >= ${LINKS_A_DAY})`,
+      ),
     })
     .returning({ githubId: emails.githubId });
   if (rows.length) return { token };

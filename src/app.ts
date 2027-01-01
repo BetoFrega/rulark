@@ -49,6 +49,8 @@ export interface Store {
   saveEvidence: SaveEvidence;
   accounts: Accounts;
   isBlocked(userId: string): Promise<boolean>;
+  // What was read for this page of the address that the instance confirmed. Undefined when nothing was.
+  addressRead?(userId: string): Promise<{ address: string | undefined } | undefined>;
   preferences: PreferenceStore;
 }
 
@@ -128,7 +130,11 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
     app.route("/", createSignInApp(auth, log, signIn));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ save: store.saveEvidence, audience: signIn.baseUrl, keys: githubActionsKeys }));
     if (extension && !signIn.github) throw new Error("An extension needs sign-in with GitHub");
-    const context = { db, log, signIn: signIn as GitHubSignIn, sendEmail, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
+    const address = async ({ id, githubId }: { id: string; githubId: string }) => {
+      const read = await store.addressRead?.(id);
+      return read ? read.address : extension?.account.address(db, githubId);
+    };
+    const context = { db, log, signIn: signIn as GitHubSignIn, sendEmail, address, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };
     if (extension) {
       // The extension's open pages act for whoever is signed in, such as sending them email.
       for (const path of extension.limitedPaths) {

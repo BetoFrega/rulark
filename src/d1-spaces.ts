@@ -136,6 +136,7 @@ export function d1Store(env: SpaceEnv, ask?: FirstAsk): { db: Db; store: Store }
         const user = (await page?.of(userId))?.signedIn?.user;
         return user ? user.blockedAt !== null : isPersonBlocked(db as unknown as Db, userId);
       },
+      addressRead: async (userId) => (await page?.of(userId))?.confirmed,
       preferences: { ...preferences, read: async (userId) => {
         const user = (await page?.of(userId))?.signedIn?.user;
         return user ? readPreferences(user) : preferences.read(userId);
