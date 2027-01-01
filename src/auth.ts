@@ -3,20 +3,24 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { APIError } from "better-auth/api";
 import { betterAuth } from "better-auth/minimal";
 import { jwt } from "better-auth/plugins";
+import { linkSignIn } from "./link-sign-in";
 import { describeError, type Log } from "./log";
 
-// Sign-in for the Workers entry (ADR 0003). The local entries pass no SignInConfig and stay on localhost without login.
+// How people sign in (ADR 0003). The Node entries pass no SignInConfig and stay on localhost without login.
 export interface SignInConfig {
   // Public URL of this Rulark, without a trailing slash, for example https://rulark.example.com.
   baseUrl: string;
   secret: string;
-  github: { clientId: string; clientSecret: string };
+  // Without it, the one person of a Rulark on their own machine signs in with a link (src/link-sign-in.ts).
+  github?: { clientId: string; clientSecret: string };
   // GitHub's numeric account ids, as strings. A login can pass to another account after a rename; an id cannot.
   allowedGithubIds: ReadonlySet<string>;
   // Accounts off the allowlist that this instance lets in anyway, and the page it offers to those it refuses (ADR 0008).
   admits?: (githubId: string) => Promise<boolean>;
   refusedPath?: string;
 }
+
+export type GitHubSignIn = SignInConfig & Required<Pick<SignInConfig, "github">>;
 
 export const AUTH_BASE_PATH = "/api/auth";
 export const LOGIN_NOT_ALLOWED = "LOGIN_NOT_ALLOWED";
@@ -81,7 +85,7 @@ export function createAuth(database: ReturnType<typeof authDatabase>, config: Si
         githubLogin: { type: "string", required: false, input: true },
       },
     },
-    socialProviders: {
+    socialProviders: config.github && {
       github: {
         clientId: config.github.clientId,
         clientSecret: config.github.clientSecret,
@@ -117,6 +121,7 @@ export function createAuth(database: ReturnType<typeof authDatabase>, config: Si
         clientRegistrationDefaultApplicationType: "infer",
         clientRegistrationDefaultScopes: ["offline_access"],
       }),
+      linkSignIn(),
     ],
   });
 }

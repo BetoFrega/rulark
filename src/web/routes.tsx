@@ -72,7 +72,7 @@ const LAST_PRODUCT = "last_product";
 const PREFERENCES_COOKIE = "preferences";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, preferences: store, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; preferences?: PreferenceStore; sendEmail?: SendEmail }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, withGitHub = true, preferences: store, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; withGitHub?: boolean; preferences?: PreferenceStore; sendEmail?: SendEmail }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -756,7 +756,7 @@ export function createWebApp({ reachOf, log, canSignOut, preferences: store, sen
   const otherErrors = errorPage(log);
   web.onError((error, c) => {
     if (error instanceof SpaceBlocked) return c.html(<RefusalPage title="Space blocked" message={error.message} sent={c.req.method === "POST"} />, 403);
-    return error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c);
+    return error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} withGitHub={withGitHub} />, 403) : otherErrors(error, c);
   });
 
   return web;

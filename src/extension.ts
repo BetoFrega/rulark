@@ -1,5 +1,5 @@
 import type { Hono, MiddlewareHandler } from "hono";
-import type { SignInConfig } from "./auth";
+import type { GitHubSignIn } from "./auth";
 import type { InstanceData } from "./core/account";
 import type { MemberLimit } from "./core/limits";
 import type { Db } from "./db/client";
@@ -10,7 +10,7 @@ import type { WebEnv } from "./web/routes";
 export interface ExtensionContext {
   db: Db;
   log: Log;
-  signIn: SignInConfig;
+  signIn: GitHubSignIn;
   sendEmail?: SendEmail;
   // The user of the request's session, when it has one.
   session(headers: Headers): Promise<{ id: string } | undefined>;
