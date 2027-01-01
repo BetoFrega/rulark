@@ -20,6 +20,8 @@ let account: { id: number; login: string };
 const traced: D1Env = {
   ...bindings,
   RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+  // The tests share one person, whose requests would add up past their limit of a minute.
+  PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
   DB: new Proxy(bindings.DB, {
     get: (target, name) => {
       const value = Reflect.get(target, name) as unknown;

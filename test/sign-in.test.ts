@@ -773,7 +773,7 @@ describe("the limit of requests of each person", () => {
     expect((await ana.open("/")).status).toBe(429);
   });
 
-  it("refuses a batch of MCP messages, which the limit would count as one (RULARK-033 v2)", async () => {
+  it("refuses a batch of MCP messages, which the limit would count as one (RULARK-306 v1)", async () => {
     const { provider } = await anaWithAgent();
     limitPerson = personLimits();
     const message = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
