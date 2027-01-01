@@ -6,20 +6,23 @@ import { LOCAL_ACCOUNT } from "../link-sign-in";
 import { logToStderr } from "../log";
 import { firstAskOf } from "../web/first-ask";
 import { fontResponse } from "../web/font-response";
-import type { D1Env } from "./d1-worker";
-import { onlyLocalHost } from "./local-host";
+import d1Worker, { type D1Env } from "./d1-worker";
+import { FRONT_HEADER, NOT_LOCAL } from "./local-host";
 
 export { Space } from "./d1-worker";
 
+// FRONT_TOKEN: what src/entry/node-local-front.ts signs the requests with.
+export type LocalEnv = D1Env & { FRONT_TOKEN?: string };
+
 export default {
-  // Also refuses every request if someone publishes this entry (RULARK-303). A site that points its own host name here can still get
-  // past it with a header that Wrangler turns into the address. It has no session, so it reaches no Rule.
-  fetch: (request: Request, env: D1Env) =>
-    onlyLocalHost((local) => {
-      const { origin, pathname } = new URL(local.url);
-      const font = fontResponse(pathname);
-      if (font) return font;
-      const signIn = { baseUrl: origin, secret: env.BETTER_AUTH_SECRET, allowedGithubIds: new Set([LOCAL_ACCOUNT.githubId]) };
-      return createApp({ ...d1Store(env, firstAskOf(local)), log: logToStderr, signIn }).fetch(local);
-    })(request),
+  scheduled: d1Worker.scheduled,
+  async fetch(request: Request, env: LocalEnv): Promise<Response> {
+    // Also refuses every request if someone publishes this entry (RULARK-303).
+    if (!env.FRONT_TOKEN || request.headers.get(FRONT_HEADER) !== env.FRONT_TOKEN) return new Response(NOT_LOCAL, { status: 403 });
+    const { origin, pathname } = new URL(request.url);
+    const font = fontResponse(pathname);
+    if (font) return font;
+    const signIn = { baseUrl: origin, secret: env.BETTER_AUTH_SECRET, allowedGithubIds: new Set([LOCAL_ACCOUNT.githubId]) };
+    return createApp({ ...d1Store(env, firstAskOf(request)), log: logToStderr, signIn }).fetch(request);
+  },
 };

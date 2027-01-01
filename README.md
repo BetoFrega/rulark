@@ -38,10 +38,10 @@ The Rulark that will replace this one on Cloudflare ([ADR 0010](docs/adr/0010-on
 
 ```sh
 npm install
-npm run local                    # http://localhost:8787, MCP at /mcp
+npm run local                    # http://127.0.0.1:8787, MCP at /mcp
 ```
 
-Open the link that the terminal shows to sign in. It works once; start Rulark again for a new one. An agent connects at `http://localhost:8787/mcp`, and you authorize it in the browser. The data, and the key that encrypts it, are in `.rulark-local`: whoever can read that folder can read the Rules. It does not share data with the one on PostgreSQL.
+Open the link that the terminal shows to sign in. It works once; start Rulark again for a new one. An agent connects at `http://127.0.0.1:8787/mcp`, and you authorize it in the browser. The data, and the key that encrypts it, are in `.rulark-local`: whoever can read that folder can read the Rules. It does not share data with the one on PostgreSQL.
 
 ## Products
 

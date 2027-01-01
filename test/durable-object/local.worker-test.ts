@@ -2,13 +2,20 @@ import { env } from "cloudflare:workers";
 import { applyD1Migrations } from "cloudflare:test";
 import { beforeAll, expect, test } from "vitest";
 import { replaceLink } from "../../src/core/local-link";
-import type { D1Env } from "../../src/entry/d1-worker";
-import local from "../../src/entry/local-worker";
+import { FRONT_HEADER } from "../../src/entry/local-host";
+import local, { type LocalEnv } from "../../src/entry/local-worker";
 import { allow, Browser, startAuthorization, TestOAuthClient } from "../sign-in-client";
 
-const bindings = env as unknown as D1Env & { MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
+const bindings = env as unknown as LocalEnv & { MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
 const origin = "http://localhost:8787";
-const newBrowser = () => new Browser(async (request) => local.fetch(request, bindings), origin);
+const FRONT_TOKEN = "front";
+// As src/entry/node-local-front.ts passes a request on.
+const newBrowser = () =>
+  new Browser(async (request) => {
+    const signed = new Request(request);
+    signed.headers.set(FRONT_HEADER, FRONT_TOKEN);
+    return local.fetch(signed, { ...bindings, FRONT_TOKEN });
+  }, origin);
 const form = (fields: Record<string, string>) => ({ method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
 
 beforeAll(() => applyD1Migrations(bindings.DB, bindings.MIGRATIONS));
@@ -30,7 +37,9 @@ test("the link of the terminal signs the person in, and they authorize their age
   expect(await (await startAuthorization(browser, new TestOAuthClient())).page.text()).toContain("Then connect your agent again");
   const link = await start("first");
   expect(await (await browser.open("/")).text()).toContain("Open the link that the terminal showed");
-  await browser.open(link);
+  const first = await (await browser.open(link)).text();
+  expect(first).toContain('href="/spaces/new"');
+  expect(first).not.toContain("GitHub");
   await browser.open("/spaces", form({ name: "Acme" }));
   await browser.open("/products", form({ name: "Shop", prefix: "SHOP" }));
   const provider = new TestOAuthClient();
@@ -55,7 +64,14 @@ test("a link works once, and not after the next start (RULARK-305 v1)", async ()
   }
 });
 
-test("refuses a request addressed to another host, before it reads anything (RULARK-303 v1)", async () => {
-  const nothing = {} as D1Env;
-  for (const host of ["rebind.example:8787", "rulark-local.someone.workers.dev"]) expect((await local.fetch(new Request(`http://${host}/`), nothing)).status).toBe(403);
+test("refuses a request that did not come through its front, before it reads anything (RULARK-303 v1)", async () => {
+  const request = () => new Request(`${origin}/`, { headers: { [FRONT_HEADER]: "" } });
+  for (const env of [{}, { FRONT_TOKEN: "" }, { FRONT_TOKEN }]) expect((await local.fetch(request(), env as LocalEnv)).status).toBe(403);
+});
+
+test("the daily run erases expired sessions (RULARK-222 v1)", async () => {
+  await newBrowser().open(await start("daily"));
+  await bindings.DB.prepare("update sessions set expires_at = 1").run();
+  await local.scheduled({}, bindings);
+  expect(await bindings.DB.prepare("select count(*) as left from sessions").first()).toEqual({ left: 0 });
 });

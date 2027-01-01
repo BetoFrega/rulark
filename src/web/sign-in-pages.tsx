@@ -93,7 +93,20 @@ export function AgentsPage({ agents, canceled }: { agents: Agent[]; canceled?: s
   );
 }
 
-export function NoSpacePage({ login, message }: { login: string; message: string }) {
+// withGitHub: false on one's own machine, where nobody else can invite the person and there is no other account to choose.
+export function NoSpacePage({ login, message, withGitHub }: { login: string; message: string; withGitHub: boolean }) {
+  if (!withGitHub) {
+    return (
+      <SinglePage title="Create a space" heading="Create a space">
+        <p>A space holds your products and their Rules. Create one to start.</p>
+        <div class="actions">
+          <a class="button main" href="/spaces/new">
+            Create a space
+          </a>
+        </div>
+      </SinglePage>
+    );
+  }
   return (
     <SinglePage title="No space" heading="You are not in any space">
       <p>{message}</p>

@@ -25,7 +25,6 @@
     "#members": "./src/db/sqlite-members.ts",
     "#shared-tables": "./src/db/shared-sqlite-schema.ts"
   },
-  "dev": { "ip": "127.0.0.1", "port": 8787 },
   // npm run local: on this machine only, with the secrets in .rulark-local/secrets.env.
   "env": {
     "local": {

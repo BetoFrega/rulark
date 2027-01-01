@@ -158,7 +158,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => store.reachesOf(person, { preferred })("web"), log, canSignOut: signIn !== undefined, preferences: signIn && store.preferences, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => store.reachesOf(person, { preferred })("web"), log, canSignOut: signIn !== undefined, withGitHub: signIn?.github !== undefined, preferences: signIn && store.preferences, sendEmail }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));
