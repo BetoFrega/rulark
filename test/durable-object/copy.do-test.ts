@@ -16,7 +16,7 @@ import * as lite from "../../src/db/shared-sqlite-schema";
 import * as space from "../../src/db/space-schema";
 import { openSpaceDatabase } from "../../src/db/space-sqlite";
 import * as spaceLite from "../../src/db/space-sqlite-schema";
-import { differences, membersOfSpace, ofSpace, readShared, readSpace, sharedTables, type Table, write } from "../../src/migration/copy";
+import { differences, membersOfSpace, ofSpace, readTables, sharedTables, sourcesOf, type Table, write } from "../../src/migration/copy";
 import { shop } from "../ci";
 import { createRule } from "../core";
 import { approvePending, newSpace, withTestDb } from "../db";
@@ -88,11 +88,12 @@ test("a copy of PostgreSQL into D1 and each space's object holds the same rows",
 
     await applyD1Migrations(DB as never, MIGRATIONS);
     const d1 = drizzle(DB, { schema: lite });
-    const shared = await readShared(db, [...sharedTables, ...cloudTables]);
+    const shared = await readTables(db, [...sharedTables, ...cloudTables].map((pair) => ({ pair })));
     expect(empty(shared)).toEqual([]);
-    await write(d1, shared);
+    const batch = (statements: () => PromiseLike<unknown>[]) => d1.batch(statements() as never);
+    expect(await write(d1, shared, batch)).toBe(true);
     expect(await differences(d1, shared)).toEqual([]);
-    await expect(write(d1, shared)).rejects.toThrow("already has rows");
+    expect(await write(d1, shared, batch)).toBe(false);
     const [client] = await d1.select().from(lite.oauthClients);
     expect(client!.redirectUris).toBe('["http://localhost/cb"]');
     await d1.update(lite.users).set({ name: "Other" }).where(eq(lite.users.id, "beto"));
@@ -100,11 +101,13 @@ test("a copy of PostgreSQL into D1 and each space's object holds the same rows",
     expect(await differences(d1, shared)).toEqual([expect.stringMatching(/^users: /), expect.stringMatching(/^spaces: the next id/)]);
 
     for (const { id } of await d1.select({ id: lite.spaces.id }).from(lite.spaces)) {
-      const tables = await readSpace(db, id);
+      const tables = await readTables(db, sourcesOf(id));
       if (id === 1) expect(empty(tables)).toEqual([]);
       await runInDurableObject(SPACE.get(SPACE.idFromName(`copy-${id}`)), async (_instance, state) => {
         const target = await openSpaceDatabase(state.storage);
-        await write(target, tables);
+        await write(target, tables, async (statements) => {
+          for (const statement of statements()) await statement;
+        });
         expect(await differences(target, tables)).toEqual([]);
         if (id !== 1) return;
         // A read that missed rows fails the check, though the copy holds all that was read.
