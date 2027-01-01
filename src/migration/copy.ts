@@ -103,7 +103,12 @@ async function readTable(db: Db, { pair, space, own }: Source): Promise<Table> {
   const { rows: total } = await db.execute<{ rows: string }>(sql`select count(*) as rows from ${sql.identifier(schema)}.${sql.identifier(name)} where ${ofOne ?? sql`true`}`);
   const counted = Number(total[0]!.rows);
   const lastId = isNumbered(pair) ? await lastIdOf(db, `${schema}.${name}`) : undefined;
-  const select = (q: Db | Tx): Promise<Record<string, unknown>[]> => q.select().from(from).where(ofOne) as never;
+  // A derived Rule refers to one with a lower id, which must be inserted before it.
+  const { id } = getTableColumns(from);
+  const select = (q: Db | Tx): Promise<Record<string, unknown>[]> => {
+    const all = q.select().from(from).where(ofOne);
+    return (id ? all.orderBy(id) : all) as never;
+  };
   const found = own
     ? await atomically(db, async (tx) => {
         // As in src/core/spaces.ts, whose queries are the ones of SQLite in the Worker that copies.

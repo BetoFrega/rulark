@@ -85,6 +85,13 @@
       "when": 1798604993309,
       "tag": "0011_settled_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798735421424,
+      "tag": "0012_swift_iron_monger",
+      "breakpoints": true
     }
   ]
 }

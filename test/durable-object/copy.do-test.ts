@@ -56,7 +56,11 @@ async function seed(db: Awaited<ReturnType<typeof withTestDb>>["db"]) {
   await db.insert(emails).values({ githubId: "1", confirmed: "beto@example.com" });
   await db.insert(waitlist).values({ githubId: "2", githubLogin: "new", linkCode: "code" });
   await connectRepository(db, "SHOP", { repository: shop.name, by: "Beto" });
-  await approvePending(db, (await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Paid once.", examples: ["a"] })).id);
+  const source = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Paid once.", examples: ["a"] });
+  await approvePending(db, source.id);
+  // A derived Rule, and enough Rules after it to fill more than one statement.
+  await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Refunded once.", examples: [], derivedFrom: source.id });
+  for (let i = 0; i < 8; i++) await createRule(db, { product: "SHOP", area: "Checkout", sentence: `Rule ${i}.`, examples: [] });
   await inSpace(db, 1, async (tx) => {
     const productId = (await tx.select().from(space.products))[0]!.id;
     const { id: versionId, ruleId } = (await tx.select().from(space.ruleVersions))[0]!;
@@ -68,8 +72,10 @@ async function seed(db: Awaited<ReturnType<typeof withTestDb>>["db"]) {
     await tx.insert(space.ruleMoves).values({ ruleId, to: "icebox", movedBy: "Beto", reason: "Later." });
     await tx.insert(space.deltaTakes).values({ ruleId, toVersion: 1, takenBy: "Beto" });
     await tx.insert(space.statusEvidence).values({ productId, repositoryId: 1, repository: shop.name, runId: 2, kind: "tests", sequence: 3, content: { kind: "tests", versions: [] } });
+    // PostgreSQL now reads the source after the Rule derived from it.
+    await tx.update(space.rules).set({ area: "Checkout" }).where(eq(space.rules.id, ruleId));
     // A Rule deleted leaves its id used.
-    const [gone] = await tx.insert(space.rules).values({ productId, number: 9, area: "Cart" }).returning();
+    const [gone] = await tx.insert(space.rules).values({ productId, number: 98, area: "Cart" }).returning();
     await tx.delete(space.rules).where(eq(space.rules.id, gone!.id));
   });
   await db.insert(pg.productMembers).values({ spaceId: 1, userId: "beto", productId: 1 }).onConflictDoNothing();

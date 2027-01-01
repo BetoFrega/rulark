@@ -140,7 +140,7 @@ test("what people wrote after the switch goes to a new PostgreSQL, and never to 
   const { store } = d1Store(bindings);
   for (const [login, space, product] of [["ana", "Acme", "SHOP"], ["bruno", "Globex", "MAPS"]] as const) {
     const reach = store.reachesOf({ login, userId: login })("web");
-    await reach.at(product)((calls) => calls.createRule({ product, area: "Checkout", sentence: "Cards are kept.", examples: [] }));
+    await reach.at(product)((calls) => calls.createRule({ product, area: "Checkout", sentence: "Cards are kept.", examples: [], derivedFrom: `${product}-001` }));
     // Both objects give their invite the same id.
     await reach.members.invite(await spaceNamed(space), { roles: ["builds"], products: null, email: null });
   }
