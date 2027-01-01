@@ -15,7 +15,7 @@ export class Space extends SpaceObject {
 
 export async function openD1(env: Env, request?: Request): Promise<Database> {
   const spaces = env as D1Env;
-  return { ...d1Store(spaces, request && firstAskOf(request)), eraseSpace: eraseInItsObject(spaces), eraseAddresses: eraseAddressesInObjects(spaces), close: async () => {} };
+  return { ...d1Store(spaces, request && firstAskOf(request), request?.method !== "GET"), eraseSpace: eraseInItsObject(spaces), eraseAddresses: eraseAddressesInObjects(spaces), close: async () => {} };
 }
 
 export default createWorker(undefined, undefined, openD1);
