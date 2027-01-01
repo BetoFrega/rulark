@@ -170,9 +170,9 @@ const canonical = (columns: string[], rows: Record<string, unknown>[], encoded: 
   return JSON.stringify(rows.map((row) => JSON.stringify(columns.map((column) => (back ? storable(value(row, column)) : value(row, column))), inKeyOrder)).sort());
 };
 const inKeyOrder = (_key: string, value: unknown) => (value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1))) : value);
-// PostgreSQL refuses two things that SQLite keeps in a text: the character U+0000 and half of a pair of UTF-16.
+// PostgreSQL refuses two things that SQLite keeps in a text: the character U+0000 and half of a pair of UTF-16. Both become U+FFFD.
 export const storable = (value: unknown): unknown => {
-  if (typeof value === "string") return value.replaceAll("\0", "").toWellFormed();
+  if (typeof value === "string") return value.replaceAll("\0", "\uFFFD").toWellFormed();
   if (value === null || typeof value !== "object" || value instanceof Date) return value;
   return Array.isArray(value) ? value.map(storable) : Object.fromEntries(Object.entries(value).map(([key, of]) => [storable(key), storable(of)]));
 };

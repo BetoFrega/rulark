@@ -31,9 +31,8 @@ export const keptByD1 = (pairs: Pair[]) => pairs.filter(([from]) => !ofObjects.h
 // All or nothing. kept: what D1 holds, in the order of pairs. keptOf: what the object of a space holds, in the order of sourcesOf.
 export async function writeBack(db: Db, pairs: Pair[], kept: Kept[], keptOf: (space: number) => Promise<Kept[]>): Promise<void> {
   await atomically(db, async (tx) => {
-    // Production has both, so nothing here can touch it.
-    for (const table of [shared.users, shared.spacePrefixes]) if ((await tx.select({ found: sql`1` }).from(table).limit(1)).length > 0) throw new Error("Nothing was written: this PostgreSQL database is in use. Make a new one and migrate it.");
-    // The space that the migrations make.
+    // Only the space that the migrations make may be there, so nothing here can touch production.
+    for (const [table] of pairs) if (table !== shared.spaces && (await tx.select({ found: sql`1` }).from(table).limit(1)).length > 0) throw new Error("Nothing was written: this PostgreSQL database is in use. Make a new one and migrate it.");
     for (const { id } of await tx.select({ id: shared.spaces.id }).from(shared.spaces)) await tx.execute(sql`drop schema ${sql.identifier(`space_${id}`)} cascade`);
     await tx.delete(shared.spaces);
 

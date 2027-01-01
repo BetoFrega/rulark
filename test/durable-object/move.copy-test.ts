@@ -160,6 +160,10 @@ test("what people wrote after the switch goes to a new PostgreSQL, and never to 
 
   await expect((async () => Operator.back())()).rejects.toThrow("in use");
   database = "rulark_test_move_back";
+  // A Rulark that nobody joined yet may have only a waitlist.
+  await withPostgres((run) => run("insert into cloud_waitlist (github_id, github_login, link_code) values ('5', 'eva', 'e')"));
+  await expect((async () => Operator.back())()).rejects.toThrow("in use");
+  await withPostgres((run) => run("delete from cloud_waitlist"));
   expect(await Operator.back()).toMatchObject({ spaces: 4, rules: 4, different: [] });
   await expect((async () => Operator.back())()).rejects.toThrow("in use");
   // The next space and the next Rule get an id that nobody had.
