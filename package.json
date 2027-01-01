@@ -26,6 +26,7 @@
     "block:d1": "tsx scripts/block-d1.ts block",
     "unblock:d1": "tsx scripts/block-d1.ts unblock",
     "delete-space": "tsx scripts/delete-space.ts",
+    "delete-space:d1": "tsx scripts/delete-space-d1.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
