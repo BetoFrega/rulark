@@ -117,7 +117,7 @@ describe("deleting a space", () => {
 
   it("writes to the address the instance confirmed, the link and the notice to the administrators alike (RULARK-056 v1)", async () => {
     await db.update(users).set({ githubId: "7" }).where(eq(users.id, "ana"));
-    instance = { data: async () => ({}), erase: () => [], expire: async () => {}, address: async (_db, githubId) => (githubId === "7" ? "ana@acme.example" : undefined) };
+    instance = { admits: async () => false, data: async () => ({}), erase: () => [], expire: async () => {}, address: async (_db, githubId) => (githubId === "7" ? "ana@acme.example" : undefined) };
     const token = await ask();
     expect(sent.map((e) => e.to)).toEqual(["ana@acme.example"]);
     sent = [];

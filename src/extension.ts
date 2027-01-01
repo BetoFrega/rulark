@@ -13,7 +13,7 @@ export interface ExtensionContext {
   signIn: GitHubSignIn;
   sendEmail?: SendEmail;
   // The address that the instance confirmed of this person, as its account data has it.
-  address(person: { id: string; githubId: string }): Promise<string | undefined>;
+  address(githubId: string): Promise<string | undefined>;
   // The user of the request's session, when it has one.
   session(headers: Headers): Promise<{ id: string } | undefined>;
 }
@@ -21,8 +21,6 @@ export interface ExtensionContext {
 // What one instance adds to a Rulark that requires sign-in. The Worker entry passes it in, so the code of an instance
 // stays out of every other one (ADR 0008).
 export interface Extension {
-  // Whether this instance lets in a GitHub account that is not on the allowlist.
-  admits(db: Db, githubId: string): Promise<boolean>;
   // Where a refused account can go next.
   refusedPath?: string;
   // The limit of members that this instance sets on a space. Without it, a space takes any number.

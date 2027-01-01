@@ -11,6 +11,8 @@ import { NotInSpace, type Person, type Reach } from "./reach";
 // What one instance keeps about a GitHub account besides what Rulark keeps (ADR 0008), which the person takes and erases
 // with their account.
 export interface InstanceData {
+  // Whether the instance lets in this account when it is not on the allowlist.
+  admits(db: Db, githubId: string): Promise<boolean>;
   data(db: Db, githubId: string): Promise<object>;
   // The address the instance writes to, when the person confirmed one.
   address(db: Db | Tx, githubId: string): Promise<string | undefined>;

@@ -34,9 +34,9 @@ interface Person {
   github: string | null;
 }
 
-async function signedInPerson(context: ExtensionContext, headers: Headers): Promise<(Person & { id: string }) | undefined> {
-  const user = (await context.session(headers)) as { id: string; githubId?: string; email: string; emailVerified: boolean } | undefined;
-  return user?.githubId ? { id: user.id, githubId: user.githubId, github: user.emailVerified ? user.email : null } : undefined;
+async function signedInPerson(context: ExtensionContext, headers: Headers): Promise<Person | undefined> {
+  const user = (await context.session(headers)) as { githubId?: string; email: string; emailVerified: boolean } | undefined;
+  return user?.githubId ? { githubId: user.githubId, github: user.emailVerified ? user.email : null } : undefined;
 }
 
 async function waitingPerson(context: ExtensionContext, c: Context): Promise<Person | undefined> {
@@ -243,7 +243,6 @@ function operatorRoutes({ db, log, signIn, sendEmail, session }: ExtensionContex
 export function cloudExtension(operatorId: string, memberLimit?: MemberLimit): Extension {
   return {
     memberLimit,
-    admits: isLetIn,
     refusedPath: "/waitlist",
     limitedPaths: ["/waitlist/join", "/waitlist/leave", "/email", "/email/accept", "/email/confirm"],
     account,
@@ -253,7 +252,7 @@ export function cloudExtension(operatorId: string, memberLimit?: MemberLimit): E
       if (["/sign-out", "/consent"].includes(c.req.path)) return next();
       const person = await signedInPerson(context, c.req.raw.headers);
       // CLOUD-028. The agent's way in (/mcp) is not behind this.
-      if (person && !(await context.address(person))) {
+      if (person && !(await context.address(person.githubId))) {
         const back = c.req.method === "GET" ? c.req.path + new URL(c.req.url).search : "/";
         return c.redirect(`/email?next=${encodeURIComponent(back)}`, 303);
       }

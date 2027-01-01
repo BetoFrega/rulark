@@ -4,9 +4,10 @@ import { and, eq, isNotNull, lte } from "drizzle-orm";
 import type { InstanceData } from "../core/account";
 import { addressOf, LINK_HOURS } from "./email";
 import { emails, waitlist } from "#cloud-tables";
-import { entry } from "./waitlist";
+import { entry, isLetIn } from "./waitlist";
 
 export const account: InstanceData = {
+  admits: isLetIn,
   // No token, and not who brought them, who is another person.
   async data(db, githubId) {
     const address = await addressOf(db, githubId);

@@ -50,6 +50,11 @@ class Page {
     const opened = await this.#opened;
     return opened?.signedIn?.user.id === userId ? opened : undefined;
   }
+
+  async ofAccount(githubId: string): Promise<OpenedPage["instance"]> {
+    const opened = await this.#opened;
+    return opened?.signedIn?.user.githubId === githubId ? opened.instance : undefined;
+  }
 }
 
 // preferred: the space the person chose last, which may not be theirs anymore. only: for an agent, the only spaces it reaches,
@@ -136,7 +141,7 @@ export function d1Store(env: SpaceEnv, ask?: FirstAsk): { db: Db; store: Store }
         const user = (await page?.of(userId))?.signedIn?.user;
         return user ? user.blockedAt !== null : isPersonBlocked(db as unknown as Db, userId);
       },
-      addressRead: async (userId) => (await page?.of(userId))?.confirmed,
+      instanceRead: async (githubId) => page?.ofAccount(githubId),
       preferences: { ...preferences, read: async (userId) => {
         const user = (await page?.of(userId))?.signedIn?.user;
         return user ? readPreferences(user) : preferences.read(userId);
