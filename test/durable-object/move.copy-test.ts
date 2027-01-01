@@ -1,0 +1,122 @@
+import { env, exports } from "cloudflare:workers";
+import { applyD1Migrations, runInDurableObject } from "cloudflare:test";
+import type { DurableObjectState } from "@cloudflare/workers-types";
+import { sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
+import pg from "pg";
+import { beforeEach, expect, test } from "vitest";
+import worker, { type Operator as OperatorEntrypoint, type Space } from "../../src/cloud/copy-worker";
+import * as shared from "../../src/db/shared-sqlite-schema";
+import { d1Store } from "../../src/d1-spaces";
+import type { D1Env } from "../../src/entry/d1-worker";
+import { openPostgres } from "../../src/entry/worker";
+import { clientConfig } from "#test-env";
+
+// The Worker makes its own clients, which need the socket of test/env.workers.ts here.
+pg.Client = class extends pg.Client {
+  constructor() {
+    super(clientConfig());
+  }
+};
+
+const bindings = env as unknown as D1Env & { MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
+const { Operator } = exports as unknown as { Operator: Pick<OperatorEntrypoint, "copy" | "check" | "reset"> };
+const d1 = drizzle(bindings.DB);
+
+const inSpace = <T>(space: number, work: (sql: DurableObjectState["storage"]["sql"]) => T) => runInDurableObject(bindings.SPACE.getByName(String(space)) as never, (_object, state) => work(state.storage.sql as never));
+async function withPostgres<T>(work: (run: (statement: string) => Promise<unknown>) => Promise<T>): Promise<T> {
+  const { db, close } = await openPostgres(bindings);
+  try {
+    return await work((statement) => db.execute(sql.raw(statement)));
+  } finally {
+    await close();
+  }
+}
+const spaceNamed = async (name: string) => (await d1.select({ id: shared.spaces.id, name: shared.spaces.name }).from(shared.spaces)).find((space) => space.name === name)!.id;
+
+beforeEach(async () => {
+  await applyD1Migrations(bindings.DB, bindings.MIGRATIONS);
+  await Operator.reset();
+});
+
+test("everything moves, each person reads their Rules there, and the check tells what does not match", async () => {
+  // Nobody uses Rulark meanwhile.
+  expect(worker.fetch().status).toBe(503);
+  const report = await Operator.copy();
+  // The migrations of PostgreSQL make the first space.
+  expect(report).toMatchObject({ spaces: 3, rules: 2, different: [] });
+  for (const [login, space, id] of [["ana", "Acme", "SHOP-001"], ["bruno", "Globex", "MAPS-001"]] as const) {
+    const reach = d1Store(bindings).store.reachesOf({ login, userId: login })("web");
+    const rule = await reach.at(id.slice(0, 4))((calls) => calls.getRule(id));
+    expect(rule).toMatchObject({ approved: { sentence: `Refunds of ${space} take 5 days.` }, pending: { sentence: `Refunds of ${space} take 3 days.`, questions: [{ reason: "Also abroad?" }] } });
+  }
+  // Again, as after a run that stopped.
+  expect(await Operator.copy()).toEqual(report);
+
+});
+
+test("the check finds what PostgreSQL got after the copy, and the operator copies again", async () => {
+  await Operator.copy();
+  const acme = await spaceNamed("Acme");
+  await withPostgres(async (run) => {
+    await run(`update users set name = 'Late' where id = 'ana'`);
+    await run(`update space_${acme}.products set name = 'Late'`);
+    try {
+      const late = [expect.stringMatching(/^users: /), expect.stringMatching(new RegExp(`^space ${acme}: products: `))];
+      expect((await Operator.check()).different).toEqual(late);
+      // A second copy never goes over the first.
+      expect((await Operator.copy()).different).toEqual(late);
+      await Operator.reset();
+      expect(await Operator.copy()).toMatchObject({ spaces: 3, rules: 2, different: [] });
+    } finally {
+      await run(`update users set name = 'ana' where id = 'ana'`);
+      await run(`update space_${acme}.products set name = 'Shop'`);
+    }
+  });
+});
+
+test("the check finds rows that the role of a space does not see", async () => {
+  const policy = await withPostgres(async (run) => {
+    await Operator.copy();
+    const acme = await spaceNamed("Acme");
+    await Operator.reset();
+    const hide = `create policy hidden on space_${acme}.version_questions as restrictive for select to rulark_space using (false)`;
+    await run(hide);
+    try {
+      return (await Operator.copy()).different.map((line) => line.replace(String(acme), "N"));
+    } finally {
+      await run(`drop policy hidden on space_${acme}.version_questions`);
+    }
+  });
+  expect(policy).toEqual(["space N: version_questions: 1 rows in PostgreSQL, 0 in SQLite"]);
+});
+
+test("the check finds a text that does not open", async () => {
+  await Operator.copy();
+  await inSpace(await spaceNamed("Acme"), (sql) => sql.exec("update version_questions set reason = ' enc:1:AAAA'"));
+  expect((await Operator.check()).different).toEqual([expect.stringMatching(/version_questions: /), expect.stringContaining("version_questions.reason of version 2 does not open")]);
+});
+
+test("a space whose copy fails holds nothing, and the same command goes on", async () => {
+  await Operator.copy();
+  const acme = await spaceNamed("Acme");
+  await Operator.reset();
+  const object = bindings.SPACE.getByName(String(acme)) as unknown as Pick<Space, "copy" | "check">;
+  // Makes the tables.
+  await object.check();
+  await inSpace(acme, (sql) => sql.exec("create trigger stop before insert on version_questions begin select raise(abort, 'stopped'); end"));
+  await expect((async () => object.copy())()).rejects.toThrow("stopped");
+  expect(await inSpace(acme, (sql) => sql.exec("select id from products").toArray())).toEqual([]);
+  await inSpace(acme, (sql) => sql.exec("drop trigger stop"));
+  expect(await Operator.copy()).toMatchObject({ rules: 2, different: [] });
+});
+
+test("nothing is erased once somebody wrote in the copy", async () => {
+  await Operator.copy();
+  const acme = await spaceNamed("Acme");
+  const object = bindings.SPACE.getByName(String(acme)) as unknown as Pick<Space, "refuseUsed">;
+  await object.refuseUsed();
+  const reach = d1Store(bindings).store.reachesOf({ login: "ana", userId: "ana" })("web");
+  await reach.at("SHOP")((calls) => calls.createRule({ product: "SHOP", area: "Cart", sentence: "A cart holds 50 items." }));
+  await expect((async () => object.refuseUsed())()).rejects.toThrow("Nothing was erased");
+});

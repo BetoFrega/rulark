@@ -1,12 +1,11 @@
 // Moves the data of a Rulark from PostgreSQL to D1 and the SQLite database of each space, keeping every id, and tells whether
 // both hold the same (docs/slices/cloudflare-migration.md). Rulark refuses writes while it runs. Text of a space goes as it is
 // stored, encrypted or not. Delete with PostgreSQL.
-import { count, getTableColumns, sql } from "drizzle-orm";
+import { count, eq, getTableColumns, getTableName, sql } from "drizzle-orm";
 import { getTableConfig, type PgTable } from "drizzle-orm/pg-core";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
-import { getTableConfig as sqliteConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
-import { inSpace } from "../core/spaces";
-import type { Db, Tx } from "../db/client";
+import { getTableConfig as sqliteConfig, integer, type SQLiteTable, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { atomically, type Db, type Tx } from "../db/client";
 import * as shared from "../db/schema";
 import * as sharedLite from "../db/shared-sqlite-schema";
 import * as space from "../db/space-schema";
@@ -69,34 +68,43 @@ export const membersOfSpace: Pair[] = [
   [shared.spaceInvites, spaceLite.spaceInvites],
 ];
 
-export async function readShared(db: Db, pairs: Pair[] = sharedTables): Promise<Table[]> {
+// One table of PostgreSQL to read. own: it is in the schema of the space, which only the role of that space reads.
+export interface Source {
+  pair: Pair;
+  space?: number;
+  own?: boolean;
+}
+
+export const sourcesOf = (space: number): Source[] => [...ofSpace.map((pair) => ({ pair, space, own: true })), ...membersOfSpace.map((pair) => ({ pair, space }))];
+
+export async function readTables(db: Db, sources: Source[]): Promise<Table[]> {
   const tables: Table[] = [];
-  for (const [from, to] of pairs) tables.push(await readTable(db, db, from, to, "public"));
+  for (const source of sources) tables.push(await readTable(db, source));
   return tables;
 }
 
-export async function readSpace(db: Db, spaceId: number): Promise<Table[]> {
-  const tables = await inSpace(db, spaceId, async (tx) => {
-    const own: Table[] = [];
-    for (const [from, to] of ofSpace) own.push(await readTable(db, tx, from, to, `space_${spaceId}`));
-    return own;
-  });
-  for (const [from, to] of membersOfSpace) tables.push(await readTable(db, db, from, to, "public", spaceId));
-  return tables;
-}
-
-// owner counts and reads the sequences, outside the role that opens a space; reader reads the rows.
-async function readTable(owner: Db, reader: Db | Tx, from: PgTable, to: SQLiteTable, schema: string, spaceId?: number): Promise<Table> {
-  const ofOne = spaceId === undefined ? undefined : sql`space_id = ${spaceId}`;
-  const found = await reader.select().from(from).where(ofOne);
-  const name = getTableConfig(from).name;
-  const { rows: total } = await owner.execute<{ rows: string }>(sql`select count(*) as rows from ${sql.identifier(schema)}.${sql.identifier(name)} where ${ofOne ?? sql`true`}`);
+async function readTable(db: Db, { pair: [from, to], space, own }: Source): Promise<Table> {
+  const schema = own ? `space_${space}` : "public";
+  const ofOne = space === undefined || own ? undefined : sql`space_id = ${space}`;
+  const { name } = getTableConfig(from);
+  // Before the rows, and as the owner: the role of the space would also miss here a row that it misses there.
+  const { rows: total } = await db.execute<{ rows: string }>(sql`select count(*) as rows from ${sql.identifier(schema)}.${sql.identifier(name)} where ${ofOne ?? sql`true`}`);
   const counted = Number(total[0]!.rows);
+  const numbered = Object.values(getTableColumns(to)).some((column) => (column as { autoIncrement?: boolean }).autoIncrement);
+  const lastId = numbered ? await lastIdOf(db, `${schema}.${name}`) : undefined;
+  const select = (q: Db | Tx): Promise<Record<string, unknown>[]> => q.select().from(from).where(ofOne) as never;
+  const found = own
+    ? await atomically(db, async (tx) => {
+        // As in src/core/spaces.ts, whose queries are the ones of SQLite in the Worker that copies.
+        await tx.execute(sql`select set_config('role', 'rulark_space', true), set_config('search_path', ${schema}, true), set_config('rulark.space', ${schema}, true)`);
+        return select(tx);
+      })
+    : await select(db);
   const columns = Object.entries(getTableColumns(to));
-  const rows = found.map((row: Record<string, unknown>) =>
+  const rows = found.map((row) =>
     Object.fromEntries(
       columns.map(([name, column]) => {
-        if (!(name in row)) throw new Error(`${getTableConfig(from).name} has no ${name}`);
+        if (!(name in row)) throw new Error(`${getTableName(from)} has no ${name}`);
         const value = row[name];
         // Better Auth keeps lists and JSON as text in SQLite.
         const encoded = value !== null && typeof value === "object" && !(value instanceof Date) && column.dataType !== "json";
@@ -104,30 +112,43 @@ async function readTable(owner: Db, reader: Db | Tx, from: PgTable, to: SQLiteTa
       }),
     ),
   );
-  if (!columns.some(([, column]) => (column as { autoIncrement?: boolean }).autoIncrement)) return { to, rows, counted };
-  const sequence = sql`pg_get_serial_sequence(${`${schema}.${name}`}, 'id')::regclass`;
-  const { rows: last } = await owner.execute<{ id: string | null }>(sql`select pg_sequence_last_value(${sequence}) as id`);
-  return { to, rows, counted, lastId: Number(last[0]!.id ?? 0) };
+  return { to, rows, counted, lastId };
 }
+
+async function lastIdOf(db: Db, table: string): Promise<number> {
+  const { rows } = await db.execute<{ id: string | null }>(sql`select pg_sequence_last_value(pg_get_serial_sequence(${table}, 'id')::regclass) as id`);
+  return Number(rows[0]!.id ?? 0);
+}
+
+// Where SQLite keeps the last id of each table that numbers its rows.
+const sequences = sqliteTable("sqlite_sequence", { name: text().notNull(), seq: integer().notNull() });
 
 // D1 and a space's object take at most 100 values in one statement.
 const VALUES_PER_STATEMENT = 100;
 
-// Into tables that hold nothing: a second copy over a first one would mix the two.
-export async function write(target: Target, tables: Table[]): Promise<void> {
+// Writes into tables that hold nothing, and says whether it did: a second copy over a first one would mix the two. together runs all the
+// statements or none, so a copy that stops halfway leaves the tables empty.
+export async function write(target: Target, tables: Table[], together: (statements: () => PromiseLike<unknown>[]) => Promise<unknown>): Promise<boolean> {
   for (const { to } of tables) {
     const [found] = await target.select({ rows: count() }).from(to);
-    if (found!.rows > 0) throw new Error(`Nothing was copied: ${sqliteConfig(to).name} already has rows`);
+    if (found!.rows > 0) return false;
   }
+  if (tables.every(({ rows, lastId }) => rows.length === 0 && !lastId)) return true;
+  await together(() => statementsFor(target, tables));
+  return true;
+}
+
+function statementsFor(target: Target, tables: Table[]): PromiseLike<unknown>[] {
+  const statements: PromiseLike<unknown>[] = [];
   for (const { to, rows, lastId } of tables) {
     const size = Math.floor(VALUES_PER_STATEMENT / Object.keys(getTableColumns(to)).length);
-    for (let i = 0; i < rows.length; i += size) await target.insert(to).values(rows.slice(i, i + size));
+    for (let i = 0; i < rows.length; i += size) statements.push(target.insert(to).values(rows.slice(i, i + size)));
     if (lastId) {
       const { name } = sqliteConfig(to);
-      await target.run(sql`delete from sqlite_sequence where name = ${name}`);
-      await target.run(sql`insert into sqlite_sequence (name, seq) values (${name}, ${lastId})`);
+      statements.push(target.delete(sequences).where(eq(sequences.name, name)), target.insert(sequences).values({ name, seq: lastId }));
     }
   }
+  return statements;
 }
 
 // What does not hold exactly what PostgreSQL does, one line for each table. Says nothing of what the rows are.
@@ -143,4 +164,34 @@ export async function differences(target: Target, tables: Table[]): Promise<stri
     if (last?.[0] !== lastId) different.push(`${name}: the next id would not follow the ${lastId} of PostgreSQL`);
   }
   return different;
+}
+
+export interface Checked {
+  rows: number;
+  // One line for each table that does not hold what PostgreSQL does.
+  different: string[];
+}
+
+// Reads PostgreSQL again and compares one table at a time, because a Worker has 128 MB.
+export async function check(db: Db, target: Target, sources: Source[]): Promise<Checked> {
+  const checked: Checked = { rows: 0, different: [] };
+  for (const source of sources) {
+    const table = await readTable(db, source);
+    checked.rows += table.rows.length;
+    checked.different.push(...(await differences(target, [table])));
+  }
+  return checked;
+}
+
+// Throws when the copy holds something written later than all that PostgreSQL has: somebody already uses it, and it may not be erased.
+export async function refuseUsed(db: Db, target: Target, sources: Source[]): Promise<void> {
+  const until = Date.now();
+  // Every change that a person or an agent makes writes its time. An expiry that is still to come says nothing.
+  const newest = (rows: Record<string, unknown>[]) => rows.reduce((last, row) => Object.values(row).reduce<number>((l, value) => (value instanceof Date && value.getTime() <= until ? Math.max(l, value.getTime()) : l), last), 0);
+  let [inPostgres, inCopy] = [0, 0];
+  for (const source of sources) {
+    inPostgres = Math.max(inPostgres, newest((await readTable(db, source)).rows));
+    inCopy = Math.max(inCopy, newest(await target.select().from(source.pair[1])));
+  }
+  if (inCopy > inPostgres) throw new Error("Nothing was erased: the copy has changes that PostgreSQL does not.");
 }
