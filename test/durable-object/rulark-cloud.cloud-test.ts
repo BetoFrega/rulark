@@ -1,4 +1,4 @@
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { applyD1Migrations } from "cloudflare:test";
 import { desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import worker from "../../src/cloud/d1-worker";
 import { emails, waitlist } from "../../src/cloud/sqlite-schema";
 import * as shared from "../../src/db/shared-sqlite-schema";
-import type { D1Env } from "../../src/entry/d1-worker";
+import type { D1Env, Operator } from "../../src/entry/d1-worker";
 import { Browser, origin, stubGitHub } from "../sign-in-client";
 
 const bindings = env as unknown as D1Env & { MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
@@ -165,4 +165,8 @@ test("the daily run erases who never confirmed an address (CLOUD-042 v1)", async
   await worker.scheduled({}, bindings);
   expect(await logins()).toEqual([["fabio", null]]);
   expect(logged).toEqual(["waitlist.erased"]);
+});
+
+test("the operator's command finds its way into Rulark Cloud's Worker too", async () => {
+  expect(await (exports as unknown as { Operator: Pick<Operator, "deleteSpace"> }).Operator.deleteSpace(0, "Nobody's")).toBe(false);
 });

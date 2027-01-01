@@ -6,6 +6,8 @@ import { SpaceObject, type SpaceSettings } from "../space-object";
 import { account } from "./account";
 import { type CloudEnv, createCloudWorker, memberLimit } from "./worker";
 
+export { Operator } from "../entry/d1-worker";
+
 export class Space extends SpaceObject {
   protected settings(): SpaceSettings {
     const env = this.env as D1Env & CloudEnv;

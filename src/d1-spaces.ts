@@ -261,6 +261,15 @@ function withAgent(adapter: Adapter, agent: Agent): Adapter {
   };
 }
 
+// The operator's way to delete a space, blocked or not. The name has to match, so a wrong id erases nothing. Says whether it did; after
+// a failure the space stays due, and the same call finishes it.
+export async function eraseNow(env: SpaceEnv, id: number, name: string): Promise<boolean> {
+  const due = await drizzle(env.DB).update(spaces).set({ deletesAt: new Date() }).where(and(eq(spaces.id, id), eq(spaces.name, name))).returning({ id: spaces.id });
+  if (due.length === 0) return false;
+  await eraseInItsObject(env)(id);
+  return true;
+}
+
 // What the daily run asks of each space (eraseDueSpaces and eraseExpiredRecords).
 export const eraseInItsObject =
   (env: SpaceEnv) =>

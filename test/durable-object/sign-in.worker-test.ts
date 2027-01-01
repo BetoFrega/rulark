@@ -1,10 +1,10 @@
-import { env } from "cloudflare:workers";
-import { applyD1Migrations } from "cloudflare:test";
+import { env, exports } from "cloudflare:workers";
+import { applyD1Migrations, runInDurableObject } from "cloudflare:test";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import * as shared from "../../src/db/shared-sqlite-schema";
-import worker, { type D1Env } from "../../src/entry/d1-worker";
+import worker, { type D1Env, type Operator as OperatorEntrypoint } from "../../src/entry/d1-worker";
 import { allow, Browser, origin, startAuthorization, stubGitHub, TestOAuthClient } from "../sign-in-client";
 
 const bindings = env as unknown as D1Env & { MIGRATIONS: Parameters<typeof applyD1Migrations>[1] };
@@ -107,6 +107,21 @@ test("a request over the limit writes nothing", async () => {
   const refused = await answer(new Request(`${origin}/api/auth/oauth2/register`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(new TestOAuthClient().clientMetadata) }));
   expect(refused.status).toBe(429);
   expect(await db.$count(shared.oauthClients)).toBe(before);
+});
+
+test("the operator deletes a blocked space at once, by its id and name, and its prefix stays reserved (RULARK-058)", async () => {
+  const ana = await withAgent("ana", 1, "SHOP");
+  const [space] = await db.update(shared.spaces).set({ blockedAt: new Date() }).where(eq(shared.spaces.name, "ana's space")).returning();
+  const { Operator } = exports as unknown as { Operator: Pick<OperatorEntrypoint, "deleteSpace"> };
+  expect(await Operator.deleteSpace(space!.id, "Another name")).toBe(false);
+  expect(await db.select({ deletesAt: shared.spaces.deletesAt }).from(shared.spaces).where(eq(shared.spaces.id, space!.id))).toEqual([{ deletesAt: null }]);
+  expect(await Operator.deleteSpace(space!.id, "ana's space")).toBe(true);
+  expect(await db.select().from(shared.spaces).where(eq(shared.spaces.id, space!.id))).toEqual([]);
+  const tables = await runInDurableObject(bindings.SPACE.getByName(String(space!.id)) as never, (_object, state) => state.storage.sql.exec("select name from sqlite_master where name = 'products'").toArray());
+  expect(tables).toEqual([]);
+  expect(await (await ana.browser.open("/")).text()).not.toContain("ana's space");
+  await ana.browser.open("/spaces", form({ name: "Second" }));
+  expect(await (await ana.browser.open("/products", form({ name: "Shop", prefix: "SHOP" }))).text()).toContain("The prefix SHOP is taken");
 });
 
 test("the daily run erases the spaces that are due and the sessions that expired", async () => {

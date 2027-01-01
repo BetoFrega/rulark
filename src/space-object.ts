@@ -67,7 +67,8 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
   protected abstract settings(): SpaceSettings;
 
   #opened: Promise<unknown> | undefined;
-  // Undefined until this object changes it: a request read it in D1 just before, and only this object changes it.
+  // Undefined until this object changes it: a request read it in D1 just before. Besides this object, only the operator changes it,
+  // to erase the space at once (eraseNow).
   #deletesAt: Date | null | undefined;
   // Set while D1 could not say what a change left there: then nothing changes the space.
   #unsure = false;
