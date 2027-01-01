@@ -23,6 +23,8 @@
     "docs:build": "tsx scripts/build-docs.ts",
     "block": "tsx scripts/block.ts block",
     "unblock": "tsx scripts/block.ts unblock",
+    "block:d1": "tsx scripts/block-d1.ts block",
+    "unblock:d1": "tsx scripts/block-d1.ts unblock",
     "delete-space": "tsx scripts/delete-space.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",

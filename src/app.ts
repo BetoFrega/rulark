@@ -41,6 +41,12 @@ const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/
 // Answers whether this request may go on, for example within a per-IP rate limit; the entry provides it.
 export type RequestLimit = (request: Request) => Promise<boolean>;
 
+// Two answers of InstanceData, which every page needs.
+export interface InstanceRead {
+  admitted: boolean;
+  address: string | undefined;
+}
+
 // Where the spaces are, Better Auth's tables, and what every page reads of its person. Other shared data is in createApp's db.
 export interface Store {
   auth: ReturnType<typeof authDatabase>;
@@ -49,8 +55,8 @@ export interface Store {
   saveEvidence: SaveEvidence;
   accounts: Accounts;
   isBlocked(userId: string): Promise<boolean>;
-  // What was read for this page of the address that the instance confirmed. Undefined when nothing was.
-  addressRead?(userId: string): Promise<{ address: string | undefined } | undefined>;
+  // What was read for this page of what the instance keeps about this GitHub account. Undefined when nothing was.
+  instanceRead?(githubId: string): Promise<InstanceRead | undefined>;
   preferences: PreferenceStore;
 }
 
@@ -74,7 +80,7 @@ const postgresStore = (db: Db, encryption?: Encryption, extension?: Extension): 
 export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension }): Hono<WebEnv> {
   const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, extension } = options;
   const store = options.store ?? postgresStore(db, encryption, extension);
-  const signIn = options.signIn && extension ? { ...options.signIn, admits: (id: string) => extension.admits(db, id), refusedPath: extension.refusedPath } : options.signIn;
+  const signIn = options.signIn && extension ? { ...options.signIn, admits: async (id: string) => (await store.instanceRead?.(id))?.admitted ?? extension.account.admits(db, id), refusedPath: extension.refusedPath } : options.signIn;
   // only: the spaces that the person ticked for this agent; without it, the agent is on localhost and reaches what there is.
   const serveMcp = async (request: Request, person: Person, only?: number[]) => {
     const handler = createMcpHandler(() => createMcpServer({ reachAs: store.reachesOf(person, { only }), log, webOrigin: webOrigin ?? new URL(request.url).origin }));
@@ -130,8 +136,8 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
     app.route("/", createSignInApp(auth, log, signIn));
     if (githubActionsKeys) app.route("/", createStatusEvidenceApp({ save: store.saveEvidence, audience: signIn.baseUrl, keys: githubActionsKeys }));
     if (extension && !signIn.github) throw new Error("An extension needs sign-in with GitHub");
-    const address = async ({ id, githubId }: { id: string; githubId: string }) => {
-      const read = await store.addressRead?.(id);
+    const address = async (githubId: string) => {
+      const read = await store.instanceRead?.(githubId);
       return read ? read.address : extension?.account.address(db, githubId);
     };
     const context = { db, log, signIn: signIn as GitHubSignIn, sendEmail, address, session: async (headers: Headers) => (await auth.api.getSession({ headers }))?.user };

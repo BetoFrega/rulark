@@ -118,18 +118,22 @@ test("a person gets one link a minute and five a day, also for requests made at 
   expect(await db.select({ confirmed: emails.confirmed, sentCount: emails.sentCount }).from(emails)).toEqual([{ confirmed: "bruno@work.example", sentCount: 1 }]);
 });
 
-test("a page of Rules takes one trip, and asks for an address first (CLOUD-028 v2)", async () => {
-  const ana = await signedIn("ana", 1);
-  await ana.open("/spaces", form({ name: "Acme" }));
-  await ana.open("/products", form({ name: "Shop", prefix: "ACM" }));
+test("a page of Rules takes one trip, also for who came from the waitlist, and asks for an address first (CLOUD-028 v2)", async () => {
+  await db.insert(waitlist).values({ githubId: "9", githubLogin: "gil", linkCode: "g", letInAt: new Date() });
+  const gil = await signedIn("gil", 9);
+  await gil.open("/spaces", form({ name: "Acme" }));
+  await gil.open("/products", form({ name: "Shop", prefix: "ACM" }));
   trips = [];
-  expect(await (await ana.open("/")).text()).toContain("Acme");
+  expect(await (await gil.open("/")).text()).toContain("Acme");
   expect(trips).toEqual(["space: openPage"]);
-  expect(await (await ana.open("/settings/members")).text()).toContain("3 people");
+  expect(await (await gil.open("/settings/members")).text()).toContain("3 people");
 
   await db.delete(emails);
-  await ana.open("/");
-  expect(new URL(ana.url).pathname).toBe("/email");
+  await gil.open("/");
+  expect(new URL(gil.url).pathname).toBe("/email");
+  await db.delete(waitlist);
+  // Nobody lets them in anymore.
+  expect((await gil.open("/settings/members")).status).toBe(403);
 });
 
 test("a person takes what Rulark Cloud keeps about them, and it goes with their account (RULARK-218 v2, RULARK-219)", async () => {

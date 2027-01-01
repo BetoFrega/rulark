@@ -4,6 +4,7 @@ import type { DurableObjectStub } from "@cloudflare/workers-types";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { blockSql } from "../../src/core/block-sql";
 import * as shared from "../../src/db/shared-sqlite-schema";
 import worker, { type D1Env } from "../../src/entry/d1-worker";
 import { Browser, origin, stubGitHub } from "../sign-in-client";
@@ -119,15 +120,19 @@ test("a session that ended, a blocked person and a blocked space are refused on 
   const shown = "Initech";
   expect((await opened(bruno, "/")).text).toContain(shown);
 
-  await db.update(shared.spaces).set({ blockedAt: new Date() }).where(eq(shared.spaces.id, space));
+  // As the operator's command does (RULARK-034, RULARK-035).
+  const run = async (...asked: Parameters<typeof blockSql>) => (await bindings.DB.prepare(blockSql(...asked)).all()).results;
+  expect(await run("space", "ini", true)).toEqual([{ name: "Initech" }]);
   expect((await opened(bruno, "/")).text).toContain("blocked the space Initech");
-  await db.update(shared.spaces).set({ blockedAt: null }).where(eq(shared.spaces.id, space));
+  expect(await run("space", String(space), false)).toEqual([{ name: "Initech" }]);
+  expect(await run("space", "nope", true)).toEqual([]);
 
-  await db.update(shared.users).set({ blockedAt: new Date() }).where(eq(shared.users.githubId, "2"));
+  expect(await run("person", "Bruno", true)).toEqual([{ name: "bruno" }]);
   const refused = await opened(bruno, "/");
   expect(refused.status).toBe(403);
   expect(refused.text).not.toContain(shown);
-  await db.update(shared.users).set({ blockedAt: null }).where(eq(shared.users.githubId, "2"));
+  await run("person", "bruno", false);
+  expect(() => blockSql("person", "x' or 1=1 --", true)).toThrow("neither a GitHub login");
 
   // An expired session gets nothing out of the object either.
   const [{ token } = { token: "" }] = await db.select({ token: shared.sessions.token }).from(shared.sessions).innerJoin(shared.users, eq(shared.users.id, shared.sessions.userId)).where(eq(shared.users.githubId, "2"));
