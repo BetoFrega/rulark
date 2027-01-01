@@ -6,6 +6,7 @@ import { SpaceObject, type SpaceSettings } from "../space-object";
 import { account } from "./account";
 import { type CloudEnv, createCloudWorker, memberLimit } from "./worker";
 
+export { Operator } from "../entry/d1-worker";
 export { PersonLimit } from "../entry/person-limit";
 
 export class Space extends SpaceObject {

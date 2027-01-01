@@ -42,7 +42,7 @@ const OPEN_ROUTE_PATTERNS = ["/.well-known/*", `${AUTH_BASE_PATH}/*`, "/sign-in/
 // Answers whether this request may go on, for example within a per-IP rate limit; the entry provides it.
 export type RequestLimit = (request: Request) => Promise<boolean>;
 
-// Two answers of InstanceData, which every page needs.
+// Two answers of InstanceData, which every request needs.
 export interface InstanceRead {
   admitted: boolean;
   address: string | undefined;
@@ -56,7 +56,9 @@ export interface Store {
   saveEvidence: SaveEvidence;
   accounts: Accounts;
   isBlocked(userId: string): Promise<boolean>;
-  // What was read for this page of what the instance keeps about this GitHub account. Undefined when nothing was.
+  agentAllowed(userId: string, clientId: string, issuedAt: number): Promise<boolean>;
+  reachedSpaces(userId: string, clientId: string): Promise<number[]>;
+  // What was read for this request of what the instance keeps about this GitHub account. Undefined when nothing was.
   instanceRead?(githubId: string): Promise<InstanceRead | undefined>;
   preferences: PreferenceStore;
 }
@@ -67,6 +69,8 @@ const postgresStore = (db: Db, encryption?: Encryption, extension?: Extension): 
   saveEvidence: saveEvidenceIn(db),
   accounts: accountsIn(db),
   isBlocked: (userId) => isPersonBlocked(db, userId),
+  agentAllowed: (...agent) => agentAllowed(db, ...agent),
+  reachedSpaces: (...agent) => reachedSpaces(db, ...agent),
   preferences: preferenceStore(db),
 });
 
@@ -129,8 +133,8 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
         if (await store.isBlocked(user.id)) return new Response(PERSON_BLOCKED, { status: 403 });
         const agent = String(claims.azp ?? claims.client_id ?? "");
         const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
-        if (!(await agentAllowed(db, user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
-        const only = await reachedSpaces(db, user.id, agent);
+        if (!(await store.agentAllowed(user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
+        const only = await store.reachedSpaces(user.id, agent);
         if (only.length === 0) {
           // Without this, authorizing again would skip the page where the spaces are ticked.
           await forgetAgent(db, user.id, agent);

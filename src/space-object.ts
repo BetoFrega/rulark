@@ -3,12 +3,14 @@
 import { DurableObject } from "cloudflare:workers";
 import type { D1Database } from "@cloudflare/workers-types";
 import { and, eq, gt, inArray, lte, type SQL, sql } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle as drizzleD1 } from "drizzle-orm/d1";
 import { drizzle } from "drizzle-orm/durable-sqlite";
 import type { InstanceRead } from "./app";
 import type { Access } from "./core/access";
 import { type Standing, standingOf } from "./core/account-deletion";
 import type { InstanceData } from "./core/account";
+import { consentsTo } from "./core/agents";
 import { SpaceFrozen } from "./core/frozen";
 import type { MemberLimit } from "./core/limits";
 import { type Entered, type MemberRequest, memberRequests, type Person, type SpaceRow, type Visited, type VisitRequest, visitRequests } from "./core/reach";
@@ -28,7 +30,7 @@ import { withoutParameters } from "./log";
 
 export interface SpaceEnv {
   DB: D1Database;
-  SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "openPage" | "enter" | "visit" | "create" | "erase" | "standing" | "forget" | "dropRepository"> };
+  SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "openPage" | "openAgent" | "enter" | "visit" | "create" | "erase" | "standing" | "forget" | "dropRepository"> };
 }
 
 export interface SpaceSettings {
@@ -51,11 +53,22 @@ export interface OpenedPage {
   outcome?: Exclude<Outcome, { absent: true }>;
 }
 
+// What an agent's request starts from: what checks its token, who it speaks for, and the spaces it reaches, oldest first.
+export interface OpenedAgent {
+  keys: (typeof shared.jwks.$inferSelect)[];
+  user?: typeof shared.users.$inferSelect;
+  consents: { since: Date | null }[];
+  spaces: SpaceRow[];
+  prefixes: { prefix: string; space: number }[];
+  instance?: InstanceRead;
+}
+
 export abstract class SpaceObject extends DurableObject<SpaceEnv> {
   protected abstract settings(): SpaceSettings;
 
   #opened: Promise<unknown> | undefined;
-  // Undefined until this object changes it: a request read it in D1 just before, and only this object changes it.
+  // Undefined until this object changes it: a request read it in D1 just before. Besides this object, only the operator changes it,
+  // to erase the space at once (eraseNow).
   #deletesAt: Date | null | undefined;
   // Set while D1 could not say what a change left there: then nothing changes the space.
   #unsure = false;
@@ -96,13 +109,30 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     const spaces = found.map((space) => ({ ...rowOf(space), byPrefix: space.prefix !== null }));
     const [first] = spaces;
     const kept = signedIn?.user.githubId ? this.#instanceOf(signedIn.user.githubId) : undefined;
-    if (!signedIn || !act || !first || first.blocked || signedIn.user.blockedAt) return { signedIn, instance: await kept, spaces };
+    if (!signedIn || !act?.call || !first || first.blocked || signedIn.user.blockedAt) return { signedIn, instance: await kept, spaces };
     const { byPrefix, ...space } = first;
     const at = space.id === this.#id ? this : this.env.SPACE.getByName(String(space.id), { locationHint: "enam" });
     // A fault is left out: the page then asks the space itself, and reports it as its own rather than as one of the sign-in.
     const answering: Promise<Outcome | undefined> = at.enter(space, { login: signedIn.user.githubLogin!, userId: signedIn.user.id }, "web", "act", [byPrefix ? act.prefix : undefined, act.call]).catch(() => undefined);
     const [instance, outcome] = await Promise.all([kept, answering]);
     return outcome && "absent" in outcome ? { signedIn, instance } : { signedIn, instance, spaces, outcome };
+  }
+
+  // The same for an agent's request. Its token is not verified yet, so this only says what to read.
+  async openAgent(userId: string, clientId: string): Promise<OpenedAgent> {
+    const d1 = drizzleD1(this.env.DB);
+    const reached = and(
+      eq(shared.spaceMembers.userId, userId),
+      inArray(shared.spaceMembers.spaceId, d1.select({ id: shared.agentSpaces.spaceId }).from(shared.agentSpaces).where(and(eq(shared.agentSpaces.userId, userId), eq(shared.agentSpaces.clientId, clientId)))),
+    );
+    const [keys, [user], consents, spaces, prefixes] = await d1.batch([
+      d1.select().from(shared.jwks),
+      d1.select().from(shared.users).where(eq(shared.users.id, userId)),
+      consentsTo(d1 as unknown as Db, userId, clientId) as unknown as BatchItem<"sqlite"> & PromiseLike<{ since: Date | null }[]>,
+      spacesWhere(d1, reached, undefined),
+      d1.select({ prefix: shared.spacePrefixes.prefix, space: shared.spaceMembers.spaceId }).from(shared.spacePrefixes).innerJoin(shared.spaceMembers, eq(shared.spaceMembers.spaceId, shared.spacePrefixes.spaceId)).where(reached),
+    ]);
+    return { keys, user, consents: consents as { since: Date | null }[], spaces: spaces.map(rowOf), prefixes, instance: user?.githubId ? await this.#instanceOf(user.githubId) : undefined };
   }
 
   async #instanceOf(githubId: string): Promise<InstanceRead | undefined> {
