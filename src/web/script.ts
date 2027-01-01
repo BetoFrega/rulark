@@ -354,8 +354,14 @@ export const pageScript = `(() => {
       const marked = markCurrent(path);
       // The list's new elements are not the ones that had the focus.
       if (held) {
-        const same = held.matches("a") ? '[href="' + held.getAttribute("href") + '"]' : held.id ? "#" + held.id : '[name="' + held.name + '"][value="' + held.value + '"]';
-        $(same, index)?.focus({ preventScroll: true });
+        let same;
+        if (held.matches("a.row")) {
+          // A Rule with a change that waits has a row in two groups.
+          const group = held.closest(".group").classList[1];
+          const rows = all("a.row", index).filter((row) => row.pathname === held.pathname);
+          same = rows.find((row) => row.closest(".group").classList[1] === group) ?? rows[0];
+        } else same = $(held.matches("a") ? '[href="' + held.getAttribute("href") + '"]' : held.id ? "#" + held.id : '[name="' + held.name + '"][value="' + held.value + '"]', index);
+        same?.focus({ preventScroll: true });
       }
       // How a change that waits opens is what the fetched page says.
       const view = page.documentElement.dataset.changeView;

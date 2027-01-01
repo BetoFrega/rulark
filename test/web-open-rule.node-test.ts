@@ -117,7 +117,7 @@ describe("opening another Rule", () => {
     await expect.poll(() => page.evaluate(() => scrollY)).toBe(scrolled);
   });
 
-  it("does not let a second tap approve a Rule that just came", async () => {
+  it("does not let a second tap approve a Rule that just came (RULARK-304 v1)", async () => {
     await row(2).click();
     await opened(2);
     expect(await page.locator(".bar button").first().evaluate((button) => getComputedStyle(button).animationName)).toBe("arm");
@@ -324,6 +324,15 @@ describe("opening another Rule", () => {
     releaseFirst();
     releaseSecond();
     await opened(1);
+  });
+
+  it("keeps the focus on the row pressed when the Rule has a row in two groups (RULARK-294 v1)", async () => {
+    await approvePending(db, rule(2));
+    await changeRule(db, rule(2), { sentence: "Waits now.", changeReason: "New." });
+    await page.reload();
+    await page.locator(".group.in-effect a.row").press("Enter");
+    await opened(2);
+    expect(await page.evaluate(() => document.activeElement?.closest(".group")?.classList[1])).toBe("in-effect");
   });
 
   it("drops the search typed after Back when Forward comes before the Rule asked by Back", async () => {
