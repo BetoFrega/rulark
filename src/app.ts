@@ -126,7 +126,9 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
         const refusal = await refusalOf(limitPerson, user.id);
         if (refusal) return new Response(refusal.message, { status: 429, headers: refusal.headers });
-        // A batch would be many calls that the limit of the person counts as one.
+        // Lists of messages are refused because batching is out of the MCP standard: 2025-03-26 added it, 2025-06-18
+        // removed it (https://modelcontextprotocol.io/specification/2025-06-18/changelog). The limit of the person would
+        // also count a list as one call.
         if (limitPerson && request.method === "POST" && Array.isArray(await request.clone().json().catch(() => undefined))) {
           return new Response("Send one JSON-RPC message in each request: Rulark does not accept batches.", { status: 400 });
         }
