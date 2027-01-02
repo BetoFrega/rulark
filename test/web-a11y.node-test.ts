@@ -647,6 +647,15 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
+  it("has no axe violations on a list of chosen Rules, and removes that filter with the keyboard (RULARK-307 v1, RULARK-309 v1)", async () => {
+    const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Totals include tax." });
+    await expectAccessible(`/?rules=${id},SHOP-999`);
+    await page.getByText("1 chosen Rule is not shown.").waitFor();
+    await tabTo(page.getByRole("link", { name: /1 chosen Rule.*remove filter/ }));
+    await page.keyboard.press("Enter");
+    await page.waitForURL(`${base}/`);
+  });
+
   it("has no axe violations on the page of a product with its forms open or refused, and moves the focus to the refused field", async () => {
     await registerProduct(db, { name: "Mail", prefix: "MAIL" });
     await connect(db);

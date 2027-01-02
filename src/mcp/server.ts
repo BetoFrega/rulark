@@ -607,11 +607,15 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
         const chosen = [...new Set(ids.map(normalizeRuleId))];
         const spaces = new Set<number>();
         const missing: string[] = [];
+        // One space is loaded once, though it has several of the products asked.
+        const seen = new Set<string>();
         for (const [prefix, asked] of Map.groupBy(chosen, prefixOf)) {
-          const { space, records } = await reach.at(prefix)((s) => s.overview());
-          const seen = new Set(records.map((r) => r.rule.id));
+          if (!asked.every((id) => seen.has(id))) {
+            const { space, records } = await reach.at(prefix)((s) => s.overview());
+            for (const { rule } of records) seen.add(rule.id);
+            if (asked.some((id) => seen.has(id))) spaces.add(space.id);
+          }
           missing.push(...asked.filter((id) => !seen.has(id)));
-          if (asked.some((id) => seen.has(id))) spaces.add(space.id);
         }
         // The same words for a Rule nobody has and for one the person cannot see (RULARK-310).
         if (missing.length > 0) throw new InvalidRule(`${missing.join(", ")}: no Rule that you can see has this id. No link was made.`);
