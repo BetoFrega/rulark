@@ -13,7 +13,7 @@ interface Storage {
 
 export interface PersonLimitNamespace {
   idFromName(name: string): unknown;
-  get(id: never): { fetch(url: string): Promise<Response> };
+  get(id: never, options: { locationHint: "enam" }): { fetch(url: string): Promise<Response> };
 }
 
 // The runtime runs one request at a time through the read and the write, so two at the same moment cannot both take the last place.
@@ -37,6 +37,7 @@ export class PersonLimit {
   }
 }
 
+// The object stays where its first request puts it, and the pages on D1 count from the eastern United States (src/space-object.ts).
 export function limitByPerson(namespace: PersonLimitNamespace) {
-  return async (userId: string) => Number(await (await namespace.get(namespace.idFromName(userId) as never).fetch("https://person-limit/")).text());
+  return async (userId: string) => Number(await (await namespace.get(namespace.idFromName(userId) as never, { locationHint: "enam" }).fetch("https://person-limit/")).text());
 }

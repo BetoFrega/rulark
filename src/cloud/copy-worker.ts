@@ -18,6 +18,9 @@ import { check, type Checked, digestsOf, readTables, refuseUsed, sharedTables, t
 import { cloudTables } from "./copy";
 import { Space as CloudSpace } from "./d1-worker";
 
+// The Worker it takes the place of has this class too, and Cloudflare refuses a Worker that leaves out a class with objects.
+export { PersonLimit } from "./d1-worker";
+
 export interface Report extends Checked {
   spaces: number;
   // How many Rules opened, with every text in their history.
