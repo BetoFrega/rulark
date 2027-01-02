@@ -17,11 +17,12 @@ Name each cause, quoting the words:
 - a reader cannot tell who does what, or when;
 - a term no Rule or glossary defines;
 - a condition buried in an exception or a clause inside a clause;
-- how the code works, written as if it were behavior.
+- how the code works, written as if it were behavior;
+- words, examples or reasons that can go.
 A question the person asked points at the cause: answer it from the new text.
 
 ## Rewrite
-Say the actor, the action and the result, in words the person would use. Move a case that only some readers meet into an example.
+Say the actor, the action and the result, in words the person would use, as short as "Keep it short" in `write-rules` asks.
 When the text holds more than one behavior, keep in this Rule the one its reason explains, so it keeps its history; when the reason explains several or none, the person picks. Each other behavior that no other Rule says gets a Rule of its own. Each Rule stays true read alone: when an exception moves to its own Rule, word the kept sentence so it does not promise what the other refuses.
 Keep the meaning: add no behavior the person did not choose. Where plain wording would have to decide something the old text leaves open or lets be read two ways, propose an answer, ask the person, and do not write it as decided before they answer.
 
