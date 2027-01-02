@@ -43,6 +43,8 @@ const versionShape = z.object({
   approvedAt: z.string().nullable(),
   approvedBy: z.string().nullable(),
   changeReason: z.string().nullable().describe("Why this version changes the approved one before it."),
+  lowImpactBecause: z.string().nullable().describe("Why the impact of this version is low. Null: it is high impact."),
+  lowImpactVia: viaField.describe('Of a low-impact version: "web" when a person lowered it, otherwise an agent declared it low.'),
   withdrawnAt: z.string().nullable(),
   withdrawnBy: z.string().nullable(),
   withdrawnVia: viaField,
@@ -192,6 +194,10 @@ const summaryShape = z.object({
   marks: marksField,
   lastMove: moveShape.nullable().describe("The latest time the Rule was set aside or brought back, with who and why."),
   url: urlField,
+  lowImpact: z
+    .array(z.object({ version: z.number(), approved: z.boolean().describe("false: it waits for approval."), sentence: z.string(), because: z.string().describe("Why it is low impact."), via: viaField.describe('"web" when a person lowered it, otherwise an agent declared it low.') }))
+    .optional()
+    .describe("Only with lowImpact: the approved or pending versions that are low impact."),
 });
 
 const idField = z.string().describe("The Rule id, e.g. SHOP-042.");
@@ -343,6 +349,10 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
           .optional()
           .describe("Optional examples in free text, written as Given / When / Then."),
         reason: z.string().optional().describe("Optional: why the rule exists."),
+        lowImpactBecause: z
+          .string()
+          .optional()
+          .describe("Declares the Rule low impact, by saying why: apart from why the Rule exists. Left out, it is high impact."),
         idempotencyKey: z
           .string()
           .optional()
@@ -371,6 +381,11 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
           .string()
           .optional()
           .describe("The reason for the change: why the behavior changes now. Required on an approved Rule; the person who approves and whoever builds the change read it."),
+        lowImpactBecause: z
+          .string()
+          .nullable()
+          .optional()
+          .describe("Why the new version is low impact. Only on a low-impact Rule; a change of its text left without it is high impact. null raises the Rule to high impact."),
       }),
       outputSchema: ruleShape,
     },
@@ -596,11 +611,11 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     "list_rules",
     {
       annotations: readOnly,
-      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule with no approved version) and their status, with whether each is merged, deployed and tested, optionally only one Area, only the Rules that mention a text, or only the ones marked for refinement. Lists the active Rules unless place asks for the icebox or the archived ones.",
-      inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app."), markedForRefinement: z.boolean().optional().describe("true: only the Rules marked for refinement.") }),
+      description: "List the Rules of a product with the sentence in effect (the latest approved one, or the pending one for a Rule with no approved version) and their status, with whether each is merged, deployed and tested, optionally only one Area, only the Rules that mention a text, only the ones marked for refinement, or only the low-impact ones. Lists the active Rules unless place asks for the icebox or the archived ones.",
+      inputSchema: z.object({ product: productField, area: z.string().optional(), place: z.enum(places).optional().describe("Defaults to active."), text: z.string().optional().describe("Only the Rules with this text in their id, Area, or the sentence, reason or examples of the pending or approved version, whatever the case. The search of the web app."), markedForRefinement: z.boolean().optional().describe("true: only the Rules marked for refinement."), lowImpact: z.boolean().optional().describe("true: only the Rules whose approved or pending version is low impact, each with why.") }),
       outputSchema: z.object({ rules: z.array(summaryShape) }),
     },
-    ({ product, area, place, text, markedForRefinement }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((space) => space.listRules({ product, area, place, text, markedForRefinement }))).map(withUrl) })),
+    ({ product, area, place, text, markedForRefinement, lowImpact }) => respond("list_rules", undefined, async () => ({ rules: (await reach.at(product)((space) => space.listRules({ product, area, place, text, markedForRefinement, lowImpact }))).map(withUrl) })),
   );
 
   return server;

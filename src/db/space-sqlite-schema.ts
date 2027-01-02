@@ -75,6 +75,10 @@ export const ruleVersions = sqliteTable(
     approvedAt: time("approved_at"),
     approvedBy: text("approved_by"),
     changeReason: text("change_reason"),
+    // Why the impact of this version is low. Null: it is high.
+    lowImpactBecause: text("low_impact_because"),
+    // How the low impact was set: "web" when a person lowered it, or what the agent that declared it said of its call.
+    lowImpactVia: origin("low_impact_via"),
     withdrawnAt: time("withdrawn_at"),
     withdrawnBy: text("withdrawn_by"),
     withdrawnReason: text("withdrawn_reason"),

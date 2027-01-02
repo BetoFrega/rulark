@@ -86,6 +86,7 @@ describe("roles", () => {
       withdrawPending: [["writes"], (s) => s.withdrawPending(free, { reason: why })],
       answerQuestion: [["writes"], async (s) => s.answerQuestion(pending, { question: (await s.askQuestion(pending, { version: 1, reason: why })).pending!.questions[0]!.id, answer: "So" })],
       approveRule: [["approves"], (s) => s.approveRule(free, change!)],
+      lowerImpact: [["writes", "approves"], (s) => s.lowerImpact(pending, { version: 1, because: why })],
       withdrawApproval: [["approves"], (s) => s.withdrawApproval(built, { version: 1, reason: why })],
       setPriority: [["approves"], (s) => s.setPriority(pending, "high")],
       moveRule: [["writes", "approves"], (s) => s.moveRule(pending, "archive", why)],
@@ -204,9 +205,9 @@ describe("roles", () => {
       await give(ana, "builds", "administers");
       expect(await both()).toEqual([["Ask"], ["Ask"]]);
       await give(ana, "writes");
-      expect(await both()).toEqual([["Ask", "Withdraw"], ["Archive", "Ask"]]);
+      expect(await both()).toEqual([["Ask", "Lower impact", "Withdraw"], ["Archive", "Ask", "Lower impact"]]);
       await give(ana, "approves");
-      expect(await both()).toEqual([["Approve", "Archive", "Ask", "Withdraw approval"], ["Approve", "Archive", "Ask", "Icebox"]]);
+      expect(await both()).toEqual([["Approve", "Archive", "Ask", "Lower impact", "Withdraw approval"], ["Approve", "Archive", "Ask", "Icebox", "Lower impact"]]);
     });
 
     it("refuses what it does not offer, keeps what the person wrote, and changes nothing (RULARK-038 v3)", async () => {

@@ -14,7 +14,7 @@ import { agentWrote, type Filter, filterFields, type Group, groups, isFiltering,
 import { WaitingPane } from "./waiting-pane";
 import { wordDiff } from "./word-diff";
 
-const formActionNames = ["withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
+const formActionNames = ["lower_impact", "withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
 export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "question-asked", "priority", "refinement", "marked", ...formActionNames] as const;
@@ -283,6 +283,7 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
           <Writer version={currentVersions(rule)[0]!} />
         </span>
       )}{" "}
+      {filter.lowImpact && <LowImpact rule={rule} />}{" "}
       {rule.place !== "active" && (
         <span class="moved">
           {rule.moves.at(-1)!.movedBy}: {rule.moves.at(-1)!.reason} <Via via={rule.moves.at(-1)!.movedVia} by={rule.moves.at(-1)!.movedBy} />
@@ -291,6 +292,20 @@ function Row({ rule, group, filter, open }: { rule: Rule; group: Group; filter: 
     </a>
   );
 }
+
+// Why the Rule is low impact, naming the version when the approved and the pending one differ.
+function LowImpact({ rule }: { rule: Rule }) {
+  const versions = [rule.approved, rule.pending].filter((version) => version !== null);
+  const differ = new Set(versions.map((version) => version.lowImpactBecause)).size > 1;
+  return (differ ? versions : versions.slice(0, 1)).map((version) => (
+    <span class="wrote">
+      {differ && `${version === rule.approved ? "Approved" : "Pending"} v${version.number}: `}
+      {impactText(version)}
+    </span>
+  ));
+}
+
+const impactText = ({ lowImpactBecause }: RuleVersion) => (lowImpactBecause === null ? "High impact" : `Low impact: ${lowImpactBecause}`);
 
 const markLabels: Record<MarkName, string> = { merged: "Merged", deployed: "Deployed", tested: "Tested" };
 const markProofs: Record<MarkName, string> = { merged: "pull request", deployed: "deployment", tested: "CI run" };
@@ -390,6 +405,9 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
           </span>
         </p>
       )}
+      <p class="meta">
+        <span>{impactText(version)}</span>
+      </p>
       <MarksView rule={rule} />
       {changes ? (
         <ChangeViews approved={approved!} pending={pending!} changes={changes} open={context.changeView ?? "diff"} />
@@ -882,6 +900,8 @@ function allows(rule: Rule, action: FormAction, rolesIn: RolesIn, questionOpen =
       return active;
     case "answer":
       return active && questionOpen && writes;
+    case "lower_impact":
+      return active && (pending ?? approved)!.lowImpactBecause === null && hasAny(rolesIn(rule.product.prefix), ["writes", "approves"]);
     case "withdraw":
       return active && pending !== null && approved !== null && writes;
     case "withdraw_approval":
@@ -905,6 +925,7 @@ function Actions({ rule, approvalLocked, endsTake, next, context }: { rule: Rule
   const { id, place, pending, approved } = rule;
   const forms: { action: FormAction; name: string; label: string; send: string }[] = [
     { action: "question", name: "Ask", label: "Your question", send: "Ask" },
+    { action: "lower_impact", name: "Lower impact", label: `Why is v${(pending ?? approved)!.number} low impact?`, send: "Lower to low impact" },
     { action: "withdraw", name: "Withdraw", label: `Why withdraw v${pending?.number}? v${approved?.number} stays in effect.`, send: "Withdraw change" },
     { action: "withdraw_approval", name: "Withdraw approval", label: approved ? withdrawApprovalLabel(rule, endsTake) : "", send: "Withdraw approval" },
     { action: "take_out_of_icebox", name: "Take out of the icebox", label: `Why take ${id} out of the icebox? It waits for approval again.`, send: "Take out of the icebox" },
@@ -986,7 +1007,8 @@ function TextAction(props: {
         <HiddenFields fields={filterFields(context.filter)} />
         {action === "withdraw" && <Reviewed rule={rule} />}
         {question !== undefined && <input type="hidden" name="target" value={String(question)} />}
-        {action === "question" && <input type="hidden" name="textSeen" value={questionSeen(rule)} />}
+        {(action === "question" || action === "lower_impact") && <input type="hidden" name="textSeen" value={questionSeen(rule)} />}
+        {action === "lower_impact" && <input type="hidden" name="target" value={String(versions[0]!.number)} />}
         {action === "archive" && <input type="hidden" name="textSeen" value={archiveSeen(rule)} />}
         {action === "withdraw_approval" && (
           <>
@@ -1060,6 +1082,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return approved ? `${id} v${approved.number} is approved. Agents reading ${id} now get this version.${nowWaiting}` : undefined;
     case "nothing-to-approve":
       return approved && !pending ? `Nothing was approved now: ${id} has no version waiting for approval, and v${approved.number} is in effect.` : undefined;
+    case "lower_impact":
+      return (pending ?? approved)?.lowImpactBecause ? `${id} is low impact.` : undefined;
     case "priority":
       return `${id} has ${priorityNames[rule.priority]} priority.`;
     case "marked":

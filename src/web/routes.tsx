@@ -57,6 +57,7 @@ type FormInput = { text: string; target: number; reviewed: ReviewedVersion | und
 // question answered, reviewed the pending version the page showed, seen what it said about the approval, and textSeen what it
 // showed of the text (questionSeen, archiveSeen).
 const formActions: Record<FormAction, (space: Calls, id: string, input: FormInput) => Call<Rule>> = {
+  lower_impact: (space, id, { text, target, textSeen }) => space.lowerImpact(id, { version: target, because: text, seen: textSeen }),
   withdraw: (space, id, { text, reviewed }) => space.withdrawPending(id, { reason: text, reviewed: reviewed ?? NOTHING_REVIEWED }),
   withdraw_approval: (space, id, { text, target, seen }) => space.withdrawApproval(id, { version: target, reason: text, seen }),
   question: (space, id, { text, target, textSeen }) => space.askQuestion(id, { version: target, reason: text, seen: textSeen }),

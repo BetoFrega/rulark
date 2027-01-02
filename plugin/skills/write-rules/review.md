@@ -16,7 +16,7 @@ A finding is one of these, with its counterexample written out. Without the coun
 - **Two readings:** a case where two people who see only this Rule would expect different results.
 - **Example that does not fit:** the example whose Then does not follow from the sentence, or that states a behavior or exception the sentence lacks.
 - **Nobody asked:** the behavior that none of the person's words call for or decide, including how the code works inside, which nobody using the product can notice.
-- **Wrong impact:** a draft that touches money, personal data or permissions, or does something that cannot be undone, and whose reason does not say its impact is high.
+- **Wrong impact:** a draft that touches money, personal data or permissions, or does something that cannot be undone, and that declares low impact (`lowImpactBecause`).
 - **Two Rules:** the part the person could refuse while approving the rest.
 - **Unannounced change:** a behavior the new version gains or loses against the version in effect, that the change reason or the person's words do not cover.
 

@@ -8,6 +8,7 @@ const switches = [
   { by: "openQuestions", icon: "question", name: "Open questions" },
   { by: "agentWrote", icon: "agent", name: "Agent wrote unasked" },
   { by: "markedForRefinement", icon: "refine", name: "To refine" },
+  { by: "lowImpact", icon: "low-impact", name: "Low impact" },
 ] as const;
 
 // The bar that stays above the list of Rules: the menus that narrow it, and each filter that is on with the X that ends it.

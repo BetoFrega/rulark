@@ -15,6 +15,7 @@ import {
   listOpenQuestions,
   listRuleRecords,
   listRules,
+  lowerImpact,
   type MoveKind,
   moveRule,
   type NewRule,
@@ -69,8 +70,9 @@ export function perform<T>(actions: SpaceActions, { name, args }: Call<T>): Prom
 export function spaceActions(tx: SpaceTx, space: EnteredSpace, { login: by, via, roles }: Membership) {
   const rolesIn = rolesInOf(roles);
   const actor: Actor = { by, via };
-  const only = <F, R extends unknown[], T>(role: Role, action: string, productOf: (first: NoInfer<F>) => string | undefined, run: (first: F, ...rest: R) => Promise<T>) => async (first: F, ...rest: R): Promise<T> => {
-    if (!rolesIn(productOf(first)).has(role)) throw new MissingRole(missingRoleText([role], action));
+  const only = <F, R extends unknown[], T>(role: Role | Role[], action: string, productOf: (first: NoInfer<F>) => string | undefined, run: (first: F, ...rest: R) => Promise<T>) => async (first: F, ...rest: R): Promise<T> => {
+    const needed = [role].flat();
+    if (!hasAny(rolesIn(productOf(first)), needed)) throw new MissingRole(missingRoleText(needed, action));
     return run(first, ...rest);
   };
   const ofRule = (id: string) => prefixOf(id);
@@ -119,6 +121,7 @@ export function spaceActions(tx: SpaceTx, space: EnteredSpace, { login: by, via,
     answerQuestion: only("writes", "answer a question", ofRule, (id: string, input: { question: number; answer: string }) => answerQuestion(tx, id, { ...input, ...actor })),
 
     approveRule: only("approves", "approve a version", ofRule, (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
+    lowerImpact: only(["writes", "approves"], "lower the impact of a Rule", ofRule, (id: string, input: { version: number; because: string; seen?: string }) => lowerImpact(tx, id, input)),
     withdrawApproval: only("approves", "withdraw an approval", ofRule, (id: string, input: { version: number; reason: string; seen?: string }) => withdrawApproval(tx, id, { ...input, ...actor })),
     // Everybody, as a question: marking says that a Rule needs another look.
     setRefinement: (id: string, marked: boolean) => setRefinement(tx, id, marked, actor),
