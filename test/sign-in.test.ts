@@ -499,6 +499,14 @@ describe("sign-in on the Workers entry", () => {
     expect(html).toContain("Rulark is in alpha: no version has been released yet, and how it works can still change.");
   });
 
+  it("has a picture for the sites that show a link to the home page", async () => {
+    const address = new URL(/property="og:image" content="([^"]+)"/.exec(await (await visit("/")).text())![1]!);
+    expect(address.origin).toBe(origin);
+    const picture = await visit(address.pathname);
+    expect(picture.headers.get("content-type")).toBe("image/png");
+    expect([...new Uint8Array(await picture.arrayBuffer()).slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  });
+
   it("CLOUD-015 v1: says that a person approves, what changed, what production runs and what an agent builds", async () => {
     const html = await (await visit("/")).text();
     expect(html).toContain("An agent can suggest a change, but the rule stays the same until a person approves it.");

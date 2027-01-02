@@ -5,7 +5,7 @@ import { createWorker, type Database, type Env, type Open, openPostgres, type Wo
 import { cloudExtension } from "./extension";
 import type { MemberLimit } from "../core/limits";
 import { describeError, logToStderr } from "../log";
-import { asksForHome, homeResponse } from "./home-page";
+import { asksForHome, homeImageResponse, homeResponse } from "./home-page";
 import { cloudMemberLimit } from "./member-limit";
 import { eraseStale } from "./waitlist";
 
@@ -21,7 +21,7 @@ export function memberLimit(setting: string | undefined): MemberLimit {
 }
 
 const hosted = (open: Open) => createWorker(async (request, signIn, answer) => {
-  if (!asksForHome(request)) return answer();
+  if (!asksForHome(request)) return homeImageResponse(request) ?? answer();
   // Without a cookie nobody is signed in, so a visitor costs no database connection.
   if (!getSessionCookie(request)) return homeResponse(mcpResource(signIn));
   const response = await answer();

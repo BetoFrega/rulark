@@ -1,11 +1,15 @@
 import { raw } from "hono/html";
 import { Brand } from "../web/layout";
 import { filterInQuery, isFiltering } from "../web/rule-index";
+import { homeImage } from "./home-image";
 import { homeScript } from "./home-script";
 import { homeRules, type MarkState } from "./home-rules";
 import { homeCss } from "./home-styles";
 
 const REPOSITORY = "https://github.com/BetoFrega/rulark";
+const TITLE = "Rulark keeps your product’s rules, their history and their status";
+const DESCRIPTION = "Rulark keeps your product’s rules in one list, and each one shows whether it is approved, in the code, in production and tested.";
+const IMAGE_PATH = "/home.png";
 
 // The Rule about invites, which the page follows from its opening to the list.
 const FOLLOWED = "RULARK-047";
@@ -15,6 +19,12 @@ const FOLLOWED = "RULARK-047";
 export function asksForHome(request: Request): boolean {
   const { pathname, searchParams } = new URL(request.url);
   return ["GET", "HEAD"].includes(request.method) && pathname === "/" && !isFiltering(filterInQuery(searchParams));
+}
+
+// The picture that other sites show beside a link to the home page.
+export function homeImageResponse(request: Request): Response | undefined {
+  if (new URL(request.url).pathname !== IMAGE_PATH) return undefined;
+  return new Response(Uint8Array.from(atob(homeImage), (c) => c.charCodeAt(0)), { headers: { "content-type": "image/png", "cache-control": "public, max-age=86400" } });
 }
 
 export function homeResponse(mcpUrl: string): Response {
@@ -33,8 +43,15 @@ function HomePage({ mcpUrl }: { mcpUrl: string }) {
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
-          <title>Rulark keeps your product’s rules, their history and their status</title>
-          <meta name="description" content="Rulark keeps your product’s rules in one list, and each one shows whether it is approved, in the code, in production and tested." />
+          <title>{TITLE}</title>
+          <meta name="description" content={DESCRIPTION} />
+          <meta property="og:title" content={TITLE} />
+          <meta property="og:description" content={DESCRIPTION} />
+          <meta property="og:image" content={new URL(IMAGE_PATH, mcpUrl).href} />
+          <meta property="og:image:width" content="1200" />
+          <meta property="og:image:height" content="630" />
+          <meta property="og:image:alt" content="A rule about invites, with the number 20 drawn in lines, approved, in the code, in production and tested." />
+          <meta name="twitter:card" content="summary_large_image" />
           <style>{raw(homeCss)}</style>
           <script>{raw(`document.documentElement.classList.add("scripted", matchMedia("(prefers-reduced-motion: reduce)").matches ? "still" : "moving");`)}</script>
         </head>
