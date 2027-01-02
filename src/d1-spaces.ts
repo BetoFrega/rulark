@@ -205,7 +205,7 @@ export function d1Store(env: SpaceEnv, asked?: Ahead, changes = false): { db: Db
   const preferences = preferenceStore(db);
   return {
     db,
-    limitPerson: async (userId) => (await page?.of(userId))?.wait ?? limitByPerson(env.PERSON_LIMIT)(userId),
+    limitPerson: async (userId, caller) => (await page?.of(userId))?.wait ?? limitByPerson(env.PERSON_LIMIT)(userId, caller),
     store: {
       auth: page ? (options) => withSession(auth(options), page) : agent ? (options) => withAgent(auth(options), agent) : auth,
       reachesOf: (person, among) => d1ReachesOf(env, person, among, ahead, changes),

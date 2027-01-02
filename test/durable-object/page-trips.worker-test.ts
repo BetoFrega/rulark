@@ -9,7 +9,8 @@ import { blockSql } from "../../src/core/block-sql";
 import { calls } from "../../src/core/space-actions";
 import * as shared from "../../src/db/shared-sqlite-schema";
 import worker, { type D1Env } from "../../src/entry/d1-worker";
-import { limitByPerson, PERSON_LIMIT } from "../../src/entry/person-limit";
+import { LIMITS } from "../../src/admission";
+import { limitByPerson } from "../../src/entry/person-limit";
 import { firstAskOf } from "../../src/web/first-ask";
 import { allow, Browser, origin, startAuthorization, stubGitHub, TestOAuthClient } from "../sign-in-client";
 
@@ -240,7 +241,7 @@ test("a person taken out of the space they saw last gets the page of the one the
   expect(page.text).toContain("Kept");
 });
 
-test("RULARK-033 v3: a page past the limit of its person reads no Rule, and signing out still works", async () => {
+test("RULARK-033 v4: a page past the limit of its person reads no Rule, and signing out still works", async () => {
   const carla = await signedIn("carla", 4);
   const space = await withSpace(carla, "Hidden", "HID");
   const [user] = await db.select({ id: shared.users.id }).from(shared.users).where(eq(shared.users.githubId, "4"));
@@ -255,7 +256,7 @@ test("RULARK-033 v3: a page past the limit of its person reads no Rule, and sign
   const before = await accepted();
   expect((await opened(carla, "/")).trips).toEqual([`space ${space}: openPage`]);
   expect(await accepted()).toBe(before + 1);
-  while ((await accepted()) < PERSON_LIMIT - 1) await count(user!.id);
+  while ((await accepted()) < LIMITS.web - 1) await count(user!.id, "web");
   expect(await openPage()).toMatchObject({ wait: 0, outcome: { answer: expect.anything() } });
 
   const refused = await openPage();

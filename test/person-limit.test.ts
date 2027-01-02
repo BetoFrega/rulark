@@ -5,14 +5,14 @@ import { limitByPerson, PersonLimit } from "../src/entry/person-limit";
 describe("the limit of requests of a person", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("accepts 60 in any minute, and a refused one takes no place (RULARK-033 v3)", async () => {
+  it("accepts 60 of the web app in any minute, and a refused one takes no place (RULARK-033 v4)", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: 0 });
     const stored = new Map<string, unknown>();
     let alarm = 0;
     const limit = new PersonLimit({ storage: { get: async <T>(key: string) => stored.get(key) as T | undefined, put: async (key, value) => void stored.set(key, value), setAlarm: async (at) => void (alarm = at), deleteAll: async () => stored.clear() } });
     const wait = async (at: number) => {
       vi.setSystemTime(at);
-      return Number(await (await limit.fetch()).text());
+      return Number(await (await limit.fetch("https://person-limit/web")).text());
     };
     for (let n = 0; n < 60; n++) expect(await wait(n * 500)).toBe(0);
     expect(await wait(30_000)).toBe(30);
@@ -26,10 +26,12 @@ describe("the limit of requests of a person", () => {
     expect(stored.size).toBe(0);
   });
 
-  it.runIf(personLimits)("counts each person on their own Durable Object in the Workers runtime", async () => {
+  it.runIf(personLimits)("counts the agents of each person apart from their web app, on Durable Objects in the Workers runtime (RULARK-033 v4)", async () => {
     const limit = limitByPerson(personLimits!);
-    for (let n = 0; n < 60; n++) expect(await limit("ana")).toBe(0);
-    expect(await limit("ana")).toBeGreaterThan(0);
-    expect(await limit("bruno")).toBe(0);
+    for (let n = 0; n < 120; n++) expect(await limit("ana", "agents")).toBe(0);
+    expect(await limit("ana", "agents")).toBeGreaterThan(0);
+    for (let n = 0; n < 60; n++) expect(await limit("ana", "web")).toBe(0);
+    expect(await limit("ana", "web")).toBeGreaterThan(0);
+    expect(await limit("bruno", "web")).toBe(0);
   });
 });

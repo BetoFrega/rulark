@@ -114,7 +114,7 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     const [first] = spaces;
     const kept = signedIn?.user.githubId ? this.#instanceOf(signedIn.user.githubId) : undefined;
     // A fault is left out too, and the Worker then counts the request itself.
-    const wait = counted && signedIn && session.expiresAt > new Date() ? await limitByPerson(this.env.PERSON_LIMIT)(user.id).catch(() => undefined) : undefined;
+    const wait = counted && signedIn && session.expiresAt > new Date() ? await limitByPerson(this.env.PERSON_LIMIT)(user.id, "web").catch(() => undefined) : undefined;
     if (wait || !signedIn || !act?.call || !first || first.blocked || signedIn.user.blockedAt) return { signedIn, instance: await kept, spaces, wait };
     const { byPrefix, ...space } = first;
     const at = space.id === this.#id ? this : this.env.SPACE.getByName(String(space.id), { locationHint: "enam" });

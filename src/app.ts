@@ -124,7 +124,11 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
         const login = await allowedLogin(signIn, user);
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
-        const refusal = await refusalOf(limitPerson, user.id);
+        const agent = String(claims.azp ?? claims.client_id ?? "");
+        const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
+        if (!(await store.agentAllowed(user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
+        // After the check above, so that a canceled agent, whose token still lives, cannot use up the person's limit.
+        const refusal = await refusalOf(limitPerson, user.id, "agents");
         if (refusal) return new Response(refusal.message, { status: 429, headers: refusal.headers });
         // Lists of messages are refused because batching is out of the MCP standard: 2025-03-26 added it, 2025-06-18
         // removed it (https://modelcontextprotocol.io/specification/2025-06-18/changelog). The limit of the person would
@@ -133,9 +137,6 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
           return new Response("Send one JSON-RPC message in each request: Rulark does not accept batches.", { status: 400 });
         }
         if (await store.isBlocked(user.id)) return new Response(PERSON_BLOCKED, { status: 403 });
-        const agent = String(claims.azp ?? claims.client_id ?? "");
-        const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
-        if (!(await store.agentAllowed(user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
         const only = await store.reachedSpaces(user.id, agent);
         if (only.length === 0) {
           // Without this, authorizing again would skip the page where the spaces are ticked.
@@ -160,7 +161,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       for (const path of extension.limitedPaths) {
         app.use(path, async (c, next) => {
           const user = await context.session(c.req.raw.headers);
-          const refusal = user && (await refusalOf(limitPerson, user.id));
+          const refusal = user && (await refusalOf(limitPerson, user.id, "web"));
           if (refusal) return tooManyOfPersonPage(c, refusal);
           if (user && (await store.isBlocked(user.id))) return blockedAccount(c);
           await next();
