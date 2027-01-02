@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { createMcpHandler, isLegacyRequest } from "@modelcontextprotocol/server";
 import type { JWTVerifyGetKey } from "jose";
+import { type LimitPerson, refusalOf } from "./admission";
 import { allowedLogin, AUTH_BASE_PATH, authDatabase, createAuth, type GitHubSignIn, mcpResource, type SignInConfig } from "./auth";
 import * as authSchema from "./db/auth-schema";
 import { type PreferenceStore, preferenceStore } from "./core/preferences";
@@ -21,7 +22,7 @@ import { fontResponse } from "./web/font-response";
 import type { SendEmail } from "./web/invite-email";
 import { withAccount } from "./web/layout";
 import { createWebApp, errorPage, LOCAL_PERSON, notFoundPage, TOO_MANY_REQUESTS, tooManyRequestsPage, type WebEnv } from "./web/routes";
-import { blockedAccount, createSignedInApp, createSignInApp, requireSignIn } from "./web/sign-in";
+import { blockedAccount, createSignedInApp, createSignInApp, requireSignIn, tooManyOfPersonPage } from "./web/sign-in";
 import type { Extension } from "./extension";
 
 // The Better Auth endpoints served over HTTP: GitHub's return after sign-in, and what an MCP client needs to find
@@ -79,10 +80,11 @@ const postgresStore = (db: Db, encryption?: Encryption, extension?: Extension): 
 // store: without it, the spaces are in db, which is then PostgreSQL.
 // encryption: how the text of each space is encrypted in PostgreSQL; without it, every text is stored readable (ADR 0006).
 // sendEmail: sends the invites; without it, an administrator can only copy the link.
+// limitPerson: counts the requests of each person who signed in; without it, there is no limit.
 // extension: what one instance adds (ADR 0008), for a Rulark that requires sign-in.
 // webOrigin starts the links that MCP tools return; without it, they use the origin the agent called.
-export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension }): Hono<WebEnv> {
-  const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, encryption, sendEmail, extension } = options;
+export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: SignInConfig; webOrigin?: string; githubActionsKeys?: JWTVerifyGetKey; limitOpenRoutes?: RequestLimit; limitPerson?: LimitPerson; encryption?: Encryption; sendEmail?: SendEmail; extension?: Extension }): Hono<WebEnv> {
+  const { db, log, webOrigin, githubActionsKeys, limitOpenRoutes, limitPerson, encryption, sendEmail, extension } = options;
   const store = options.store ?? postgresStore(db, encryption, extension);
   const signIn = options.signIn && extension ? { ...options.signIn, admits: async (id: string) => (await store.instanceRead?.(id))?.admitted ?? extension.account.admits(db, id), refusedPath: extension.refusedPath } : options.signIn;
   // only: the spaces that the person ticked for this agent; without it, the agent is on localhost and reaches what there is.
@@ -122,6 +124,14 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
         const user = claims.sub ? await (await auth.$context).internalAdapter.findUserById(claims.sub) : null;
         const login = await allowedLogin(signIn, user);
         if (!user || !login) return new Response("This GitHub account is not on Rulark's allowlist.", { status: 403 });
+        const refusal = await refusalOf(limitPerson, user.id);
+        if (refusal) return new Response(refusal.message, { status: 429, headers: refusal.headers });
+        // Lists of messages are refused because batching is out of the MCP standard: 2025-03-26 added it, 2025-06-18
+        // removed it (https://modelcontextprotocol.io/specification/2025-06-18/changelog). The limit of the person would
+        // also count a list as one call.
+        if (limitPerson && request.method === "POST" && Array.isArray(await request.clone().json().catch(() => undefined))) {
+          return new Response("Send one JSON-RPC message in each request: Rulark does not accept batches.", { status: 400 });
+        }
         if (await store.isBlocked(user.id)) return new Response(PERSON_BLOCKED, { status: 403 });
         const agent = String(claims.azp ?? claims.client_id ?? "");
         const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
@@ -150,13 +160,15 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       for (const path of extension.limitedPaths) {
         app.use(path, async (c, next) => {
           const user = await context.session(c.req.raw.headers);
+          const refusal = user && (await refusalOf(limitPerson, user.id));
+          if (refusal) return tooManyOfPersonPage(c, refusal);
           if (user && (await store.isBlocked(user.id))) return blockedAccount(c);
           await next();
         });
       }
       app.route("/", extension.openRoutes(context));
     }
-    app.use(requireSignIn(auth, store.isBlocked, signIn));
+    app.use(requireSignIn(auth, store.isBlocked, signIn, limitPerson));
     app.use(withAccount(store.preferences));
     if (extension) {
       const gate = extension.signedInGate(context);

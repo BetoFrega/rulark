@@ -40,6 +40,9 @@ function github(login: string, id: number, known: Partial<typeof account> = {}) 
   account = { id, login, created_at: "2020-01-01T00:00:00Z", public_repos: 3, verified: true, ...known };
 }
 
+// The seconds a person has to wait, set by the test of their limit of requests.
+let limitPerson: (() => Promise<number>) | undefined;
+
 async function app(request: Request): Promise<Response> {
   const own = new pg.Client(clientConfig());
   await own.connect();
@@ -54,6 +57,7 @@ async function app(request: Request): Promise<Response> {
       sent.push(email);
     },
     extension: cloudExtension(OPERATOR),
+    limitPerson,
   }).fetch(request);
   void own.end();
   return response;
@@ -128,6 +132,7 @@ describe("Rulark Cloud", () => {
     ({ db, close } = await withTestDb());
     sent = [];
     emailFails = false;
+    limitPerson = undefined;
     github("bruno", 2);
     const realFetch = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -143,6 +148,15 @@ describe("Rulark Cloud", () => {
   afterEach(async () => {
     vi.unstubAllGlobals();
     await close();
+  });
+
+  it("counts the pages of the extension in the person's limit, before they do anything (RULARK-033 v3)", async () => {
+    const beto = await operator();
+    const before = sent.length;
+    limitPerson = async () => 30;
+    const refused = await beto.post("/email", { next: "/operator", address: "someone@work.example" });
+    expect(refused.status).toBe(429);
+    expect(sent).toHaveLength(before);
   });
 
   it("gives a person what the Cloud keeps about them and erases it with their account (RULARK-218 v1, RULARK-219 v1)", async () => {
