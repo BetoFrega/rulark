@@ -73,6 +73,7 @@ describe("roles", () => {
       overview: ["everybody", (s) => s.overview()],
       listCountedProducts: ["everybody", (s) => s.listCountedProducts()],
       getRule: ["everybody", (s) => s.getRule(pending)],
+      getRuleWithCitations: ["everybody", (s) => s.getRuleWithCitations(pending)],
       listApprovable: ["everybody", (s) => s.listApprovable(pending)],
       listRules: ["everybody", (s) => s.listRules({ product: "SHOP" })],
       listOpenQuestions: ["everybody", (s) => s.listOpenQuestions("SHOP")],

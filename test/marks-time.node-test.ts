@@ -13,7 +13,7 @@ describe("how long the marks take", () => {
     const started = performance.now();
     const marks = rules.map((rule) => {
       isMerged(rule as never, evidence, version as never);
-      return marksOf(rule as never, evidence);
+      return marksOf(rule as never, evidence, 1);
     });
     expect(performance.now() - started).toBeLessThan(250);
     expect(marks.at(-1)?.deployed?.version).toBe(1);

@@ -52,7 +52,7 @@ export function Document({ title, preferences, children }: { title: string; pref
   return (
     <>
       {raw("<!DOCTYPE html>")}
-      <html lang="en" data-theme={preferences && themeOf(preferences)} data-dates={preferences && datesOf(preferences)} data-change-view={preferences && openView(preferences)}>
+      <html lang="en" data-theme={preferences && themeOf(preferences)} data-dates={preferences && datesOf(preferences)} data-change-view={preferences && openView(preferences)} data-cited-rule={preferences?.citedRule}>
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />

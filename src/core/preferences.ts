@@ -1,4 +1,4 @@
-// What a person chooses about how the web app behaves for them (RULARK-252 to 255).
+// What a person chooses about how the web app behaves for them (RULARK-252 to 255 and 290).
 import { eq } from "drizzle-orm";
 import { users } from "#shared-tables";
 import type { Db } from "../db/client";
@@ -13,6 +13,7 @@ export const preferenceValues = {
   theme: ["system", "light", "dark"],
   afterApproval: ["next", "stay"],
   dateFormat: ["english", "browser"],
+  citedRule: ["below", "panel"],
   // Not a choice on the preferences page: the way last chosen on a Rule's page.
   lastChangeView: changeViews,
 } as const;
@@ -38,7 +39,7 @@ export function preferenceStore(db: Db): PreferenceStore {
   return {
     async read(userId) {
       const [row] = await db
-        .select({ changeView: users.changeView, lastChangeView: users.lastChangeView, theme: users.theme, afterApproval: users.afterApproval, dateFormat: users.dateFormat })
+        .select({ changeView: users.changeView, lastChangeView: users.lastChangeView, theme: users.theme, afterApproval: users.afterApproval, dateFormat: users.dateFormat, citedRule: users.citedRule })
         .from(users)
         .where(eq(users.id, userId));
       return readPreferences(row ?? {});

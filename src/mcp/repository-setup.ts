@@ -19,9 +19,9 @@ This repository's product rules are in Rulark, at ${mcpUrl} (MCP). Product: ${na
 - Any other open choice: ask the person. Build their answer and store it as a pending Rule. When they do not know or nobody is there to answer, build the choice you propose, store it as a pending Rule and record the open choice on it (\`question_version\`).
 - Give the person the link of each Rule you store.
 - Do not wait for a Rule's approval before you go on with the work the person asked for. Build what depends on a waiting change on top of that change.
-- Do not deploy to production, or merge into a branch that deploys to production, a change that implements a Rule version that is not approved now (never approved, approval withdrawn, change withdrawn, or Rule archived), unless Rulark shows that the Rule's product lets that version pass.
+- Do not deploy to production, or merge into a branch that deploys to production, a change that implements a Rule version that is not approved now (never approved, approval withdrawn, change withdrawn, still waiting for a cited Rule, or Rule archived), unless Rulark shows that the Rule's product lets that version pass.
 - Name every Rule version you build, approved or not, in the tests that check it, as in \`(SHOP-005 v2)\`, and on a line of its own, \`Implements SHOP-005 v2\`, in the description of the pull request that finishes it.
-- When you finish a pull request, list for the person, each with its link, the Rule versions the change implements that nobody approved yet, and apart from them each other pending Rule that describes a behavior in the change. Say when none wait.
+- When you finish a pull request, list for the person, each with its link, the Rule versions the change implements that nobody approved yet or that are approved and still waiting for a cited Rule, and apart from them each other pending Rule that describes a behavior in the change. Say when none wait.
 - When you cannot reach Rulark, say so. Do not guess what the Rules say.
 ${end}`;
 }

@@ -29,3 +29,4 @@ import "./delete-space.test";
 import "./waitlist.test";
 import "./person-limit.test";
 import "./refusals.test";
+import "./citations.test";

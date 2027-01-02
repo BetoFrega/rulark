@@ -84,7 +84,7 @@ const markShape = z
   .object({
     version: z.number(),
     url: z.string().describe("The page on GitHub that proves it."),
-    outdated: z.boolean().describe("True when a newer version is approved."),
+    outdated: z.boolean().describe("True when a newer version is in effect."),
     approvalWithdrawn: z.boolean().describe("True when a person withdrew the approval of this version."),
   })
   .nullable();
@@ -120,7 +120,9 @@ const ruleShape = z.object({
   url: urlField,
   status: z.enum(ruleStatuses),
   place: placeField,
-  approved: versionShape.nullable(),
+  approved: versionShape.nullable().describe("The version in effect."),
+  waiting: versionShape.nullable().describe("The latest approved version while it is not in effect: it waits for the Rules in waitingFor and takes effect by itself."),
+  waitingFor: z.array(z.string()).describe("The Rules that the waiting version cites which have no version in effect."),
   pending: versionShape.nullable(),
   wasApproved: z.boolean().describe("True once any version was approved, also when every approval is withdrawn now."),
   marks: marksField,
@@ -143,7 +145,11 @@ const ruleShape = z.object({
       }),
     )
     .describe("Who took each Delta of the Rule, oldest first; releasedBy null means that person still holds it."),
-  note: z.string().optional().describe("Present when the Rule is set aside, or when an approved version is in effect and a pending one waits for approval."),
+  cites: z
+    .array(z.object({ id: z.string(), sentence: z.string().nullable().describe("Its sentence in effect, or null while nothing is decided.") }))
+    .optional()
+    .describe("Only from get_rule: the Rules that the current sentences cite, as [words](SHOP-001)."),
+  note: z.string().optional().describe("Present when the Rule is set aside, or when an approved version is waiting to take effect, or one is in effect and a pending one waits for approval."),
 });
 
 const deltaShape = z.object({
@@ -153,6 +159,7 @@ const deltaShape = z.object({
   url: urlField,
   fromVersion: z.number().nullable().describe("The last version someone took; null when nobody took any, so the whole Rule is new to build."),
   toVersion: z.number().describe("The latest approved version, the one to build."),
+  waitingFor: z.array(z.string()).describe("Empty when toVersion is in effect. Otherwise the Rules it waits for: it can be taken and built, and is not approved to be built until it takes effect."),
   target: versionShape.describe("The full text of toVersion."),
   changes: z
     .object({
@@ -172,7 +179,15 @@ const deltaShape = z.object({
 // Agents must not mistake a pending version, or a Rule set aside, for the rule in effect.
 function withNote(rule: Rule): Rule & { note?: string } {
   if (rule.place !== "active") {
-    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : rule.wasApproved ? " and has no approved version" : " and was never approved"}. Do not build it.` };
+    return { ...rule, note: `This Rule is ${rule.place === "icebox" ? "in the icebox" : "archived"}${rule.approved ? "" : rule.waiting ? " and has no version in effect" : rule.wasApproved ? " and has no approved version" : " and was never approved"}. Do not build it.` };
+  }
+  if (rule.waiting) {
+    const stays = rule.approved ? `v${rule.approved.number} stays in effect.` : "No version is in effect.";
+    const pending = rule.pending ? ` v${rule.pending.number} is pending until a person approves it in the Rulark web app.` : "";
+    return {
+      ...rule,
+      note: `v${rule.waiting.number} is approved and waits for ${rule.waitingFor.join(", ")}. It can be taken and built, and is not approved to be built until it takes effect. ${stays}${pending}`,
+    };
   }
   if (!rule.approved || !rule.pending) return rule;
   return {
@@ -189,6 +204,7 @@ const summaryShape = z.object({
   place: placeField,
   priority: priorityField,
   markedForRefinement: z.boolean(),
+  waitingFor: z.array(z.string()).optional().describe("Only with an approved version that is not in effect: the Rules it waits for."),
   marks: marksField,
   lastMove: moveShape.nullable().describe("The latest time the Rule was set aside or brought back, with who and why."),
   url: urlField,
@@ -333,7 +349,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
         product: productField,
         request: requestField,
         area: z.string().describe("Part of the product the rule belongs to, e.g. 'Checkout'."),
-        sentence: z.string().describe("The behavior, in one sentence."),
+        sentence: z.string().describe("The behavior, in one sentence. To cite another Rule of the product instead of repeating it, write [words](SHOP-001) inside the sentence."),
         derivedFrom: z
           .string()
           .optional()
@@ -555,12 +571,12 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
     {
       annotations: readOnly,
       description:
-        "Read a Rule by id (e.g. SHOP-042), of any product. Returns the approved version and, when one exists, the pending version, each with its questions; " +
+        "Read a Rule by id (e.g. SHOP-042), of any product. Returns the version in effect (approved), an approved one still waiting to take effect and the pending one, each when it exists, each with its questions; " +
         "whether it is merged, deployed and tested; where the Rule is and how it got there; and who took its Deltas. The Rule's page has the earlier versions and their questions.",
       inputSchema: z.object({ id: z.string() }),
       outputSchema: ruleShape,
     },
-    ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await reach.at(prefixOf(id))((space) => space.getRule(id))))),
+    ({ id }) => respond("get_rule", id, async () => withUrl(withNote(await reach.at(prefixOf(id))((space) => space.getRuleWithCitations(id))))),
   );
 
   server.registerTool(

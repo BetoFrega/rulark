@@ -1,4 +1,4 @@
-import { mentions, openQuestions, type Priority, type Rule } from "../core/rules";
+import { mentions, newestVersion, openQuestions, type Priority, type Rule } from "../core/rules";
 
 // What the person narrowed the list of Rules to. It travels in the URL, so it survives opening a Rule or acting on one.
 export interface Filter {
@@ -19,6 +19,7 @@ export const noFilter: Filter = { text: "", openQuestions: false, agentWrote: fa
 
 export const groups = [
   { id: "waiting", name: "Waiting for approval", empty: "No Rule waits for approval.", holds: (r: Rule) => r.place === "active" && r.pending !== null },
+  { id: "approved-waiting", name: "Approved, waiting for a cited Rule", empty: "No approved version waits for a cited Rule.", holds: (r: Rule) => r.place === "active" && r.waiting !== null },
   // A Rule with a pending change is here too, since its approved version stays in effect.
   { id: "in-effect", name: "In effect", empty: "No Rule is in effect yet.", holds: (r: Rule) => r.place === "active" && r.approved !== null },
   { id: "icebox", name: "Icebox", empty: "No Rule is in the icebox.", holds: (r: Rule) => r.place === "icebox" },
@@ -40,7 +41,7 @@ function inScope(rule: Rule, { product, area }: Filter): boolean {
 // Whether the text the person has to judge, the one waiting or else the one in effect, is one an agent says it wrote
 // without the person asking for that change (RULARK-125). An unrecorded origin is not one.
 export function agentWrote(rule: Rule): boolean {
-  const via = (rule.pending ?? rule.approved)!.createdVia;
+  const via = newestVersion(rule).createdVia;
   return via === "step" || via === "unasked";
 }
 

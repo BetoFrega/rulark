@@ -10,7 +10,7 @@ export type MarkName = (typeof markNames)[number];
 export interface Mark {
   version: number;
   url: string;
-  // A newer version is approved.
+  // A newer version is in effect.
   outdated: boolean;
   // A person approved the version and then withdrew the approval.
   approvalWithdrawn: boolean;
@@ -70,11 +70,11 @@ export function isMerged(rule: Built, evidence: Evidence | undefined, version: R
 }
 
 // evidence: what the repository of the Rule's product sent, or undefined without any.
-export function marksOf(rule: Built, evidence: Evidence | undefined): Marks {
+// inEffect: the number of the version in effect, or 0 without one.
+export function marksOf(rule: Built, evidence: Evidence | undefined, inEffect: number): Marks {
   if (!evidence) return { merged: null, deployed: null, tested: null };
   const { url, deployed, tests } = evidence;
   const marked = rule.versions.filter((v) => v.approvedAt !== null || v.approvalWithdrawals.length > 0).sort((a, b) => b.number - a.number);
-  const inEffect = marked.find((v) => v.approvedAt !== null)?.number ?? 0;
   const newest = (proof: (version: RuleVersion) => string | undefined): Mark | null => {
     for (const version of marked) {
       const url = proof(version);

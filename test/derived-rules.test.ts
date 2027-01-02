@@ -63,3 +63,28 @@ describe("a derived Rule", () => {
     expect((await getRule(db, derived.id)).refinement?.by).toBe("Ana");
   });
 });
+
+describe("a Rule derived from one that cites another", () => {
+  const cited = async () => {
+    const { id: target } = await rule("A refund goes to the card that paid.");
+    await approvePending(db, target);
+    const { id: source } = await rule(`A return is refunded as [the refund rule](${target}) says.`);
+    await approvePending(db, source);
+    return { target, source };
+  };
+
+  it("is marked for refinement when its source stops being in effect (RULARK-265 v1)", async () => {
+    const { target, source } = await cited();
+    const derived = await rule("A partial return is refunded in part.", source);
+    await withdrawApproval(db, target, { by: "Beto", version: 1, reason: "Wrong." });
+
+    expect((await getRule(db, derived.id)).refinement).not.toBeNull();
+  });
+
+  it("cannot name a source that waits for a cited Rule (RULARK-264 v1)", async () => {
+    const { target, source } = await cited();
+    await withdrawApproval(db, target, { by: "Beto", version: 1, reason: "Wrong." });
+
+    await expect(rule("A partial return is refunded in part.", source)).rejects.toThrow(`${source} has no approved version in effect`);
+  });
+});

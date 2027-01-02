@@ -110,7 +110,7 @@ function Opening() {
           <div inert>
             <RuleIndex rules={sampleRules} products={[refundRule.product]} filter={noFilter} openId={refundRule.id} reading selection={undefined} rolesIn={everyRole} space={1} />
             <div class="open-rule">
-              <RuleView rule={refundRule} versions={[]} history={[]} context={{ filter: noFilter, products: [refundRule.product], rolesIn: everyRole }} />
+              <RuleView rule={refundRule} versions={[]} history={[]} context={{ filter: noFilter, records: [], products: [refundRule.product], rolesIn: everyRole }} />
             </div>
           </div>
         </div>

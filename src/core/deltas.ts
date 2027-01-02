@@ -2,7 +2,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { deltaTakes, productRepositories, rules } from "#space-tables";
 import { now } from "#store";
 import { findProduct } from "./products";
-import { type Actor, type Delta, delta, InvalidRule, load, loadAll, priorities, type Priority, releasePlace, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
+import { type Actor, type Delta, delta, InvalidRule, latestApproved, load, loadAll, priorities, type Priority, releasePlace, required, requireActive, type Rule, type RuleRecord, type RuleVersion, type Take } from "./rules";
 import { type SpaceDb, transaction } from "./texts";
 
 // The approved change of a Rule that nobody has taken, which someone still has to build.
@@ -14,6 +14,8 @@ export interface UntakenDelta {
   fromVersion: number | null;
   toVersion: number;
   target: RuleVersion;
+  // What toVersion waits for before it takes effect; empty when it is in effect.
+  waitingFor: string[];
   changes: Delta | null;
   // Why the Rule changed, for each approved version the Delta covers that recorded a reason, oldest first.
   changeReasons: { version: number; reason: string }[];
@@ -30,12 +32,13 @@ function lastHeld(rule: Rule): Take | undefined {
   return held(rule).sort((a, b) => a.toVersion - b.toVersion).at(-1);
 }
 
-// From the last version someone took to the latest approved one, or null when there is nothing left to take, as in
+// From the last version someone took to the latest approved one, in effect or waiting, or null when there is nothing left to take, as in
 // an archived Rule.
 export function untakenRange(rule: Rule): { from: number | null; to: number } | null {
   if (rule.place !== "active") return null;
   const from = lastHeld(rule)?.toVersion ?? null;
-  return rule.approved && rule.approved.number > (from ?? 0) ? { from, to: rule.approved.number } : null;
+  const to = latestApproved(rule)?.number ?? 0;
+  return to > (from ?? 0) ? { from, to } : null;
 }
 
 // Only a connected repository can say that a version is Merged, and a later one Merged replaced the work on an earlier one.
@@ -58,8 +61,9 @@ function untakenDelta({ rule, versions }: RuleRecord, connected: boolean): Untak
     priority: rule.priority,
     fromVersion: from,
     toVersion: to,
-    target: rule.approved!,
-    changes: before ? delta(before, rule.approved!) : null,
+    target: latestApproved(rule)!,
+    waitingFor: rule.waitingFor,
+    changes: before ? delta(before, latestApproved(rule)!) : null,
     changeReasons: covered.flatMap((v) => (v.changeReason === null ? [] : [{ version: v.number, reason: v.changeReason }])),
     holder: holderUnderWay(rule, from, connected),
   };

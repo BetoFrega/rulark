@@ -141,7 +141,7 @@ export function createWebApp({ reachOf, log, canSignOut, withGitHub = true, pref
     if (open && (id !== undefined || filter.product)) setCookie(c, LAST_PRODUCT, open.rule.product.prefix, { path: "/", httpOnly: true, secure: new URL(c.req.url).protocol === "https:", sameSite: "Lax", maxAge: 60 * 60 * 24 * 365 });
     return (
       <RulesPage
-        rules={rules}
+        records={records}
         products={products}
         open={open && { ...open, history: historyOf(open) }}
         reading={id !== undefined}
