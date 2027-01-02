@@ -170,6 +170,7 @@ describe("spaces", () => {
         record_pull_request: byRule({ version: 1, pullRequest: "https://github.com/acme/shop/pull/1" }),
         release_delta: byRule({ version: 1, reason: "Why" }),
         get_rule: byRule(),
+        link_rules: (prefix) => ({ ids: [`${prefix}-001`] }),
         list_areas: byProduct(),
         get_repository_setup: (prefix) => ({ products: [prefix] }),
         list_open_questions: byProduct(),
@@ -209,6 +210,14 @@ describe("spaces", () => {
     expect(await web(beto, "GET", "/rules/SHOP-001")).not.toContain("Mail goes out.");
     // The link of a product's list, as of an Area, opens the space that has the product.
     for (const prefix of ["MAIL", "SHOP"]) expect(await web(beto, "GET", `/?product=${prefix}`)).toContain(`${prefix}-001`);
+  });
+
+  it("a link of chosen Rules opens their space though its first id is not of it, and no link spans two (RULARK-309 v1, RULARK-310 v1)", async () => {
+    await db.insert(spaceMembers).values({ spaceId: globex, userId: "beto" });
+    const opened = await web(beto, "GET", "/?rules=NOPE-001,MAIL-001");
+    expect(opened).toContain("Mail goes out.");
+    expect(opened).toContain("1 chosen Rule is not shown.");
+    expect(await call(await connectAs(db, beto), "link_rules", { ids: ["SHOP-001", "MAIL-001"] })).toContain("These Rules are in different spaces");
   });
 
   it("every product of a list is every product of the space that list is in (RULARK-083 v2)", async () => {

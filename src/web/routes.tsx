@@ -126,7 +126,16 @@ export function createWebApp({ reachOf, log, canSignOut, withGitHub = true, pref
   ) {
     const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
     const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
-    const { records, products, roles, space } = await c.get("reach").at(prefixAsked(id, filter))((s) => s.overview());
+    const overviewAt = (prefix: string | undefined) => c.get("reach").at(prefix)((s) => s.overview());
+    let asked = await overviewAt(prefixAsked(id, filter));
+    // Any chosen Rule says which space a link is for: the first may be one the person cannot see.
+    if (id === undefined && !filter.product && !filter.everyProduct) {
+      for (const prefix of new Set(filter.chosen.map(prefixOf))) {
+        if (asked.records.some((r) => filter.chosen.includes(r.rule.id))) break;
+        asked = await overviewAt(prefix);
+      }
+    }
+    const { records, products, roles, space } = asked;
     const { id: spaceId, name, deletesAt } = space;
     const rolesIn = deletesAt ? () => new Set<Role>() : rolesInOf(roles);
     const { login, canSignOut, spaces, preferences } = await viewer(c);

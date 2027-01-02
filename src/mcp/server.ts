@@ -3,13 +3,13 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { InvalidProduct } from "../core/products";
 import { MissingRole } from "../core/roles";
-import { InvalidRule, type MoveKind, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
+import { InvalidRule, type MoveKind, normalizeRuleId, type Origin, origins, places, prefixOf, priorities, requests, type Rule, RuleNotFound, ruleStatuses } from "../core/rules";
 import { NoSpace } from "../core/no-space";
 import type { Reach } from "../core/reach";
 import { withdrawalOutcomes } from "../db/space-schema";
 import { describeError, type Log } from "../log";
 import { repositorySetup } from "./repository-setup";
-import { readFilter, withQuery } from "../web/rule-index";
+import { noFilter, readFilter, withQuery } from "../web/rule-index";
 
 const viaField = z
   .enum(origins)
@@ -589,6 +589,38 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
       respond("list_areas", undefined, async () => {
         const names = await reach.at(product)((space) => space.listAreas(product));
         return { areas: names.map((name) => ({ name, url: webOrigin + withQuery("/", readFilter({ product, area: name })) })) };
+      }),
+  );
+
+  server.registerTool(
+    "link_rules",
+    {
+      annotations: readOnly,
+      description:
+        "Get one address of the Rulark web app that shows only the Rules you choose, of one or more products of the same space. " +
+        "Give it to the person when you ask them to approve or review several Rules.",
+      inputSchema: z.object({ ids: z.array(z.string()).min(1).describe("The ids of the Rules, e.g. ['SHOP-001', 'SHOP-004'].") }),
+      outputSchema: z.object({ url: z.string() }),
+    },
+    ({ ids }) =>
+      respond("link_rules", undefined, async () => {
+        const chosen = [...new Set(ids.map(normalizeRuleId))];
+        const spaces = new Set<number>();
+        const missing: string[] = [];
+        // One space is loaded once, though it has several of the products asked.
+        const seen = new Set<string>();
+        for (const [prefix, asked] of Map.groupBy(chosen, prefixOf)) {
+          if (!asked.every((id) => seen.has(id))) {
+            const { space, records } = await reach.at(prefix)((s) => s.overview());
+            for (const { rule } of records) seen.add(rule.id);
+            if (asked.some((id) => seen.has(id))) spaces.add(space.id);
+          }
+          missing.push(...asked.filter((id) => !seen.has(id)));
+        }
+        // The same words for a Rule nobody has and for one the person cannot see (RULARK-310).
+        if (missing.length > 0) throw new InvalidRule(`${missing.join(", ")}: no Rule that you can see has this id. No link was made.`);
+        if (spaces.size > 1) throw new InvalidRule("These Rules are in different spaces, and a link shows the Rules of one. Ask for one link for each space.");
+        return { url: webOrigin + withQuery("/", { ...noFilter, chosen }) };
       }),
   );
 

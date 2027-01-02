@@ -17,6 +17,8 @@ export function FilterBar({ rules, products, filter }: { rules: Rule[]; products
   const chosen = products.find((p) => p.prefix === filter.product);
   const product = chosen ? productLabel(chosen, products) : filter.product;
   const on = switches.filter(({ by }) => filter[by]);
+  // Of the chosen Rules, those the list has; the rest it counts apart.
+  const chosenShown = rules.filter((r) => filter.chosen.includes(r.id)).length;
   return (
     <div class="filterbar">
       {products.length > 1 && (
@@ -38,6 +40,12 @@ export function FilterBar({ rules, products, filter }: { rules: Rule[]; products
           <Choice href={withQuery("/", { ...filter, [by]: !filter[by] })} chosen={filter[by]} icon={icon} label={name} count={count({ [by]: true })} />
         ))}
       </Menu>
+      {filter.chosen.length > 0 && (
+        <a class="chip on" href={withQuery("/", { ...filter, chosen: [] })}>
+          {chosenShown === 1 ? "1 chosen Rule" : `${chosenShown} chosen Rules`}
+          <RemoveMark />
+        </a>
+      )}
       {filter.area && (
         <a class="chip on" href={withQuery("/", { ...filter, area: "" })}>
           <span class="area">Area {filter.area}</span>

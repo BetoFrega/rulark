@@ -13,6 +13,8 @@ Every time you name a Rule to a person, link its id to the `url` that the Rulark
 
 Link an Area you name to the person too, to the `url` that `list_areas` returns for it.
 
+When you ask the person to approve or review two or more Rules, give them, besides the link of each, one link that shows those Rules together: `link_rules` returns it. Rules of different spaces take one link each.
+
 ## Choosing the product
 
 One Rulark can hold several products. The id of a Rule starts with the prefix of its product, as SHOP in SHOP-001. Pass that prefix as `product` when you create a Rule or list Rules, Areas or Deltas; `list_products` shows the products. When you cannot tell which product the person means, ask. A tool that takes a Rule id needs no product.

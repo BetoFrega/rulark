@@ -265,6 +265,39 @@ describe("web app", () => {
     expect(asked.list).not.toContain(login);
   });
 
+  it("shows only the Rules a link chose, of several products, and moves to the next one among them (RULARK-307 v1, RULARK-308 v1, RULARK-083 v3)", async () => {
+    const agent = await mcp();
+    await callTool(agent, "register_product", { name: "Mail", prefix: "MAIL", request: "asked" });
+    const create = async (product: string, sentence: string) => (await callTool(agent, "create_rule", { product, area: "Rules", sentence })).id as string;
+    const first = await create("SHOP", "Refunds are free.");
+    const left = await create("SHOP", "Login is required.");
+    const last = await create("MAIL", "Mail is sent once.");
+    const url = (await callTool(agent, "link_rules", { ids: [first.toLowerCase(), last, first] })).url as string;
+    const query = `?rules=${first}%2C${last}`;
+    expect(url).toBe(`${origin}/${query}`);
+
+    const opened = await read(`/${query}`);
+    for (const id of [first, last]) expect(opened.list).toContain(id);
+    expect(opened.list).not.toContain(left);
+    expect(opened.html).toContain('<a class="chip on" href="/">2 chosen Rules<span');
+
+    const page = (await read(`/rules/${first}${query}`)).html;
+    expect(page).toContain(`href="/rules/${last}${query}"`);
+    const approved = await postForm(first, "approve", { reviewed: reviewedOn(page), rules: `${first},${last}` });
+    expect(approved.headers.get("location")).toBe(`/rules/${last}${query}&result=approved&about=${first}`);
+    const done = await postForm(last, "approve", { reviewed: reviewedOn((await read(`/rules/${last}${query}`)).html), rules: `${first},${last}` });
+    expect(done.headers.get("location")).toBe(`/rules/${last}${query}&result=approved`);
+  });
+
+  it("says how many chosen Rules it does not show, and refuses a link to one (RULARK-309 v1, RULARK-310 v1)", async () => {
+    const agent = await mcp();
+    const id = (await callTool(agent, "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds are free." })).id as string;
+    expect((await read(`/?rules=${id},SHOP-999,nonsense`)).list).toContain("2 chosen Rules are not shown.");
+    const refused = await agent.callTool({ name: "link_rules", arguments: { ids: [id, "SHOP-999"] } });
+    expect(refused.isError).toBe(true);
+    expect(JSON.stringify(refused.content)).toContain("SHOP-999: no Rule that you can see has this id.");
+  });
+
   it("shows each filter that is on with an X that turns off that one only (RULARK-176 v1)", async () => {
     await callTool(await mcp(), "create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." });
     const { html } = await read("/?q=refunds&refinement=marked&questions=open");
