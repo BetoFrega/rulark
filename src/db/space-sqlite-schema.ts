@@ -2,7 +2,7 @@
 // PostgreSQL, which is what runs today, plus who is in the space, their roles and its invites, which schema.ts keeps for every
 // space at once: test/sqlite-schemas.node-test.ts keeps them alike. Times are milliseconds.
 import { sql } from "drizzle-orm";
-import { check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import { type AnySQLiteColumn, check, foreignKey, index, integer, primaryKey, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import { roles } from "../core/roles";
 import { origins, places, priorities, type StatusEvidence, withdrawalLimits, withdrawalOutcomes } from "./space-schema";
 import { id, now, time } from "./sqlite-columns";
@@ -52,6 +52,8 @@ export const rules = sqliteTable(
     idempotencyKey: text("idempotency_key").unique(),
     priorityBy: text("priority_by"),
     priorityVia: origin("priority_via"),
+    // The Rule this one derives from, named when it was created.
+    derivedFrom: integer("derived_from").references((): AnySQLiteColumn => rules.id),
     refinementBy: text("refinement_by"),
     refinementVia: origin("refinement_via"),
     createdAt: now("created_at"),

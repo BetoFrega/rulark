@@ -7,6 +7,7 @@ import { createDb, type Db } from "../src/db/client";
 import { describeError, type Log } from "../src/log";
 import { DrizzleQueryError } from "drizzle-orm/errors";
 import { clientConfig } from "#test-env";
+import { connect as connectRepository } from "./ci";
 import { approvePending, withTestDb } from "./db";
 import { connectMcp, declaring, failOnLog } from "./mcp-client";
 
@@ -109,14 +110,20 @@ describe("MCP", () => {
       expect(instructions).toContain("neither change a file nor disconnect anything until they say yes");
     });
 
-    it("tells an agent what to do with Rules while it builds (RULARK-242 v1, RULARK-243 v1, RULARK-246 v1, RULARK-247 v1, RULARK-248 v1)", async () => {
+    it("tells an agent what to do with Rules while it builds (RULARK-242 v2, RULARK-243 v1, RULARK-246 v1, RULARK-247 v2, RULARK-248 v1, RULARK-249 v1, RULARK-260 v1, RULARK-268 v1, RULARK-270 v1, RULARK-271 v1)", async () => {
       const { block } = await setup(["SHOP"]);
 
-      expect(block).toContain("Build only the approved version");
+      expect(block).toContain("one an agent stored while building this change");
       expect(block).toContain("When you cannot reach Rulark, say so");
       expect(block).toContain("the Rule versions the change implements that nobody approved yet");
-      expect(block).toContain("record the open choice on it");
-      expect(block).toContain("Build their answer, and store it as a pending Rule");
+      expect(block).toContain("Build their answer and store it as a pending Rule");
+      expect(block).toContain("build the choice you propose");
+      expect(block).toContain("Do not wait for a Rule's approval");
+      expect(block).toContain("Do not deploy to production");
+      expect(block).toContain("Name every Rule version you build");
+      expect(block).toContain("does something that cannot be undone");
+      expect(block).toContain("say whether its impact is high or low");
+      expect(block).toContain("decide it, store it as a pending Rule");
     });
   });
 
@@ -197,6 +204,7 @@ describe("MCP", () => {
       id,
       product: { name: "Bookshop", prefix: "SHOP" },
       area: "Rules",
+      derivedFrom: null,
       url: `http://rulark.test/rules/${id}`,
       wasApproved: true,
       status: "approved",
@@ -298,6 +306,18 @@ describe("MCP", () => {
     expect(await call("list_deltas", { product: "SHOP" })).toEqual({ deltas: [] });
     await call("release_delta", { id, version: 1, reason: "Later" });
     expect(await call("list_deltas", { product: "SHOP" })).toEqual(untaken);
+  });
+
+  it("names on a Delta who holds the version it starts from (RULARK-251 v1)", async () => {
+    await connectRepository(db);
+    const client = await connect();
+    const call = async (name: string, args: object) => data(await client.callTool({ name, arguments: { ...args } }));
+    const { id } = (await call("create_rule", { product: "SHOP", area: "Rules", sentence: "Refunds." })) as { id: string };
+    await approvePending(db, id);
+    await call("take_delta", { id, version: 1 });
+    await call("change_rule", { id, sentence: "Refunds are partial.", changeReason: "Partial ones exist." });
+    await approvePending(db, id);
+    expect(await call("list_deltas", { product: "SHOP" })).toMatchObject({ deltas: [{ fromVersion: 1, holder: { takenBy: "local user", takenAt: expect.any(String), pullRequest: null } }] });
   });
 
   it("marks Rules for refinement, lists only those, and removes the mark when the text changes (RULARK-126 v1, RULARK-128 v1, RULARK-129 v1)", async () => {

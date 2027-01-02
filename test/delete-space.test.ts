@@ -10,7 +10,8 @@ import { eraseSpace } from "../src/core/erase-space";
 import { SpaceFrozen } from "../src/core/frozen";
 import { makeInvite } from "../src/core/invites";
 import { type Role, roles } from "../src/core/roles";
-import { type Person, reachesOf, reachOf } from "../src/core/spaces";
+import type { Person } from "../src/core/reach";
+import { reachesOf, reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
 import { spaceDeletionLinks, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import type { Log } from "../src/log";
@@ -18,6 +19,7 @@ import { createMcpServer } from "../src/mcp/server";
 import type { Email, SendEmail } from "../src/web/invite-email";
 import { createWebApp, type WebEnv } from "../src/web/routes";
 import { merged, post, report, shop, token } from "./ci";
+import { stepsIn } from "./core";
 import { connectInFirstSpace, newSpace, withTestDb } from "./db";
 import { connectMcp, failOnLog } from "./mcp-client";
 
@@ -54,11 +56,10 @@ describe("deleting a space", () => {
     await add(acme, carla, ["writes", "approves"]);
     await add(globex, ana, roles);
     for (const [space, name, prefix] of [[acme, "Checkout", "CHECKOUT"], [globex, "Maps", "MAPS"]] as const) {
-      await reachOf(db, ana, "web").in(space)(async (s) => {
-        await s.registerProduct({ name, prefix });
-        await s.createRule({ product: prefix, area: "A", sentence: `A Rule of ${name}.` });
-        await s.askQuestion(`${prefix}-001`, { version: 1, reason: "Really?" });
-      });
+      const s = stepsIn(reachOf(db, ana, "web").in(space));
+      await s.registerProduct({ name, prefix });
+      await s.createRule({ product: prefix, area: "A", sentence: `A Rule of ${name}.` });
+      await s.askQuestion(`${prefix}-001`, { version: 1, reason: "Really?" });
     }
     sent = [];
     sendEmail = async (email) => void sent.push(email);
@@ -73,7 +74,7 @@ describe("deleting a space", () => {
       c.set("person", person);
       await next();
     });
-    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, "web", undefined, preferred), log, canSignOut: true, sendEmail, instance }));
+    app.route("/", createWebApp({ reachOf: (p, preferred) => reachOf(db, p, "web", undefined, preferred, undefined, instance), log, canSignOut: true, sendEmail }));
     const headers = { origin, cookie, "content-type": "application/x-www-form-urlencoded" };
     const response = await app.fetch(new Request(origin + path, method === "POST" ? { method, headers, body: new URLSearchParams(fields).toString() } : { headers: { cookie } }));
     return { status: response.status, html: (await response.text()).replaceAll("&#39;", "'").replaceAll("&amp;", "&") };
@@ -116,7 +117,7 @@ describe("deleting a space", () => {
 
   it("writes to the address the instance confirmed, the link and the notice to the administrators alike (RULARK-056 v1)", async () => {
     await db.update(users).set({ githubId: "7" }).where(eq(users.id, "ana"));
-    instance = { data: async () => ({}), erase: async () => {}, expire: async () => {}, address: async (_db, githubId) => (githubId === "7" ? "ana@acme.example" : undefined) };
+    instance = { admits: async () => false, data: async () => ({}), erase: () => [], expire: async () => {}, address: async (_db, githubId) => (githubId === "7" ? "ana@acme.example" : undefined) };
     const token = await ask();
     expect(sent.map((e) => e.to)).toEqual(["ana@acme.example"]);
     sent = [];

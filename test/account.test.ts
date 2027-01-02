@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { personalData } from "../src/core/account";
+import { accountsIn, askAccountDeletion, deletionPlan, refusalText } from "../src/core/account-deletion";
+import { reachOf } from "../src/core/spaces";
 import type { SpaceDb } from "../src/core/texts";
-import { oauthClients, oauthConsents, oauthRefreshTokens, spaceMembers, spaceRoles, users } from "../src/db/schema";
+import { oauthClients, oauthConsents, oauthRefreshTokens, spaceMembers, spaceRoles, spaces, users } from "../src/db/schema";
 import { createApp } from "../src/app";
 import { products } from "../src/db/space-schema";
 import * as rules from "../src/core/rules";
@@ -35,7 +37,7 @@ describe("the person's own account", () => {
     const { id } = await rules.createRule(db, { product: "SHOP", area: "Rules", sentence: "A sentence." }, { by: "Ana", via: "web" });
     await rules.askQuestion(db, id, { version: 1, reason: "Why?", by: "Bruno", via: "web" });
 
-    const data = await personalData(db, { login: "Ana", userId: "Ana" });
+    const data = await personalData(db, reachOf(db, { login: "Ana", userId: "Ana" }, "web"), { login: "Ana", userId: "Ana" });
 
     expect(data.profile).toMatchObject({ email: "Ana@example.com", githubLogin: "Ana" });
     expect(data.agents.map((a) => a.name)).toEqual(["Agent one"]);
@@ -55,6 +57,20 @@ describe("the person's own account", () => {
   });
 });
 
+describe("what holds the deletion of an account back", () => {
+  it("names each space with the way out of it: scheduled or blocked (RULARK-218 v2)", async () => {
+    await person("Ana", ["administers"]);
+    const refusal = async () => refusalText(await deletionPlan(db, accountsIn(db).standingIn, "Ana"));
+
+    await db.update(spaces).set({ deletesAt: new Date() });
+    expect(await refusal()).toContain("The deletion of Rulark is scheduled: wait until it is erased, or delete it now.");
+
+    await db.update(spaces).set({ blockedAt: new Date() });
+    expect(await refusal()).toContain("The operator blocked Rulark: nobody can hand it over or delete it until it is unblocked.");
+    await expect(askAccountDeletion(db, accountsIn(db).standingIn, "Ana")).rejects.toThrow("The operator blocked Rulark");
+  });
+});
+
 describe("the personal file after access is lost", () => {
   it("leaves out what a space no longer shows the person (RULARK-219)", async () => {
     await person("Ana");
@@ -62,10 +78,10 @@ describe("the personal file after access is lost", () => {
     await db.update(products).set({ restricted: true });
     await db.update(spaceMembers).set({ whole: false });
 
-    const hidden = await personalData(db, { login: "Ana", userId: "Ana" });
+    const hidden = await personalData(db, reachOf(db, { login: "Ana", userId: "Ana" }, "web"), { login: "Ana", userId: "Ana" });
     expect(hidden.spaces[0]!.activity).toEqual([]);
 
     await db.delete(spaceMembers);
-    expect((await personalData(db, { login: "Ana", userId: "Ana" })).spaces).toEqual([]);
+    expect((await personalData(db, reachOf(db, { login: "Ana", userId: "Ana" }, "web"), { login: "Ana", userId: "Ana" })).spaces).toEqual([]);
   });
 });

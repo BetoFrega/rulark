@@ -4,6 +4,8 @@ Rulark stores your product's rules and shows, for each one, whether it is in a t
 
 Status: **alpha**. No version has been released yet, and how Rulark works can still change. Agents write Rules through MCP, and a person approves them in the web app ([slice 1](docs/slices/slice-1.md)). Agents then list the approved changes nobody is building, called Deltas, and take one; people and agents question versions, and set Rules nobody will build aside in an icebox or an archive ([slice 2](docs/slices/slice-2.md)). Each Rule shows whether it is Merged, Deployed and Tested, from what the CI of its product's repository sends ([slice 3](docs/slices/slice-3.md), [slice 6](docs/slices/slice-6.md)). It runs locally for one person, or on Cloudflare Workers with GitHub sign-in.
 
+The [documentation](docs/guide/README.md) says why to use Rulark, its principles, and how to use it.
+
 ## Run it locally
 
 Requirements: Node 22 and PostgreSQL 16 (or Docker).
@@ -29,6 +31,17 @@ codex mcp add rulark --url http://127.0.0.1:8787/mcp
 ```
 
 The server listens on 127.0.0.1 only, because the Node entries have no login.
+
+### Without PostgreSQL
+
+The Rulark that will replace this one on Cloudflare ([ADR 0010](docs/adr/0010-only-cloudflare.md)) also runs on your machine. It needs only Node 22, and no Cloudflare or GitHub account:
+
+```sh
+npm install
+npm run local                    # http://127.0.0.1:8787, MCP at /mcp
+```
+
+Open the link that the terminal shows to sign in. It works once; start Rulark again for a new one. An agent connects at `http://127.0.0.1:8787/mcp`, and you authorize it in the browser. The data, and the key that encrypts it, are in `.rulark-local`: whoever can read that folder can read the Rules. It does not share data with the one on PostgreSQL.
 
 ## Products
 
@@ -66,11 +79,11 @@ INSERT INTO space_roles (space_id, user_id, role, given_by)
 
 It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no account has this login, or that the person already has every role.
 
-Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `/join`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
+Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `/join`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration). Each person who signed in has 60 requests a minute, the web app and their agents together, counted by a Durable Object per person (`durable_objects` in the Wrangler configuration).
 
 ### Blocking a person or a space
 
-Against abuse, block a person by their GitHub login, or a space by the prefix of one of its products (or its id, for a space with no product). It holds from the next request, needs no deploy and deletes nothing. A blocked space also refuses the evidence its repositories send, and a scheduled deletion of it waits until you unblock it.
+Against abuse, block a person by their GitHub login, or a space by the prefix of one of its products (or its id, for a space with no product). It holds from the next request, needs no deploy and deletes nothing. A blocked person can still download their personal data, sign out and, unless they are the only administrator of a space, delete their account in the web app. A blocked space also refuses the evidence its repositories send, and a scheduled deletion of it waits until you unblock it.
 
 ```sh
 export DATABASE_URL='<connection string of the database>'
@@ -178,7 +191,7 @@ With your agent connected to a Rulark, ask it to "set up this repository for Rul
 
 ## Claude Code plugin
 
-The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.dev/mcp`, and skills that teach the agent to find the rules a codebase already follows (`find-rules`), write Rules (`write-rules`), refine them with a person (`refine-rules`), settle the open questions on them (`resolve-questions`), build from the approved ones (`build-from-rules`), and write a feature request when Rulark itself gets in the way (`request-feature`):
+The `rulark` plugin in this repository gives Claude Code the MCP tools of Rulark's own Rulark, at `https://rulark.frega.dev/mcp`, and skills that teach the agent to find the rules a codebase already follows (`find-rules`), write Rules (`write-rules`), refine them with a person (`refine-rules`), settle the open questions on them (`resolve-questions`), build from the approved ones (`build-from-rules`), check a change against them in a code review (`review-against-rules`), and write a feature request when Rulark itself gets in the way (`request-feature`):
 
 ```
 /plugin install rulark --marketplace BetoFrega/rulark

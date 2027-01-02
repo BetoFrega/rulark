@@ -12,6 +12,7 @@ const masterKey = "test-master-key-not-for-production";
 const env: Env = {
   HYPERDRIVE: { connectionString: databaseUrl() },
   RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+  PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
   BETTER_AUTH_URL: origin,
   BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
   GITHUB_CLIENT_ID: "id",

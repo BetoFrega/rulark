@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, isNull, type SQL } from "drizzle-orm";
 import { atomically, type Db } from "../db/client";
-import { spaces } from "../db/schema";
+import { spaces } from "#shared-tables";
 import type { Tx } from "./rules";
 
 // How the text that people write in one space is stored (ADR 0006). place says where a text belongs: its column, and its version

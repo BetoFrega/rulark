@@ -54,7 +54,8 @@ Tell the person, in one message:
 - each Rule you stored, linked, with the file and line it comes from, since Rulark's Rules have no field for code;
 - which of them carry a question, so they read those first;
 - what you did not store because of the space's limit;
-- the parts of the product, and the one you suggest next.
+- the parts of the product, and the one you suggest next;
+- last, each archived or icebox Rule that the code you read still follows, linked, unless an active Rule says the same: the code does something that was set aside.
 
 ## After they approve
 

@@ -1,16 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SpaceDb } from "../src/core/texts";
-import { Client, type OAuthClientProvider, type OAuthDiscoveryState, StreamableHTTPClientTransport, UnauthorizedError } from "@modelcontextprotocol/client";
+import { Client } from "@modelcontextprotocol/client";
+import type { LimitPerson } from "../src/admission";
 import { createApp } from "../src/app";
+import { limitByPerson, PersonLimit } from "../src/entry/person-limit";
 import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
 import type { Email } from "../src/web/invite-email";
 import { agentAllowed, reachedSpaces } from "../src/core/agents";
 import { removeMember } from "../src/core/members";
-import type { SignInConfig } from "../src/auth";
+import type { GitHubSignIn } from "../src/auth";
 import { sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
-import { clientConfig } from "#test-env";
+import { clientConfig, personLimits as durableObjects } from "#test-env";
 import { getRule } from "../src/core/rules";
 import { registerProduct } from "../src/core/products";
 import { createDb } from "../src/db/client";
@@ -23,11 +25,11 @@ import worker, { atRequestedUrl, emailSender, type Env, encryptionConfig, rateLi
 import { INVITE_COOKIE } from "../src/web/routes";
 import { inReadableSpace, newSpace, withTestDb } from "./db";
 import { failOnLog, declare } from "./mcp-client";
+import { allow, Browser, mcpTransport, origin, startAuthorization, stubGitHub, TestOAuthClient } from "./sign-in-client";
 import { createRule } from "./core";
 
 // The Workers entry's app (ADR 0003), with GitHub replaced by a stub at the network boundary.
-const origin = "https://rulark.test";
-const config: SignInConfig = {
+const config: GitHubSignIn = {
   baseUrl: origin,
   secret: "test-secret-not-for-production-0123456789abcdef",
   github: { clientId: "test-github-client-id", clientSecret: "test-github-client-secret" },
@@ -42,6 +44,8 @@ let close: () => Promise<void>;
 // The GitHub account the stub signs in as.
 let githubLogin: string;
 let githubId: number;
+// Set by the tests of the limit of each person; the others have none.
+let limitPerson: LimitPerson | undefined;
 // Rulark's current URL in the tests where it moved there from origin.
 let movedTo: string | undefined;
 // The emails Rulark sent.
@@ -52,27 +56,15 @@ beforeEach(async () => {
   githubLogin = "Beto";
   githubId = 1;
   movedTo = undefined;
+  limitPerson = undefined;
   sent = [];
   config.allowedGithubIds = new Set(["1"]);
-  vi.stubGlobal("fetch", stubGitHub(globalThis.fetch));
+  vi.stubGlobal("fetch", stubGitHub(() => ({ id: githubId, login: githubLogin }), globalThis.fetch));
 });
 afterEach(async () => {
   vi.unstubAllGlobals();
   await close();
 });
-
-// Answers Better Auth's calls to GitHub as GitHub would for the account githubId, named githubLogin.
-function stubGitHub(realFetch: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    const url = new Request(input, init).url;
-    const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
-    if (url === "https://github.com/login/oauth/access_token") return json({ access_token: "gho_test", token_type: "bearer", scope: "read:user,user:email" });
-    if (url === "https://api.github.com/user") return json({ id: githubId, login: githubLogin, name: githubLogin, email: `${githubLogin}@example.com`, avatar_url: "" });
-    if (url === "https://api.github.com/user/emails") return json([{ email: `${githubLogin}@example.com`, primary: true, verified: true }]);
-    if (["github.com", "api.github.com"].includes(new URL(url).hostname)) throw new Error(`unexpected GitHub call ${url}`);
-    return realFetch(input, init);
-  };
-}
 
 // Each request goes to a new app instance (ADR 0002, portability fitness function) with its own database connection, closed
 // as soon as there is a response, as in the Workers entry.
@@ -81,7 +73,7 @@ async function hosted(request: Request): Promise<Response> {
   if (signIn instanceof Response) return signIn;
   const own = new pg.Client(clientConfig());
   await own.connect();
-  const response = await createApp({ db: createDb(own), log: (event, context) => void (event === "account.deleted" || failOnLog(event, context)), signIn, webOrigin: movedTo, githubActionsKeys, encryption: { masterKey, sealing: false }, sendEmail: async (email) => void sent.push(email) }).fetch(request);
+  const response = await createApp({ db: createDb(own), log: (event, context) => void (event === "account.deleted" || failOnLog(event, context)), signIn, webOrigin: movedTo, githubActionsKeys, limitPerson, encryption: { masterKey, sealing: false }, sendEmail: async (email) => void sent.push(email) }).fetch(request);
   void own.end();
   return response;
 }
@@ -104,63 +96,11 @@ async function visit(path: string, init?: RequestInit, entry = cloud): Promise<R
   return entry.fetch(new Request(origin + path, init), env as Env, { waitUntil: () => {} });
 }
 
-// A browser on Rulark: it keeps cookies and follows Rulark's redirects. Leaving Rulark for GitHub, it signs in
-// as githubLogin and comes back through the callback; it stops at any other site and returns that response.
-class Browser {
-  cookies = new Map<string, string>();
-  // The address of the page the browser shows.
-  url = "";
-
-  async open(path: string, init: RequestInit = {}): Promise<Response> {
-    let response = await this.send(new URL(path, origin), init);
-    for (let hops = 0; hops < 10 && response.status >= 300 && response.status < 400; hops++) {
-      const next = new URL(response.headers.get("location")!, origin);
-      if (next.origin === "https://github.com") {
-        const callback = new URLSearchParams({ code: "test-code", state: next.searchParams.get("state")! });
-        response = await this.send(new URL(`/api/auth/callback/github?${callback}`, origin), {});
-      } else if (next.origin === origin) response = await this.send(next, {});
-      else return response;
-    }
-    return response;
-  }
-
-  // Submits the first form on the page with this button, as a browser would. Sign out and the priority are on the page of every Rule.
-  async submit(page: Response, button?: { name: string; value: string }, ticked: [string, string][] = []): Promise<Response> {
-    const html = await page.text();
-    const form = /<form (?:class="[^"]*" )?method="post" action="((?!\/sign-out|[^"]+\/(?:priority|refinement)")[^"]+)"[^>]*>([\s\S]*?)<\/form>/.exec(html);
-    if (!form) throw new Error(`no form on the page: ${html}`);
-    const fields = new URLSearchParams([...form[2]!.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)"/g)].map((m) => [m[1]!, unescapeHtml(m[2]!)]));
-    if (button) fields.set(button.name, button.value);
-    for (const [name, value] of ticked) fields.append(name, value);
-    return this.open(form[1]!, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: fields.toString() });
-  }
-
-  private async send(url: URL, init: RequestInit): Promise<Response> {
-    const headers = new Headers(init.headers);
-    headers.set("accept", "text/html");
-    headers.set("sec-fetch-mode", "navigate");
-    if (this.cookies.size) headers.set("cookie", [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; "));
-    const response = await hosted(new Request(url, { ...init, headers, redirect: "manual" }));
-    this.url = url.toString();
-    for (const cookie of response.headers.getSetCookie()) {
-      const [pair] = cookie.split(";");
-      const [name, value] = [pair!.slice(0, pair!.indexOf("=")), pair!.slice(pair!.indexOf("=") + 1)];
-      if (value) this.cookies.set(name, value);
-      else this.cookies.delete(name);
-    }
-    return response;
-  }
-}
-
-function unescapeHtml(text: string): string {
-  return text.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
-}
-
 // Signs in through GitHub as the account id named login, from the sign-in page.
 async function signedIn(login: string, id = 1): Promise<Browser> {
   githubLogin = login;
   githubId = id;
-  const browser = new Browser();
+  const browser = new Browser(hosted);
   await browser.submit(await browser.open("/sign-in"));
   await joinFirstSpace();
   return browser;
@@ -170,49 +110,6 @@ async function signedIn(login: string, id = 1): Promise<Browser> {
 async function joinFirstSpace(): Promise<void> {
   await db.execute(sql`insert into space_members (space_id, user_id) select 1, id from users on conflict do nothing`);
   await db.execute(sql`insert into space_roles (space_id, user_id, role) select 1, id, unnest(array['writes', 'approves', 'builds', 'administers']) from users on conflict do nothing`);
-}
-
-// An MCP client using the MCP SDK's OAuth flow; it keeps what the flow gives it in memory.
-class TestOAuthClient implements OAuthClientProvider {
-  redirectUrl = "http://127.0.0.1:33418/callback";
-  clientMetadata = { client_name: "Test Agent", redirect_uris: [this.redirectUrl], grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" };
-  authorizationUrl?: URL;
-  private info?: Awaited<ReturnType<OAuthClientProvider["clientInformation"]>>;
-  private saved?: Awaited<ReturnType<OAuthClientProvider["tokens"]>>;
-  private verifier = "";
-  private discovery?: OAuthDiscoveryState;
-  clientInformation = () => this.info;
-  saveClientInformation = (info: typeof this.info) => void (this.info = info);
-  tokens = () => this.saved;
-  saveTokens = (tokens: typeof this.saved) => void (this.saved = tokens);
-  redirectToAuthorization = (url: URL) => void (this.authorizationUrl = url);
-  saveCodeVerifier = (verifier: string) => void (this.verifier = verifier);
-  codeVerifier = () => this.verifier;
-  saveDiscoveryState = (state: OAuthDiscoveryState) => void (this.discovery = state);
-  discoveryState = () => this.discovery;
-}
-
-function mcpTransport(provider: OAuthClientProvider) {
-  return new StreamableHTTPClientTransport(new URL(`${origin}/mcp`), { authProvider: provider, fetch: async (input, init) => hosted(new Request(input, init)) });
-}
-
-// Starts the MCP client's authorization as an MCP client does: the 401 names the protected resource metadata, which
-// leads to the authorization server; the client registers itself and sends the person's browser to authorize.
-async function startAuthorization(browser: Browser, provider: TestOAuthClient): Promise<{ page: Response; transport: StreamableHTTPClientTransport }> {
-  const transport = mcpTransport(provider);
-  await expect(new Client({ name: "test", version: "0.0.0" }).connect(transport)).rejects.toThrow(UnauthorizedError);
-  return { page: await browser.open(provider.authorizationUrl!.pathname + provider.authorizationUrl!.search), transport };
-}
-
-// Allows the client on the consent page, hands the code back to the client, and connects with its token.
-async function allow(browser: Browser, consent: Response, provider: TestOAuthClient, transport: StreamableHTTPClientTransport): Promise<Client> {
-  // Every space of the person.
-  const spaces = [...(await consent.clone().text()).matchAll(/name="space" value="(\d+)"/g)].map((m): [string, string] => ["space", m[1]!]);
-  const back = await browser.submit(consent, { name: "accept", value: "true" }, spaces);
-  await transport.finishAuth(new URL(back.headers.get("location")!).searchParams);
-  const client = declare(new Client({ name: "test", version: "0.0.0" }));
-  await client.connect(mcpTransport(provider));
-  return client;
 }
 
 async function tool(client: Client, name: string, args: Record<string, unknown>) {
@@ -233,6 +130,11 @@ describe("sign-in on the Workers entry", () => {
       "GET /api/auth/oauth2/authorize",
       "POST /api/auth/oauth2/register",
       "POST /api/auth/oauth2/token",
+      // The documentation, which anyone reads (RULARK-273).
+      "GET /docs",
+      "GET /docs/",
+      "GET /docs/*",
+      "GET /docs.md",
     ];
     expect(routes).toEqual(expect.arrayContaining(open));
 
@@ -293,7 +195,7 @@ describe("sign-in on the Workers entry", () => {
   });
 
   it("signs the PO in with GitHub on an MCP client's request; the client then calls tools, and approvals and the agent's own actions record the GitHub login", async () => {
-    const browser = new Browser();
+    const browser = new Browser(hosted);
     const provider = new TestOAuthClient();
     const { page: signIn, transport } = await startAuthorization(browser, provider);
     expect(new URL(browser.url).pathname).toBe("/sign-in");
@@ -331,16 +233,28 @@ describe("sign-in on the Workers entry", () => {
     expect(await data.json()).toMatchObject({ profile: { githubLogin: "Beto" }, agents: [{ name: "Test Agent" }] });
   });
 
-  it("deletes the account only from the emailed link, and refuses the agent afterwards (RULARK-218 v1)", async () => {
+  it("returns a person to the preferences page after sign-in (RULARK-253 v1)", async () => {
+    const response = await hosted(new Request(`${origin}/preferences`, { redirect: "manual" }));
+    expect(response.headers.get("location")).toBe("/sign-in?next=%2Fpreferences");
+    const signIn = await (await hosted(new Request(`${origin}/sign-in?next=%2Fpreferences`))).text();
+    expect(signIn).toContain('value="/preferences"');
+  });
+
+  it("gives a page made without the preferences the theme chosen, and names the account on it (RULARK-253 v1, RULARK-255 v1)", async () => {
+    const browser = await signedIn("Beto");
+    await db.update(users).set({ theme: "dark" });
+    expect(await (await browser.open("/account")).text()).toMatch(/<html lang="en" data-owner="[^"]+" data-theme="dark" data-dates="english">/);
+  });
+
+  it("deletes the account only from the emailed link, and refuses the agent afterwards (RULARK-218 v2)", async () => {
     const browser = await signedIn("Beto");
     const provider = new TestOAuthClient();
     const { page: consent, transport } = await startAuthorization(browser, provider);
     const agent = await allow(browser, consent, provider, transport);
     expect((await agent.listTools()).tools.filter((t) => /account/i.test(t.name))).toEqual([]);
-    // Someone else stays in the first space and administers it, and Beto is alone in a second one.
+    // Someone else stays in the first space and administers it.
     await db.execute(sql`insert into users (id, name, email, github_login) values ('ana', 'Ana', 'ana@example.com', 'Ana')`);
     await joinFirstSpace();
-    const [{ id: own }] = (await db.execute<{ id: number }>(sql`select rulark_create_space('Globex', (select id from users where github_login = 'Beto')) as id`)).rows as [{ id: number }];
 
     expect(await (await browser.submit(await browser.open("/account/delete"))).text()).toContain("Check your email");
     const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
@@ -351,14 +265,14 @@ describe("sign-in on the Workers entry", () => {
     // A session that ended comes back to the same link, and is told that nothing was changed.
     const signedOut = await hosted(new Request(`${origin}/account/delete/confirm`, { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ token: link.searchParams.get("token")! }).toString() }));
     expect(new URL(signedOut.headers.get("location")!, origin).searchParams.get("next")).toBe(link.pathname + link.search);
-    expect(await confirm.clone().text()).toContain("Everything in Globex");
+    expect(await confirm.clone().text()).toContain("Everything in your spaces");
     expect(await db.select().from(users)).toHaveLength(2);
     const done = await browser.submit(confirm);
 
     expect(await done.text()).toContain("Your account was deleted.");
     expect((await db.select().from(users)).map((u) => u.githubLogin)).toEqual(["Ana"]);
     expect((await db.execute(sql`select 1 from verifications where id = 'code'`)).rows).toEqual([]);
-    expect((await db.execute(sql`select 1 from spaces where id = ${own}`)).rows).toEqual([]);
+    expect((await db.execute(sql`select 1 from spaces`)).rows).toHaveLength(1);
     expect((await browser.open("/account")).status).toBe(200);
     expect(browser.url).toContain("/sign-in");
     await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
@@ -376,18 +290,32 @@ describe("sign-in on the Workers entry", () => {
     expect(page).toContain("Schedule the deletion of Rulark");
   });
 
-  it("refuses the only administrator of a space that other people are in (RULARK-218 v1)", async () => {
+  it("refuses the only administrator of a space, alone in it or not (RULARK-218 v2)", async () => {
     const browser = await signedIn("Beto");
-    await db.execute(sql`insert into users (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
-    await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'ana')`);
 
     const page = await (await browser.open("/account/delete")).text();
 
-    expect(page).toContain("only you administer");
+    expect(page).toContain("you are the only person who administers Rulark. Delete Rulark first: nobody else is a member.");
     expect(page).not.toContain('action="/account/delete"');
     const post = await browser.open("/account/delete", { method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" } });
     expect(post.status).toBe(422);
     expect(sent).toEqual([]);
+  });
+
+  it("refuses at the confirmation a person who became the only administrator of a shared space since asking (RULARK-218 v2)", async () => {
+    const browser = await signedIn("Beto");
+    await db.execute(sql`insert into users (id, name, email) values ('ana', 'Ana', 'ana@example.com')`);
+    await joinFirstSpace();
+    await browser.submit(await browser.open("/account/delete"));
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    const confirm = await browser.open(link.pathname + link.search);
+    await db.execute(sql`delete from space_roles where user_id = 'ana'`);
+
+    const refused = await (await browser.submit(confirm)).text();
+
+    expect(refused).toContain("Give the Administers role to someone else in Rulark, or delete the space.");
+    expect(refused).toContain('href="/settings/space?space=1"');
+    expect(await db.select().from(users)).toHaveLength(2);
   });
 
   it("sends the MCP client back with access_denied when the PO denies it", async () => {
@@ -425,7 +353,7 @@ describe("sign-in on the Workers entry", () => {
   it("brings the person back to the page they asked for, and never to another site", async () => {
     const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: "Pending." });
     const signInFrom = async (path: string) => {
-      const browser = new Browser();
+      const browser = new Browser(hosted);
       await browser.submit(await browser.open(path));
       return browser.url;
     };
@@ -486,7 +414,7 @@ describe("sign-in on the Workers entry", () => {
     config.allowedGithubIds = new Set(["1", "2"]);
     githubLogin = "Bruno";
     githubId = 2;
-    const browser = new Browser();
+    const browser = new Browser(hosted);
     await browser.submit(await browser.open(`/join?token=${token}`));
     // Rulark Cloud asks for a confirmed email address before anything else (CLOUD-028).
     await confirm(db, "2", "bruno@example.com");
@@ -499,6 +427,7 @@ describe("sign-in on the Workers entry", () => {
       RULARK_MASTER_KEY: masterKey,
       HYPERDRIVE: clientConfig(),
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
     };
     const headers = { cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; "), origin, "content-type": "application/x-www-form-urlencoded" };
     const closing: Promise<unknown>[] = [];
@@ -514,7 +443,7 @@ describe("sign-in on the Workers entry", () => {
     config.allowedGithubIds = new Set(["1", "2"]);
     githubLogin = "Bruno";
     githubId = 2;
-    const browser = new Browser();
+    const browser = new Browser(hosted);
     const signIn = await browser.open(`/join?token=${token}`);
     expect(browser.url).toBe(`${origin}/sign-in?next=%2Fjoin`);
     expect(await signIn.clone().text()).not.toContain(token);
@@ -592,7 +521,7 @@ describe("sign-in on the Workers entry", () => {
 
   it("CLOUD-001 v1: keeps the search of a link that repeats a filter, before and after sign-in", async () => {
     await expect(visit("/?q=refund&q=")).rejects.toThrow(DATABASE_ASKED);
-    const browser = new Browser();
+    const browser = new Browser(hosted);
     const signInPage = await browser.open("/?q=refund&q=");
     expect(browser.url).toBe(`${origin}/sign-in?${new URLSearchParams({ next: "/?q=refund" })}`);
     await browser.submit(signInPage);
@@ -606,7 +535,7 @@ describe("sign-in on the Workers entry", () => {
   });
 
   it("starts GitHub sign-in from the home page, and leads to the list of Rules", async () => {
-    const browser = new Browser();
+    const browser = new Browser(hosted);
     const page = await browser.submit(await visit("/"));
     expect(browser.url).toBe(`${origin}/`);
     expect(await page.text()).toContain('action="/sign-out"');
@@ -632,7 +561,7 @@ describe("sign-in on the Workers entry", () => {
     for (const [login, id] of [["stranger", 2], ["Beto", 3]] as const) {
       githubLogin = login;
       githubId = id;
-      const browser = new Browser();
+      const browser = new Browser(hosted);
       const refused = await browser.submit(await browser.open("/sign-in"));
 
       expect(refused.status).toBe(403);
@@ -669,7 +598,7 @@ describe("sign-in on the Workers entry", () => {
 describe("the former URL, after Rulark moved", () => {
   it("keeps connected agents working and lets new ones connect, with links to the current URL", async () => {
     const connect = async () => {
-      const browser = new Browser();
+      const browser = new Browser(hosted);
       const provider = new TestOAuthClient();
       const { page: signIn, transport } = await startAuthorization(browser, provider);
       await browser.submit(signIn);
@@ -733,7 +662,7 @@ describe("the spaces an agent reaches", () => {
     const back = await browser.submit(page, { name: "accept", value: "true" }, spaces.map((id): [string, string] => ["space", String(id)]));
     await transport.finishAuth(new URL(back.headers.get("location")!).searchParams);
     const client = declare(new Client({ name: "test", version: "0.0.0" }));
-    await client.connect(mcpTransport(provider));
+    await client.connect(mcpTransport(hosted, provider));
     return { client, provider };
   }
   const said = async (client: Client, id: string) => JSON.stringify((await client.callTool({ name: "get_rule", arguments: { id } })).content);
@@ -798,6 +727,61 @@ describe("the spaces an agent reaches", () => {
   });
 });
 
+// The Durable Objects of the Workers entry, one per person, each keeping what it stores in memory.
+function personLimits() {
+  const objects = new Map<string, PersonLimit>();
+  return limitByPerson({
+    idFromName: (name) => name,
+    get: (id) => {
+      const stored = new Map<string, unknown>();
+      const storage = { get: async <T>(key: string) => stored.get(key) as T | undefined, put: async (key: string, value: unknown) => void stored.set(key, value), setAlarm: async () => {}, deleteAll: async () => stored.clear() };
+      const object = objects.get(id) ?? new PersonLimit({ storage });
+      objects.set(id, object);
+      return object;
+    },
+  });
+}
+
+// In a block of its own: in the Workers runtime every test file shares one top level.
+describe("the limit of requests of each person", () => {
+  async function anaWithAgent() {
+    const browser = await signedIn("Ana");
+    const provider = new TestOAuthClient();
+    const { page, transport } = await startAuthorization(browser, provider);
+    return { ana: browser, agent: await allow(browser, page, provider, transport), provider };
+  }
+
+  it("counts the web app and the agents of a person together, and refuses the rest without changing anything (RULARK-033 v3)", async () => {
+    config.allowedGithubIds = new Set(["1", "2"]);
+    const { ana, agent } = await anaWithAgent();
+    const bruno = await signedIn("Bruno", 2);
+    limitPerson = personLimits();
+    await tool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." });
+    let accepted = 0;
+    while ((await ana.open("/")).status === 200) accepted++;
+    // The agent's call above took at least one of the 60.
+    expect(accepted).toBeLessThan(60);
+    const refused = await ana.open("/");
+    expect({ status: refused.status, waits: Number(refused.headers.get("retry-after")) > 0 }).toEqual({ status: 429, waits: true });
+    expect(await refused.text()).toMatch(/Nothing was changed\. Try again in \d+ seconds?\./);
+    await expect(agent.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Checkout", sentence: "Refunds take 6 days." } })).rejects.toThrow(/Try again in \d+ seconds?/);
+    const counted = limitPerson;
+    expect((await bruno.open("/")).status).toBe(200);
+    limitPerson = undefined;
+    expect(JSON.stringify(await tool(agent, "list_rules", { product: "SHOP" }))).not.toContain("6 days");
+    limitPerson = counted;
+    expect((await ana.open("/")).status).toBe(429);
+  });
+
+  it("refuses a list of MCP messages, which the standard removed and the limit would count as one (RULARK-033 v3)", async () => {
+    const { provider } = await anaWithAgent();
+    limitPerson = personLimits();
+    const message = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
+    const headers = { authorization: `Bearer ${provider.tokens()!.access_token}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
+    expect((await hosted(new Request(`${origin}/mcp`, { method: "POST", headers, body: JSON.stringify([message, { ...message, id: 2 }]) }))).status).toBe(400);
+  });
+});
+
 // Blocks of the operator, in a block of its own: in the Workers runtime every test file shares one top level.
 describe("what the operator blocks", () => {
   async function anaWithAgent() {
@@ -808,7 +792,7 @@ describe("what the operator blocks", () => {
   }
   const form = (body: string) => ({ method: "POST", headers: { origin, "content-type": "application/x-www-form-urlencoded" }, body });
 
-  it("refuses a blocked person everywhere, from the next request, and keeps their roles for when they are unblocked (RULARK-034 v2)", async () => {
+  it("refuses a blocked person everywhere, from the next request, and keeps their roles for when they are unblocked (RULARK-034 v3)", async () => {
     const { ana, agent } = await anaWithAgent();
     expect(await setPersonBlocked(db, "ana", true)).toBe(true);
     const page = await ana.open("/");
@@ -827,6 +811,29 @@ describe("what the operator blocks", () => {
     await setPersonBlocked(db, "Ana", false);
     await ana.open("/members");
     expect(ana.url).toContain("/sign-in");
+  });
+
+  it("lets a blocked person take their data, and delete their account unless they are the only administrator of a space (RULARK-034 v3)", async () => {
+    const browser = await signedIn("Ana");
+    await setPersonBlocked(db, "Ana", true);
+
+    const home = await (await browser.open("/")).text();
+    expect(home).toContain('href="/account/data.json"');
+    expect(home).toContain('href="/account/delete"');
+    expect((await browser.open("/account/data.json")).headers.get("content-disposition")).toContain("rulark-Ana.json");
+    expect(await (await browser.open("/account")).text()).not.toContain("All Rules</a>");
+    const refused = await (await browser.open("/account/delete")).text();
+    expect(refused).toContain("While your account is blocked, you cannot hand over or delete Rulark.");
+    expect(refused).not.toContain('href="/settings/space"');
+
+    // Someone else administers the space too.
+    await db.execute(sql`insert into users (id, name, email) values ('bruno', 'Bruno', 'bruno@example.com')`);
+    await joinFirstSpace();
+    await browser.submit(await browser.open("/account/delete"));
+    const link = new URL(/https:\S+/.exec(sent[0]!.text)![0]);
+    await browser.submit(await browser.open(link.pathname + link.search));
+
+    expect((await db.select().from(users)).map((u) => u.id)).toEqual(["bruno"]);
   });
 
   it("shows and changes nothing of a blocked space, on the web and to agents, and gives it back as it was (RULARK-035 v3)", async () => {
@@ -875,6 +882,7 @@ describe("Workers entry configuration", () => {
   const env: Env = {
     HYPERDRIVE: { connectionString: "postgres://unused" },
     RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+    PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
     BETTER_AUTH_URL: "https://rulark.test/",
     BETTER_AUTH_SECRET: "test-secret",
     RULARK_MASTER_KEY: "test-master-key-not-for-production",
@@ -882,6 +890,17 @@ describe("Workers entry configuration", () => {
     GITHUB_CLIENT_SECRET: "test-github-client-secret",
     ALLOWED_GITHUB_IDS: " 1234, 5678 ,",
   };
+
+  // Node only: in the Workers runtime the connection to the database needs the socket of Hyperdrive.
+  it.runIf(!durableObjects)("counts the requests of each person on the Worker (RULARK-033 v3)", async () => {
+    const browser = await signedIn("Ana");
+    const headers = { cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ") };
+    const full = { ...env, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: config.secret, ALLOWED_GITHUB_IDS: "1", HYPERDRIVE: clientConfig(), PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("30") }) } };
+    const closing: Promise<unknown>[] = [];
+    const response = await worker.fetch(new Request(`${origin}/`, { headers }), full as unknown as Env, { waitUntil: (p) => void closing.push(p) });
+    await Promise.all(closing);
+    expect({ status: response.status, retryAfter: response.headers.get("retry-after") }).toEqual({ status: 429, retryAfter: "30" });
+  });
 
   it("reads the allowlist of account ids and the URL without its trailing slash", () => {
     expect(signInConfig(env)).toEqual({

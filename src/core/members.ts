@@ -1,9 +1,10 @@
-import { and, arrayContained, arrayContains, asc, eq, isNull, not, notInArray, or, type SQL, sql } from "drizzle-orm";
-import { atomically, type Db } from "../db/client";
-import { now } from "#store";
+import { and, eq, isNull, not, notInArray, or, type SQL } from "drizzle-orm";
+import type { Db } from "../db/client";
+import { changing, type Change, invitesOnlyWithin, invitesWith, leaveDirectory, ofSpace, peopleById, productMembers, productRoles, sameSpace, spaceColumn, spaceInvites, spaceMembers, spaceRoles } from "#members";
+import { agentSpaces, spaces } from "#shared-tables";
+import { inChunks, lockRows, now } from "#store";
 import { SpaceFrozen } from "./frozen";
 import { SpaceBlocked } from "./no-space";
-import { agentSpaces, productMembers, productRoles, spaceInvites, spaceMembers, spaceRoles, spaces, users } from "../db/schema";
 import { missingRoleText, MissingRole, type Role } from "./roles";
 import type { Tx } from "./rules";
 
@@ -27,26 +28,24 @@ export interface SpaceMember {
 
 export class InvalidMember extends Error {}
 
-export const loginOf = sql<string>`coalesce(${users.githubLogin}, ${users.name})`;
-
-export async function listMembers(q: Db | Tx, space: number): Promise<SpaceMember[]> {
+// q: the space's tables; shared: the shared ones, which are the same connection on PostgreSQL.
+export async function listMembers(q: Db | Tx, space: number, shared: Db | Tx = q): Promise<SpaceMember[]> {
   const rows = await q
-    .select({ userId: users.id, login: loginOf, whole: spaceMembers.whole, role: { role: spaceRoles.role, givenBy: spaceRoles.givenBy, givenAt: spaceRoles.givenAt } })
+    .select({ userId: spaceMembers.userId, whole: spaceMembers.whole, role: { role: spaceRoles.role, givenBy: spaceRoles.givenBy, givenAt: spaceRoles.givenAt } })
     .from(spaceMembers)
-    .innerJoin(users, eq(users.id, spaceMembers.userId))
-    .leftJoin(spaceRoles, and(eq(spaceRoles.spaceId, spaceMembers.spaceId), eq(spaceRoles.userId, spaceMembers.userId)))
-    .where(eq(spaceMembers.spaceId, space))
-    .orderBy(asc(sql`lower(${loginOf})`), asc(users.id));
+    .leftJoin(spaceRoles, and(sameSpace(spaceRoles, spaceMembers), eq(spaceRoles.userId, spaceMembers.userId)))
+    .where(ofSpace(spaceMembers, space));
   const included = await q
     .select({ userId: productMembers.userId, id: productMembers.productId, role: { role: productRoles.role, givenBy: productRoles.givenBy, givenAt: productRoles.givenAt } })
     .from(productMembers)
-    .leftJoin(productRoles, and(eq(productRoles.spaceId, productMembers.spaceId), eq(productRoles.userId, productMembers.userId), eq(productRoles.productId, productMembers.productId)))
-    .where(eq(productMembers.spaceId, space));
+    .leftJoin(productRoles, and(sameSpace(productRoles, productMembers), eq(productRoles.userId, productMembers.userId), eq(productRoles.productId, productMembers.productId)))
+    .where(ofSpace(productMembers, space));
+  const ownOf = Map.groupBy(rows, (r) => r.userId);
   const includedOf = Map.groupBy(included, (r) => r.userId);
-  return [...Map.groupBy(rows, (r) => r.userId).values()].map((own) => {
-    const { userId, login, whole } = own[0]!;
+  return (await peopleById(shared, [...ownOf.keys()])).map(({ userId, login }) => {
+    const own = ownOf.get(userId)!;
     const products = [...Map.groupBy(includedOf.get(userId) ?? [], (r) => r.id)].map(([id, inProduct]) => ({ id, roles: inProduct.flatMap((r) => r.role ?? []) }));
-    return { userId, login, whole, roles: own.flatMap((r) => r.role ?? []), products };
+    return { userId, login, whole: own[0]!.whole, roles: own.flatMap((r) => r.role ?? []), products };
   });
 }
 
@@ -67,21 +66,22 @@ interface LockedSpace {
 
 // These changes run one at a time in a space, so two administrators cannot remove each other.
 // evenFrozen: for what deletes the space or cancels that; every other change is refused while it is frozen.
-async function changeSpace<T>(db: Db, space: number, work: (tx: Tx, locked: LockedSpace) => Promise<T>, evenFrozen = false): Promise<T> {
-  return atomically(db, async (tx) => {
-    const [locked] = await tx.select({ name: spaces.name, deletesAt: spaces.deletesAt, blockedAt: spaces.blockedAt }).from(spaces).where(eq(spaces.id, space)).for("update");
+async function changeSpace<T>(db: Db, space: number, work: (change: Change, locked: LockedSpace) => Promise<T>, evenFrozen = false): Promise<T> {
+  return changing(db, space, async (change) => {
+    const { tx, shared } = change;
+    const [locked] = await lockRows(shared.select({ name: spaces.name, deletesAt: spaces.deletesAt, blockedAt: spaces.blockedAt }).from(spaces).where(eq(spaces.id, space)), "update");
     if (locked!.blockedAt) throw new SpaceBlocked(locked!.name);
     if (locked!.deletesAt && !evenFrozen) throw new SpaceFrozen(locked!.deletesAt);
-    return work(tx, { ...locked!, members: await listMembers(tx, space) });
+    return work(change, { ...locked!, members: await listMembers(tx, space, shared) });
   });
 }
 
 // Runs a change that only a person who administers the space can make or, for a change to these products alone, who administers
-// each of them. by: the user id of who asks, or null on the Node entries, where nobody signs in.
-export async function administer<T>(db: Db, space: number, { by, action, products = null, evenFrozen }: { by: string | null; action: string; products?: number[] | null; evenFrozen?: boolean }, work: (tx: Tx, locked: LockedSpace) => Promise<T>): Promise<T> {
-  return changeSpace(db, space, async (tx, locked) => {
+// each of them. by: the user id of who asks, or null on the local entries, where nobody signs in.
+export async function administer<T>(db: Db, space: number, { by, action, products = null, evenFrozen }: { by: string | null; action: string; products?: number[] | null; evenFrozen?: boolean }, work: (tx: Tx, locked: LockedSpace, change: Change) => Promise<T>): Promise<T> {
+  return changeSpace(db, space, async (change, locked) => {
     if (by !== null && !locked.members.some((m) => m.userId === by && administersAll(m, products))) throw new MissingRole(missingRoleText(["administers"], action));
-    return work(tx, locked);
+    return work(change.tx, locked, change);
   }, evenFrozen);
 }
 
@@ -96,12 +96,12 @@ export async function setRoles(db: Db, space: number, input: { member: string; r
     // Who also administers some products keeps the invites to those alone, which they can still make.
     if (administers(member) && !input.roles.includes("administers")) {
       const still = member.products.filter((p) => p.roles.some((r) => r.role === "administers")).map((p) => p.id);
-      await closeInvitesOf(tx, space, member, still.length === 0 ? undefined : or(isNull(spaceInvites.productIds), not(arrayContained(spaceInvites.productIds, still))));
+      await closeInvitesOf(tx, space, member, still.length === 0 ? undefined : or(isNull(spaceInvites.productIds), not(invitesOnlyWithin(still))));
     }
-    const own = and(eq(spaceRoles.spaceId, space), eq(spaceRoles.userId, member.userId));
+    const own = and(ofSpace(spaceRoles, space), eq(spaceRoles.userId, member.userId));
     await tx.delete(spaceRoles).where(and(own, notInArray(spaceRoles.role, input.roles)));
     if (input.roles.length > 0) {
-      await tx.insert(spaceRoles).values(input.roles.map((role) => ({ spaceId: space, userId: member.userId, role, givenBy: input.by.login }))).onConflictDoNothing();
+      await tx.insert(spaceRoles).values(input.roles.map((role) => ({ ...spaceColumn(space), userId: member.userId, role, givenBy: input.by.login }))).onConflictDoNothing();
     }
   });
 }
@@ -114,21 +114,21 @@ export async function setProductRoles(
   input: { member: string; product: number; roles: Role[] | null; shown: Role[] | null; by: { login: string; userId: string | null } },
 ): Promise<{ stays: boolean; login: string }> {
   const { product, roles } = input;
-  return administer(db, space, { by: input.by.userId, action: "change who is in a product", products: [product] }, async (tx, { members }) => {
+  return administer(db, space, { by: input.by.userId, action: "change who is in a product", products: [product] }, async (tx, { members }, change) => {
     const member = findMember(members, input.member);
     refuseStale(member, member.products.find((p) => p.id === product)?.roles ?? null, input.shown);
-    if (!roles?.includes("administers") && !administers(member)) await closeInvitesOf(tx, space, member, arrayContains(spaceInvites.productIds, [product]));
+    if (!roles?.includes("administers") && !administers(member)) await closeInvitesOf(tx, space, member, invitesWith(product));
     if (roles === null) {
       if (!member.whole && member.products.every((p) => p.id === product)) {
-        await deleteMember(tx, space, member);
+        await deleteMember(db, change, space, member);
         return { stays: false, login: member.login };
       }
-      await tx.delete(productMembers).where(and(eq(productMembers.spaceId, space), eq(productMembers.userId, member.userId), eq(productMembers.productId, product)));
+      await tx.delete(productMembers).where(and(ofSpace(productMembers, space), eq(productMembers.userId, member.userId), eq(productMembers.productId, product)));
       return { stays: true, login: member.login };
     }
     await tx
       .delete(productRoles)
-      .where(and(eq(productRoles.spaceId, space), eq(productRoles.userId, member.userId), eq(productRoles.productId, product), notInArray(productRoles.role, roles)));
+      .where(and(ofSpace(productRoles, space), eq(productRoles.userId, member.userId), eq(productRoles.productId, product), notInArray(productRoles.role, roles)));
     await includeInProducts(tx, { space, userId: member.userId, products: [product], roles, givenBy: input.by.login });
     return { stays: true, login: member.login };
   });
@@ -136,10 +136,10 @@ export async function setProductRoles(
 
 // Adds to what the person has. A role they had still says who gave it first, and when.
 export async function includeInProducts(tx: Tx, { space, userId, products, roles, givenBy }: { space: number; userId: string; products: number[]; roles: Role[]; givenBy: string }): Promise<void> {
-  const rows = products.map((productId) => ({ spaceId: space, userId, productId }));
-  if (rows.length > 0) await tx.insert(productMembers).values(rows).onConflictDoNothing();
+  const rows = products.map((productId) => ({ ...spaceColumn(space), userId, productId }));
+  for (const some of inChunks(rows)) await tx.insert(productMembers).values(some).onConflictDoNothing();
   const given = rows.flatMap((row) => roles.map((role) => ({ ...row, role, givenBy })));
-  if (given.length > 0) await tx.insert(productRoles).values(given).onConflictDoNothing();
+  for (const some of inChunks(given)) await tx.insert(productRoles).values(some).onConflictDoNothing();
 }
 
 // null: the person is not included in the product.
@@ -150,22 +150,22 @@ function refuseStale({ login }: SpaceMember, now: GivenRole[] | null, shown: Rol
 
 // Takes a person out of the space. What they did there keeps their login. Returns that login.
 export async function removeMember(db: Db, space: number, input: { member: string; by: string }): Promise<string> {
-  return administer(db, space, { by: input.by, action: "remove a person" }, async (tx, { members }) => {
+  return administer(db, space, { by: input.by, action: "remove a person" }, async (_tx, { members }, change) => {
     const member = findMember(members, input.member);
     if (isLastAdministrator(member, members)) throw new InvalidMember(lastAdministratorText(member));
-    await deleteMember(tx, space, member);
+    await deleteMember(db, change, space, member);
     return member.login;
   });
 }
 
 // Returns the name of the space that the person left.
 export async function leaveSpace(db: Db, space: number, person: string): Promise<string> {
-  return changeSpace(db, space, async (tx, { name, members }) => {
+  return changeSpace(db, space, async (change, { name, members }) => {
     const member = findMember(members, person);
     if (isLastAdministrator(member, members)) {
       throw new InvalidMember("You did not leave: nobody else has the Administers role. Make someone else an administrator first, or delete the space.");
     }
-    await deleteMember(tx, space, member);
+    await deleteMember(db, change, space, member);
     return name;
   });
 }
@@ -186,12 +186,14 @@ function lastAdministratorText({ login }: SpaceMember): string {
   return `${login} is the only person with the Administers role. Give it to someone else first, or delete the space.`;
 }
 
-// Their roles go with them.
-async function deleteMember(tx: Tx, space: number, member: SpaceMember): Promise<void> {
+// Their roles go with them. The agents lose the space before the person does, and the directory forgets them only after, so
+// a change that stops halfway leaves less access, never more.
+async function deleteMember(db: Db, { tx, shared, after }: Change, space: number, member: SpaceMember): Promise<void> {
   await closeInvitesOf(tx, space, member);
   // A person who comes back ticks the space again for each agent (RULARK-029).
-  await tx.delete(agentSpaces).where(and(eq(agentSpaces.spaceId, space), eq(agentSpaces.userId, member.userId)));
-  await tx.delete(spaceMembers).where(and(eq(spaceMembers.spaceId, space), eq(spaceMembers.userId, member.userId)));
+  await shared.delete(agentSpaces).where(and(eq(agentSpaces.spaceId, space), eq(agentSpaces.userId, member.userId)));
+  await tx.delete(spaceMembers).where(and(ofSpace(spaceMembers, space), eq(spaceMembers.userId, member.userId)));
+  after(() => leaveDirectory(db, space, member.userId));
 }
 
 // Whoever stops administering the space, or a product, could otherwise take their place or their role back with the link of an
@@ -200,5 +202,5 @@ async function closeInvitesOf(tx: Tx, space: number, { userId }: SpaceMember, wh
   await tx
     .update(spaceInvites)
     .set({ closedAt: now(), email: null })
-    .where(and(eq(spaceInvites.spaceId, space), eq(spaceInvites.invitedBy, userId), isNull(spaceInvites.closedAt), which));
+    .where(and(ofSpace(spaceInvites, space), eq(spaceInvites.invitedBy, userId), isNull(spaceInvites.closedAt), which));
 }

@@ -1,4 +1,5 @@
 import { AxeBuilder } from "@axe-core/playwright";
+import { preferenceStore } from "../src/core/preferences";
 import { serve } from "@hono/node-server";
 import { eq, sql } from "drizzle-orm";
 import { Hono } from "hono";
@@ -23,7 +24,7 @@ import { reachOf } from "../src/core/spaces";
 import type { SendEmail } from "../src/web/invite-email";
 import { createWebApp, INVITE_COOKIE, type WebEnv } from "../src/web/routes";
 import { RefusalPage } from "../src/web/layout";
-import { setSpaceBlocked } from "../src/core/blocks";
+import { setPersonBlocked, setSpaceBlocked } from "../src/core/blocks";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "../src/web/sign-in-pages";
 import { databaseUrl } from "#test-env";
 import { connect, send } from "./ci";
@@ -154,7 +155,7 @@ async function asAna(own: Role[], run: (origin: string) => Promise<void>, sendEm
     c.set("person", { login: "Ana", userId: "ana" });
     await next();
   });
-  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log, canSignOut: true, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (p) => reachOf(db, p, "web", undefined, undefined, memberLimit), log, canSignOut: true, preferences: preferenceStore(db), sendEmail }));
   const server = serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch });
   try {
     await new Promise((resolve) => server.once("listening", resolve));
@@ -172,6 +173,14 @@ const account = () => {
       await page.goto(`${origin}/sign-in`);
       await page.getByRole("button", { name: /GitHub/ }).click();
       await page.waitForURL(`${origin}/`);
+      // What this browser kept for someone else, whose session ended without a sign-out, is dropped.
+      await page.evaluate(() => Object.assign(localStorage, { owner: "someone-else", theme: "dark" }));
+      await page.reload();
+      expect(await page.evaluate(() => [localStorage.theme ?? "", document.documentElement.dataset.theme])).toEqual(["", ""]);
+      // The same for what was kept before the browser named anyone.
+      await page.evaluate(() => { localStorage.removeItem("owner"); localStorage.theme = "dark"; });
+      await page.reload();
+      expect(await page.evaluate(() => [localStorage.theme ?? "", document.documentElement.dataset.theme])).toEqual(["", ""]);
       const [user] = await db.select({ id: users.id }).from(users);
       for (const [path, control] of [["/account", "Download my data"], ["/settings/space", "Download this space"]] as const) {
         await db.execute(sql`insert into space_members (space_id, user_id) values (1, ${user!.id}) on conflict do nothing`);
@@ -182,16 +191,22 @@ const account = () => {
         await page.keyboard.press("Enter");
         expect((await saved).suggestedFilename()).toMatch(/^rulark-.+\.json$/);
       }
-      // Someone else stays, so that the first space, which every test uses, is not erased with the account.
       await db.execute(sql`insert into users (id, name, email) values ('other', 'Ana', 'ana@example.com')`);
       await db.execute(sql`insert into space_members (space_id, user_id) values (1, 'other')`);
-      // Refused: only the person administers a space that other people are in. Then a link that no longer works.
+      // Refused: only the person administers a space. Then a link that no longer works.
       await expectAccessible("/account/delete", origin);
-      await page.getByRole("alert").filter({ hasText: "only you administer" }).waitFor();
+      await page.getByRole("alert").filter({ hasText: "the only person who administers" }).waitFor();
       await db.execute(sql`insert into space_roles (space_id, user_id, role) values (1, 'other', 'administers')`);
       await expectAccessible(`/account/delete?token=${"0".repeat(64)}`, origin);
       await page.getByRole("alert").filter({ hasText: "no longer valid" }).waitFor();
-      await expectAccessible("/account/delete", origin);
+      // A blocked person deletes the account from the page that refuses them everything else.
+      await setPersonBlocked(db, "Beto", true);
+      await expectAccessible("/account", origin);
+      await expectAccessible("/", origin);
+      await tabTo(page.getByRole("link", { name: "Delete my account" }));
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Email me the link to delete my account" }).waitFor();
+      await expectNoViolations();
       await tabTo(page.getByRole("button", { name: "Email me the link to delete my account" }));
       await page.keyboard.press("Enter");
       await expectOutcome("Rulark sent a link");
@@ -223,7 +238,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
-  it("has no axe violations on the pages of the downloads and of deleting the account, used with the keyboard alone (RULARK-218 v1, RULARK-219 v1, RULARK-220 v1)", { timeout: 30_000 }, async () => {
+  it("has no axe violations on the pages of the downloads and of deleting the account, used with the keyboard alone (RULARK-218 v2, RULARK-219 v1, RULARK-220 v1)", { timeout: 30_000 }, async () => {
     await account();
   });
 
@@ -692,6 +707,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       SignInPage({ oauthQuery: undefined, next: "/", notice: undefined }),
       SignInPage({ oauthQuery: "sig=x", next: "/", notice: "failed" }),
       NotAllowedPage({ next: "/" }),
+      RefusalPage({ sent: true, title: "Too many requests", message: "Nothing was changed. Try again in 12 seconds." }),
       RefusalPage({ sent: true, title: "Space blocked", message: "The operator of this Rulark blocked the space Acme. Nothing was deleted." }),
       ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x", spaces: [{ id: 1, name: "Acme" }, { id: 2, name: "Globex" }], unticked: true }),
       AgentsPage({ agents: [{ clientId: "a", name: "Claude Code", since: new Date(0), spaces: [{ id: 1, name: "Acme" }] }], canceled: "Claude Code" }),
@@ -703,11 +719,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     }
   });
 
+  it("has no axe violations in the documentation, which a keyboard reaches from the list (RULARK-275 v1)", async () => {
+    await expectAccessible("/");
+    const link = page.locator(".top > .docs");
+    await tabTo(link);
+    const [docs] = await Promise.all([page.context().waitForEvent("page"), page.keyboard.press("Enter")]);
+    await docs.waitForURL(/\/docs$/);
+    await docs.close();
+    await expectAccessible("/docs");
+    await expectAccessible("/docs/how-to/see-what-is-built");
+  });
+
   describe("waitlist of Rulark Cloud", () => {
     const sent: { text: string }[] = [];
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
       BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
       GITHUB_CLIENT_ID: "test-github-client-id",
       GITHUB_CLIENT_SECRET: "test-github-client-secret",
@@ -826,6 +854,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
       BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
       RULARK_MASTER_KEY: "test-master-key-not-for-production",
       GITHUB_CLIENT_ID: "test",
@@ -1083,6 +1112,20 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.goto(base + path);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     }
+  });
+
+  it("opens a Rule from the list and goes back with the keyboard alone, announced (RULARK-294 v1)", async () => {
+    for (const sentence of ["First.", "Second."]) await createRule(db, { product: "SHOP", area: "Checkout", sentence });
+    await page.goto(`${base}/rules/SHOP-001`);
+    const row = page.locator("#index").getByRole("link", { name: /SHOP-002/ });
+    await tabTo(row);
+    await page.keyboard.press("Enter");
+    await page.locator("[aria-live]", { hasText: "SHOP-002 opened" }).waitFor();
+    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true);
+    await expectNoViolations();
+    await page.goBack();
+    await page.locator("[aria-live]", { hasText: "SHOP-001 opened" }).waitFor();
+    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true);
   });
 
   it("approves Rule after Rule with the button in one place, and ignores the second click of a double click", async () => {
@@ -1485,6 +1528,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await expectNoViolations();
       await expectContrastInDark();
 
+      // Opening another Rule, which loads no page, says it too.
+      await giveAna("approves");
+      await pickBoth();
+      await db.execute(sql`delete from space_roles where role = 'approves'`);
+      await page.locator("#index a.row", { hasText: mine.id }).first().click();
+      await unpicked(`it: ${theirs.id}`);
+      await bar("1 selected Rule").waitFor();
+
       await db.execute(sql`delete from space_roles`);
       await page.getByRole("searchbox").fill("points");
       await unpicked(`it: ${mine.id}`);
@@ -1510,6 +1561,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.getByRole("button", { name: "Archive selected" }).click();
       await expectOutcome(theirs.id);
       expect((await listRules(db, { product: "SHOP" })).map((r) => r.id).sort()).toEqual([mine.id, theirs.id]);
+    });
+  });
+
+  it("archives no picked Rule whose text changed, though the list loaded again since (RULARK-258 v1)", async () => {
+    const [mine, theirs] = [await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points expire." }), await createRule(db, { product: "SHOP", area: "Rules", sentence: "Points add up." })];
+    await asAna(["writes"], async (origin) => {
+      await page.goto(origin);
+      for (const { id } of [mine, theirs]) await page.getByLabel(`Select ${id} to archive`).check();
+      await changeRule(db, theirs.id, { examples: ["Given points, when a year passes, then they stay."] });
+      await page.reload();
+      await page.getByLabel(/^Why archive the/).fill("We gave up");
+      await page.getByRole("button", { name: "Archive selected" }).click();
+      await page.getByText(`Nothing was changed: ${theirs.id} changed after you opened this page.`).waitFor();
+      expect((await listRules(db, { product: "SHOP" })).map((r) => r.id).sort()).toEqual([mine.id, theirs.id]);
+      // Told once, the person can archive both.
+      await page.getByRole("button", { name: "Archive selected" }).click();
+      await expect.poll(() => listRules(db, { product: "SHOP" })).toEqual([]);
     });
   });
 
@@ -1637,16 +1705,83 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     expect(await page.locator(".row .id").allInnerTexts()).toEqual(["SHOP-001", "MAIL-001"]);
   });
 
-  it("keeps the theme the person chose", async () => {
-    await page.goto(base);
-    const background = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
-    const light = await background();
-    await page.locator("summary", { hasText: "Your account" }).click();
-    await page.getByLabel("Theme").selectOption("dark");
-    const dark = await background();
-    expect(dark).not.toBe(light);
-    await page.reload();
-    expect(await background()).toBe(dark);
+  it("shows a pending change in the way the person chooses, with no axe violations (RULARK-250 v1)", { timeout: 30_000 }, async () => {
+    const rules = [];
+    for (const what of ["Refunds", "Returns"]) {
+      const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `${what} take five days.` });
+      await approvePending(db, id, "Beto");
+      await changeRule(db, id, { changeReason: "Because.", sentence: `${what} take two days.` });
+      rules.push(id);
+    }
+    const read = () => page.locator(".change").innerText();
+    await page.goto(`${base}/rules/${rules[0]}`);
+    expect(await read()).not.toContain("in effect");
+    // The radios are one group for the keyboard: Tab reaches it and the arrows choose.
+    await tabTo(page.getByRole("radio", { name: "Differences" }));
+    await page.keyboard.press("ArrowRight");
+    expect(await read()).toMatch(/v1, in effect\s+Refunds take five days\.\s+v2, waits for approval\s+Refunds take two days\./);
+    await expectNoViolations();
+    await page.keyboard.press("ArrowRight");
+    await page.goto(`${base}/rules/${rules[1]}`);
+    await page.getByRole("radio", { name: "New only" }).check();
+    expect(await read()).toContain("Returns take two days.");
+    expect(await read()).not.toContain("five");
+    await expectNoViolations();
+    await expectContrastInDark();
+    await page.setViewportSize({ width: 320, height: 640 });
+    const tops = await page.locator(".views label").evaluateAll((labels) => labels.map((l) => l.getBoundingClientRect().top));
+    expect(new Set(tops).size, "the three choices stay on one line on a small phone").toBe(1);
+  });
+
+  it("keeps on the account what a person chooses on the preferences page (RULARK-252 v1, RULARK-253 v1, RULARK-254 v1, RULARK-255 v1, RULARK-272 v1)", { timeout: 40_000 }, async () => {
+    const rules: string[] = [];
+    for (const what of ["Refunds", "Returns", "Gifts"]) {
+      const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence: `${what} take five days.` });
+      await approvePending(db, id, "Beto");
+      await changeRule(db, id, { changeReason: "Because.", sentence: `${what} take two days.` });
+      rules.push(id);
+    }
+    await asAna(["writes", "approves"], async (origin) => {
+      const shown = () => page.locator(".views input:checked").getAttribute("value");
+      const open = async (id: string) => {
+        await page.goto(`${origin}/rules/${id}`);
+        return shown();
+      };
+      const theme = () => page.evaluate(() => getComputedStyle(document.body).backgroundColor);
+      // A closed list takes the letters of the option typed, which all start differently.
+      const save = async (choices: Record<string, string>) => {
+        await page.goto(`${origin}/preferences`);
+        for (const [label, option] of Object.entries(choices)) {
+          await tabTo(page.getByLabel(label));
+          await page.keyboard.type(option);
+        }
+        await tabTo(page.getByRole("button", { name: "Save" }));
+        await page.keyboard.press("Enter");
+        await page.getByRole("status").filter({ hasText: "saved" }).waitFor();
+      };
+      expect(await open(rules[0]!)).toBe("diff");
+      const light = await theme();
+      const approved = await page.locator("time").first().innerText();
+      await tabTo(page.locator(".views input:checked"));
+      for (let i = 0; i < 2; i++) await Promise.all([page.waitForResponse("**/preferences/last-change-view"), page.keyboard.press("ArrowRight")]);
+      // Another device of the same person, in another language, has nothing of this browser.
+      page = await (await browser.newContext({ locale: "pt-BR" })).newPage();
+      expect(await open(rules[1]!)).toBe("new");
+      expect(await page.locator("time").first().innerText()).toBe(approved);
+      await save({ Theme: "Dark", "Pending changes open as": "Before and after", "After approving a Rule": "Stay", "Dates and times": "As" });
+      await expectNoViolations();
+      expect(await theme()).not.toBe(light);
+      expect(await open(rules[1]!)).toBe("both");
+      expect(await theme()).not.toBe(light);
+      expect(await page.locator("time").first().innerText()).toContain("de ");
+      await tabTo(page.getByRole("button", { name: /^Approve / }));
+      await page.keyboard.press("Enter");
+      await expectOutcome("approved");
+      expect(new URL(page.url()).pathname).toBe(`/rules/${rules[1]}`);
+      // A page that is not the person's own keeps the theme.
+      await page.goto(`${origin}/rules/NOPE-1`);
+      expect(await theme()).not.toBe(light);
+    });
   });
 
   it("shows the list, then the open Rule in its place, on a narrow screen", async () => {

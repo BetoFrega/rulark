@@ -13,7 +13,8 @@ import { emails, waitlist } from "../src/cloud/schema";
 import { eraseStale, isLetIn, join, queue } from "../src/cloud/waitlist";
 import type { SpaceDb } from "../src/core/texts";
 import { personalData } from "../src/core/account";
-import { askAccountDeletion, deleteAccount } from "../src/core/account-deletion";
+import { reachOf } from "../src/core/spaces";
+import { accountsIn, askAccountDeletion } from "../src/core/account-deletion";
 import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
 import type { Email } from "../src/web/invite-email";
@@ -39,6 +40,9 @@ function github(login: string, id: number, known: Partial<typeof account> = {}) 
   account = { id, login, created_at: "2020-01-01T00:00:00Z", public_repos: 3, verified: true, ...known };
 }
 
+// The seconds a person has to wait, set by the test of their limit of requests.
+let limitPerson: (() => Promise<number>) | undefined;
+
 async function app(request: Request): Promise<Response> {
   const own = new pg.Client(clientConfig());
   await own.connect();
@@ -53,6 +57,7 @@ async function app(request: Request): Promise<Response> {
       sent.push(email);
     },
     extension: cloudExtension(OPERATOR),
+    limitPerson,
   }).fetch(request);
   void own.end();
   return response;
@@ -127,6 +132,7 @@ describe("Rulark Cloud", () => {
     ({ db, close } = await withTestDb());
     sent = [];
     emailFails = false;
+    limitPerson = undefined;
     github("bruno", 2);
     const realFetch = globalThis.fetch;
     vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -144,18 +150,27 @@ describe("Rulark Cloud", () => {
     await close();
   });
 
+  it("counts the pages of the extension in the person's limit, before they do anything (RULARK-033 v3)", async () => {
+    const beto = await operator();
+    const before = sent.length;
+    limitPerson = async () => 30;
+    const refused = await beto.post("/email", { next: "/operator", address: "someone@work.example" });
+    expect(refused.status).toBe(429);
+    expect(sent).toHaveLength(before);
+  });
+
   it("gives a person what the Cloud keeps about them and erases it with their account (RULARK-218 v1, RULARK-219 v1)", async () => {
     await joined("ana", 2);
     await joined("bruno", 3, await codeOf("2"));
     await db.insert(users).values({ id: "ana", name: "ana", email: "ana@github.test", githubId: "2", githubLogin: "ana" });
 
-    const data = await personalData(db, { login: "ana", userId: "ana" }, undefined, cloudData);
+    const data = await personalData(db, reachOf(db, { login: "ana", userId: "ana" }, "web"), { login: "ana", userId: "ana" }, cloudData);
     expect(data).toMatchObject({ email: { confirmed: "ana@example.com" }, waitlist: { githubLogin: "ana" } });
     expect(JSON.stringify(data)).not.toContain("bruno");
 
-    const { token, email } = await askAccountDeletion(db, "ana", cloudData);
+    const { token, email } = await askAccountDeletion(db, accountsIn(db).standingIn, "ana", cloudData);
     expect(email).toBe("ana@example.com");
-    await deleteAccount(db, token, "ana", cloudData);
+    await accountsIn(db).erase(token, "ana", cloudData);
 
     expect((await db.select().from(waitlist)).map((w) => [w.githubLogin, w.broughtBy])).toEqual([["bruno", null]]);
     expect((await db.select().from(emails)).map((e) => e.githubId)).toEqual(["3"]);

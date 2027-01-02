@@ -1,5 +1,6 @@
-import { and, eq, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, or, type SQL, sql } from "drizzle-orm";
 import { products } from "#space-tables";
+import { among } from "#store";
 import type { Role } from "./roles";
 import type { SpaceDb } from "./texts";
 
@@ -20,7 +21,7 @@ export type RolesIn = (prefix?: string) => ReadonlySet<Role>;
 // Which products the person sees (RULARK-042), as a condition on the table products; undefined for all of them.
 export function visibleTo({ roles, whole, products: included }: Access): SQL | undefined {
   if (roles.has("administers")) return undefined;
-  return or(inArray(products.id, [...included.keys()]), whole ? eq(products.restricted, false) : sql`false`);
+  return or(among(products.id, [...included.keys()]), whole ? eq(products.restricted, false) : sql`false`);
 }
 
 // The same condition for a member listed to someone else, whose access is not loaded as an Access.
@@ -31,11 +32,22 @@ export function memberSees(
   return own.some((r) => r.role === "administers") || (whole && !restricted) || included.some((p) => p.product.prefix === prefix);
 }
 
-export async function rolesInProducts(q: SpaceDb, access: Access): Promise<RolesIn> {
+// The same roles as data, which a request can carry.
+export interface Roles {
+  space: ReadonlySet<Role>;
+  // By prefix, those on the space included, where the person has roles on the product alone.
+  products: ReadonlyMap<string, ReadonlySet<Role>>;
+}
+
+export const rolesInOf =
+  ({ space, products: own }: Roles): RolesIn =>
+  (prefix) =>
+    own.get(prefix?.trim().toUpperCase() ?? "") ?? space;
+
+export async function rolesByProduct(q: SpaceDb, access: Access): Promise<Roles> {
   const withRoles = [...access.products].filter(([, own]) => own.size > 0).map(([id]) => id);
-  const rows = withRoles.length === 0 ? [] : await q.select({ id: products.id, prefix: products.prefix }).from(products).where(inArray(products.id, withRoles));
-  const byPrefix = new Map(rows.map(({ id, prefix }) => [prefix, new Set([...access.roles, ...access.products.get(id)!])]));
-  return (prefix) => byPrefix.get(prefix?.trim().toUpperCase() ?? "") ?? access.roles;
+  const rows = withRoles.length === 0 ? [] : await q.select({ id: products.id, prefix: products.prefix }).from(products).where(among(products.id, withRoles));
+  return { space: access.roles, products: new Map(rows.map(({ id, prefix }) => [prefix, new Set([...access.roles, ...access.products.get(id)!])])) };
 }
 
 export async function seesProduct(q: SpaceDb, prefix: string): Promise<boolean> {

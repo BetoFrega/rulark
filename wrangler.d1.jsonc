@@ -1,0 +1,66 @@
+{
+  // A hosted Rulark that keeps everything on Cloudflare (ADR 0010). No command publishes it before the switch
+  // (docs/slices/cloudflare-migration.md), when it replaces the other two configurations.
+  "name": "rulark-d1",
+  "main": "src/entry/d1-worker.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1302", "simple": { "limit": 30, "period": 60 } }],
+  "triggers": { "crons": ["17 4 * * *"] },
+  "vars": {
+    "BETTER_AUTH_URL": "",
+    "GITHUB_CLIENT_ID": "",
+    "ALLOWED_GITHUB_IDS": ""
+  },
+  "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
+  // SPACE holds each space; PERSON_LIMIT counts the limit of 60 requests a minute of each person (src/entry/person-limit.ts).
+  "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] },
+  // Cloudflare applies what follows the last tag a Worker has, so the tag the other configurations publish comes first.
+  "migrations": [
+    { "tag": "person-limit", "new_sqlite_classes": ["PersonLimit"] },
+    { "tag": "v1", "new_sqlite_classes": ["Space"] }
+  ],
+  // The migrations of a space's database, which its object applies.
+  "rules": [{ "type": "Text", "globs": ["**/*.sql"], "fallthrough": true }],
+  // The SQLite side of the seams in package.json, "imports".
+  "alias": {
+    "#space-tables": "./src/db/space-sqlite-schema.ts",
+    "#store": "./src/db/sqlite-store.ts",
+    "#members": "./src/db/sqlite-members.ts",
+    "#shared-tables": "./src/db/shared-sqlite-schema.ts",
+    "#cloud-tables": "./src/cloud/sqlite-schema.ts"
+  },
+  "env": {
+    // Rulark Cloud, which adds src/cloud. wrangler.jsonc has its name, routes and values, which come here at the switch.
+    "cloud": {
+      "main": "src/cloud/d1-worker.ts",
+      "workers_dev": false,
+      "send_email": [{ "name": "EMAIL" }],
+      "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1302", "simple": { "limit": 30, "period": 60 } }],
+      "vars": { "BETTER_AUTH_URL": "", "GITHUB_CLIENT_ID": "", "ALLOWED_GITHUB_IDS": "", "FORMER_URL": "", "OPERATOR_GITHUB_ID": "", "EMAIL_FROM": "" },
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
+      "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] }
+    },
+    // Moves the data of Rulark Cloud here from PostgreSQL (src/cloud/copy-worker.ts). It has the name of the Worker
+    // of env.cloud, which it stands in for during the copy, because the objects belong to the Worker of that name.
+    "copy": {
+      "name": "rulark-d1-cloud",
+      "main": "src/cloud/copy-worker.ts",
+      "workers_dev": false,
+      "triggers": { "crons": [] },
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
+      "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] },
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id of your Hyperdrive>", "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_move" }]
+    },
+    // npm run local: on this machine only, with the secrets in .rulark-local/secrets.env.
+    "local": {
+      // This name, the database_id and the name of the class say where the data is in .rulark-local. Changing one leaves the data behind.
+      "name": "rulark-local",
+      "main": "src/entry/local-worker.ts",
+      "workers_dev": false,
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "local", "migrations_dir": "drizzle/d1" }],
+      "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] }
+    }
+  }
+}

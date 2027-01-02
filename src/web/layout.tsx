@@ -1,14 +1,16 @@
 import { raw } from "hono/html";
-import type { Child } from "hono/jsx";
+import type { MiddlewareHandler } from "hono";
+import type { Child, PropsWithChildren } from "hono/jsx";
 import type { RolesIn } from "../core/access";
+import { openView, type Preferences, type PreferenceStore } from "../core/preferences";
 import type { Origin } from "../core/rules";
-import type { SpaceRef } from "../core/spaces";
+import type { SpaceRef } from "../core/reach";
 import { FrozenNotice } from "./deletion-pages";
 import { type Filter, filterFields } from "./rule-index";
 import { pageScript, headScript } from "./script";
 import { css } from "./styles";
 
-// Who uses the page; canSignOut is false on the Node entries, which have no sign-in.
+// Who uses the page; canSignOut is false on the local entries, which have no sign-in.
 export interface Viewer {
   login: string;
   canSignOut: boolean;
@@ -18,15 +20,39 @@ export interface Viewer {
   spaceId: number;
   // Set while the deletion of that space is scheduled.
   deletesAt: Date | null;
-  // All the spaces of the person. None on the Node entries.
+  // All the spaces of the person. None on the local entries.
   spaces: SpaceRef[];
+  preferences: Preferences;
 }
 
-export function Document({ title, children }: { title: string; children: Child }) {
+// What the page says of the theme and the dates a person chose. A theme not chosen is not said.
+const themeOf = ({ theme }: Preferences) => theme && (theme === "system" ? "" : theme);
+const datesOf = ({ dateFormat = "english" }: Preferences) => dateFormat;
+
+// For a signed-in person: names the account on the page, so that the browser keeps nothing of someone else, and gives a
+// page that was made without their preferences the theme and dates they chose.
+export function withAccount(store: PreferenceStore): MiddlewareHandler<{ Variables: { person: { userId: string | null } } }> {
+  return async (c, next) => {
+    await next();
+    const { userId } = c.get("person");
+    if (userId === null || !c.res.headers.get("content-type")?.startsWith("text/html")) return;
+    let html = await c.res.text();
+    if (html.includes('<html lang="en">')) {
+      const preferences = await store.read(userId);
+      const theme = themeOf(preferences);
+      html = html.replace('<html lang="en">', `<html lang="en"${theme === undefined ? "" : ` data-theme="${theme}"`} data-dates="${datesOf(preferences)}">`);
+    }
+    c.res = new Response(html.replace('<html lang="en"', `<html lang="en" data-owner="${userId}"`), c.res);
+  };
+}
+
+// preferences: the ones of who reads the page. The script keeps the theme and the dates of the last page that had them,
+// for the pages that are not anyone's.
+export function Document({ title, preferences, children }: { title: string; preferences?: Preferences; children: Child }) {
   return (
     <>
       {raw("<!DOCTYPE html>")}
-      <html lang="en">
+      <html lang="en" data-theme={preferences && themeOf(preferences)} data-dates={preferences && datesOf(preferences)} data-change-view={preferences && openView(preferences)}>
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -56,6 +82,15 @@ export function Brand({ label = "Rulark alpha: all Rules" }: { label?: string })
   );
 }
 
+// In a new tab, so that what the person was typing stays.
+export function DocsLink() {
+  return (
+    <a class="docs" href="/docs" target="_blank" rel="noopener">
+      Docs<span class="hidden-text"> (opens in a new tab)</span>
+    </a>
+  );
+}
+
 // space: where the Settings link leads. here: the page is one of its Settings.
 export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "login" | "canSignOut" | "spaces">; filter: Filter; space: number; here?: boolean }) {
   const nameOf = (id: number) => viewer.spaces.find((s) => s.id === id)?.name;
@@ -68,6 +103,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
         <HiddenFields fields={filterFields({ ...filter, text: "" })} />
         <p id="found" class="hidden-text" aria-live="polite"></p>
       </form>
+      <DocsLink />
       <a class="settings" href={`/settings?space=${space}`} aria-current={here ? "true" : undefined}>
         Settings
       </a>
@@ -82,6 +118,8 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
             {viewer.canSignOut ? "Signed in as" : "You act as"} {viewer.login}
           </p>
           {viewer.canSignOut && <a href="/account">Your data</a>}
+          {/* On a narrow screen, where the bar has no room for it. */}
+          <DocsLink />
           {viewer.spaces.length > 0 && <p class="soft">Space: {nameOf(space)}</p>}
           {viewer.canSignOut && (
             <>
@@ -98,14 +136,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
             </>
           )}
           {viewer.canSignOut && <a href="/agents">Agents</a>}
-          <label hidden>
-            Theme
-            <select name="theme" autocomplete="off">
-              <option value="">Same as the system</option>
-              <option value="light">Light</option>
-              <option value="dark">Dark</option>
-            </select>
-          </label>
+          <a href="/preferences">Preferences</a>
           {viewer.canSignOut && (
             <form method="post" action="/sign-out">
               <button type="submit" class="button small">
@@ -124,7 +155,7 @@ export function TopBar({ viewer, filter, space, here }: { viewer: Pick<Viewer, "
 export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filter; reading: boolean; hasRule: boolean; home?: boolean; children: Child }) {
   const { title, viewer, filter, reading, hasRule, home, children } = props;
   return (
-    <Document title={title}>
+    <Document title={title} preferences={viewer.preferences}>
       <div class="app">
         {hasRule && (
           <a class="skip" href="#rule">
@@ -140,9 +171,9 @@ export function RulesLayout(props: { title: string; viewer: Viewer; filter: Filt
 }
 
 // One message or question on a page of its own: sign-in, consent and errors.
-export function SinglePage({ title, heading = title, children }: { title: string; heading?: Child; children: Child }) {
+export function SinglePage({ title, heading = title, preferences, children }: { title: string; heading?: Child; preferences?: Preferences; children: Child }) {
   return (
-    <Document title={title}>
+    <Document title={title} preferences={preferences}>
       <header class="top">
         <Brand />
       </header>
@@ -150,6 +181,10 @@ export function SinglePage({ title, heading = title, children }: { title: string
         <h1>{heading}</h1>
         {children}
       </main>
+      {/* At the foot, so that it does not come between a message and the way home. */}
+      <footer class="page-foot">
+        <DocsLink />
+      </footer>
     </Document>
   );
 }
@@ -186,13 +221,14 @@ export function OutcomePage({ title, message, refused = false }: { title: string
 }
 
 // Why the operator refuses a signed-in person, or a space, with the way out. After a form, it is announced.
-export function RefusalPage({ title, message, sent }: { title: string; message: string; sent: boolean }) {
+export function RefusalPage({ title, message, sent, children }: PropsWithChildren<{ title: string; message: string; sent: boolean }>) {
   return (
     <SinglePage title={title}>
       <div class="message refused" {...(sent && { role: "status", tabindex: -1, autofocus: true })}>
         <Icon name="refused" />
         <p>{message}</p>
       </div>
+      {children}
       <form method="post" action="/sign-out">
         <button type="submit" class="button">
           Sign out

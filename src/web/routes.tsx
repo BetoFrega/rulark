@@ -1,11 +1,11 @@
 import { withdrawalLimits } from "../db/space-schema";
+import { type Preferences, type PreferenceStore, readPreferences } from "../core/preferences";
 import { type Context, type ErrorHandler, Hono } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
-import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, PendingChanged, prefixOf, priorities, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
-import type { InstanceData } from "../core/account";
+import { historyOf, InvalidRule, MalformedRuleId, MarkedForRefinement, normalizeRuleId, NothingToApprove, OutdatedPage, PendingChanged, prefixOf, priorities, QuestionAsked, type ReviewedVersion, type Rule, RuleNotFound } from "../core/rules";
 import type { LinkKind } from "../core/deletion";
 import { SpaceFrozen } from "../core/frozen";
 import { InvalidInvite, SpaceFull } from "../core/invites";
@@ -13,11 +13,13 @@ import { InvalidMember } from "../core/members";
 import { NoSpace, SpaceBlocked } from "../core/no-space";
 import { InvalidProduct, type Product, productLabel } from "../core/products";
 import { MissingRole, type Role, roles } from "../core/roles";
-import type { SpaceActions } from "../core/space-actions";
+import { rolesInOf } from "../core/access";
+import type { Call, Calls } from "../core/space-actions";
 import { InvalidSpaceName } from "../core/space-name";
-import { type MemberList, type Person, type Reach } from "../core/spaces";
+import type { MemberList, Person, Reach } from "../core/reach";
 import { describeEmailError, describeError, type Log } from "../log";
 import { type Email, inviteEmail, type SendEmail } from "./invite-email";
+import { prefixAsked, readSpace, SPACE_COOKIE } from "./first-ask";
 import { JoinPage } from "./join-pages";
 import { MessagePage, OutcomePage, RefusalPage } from "./layout";
 import { confirmDeletionEmail, scheduledDeletionEmail } from "./deletion-email";
@@ -27,17 +29,18 @@ import { download } from "./download";
 import { NoSpacePage } from "./sign-in-pages";
 import { NewSpacePage } from "./space-pages";
 import { NewProductPage, ProductPage, type ProductPageProps, SpacePage, withdrawalText } from "./product-pages";
+import { PreferencesPage } from "./preferences-page";
 import { type Filter, filterInQuery, firstListed, isFiltering, matches, nextWaiting, oneProduct, readFilter, rulePath } from "./rule-index";
 import { type ActionResult, actionResults, archivedText, type FormAction, type Notice, outcomeText, RulesPage, type Selection } from "./rule-pages";
 import { settingsPath, type SettingsNotice } from "./settings-layout";
 
-// The Node entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
+// The local entries have no login, so everything done there is recorded under this name (ADR 0002, ticket 03).
 export const LOCAL_PERSON: Person = { login: "local user", userId: null };
 
 // person: who this request speaks for and signs as, set by app.ts for every request that reaches the web app.
 // reach: the spaces of that person.
 // ruleIds: the Rules a request acts on when its path does not name one, for the log.
-export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: string } };
+export type WebEnv = { Variables: { person: Person; reach: Reach; ruleIds?: string; blocked?: boolean } };
 
 // Holds the token of the invite link that the person opened, so that it stays out of the addresses that sign-in stores and logs keep.
 export const INVITE_COOKIE = "rulark_invite";
@@ -45,22 +48,20 @@ export const INVITE_COOKIE = "rulark_invite";
 // The same for the link that confirms the deletion of a space.
 export const DELETION_COOKIE = "rulark_deletion";
 
-// The space the person chose last on this browser.
-const SPACE_COOKIE = "rulark_space";
-
 // Matches no version, so a form that does not say what was reviewed withdraws nothing.
 const NOTHING_REVIEWED: ReviewedVersion = { sentence: "", examples: [], reason: null, changeReason: null, approvalWithdrawals: [] };
 
-type FormInput = { text: string; target: number; reviewed: ReviewedVersion | undefined; seen: string };
+type FormInput = { text: string; target: number; reviewed: ReviewedVersion | undefined; seen: string; textSeen: string };
 
 // The forms that ask for a text: the reason, the question or the answer. target is the version questioned or the
-// question answered, reviewed the pending version the page showed, and seen what it said about the approval.
-const formActions: Record<FormAction, (space: SpaceActions, id: string, input: FormInput) => Promise<Rule>> = {
+// question answered, reviewed the pending version the page showed, seen what it said about the approval, and textSeen what it
+// showed of the text (questionSeen, archiveSeen).
+const formActions: Record<FormAction, (space: Calls, id: string, input: FormInput) => Call<Rule>> = {
   withdraw: (space, id, { text, reviewed }) => space.withdrawPending(id, { reason: text, reviewed: reviewed ?? NOTHING_REVIEWED }),
   withdraw_approval: (space, id, { text, target, seen }) => space.withdrawApproval(id, { version: target, reason: text, seen }),
-  question: (space, id, { text, target }) => space.askQuestion(id, { version: target, reason: text }),
+  question: (space, id, { text, target, textSeen }) => space.askQuestion(id, { version: target, reason: text, seen: textSeen }),
   answer: (space, id, { text, target }) => space.answerQuestion(id, { question: target, answer: text }),
-  archive: (space, id, { text }) => space.moveRule(id, "archive", text),
+  archive: (space, id, { text, textSeen }) => space.moveRule(id, "archive", text, [textSeen]),
   unarchive: (space, id, { text }) => space.moveRule(id, "unarchive", text),
   put_in_icebox: (space, id, { text }) => space.moveRule(id, "put_in_icebox", text),
   take_out_of_icebox: (space, id, { text }) => space.moveRule(id, "take_out_of_icebox", text),
@@ -68,9 +69,10 @@ const formActions: Record<FormAction, (space: SpaceActions, id: string, input: F
 
 // The product of the last Rule the person had open in this browser.
 const LAST_PRODUCT = "last_product";
+const PREFERENCES_COOKIE = "preferences";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; sendEmail?: SendEmail; instance?: InstanceData }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, withGitHub = true, preferences: store, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; withGitHub?: boolean; preferences?: PreferenceStore; sendEmail?: SendEmail }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -79,7 +81,38 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
     await next();
   });
 
-  const viewer = async (c: Context<WebEnv>) => ({ login: c.get("person").login, canSignOut, spaces: await c.get("reach").spaces.list() });
+  // Without sign-in there is no account, so the choices stay in a cookie of the browser.
+  const preferencesOf = async (c: Context<WebEnv>): Promise<Preferences> => {
+    const { userId } = c.get("person");
+    if (store && userId !== null) return store.read(userId);
+    return readPreferences(Object.fromEntries(new URLSearchParams(getCookie(c, PREFERENCES_COOKIE))));
+  };
+  const savePreferences = async (c: Context<WebEnv>, chosen: Preferences) => {
+    const { userId } = c.get("person");
+    if (store && userId !== null) return store.save(userId, chosen);
+    const value = new URLSearchParams({ ...(await preferencesOf(c)), ...chosen }).toString();
+    setCookie(c, PREFERENCES_COOKIE, value, { path: "/", httpOnly: true, sameSite: "Lax", secure: new URL(c.req.url).protocol === "https:", maxAge: 60 * 60 * 24 * 365 });
+  };
+
+  const viewer = async (c: Context<WebEnv>) => {
+    const [spaces, preferences] = await Promise.all([c.get("reach").spaces.list(), preferencesOf(c)]);
+    return { login: c.get("person").login, canSignOut, spaces, preferences };
+  };
+
+  web.get("/preferences", async (c) => c.html(<PreferencesPage preferences={await preferencesOf(c)} saved={c.req.query("saved") !== undefined} />));
+  web.post("/preferences", async (c) => {
+    const chosen = readPreferences(await c.req.parseBody());
+    if (Object.keys(chosen).length === 0) return c.redirect("/preferences", 303);
+    await savePreferences(c, chosen);
+    return c.redirect("/preferences?saved", 303);
+  });
+  // Sent by the page's script when the person chooses a way on a Rule's page.
+  web.post("/preferences/last-change-view", async (c) => {
+    const { lastChangeView } = readPreferences(await c.req.parseBody());
+    if (!lastChangeView) return c.body(null, 400);
+    await savePreferences(c, { lastChangeView });
+    return c.body(null, 204);
+  });
 
   // The space that has the Rule.
   const atRule = (c: Context<WebEnv>, id: string | undefined) => c.get("reach").at(id === undefined ? undefined : prefixOf(id));
@@ -93,8 +126,10 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   ) {
     const home = id === undefined && !selection && !isFiltering(filter) && !filter.everyProduct;
     const last = home ? getCookie(c, LAST_PRODUCT) : undefined;
-    const { records, products, rolesIn, spaceId, name, deletesAt } = await (id === undefined ? c.get("reach").at(filter.product || filter.everyProduct || undefined) : atRule(c, id))(async (space) => ({ records: await space.listRuleRecords(), products: await space.listProducts(), rolesIn: space.deletesAt ? () => new Set<Role>() : space.rolesIn, spaceId: space.spaceId, name: space.name, deletesAt: space.deletesAt }));
-    const { login, canSignOut, spaces } = await viewer(c);
+    const { records, products, roles, space } = await c.get("reach").at(prefixAsked(id, filter))((s) => s.overview());
+    const { id: spaceId, name, deletesAt } = space;
+    const rolesIn = deletesAt ? () => new Set<Role>() : rolesInOf(roles);
+    const { login, canSignOut, spaces, preferences } = await viewer(c);
     rememberSpace(c, spaceId);
     const rules = records.map((r) => r.rule);
     const named = id === undefined ? undefined : normalizeRuleId(id);
@@ -112,7 +147,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
         reading={id !== undefined}
         home={home}
         filter={shown}
-        viewer={{ login, canSignOut, spaces, rolesIn, spaceId, deletesAt }}
+        viewer={{ login, canSignOut, spaces, preferences, rolesIn, spaceId, deletesAt }}
         selection={selection}
         notice={notice && ("result" in notice ? outcome(notice.result, notice.about) : "archived" in notice ? archivedNotice(notice.archived) : "created" in notice ? ofShown(notice.created, `${name} is created. You are its only member, with every role.`) : "switched" in notice ? ofShown(notice.switched, `You are in ${name} now.`) : notice)}
         mcpUrl={`${new URL(c.req.url).origin}/mcp`}
@@ -132,7 +167,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
     function outcome(result: ActionResult, about: string): Notice | undefined {
       const record = records.find((r) => r.rule.id === about);
       const text = record && outcomeText(record, result);
-      return text ? { text, refused: result === "pending-changed" || result === "nothing-to-approve" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
+      return text ? { text, refused: result === "pending-changed" || result === "nothing-to-approve" || result === "question-asked" || result === "marked" || undefined, about: about === ruleId ? undefined : about } : undefined;
     }
   }
 
@@ -156,13 +191,13 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
       // A form that does not say what was reviewed approves nothing; the page then shows the change to review.
       const inSpace = atRule(c, c.req.param("id"));
       const { id } = await inSpace((space) => space.approveRule(c.req.param("id"), readReviewed(form.reviewed)));
-      // Only a Rule that this person can approve: the roles can differ from one product to the other.
-      const waiting = await inSpace(async (space) => (await space.listRuleRecords()).map((r) => r.rule).filter((rule) => rule.id === id || space.rolesIn(rule.product.prefix).has("approves")));
-      const next = nextWaiting(waiting, id, filter);
+      const waiting = await inSpace((space) => space.listApprovable(id));
+      const next = (await preferencesOf(c)).afterApproval === "stay" ? undefined : nextWaiting(waiting, id, filter, true);
       return c.redirect(next ? rulePath(next.id, filter, { result: "approved", about: id }) : rulePath(id, filter, { result: "approved" }), 303);
     } catch (error) {
       if (error instanceof NothingToApprove) return c.redirect(rulePath(error.ruleId, filter, { result: "nothing-to-approve" }), 303);
       if (error instanceof PendingChanged) return c.redirect(rulePath(error.ruleId, filter, { result: "pending-changed" }), 303);
+      if (error instanceof QuestionAsked) return c.redirect(rulePath(error.ruleId, filter, { result: "question-asked" }), 303);
       if (error instanceof MarkedForRefinement) return c.redirect(rulePath(error.ruleId, filter, { result: "marked" }), 303);
       if (isRefusal(error)) return c.html(await showRules(c, filter, { id: c.req.param("id"), notice: { refused: true, text: refusalText(error) } }), refusalStatus(error));
       throw error;
@@ -205,10 +240,10 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
     const text = typeof form.text === "string" ? form.text : "";
     c.set("ruleIds", ids.join(", "));
     try {
-      const archived = await atRule(c, ids[0])((space) => space.archiveRules(ids, text));
+      const archived = await atRule(c, ids[0])((space) => space.archiveRules(ids, text, [form.textSeen ?? []].flat().filter((s) => typeof s === "string")));
       return c.redirect(rulePath(archived[0]!, filter, { archived: archived.join(",") }), 303);
     } catch (error) {
-      if (isRefusal(error)) return c.html(await showRules(c, filter, { selection: { ids, text, refused: refusalText(error) } }), refusalStatus(error));
+      if (isRefusal(error)) return c.html(await showRules(c, filter, { selection: { ids, text, refused: refusalText(error), changed: error instanceof OutdatedPage ? error.ruleIds : [] } }), refusalStatus(error));
       throw error;
     }
   });
@@ -221,7 +256,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
       const text = typeof form.text === "string" ? form.text : "";
       const target = Number(form.target);
       try {
-        const rule = await atRule(c, id)((space) => run(space, id, { text, target, reviewed: readReviewed(form.reviewed), seen: typeof form.seen === "string" ? form.seen : "" }));
+        const rule = await atRule(c, id)((space) => run(space, id, { text, target, reviewed: readReviewed(form.reviewed), seen: typeof form.seen === "string" ? form.seen : "", textSeen: typeof form.textSeen === "string" ? form.textSeen : "" }));
         return c.redirect(rulePath(rule.id, filter, { result: action }), 303);
       } catch (error) {
         const refused = { action, target, text };
@@ -251,17 +286,12 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   // depend on what the space has now.
   async function productPage(c: Context<WebEnv>, prefix: string, said: (found: { product: ProductPageProps["product"]; label: string; list: MemberList }) => ProductOutcome) {
     const wanted = prefix.toUpperCase();
-    const { spaceId, products, rules, administers } = await c.get("reach").at(wanted)(async (space) => ({
-      spaceId: space.spaceId,
-      products: await space.listProducts(),
-      rules: await space.countRules(),
-      administers: space.rolesIn(wanted).has("administers"),
-    }));
-    const found = products.find((p) => p.prefix === wanted);
-    if (!found) return undefined;
-    const product = { ...found, rules: rules.get(wanted) ?? 0 };
-    const list = await c.get("reach").members.list(spaceId);
-    rememberSpace(c, spaceId);
+    const { space, products, roles } = await c.get("reach").at(wanted)((s) => s.listCountedProducts());
+    const product = products.find((p) => p.prefix === wanted);
+    if (!product) return undefined;
+    const administers = rolesInOf(roles)(wanted).has("administers");
+    const list = await c.get("reach").members.list(space.id);
+    rememberSpace(c, space.id);
     const outcome = said({ product, label: productLabel(product, products), list });
     return <ProductPage viewer={await viewer(c)} list={list} product={product} administers={administers} origin={new URL(c.req.url).origin} you={c.get("person").userId} {...outcome} />;
   }
@@ -279,9 +309,9 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   web.get("/settings/space/data.json", async (c) => {
     try {
       const asked = spaceInQuery(c);
-      const data = await c.get("reach").in(asked)(async (space) => ({ format: "rulark.space/1", space: space.spaceId, ...(await space.exportSpace(undefined)) }));
+      const data = await c.get("reach").in(asked)((space) => space.exportSpace(undefined));
       const { space: name } = await c.get("reach").members.list(data.space);
-      return download(`rulark-space-${data.space}.json`, { ...data, name });
+      return download(`rulark-space-${data.space}.json`, { format: "rulark.space/1", ...data, name });
     } catch (error) {
       if (error instanceof InvalidMember) return c.html(<MessagePage title="Nothing was downloaded" message={error.message} />, 422);
       if (isRefusal(error)) return c.html(<MessagePage title="Nothing was downloaded" message={refusalText(error)} />, refusalStatus(error));
@@ -436,7 +466,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
     const space = Number(c.req.param("space"));
     return atMembers(c, space, async () => {
       // Refuses a space that is not theirs.
-      await c.get("reach").in(space)(async () => {});
+      await c.get("reach").in(space)((s) => s.whichSpace());
       rememberSpace(c, space);
       return c.redirect(`/?switched=${space}`, 303);
     });
@@ -472,7 +502,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   async function askToDelete(c: Context<WebEnv>, space: number, input: { kind: LinkKind; typedName?: string }) {
     return atSpace(c, space, async () => {
       if (!sendEmail) throw new InvalidMember("This Rulark sends no email, so its operator deletes spaces.");
-      const { token, name, email } = await c.get("reach").deletion.ask(space, input, instance);
+      const { token, name, email } = await c.get("reach").deletion.ask(space, input);
       const link = `${new URL(c.req.url).origin}/delete-space?${new URLSearchParams({ token })}`;
       if (!(await trySending(sendEmail, confirmDeletionEmail({ to: email, space: name, kind: input.kind, link }), "deletion.email_failed", { space }))) {
         return changedSpace(c, space, { text: "Rulark could not send the confirmation email, so nothing changed. Try again later.", refused: true });
@@ -507,7 +537,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   web.post("/delete-space", (c) =>
     confirmation(c, async () => {
       const { token } = await c.req.parseBody();
-      const { space, name, deletesAt, administrators, failure } = await c.get("reach").deletion.confirm(typeof token === "string" ? token : "", instance);
+      const { space, name, deletesAt, administrators, failure } = await c.get("reach").deletion.confirm(typeof token === "string" ? token : "");
       deleteCookie(c, DELETION_COOKIE, { path: "/delete-space" });
       if (failure) {
         log("space.erasure_failed", { space, error: describeError(failure) });
@@ -726,7 +756,7 @@ export function createWebApp({ reachOf, log, canSignOut, sendEmail, instance }: 
   const otherErrors = errorPage(log);
   web.onError((error, c) => {
     if (error instanceof SpaceBlocked) return c.html(<RefusalPage title="Space blocked" message={error.message} sent={c.req.method === "POST"} />, 403);
-    return error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} />, 403) : otherErrors(error, c);
+    return error instanceof NoSpace ? c.html(<NoSpacePage login={c.get("person").login} message={error.message} withGitHub={withGitHub} />, 403) : otherErrors(error, c);
   });
 
   return web;
@@ -776,17 +806,12 @@ export function notFoundPage(c: Context) {
   return c.html(<MessagePage title="Page not found" message={`Rulark has no page at ${c.req.path}.`} />, 404);
 }
 
-// The space that a form, an address or the cookie names. 0 is no space, so one that names none changes nothing.
-function readSpace(field: unknown): number {
-  return typeof field === "string" && /^\d{1,9}$/.test(field) ? Number(field) : 0;
-}
-
 function readRoles(field: string | File | (string | File)[] | undefined): Role[] {
   return roles.filter((r) => [field ?? []].flat().includes(r));
 }
 
 // The Approve and Withdraw forms carry the content the person reviewed (see approveRule).
-const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable(), approvalWithdrawals: z.array(z.unknown()), approved: z.number().nullable() });
+const reviewedShape = z.object({ sentence: z.string(), examples: z.array(z.string()), reason: z.string().nullable(), changeReason: z.string().nullable(), approvalWithdrawals: z.array(z.unknown()), approved: z.number().nullable(), lastQuestion: z.number() });
 
 function readReviewed(field: unknown): ReviewedVersion | undefined {
   return reviewedShape.safeParse(typeof field === "string" ? safeJson(field) : undefined).data;
