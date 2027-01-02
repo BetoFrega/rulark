@@ -96,6 +96,7 @@ export const homeScript = String.raw`(() => {
 
   // The small numbers of the opening: the less sure the answer, the more its lines drift.
   const numerals = all(".numeral").map((element, i) => ({ element, canvas: one("canvas", element), text: element.dataset.text, ...[{ drift: 0.13, count: 34, color: "#0d0f14" }, { drift: 0.07, count: 78, color: "#0d0f14" }, { drift: 0, count: 60, color: "#fff", thickness: 1.04 }][i] }));
+  const DRIFT_SECONDS = 5;
   const drawNumeral = ({ element, canvas, text, drift, count, color, thickness }, seconds) => {
     const ratio = pixelRatio(), w = element.clientWidth, h = element.clientHeight;
     canvas.width = w * ratio;
@@ -104,12 +105,14 @@ export const homeScript = String.raw`(() => {
     pen.scale(ratio, ratio);
     pen.fillStyle = color;
     const margin = drift * h * 0.7, random = randomFrom(7);
+    // Slows down to a stop: text that keeps moving beside other text is hard to read past (WCAG 2.2.2).
+    const drifted = (DRIFT_SECONDS / 2) * (1 - (1 - clamp(seconds / DRIFT_SECONDS)) ** 2);
     let row, offset;
     for (const line of wordIn({ w: w - margin * 2, h }, text, count, 1, 0.5, thickness)) {
       if (line.y !== row) {
         row = line.y;
         const lean = (random() - 0.5) * 2, speed = 0.5 + random();
-        offset = drift * h * (lean * 0.65 + 0.35 * Math.sin(seconds * speed + random() * 6));
+        offset = drift * h * (lean * 0.65 + 0.35 * Math.sin(drifted * speed + random() * 6));
       }
       pen.fillRect(margin + line.x - line.w / 2 + offset, line.y - line.h / 2, line.w, line.h);
     }
@@ -241,7 +244,14 @@ export const homeScript = String.raw`(() => {
     return canvasTop - scroll;
   };
 
-  let changed = true;
+  // Frames run only while something moves.
+  let ready = false, running = false, changed = true;
+  const wake = () => {
+    if (!ready || running) return;
+    running = true;
+    requestAnimationFrame(frame);
+  };
+  const redraw = () => { changed = true; wake(); };
   const measure = () => {
     width = innerWidth;
     height = innerHeight;
@@ -257,8 +267,8 @@ export const homeScript = String.raw`(() => {
     drawn = drawings.map(({ at, draw }) => draw(boxOf(at)));
     deployedLines = twoNumbers(boxOf(drawings[CHANGE].at), "50");
     extra = heapIn(boxOf(drawings[AGENTS].at), wide() ? 620 : 300, 41, 8);
-    for (const numeral of numerals) drawNumeral(numeral, 0);
-    changed = true;
+    for (const numeral of numerals) drawNumeral(numeral, startedAt === undefined ? 0 : (performance.now() - startedAt) / 1000);
+    redraw();
   };
 
   // The list: the lines around the picked Rule open up, and a filter closes the ones it leaves out.
@@ -286,7 +296,7 @@ export const homeScript = String.raw`(() => {
   });
 
   const overWhite = all("[data-lines=white]");
-  const words = "main .front :is(h2, h3, p, li, a, summary, code, button), main :is(h2, p).front, .mark-names span, .key span";
+  const words = "main .front :is(h2, h3, p:not(.out-of-sight), li, a, summary, code, button), main :is(h2, p).front, .mark-names span, .key span";
   const range = document.createRange();
   const pointer = { x: 0, y: 0, at: -Infinity, strength: 0 };
   let now = 0, extraNow = 0, intro = still ? 1 : 0, startedAt, lastScroll;
@@ -296,13 +306,11 @@ export const homeScript = String.raw`(() => {
   const approach = (value, goal, part, close) => (still || Math.abs(goal - value) < close ? goal : value + (goal - value) * part);
 
   const frame = (time) => {
-    requestAnimationFrame(frame);
-    if (document.hidden) return;
     startedAt ??= time;
-    const scroll = scrollY;
-    if (scroll < height * 1.6 && !still) for (const numeral of numerals) if (numeral.drift) drawNumeral(numeral, time / 1000);
+    const scroll = scrollY, seconds = (time - startedAt) / 1000, drifting = !still && seconds < DRIFT_SECONDS;
+    if (drifting) for (const numeral of numerals) if (numeral.drift) drawNumeral(numeral, seconds);
     if (intro < 1) {
-      intro = clamp((time - startedAt) / 1500);
+      intro = clamp(seconds / 1.5);
       changed = true;
       if (intro === 1) showChecks();
     }
@@ -317,10 +325,12 @@ export const homeScript = String.raw`(() => {
     shown.forEach((value, i) => { shown[i] = approach(value, isListed.has(i) ? 1 : 0, 0.16, 0.002); });
     const pull = time - pointer.at < 160 ? 1 : 0;
     pointer.strength += (pull - pointer.strength) * (pull ? 0.15 : 0.05);
-    if (!changed && scroll === lastScroll && pointer.strength < 0.01 && before === [now, extraNow, deployedNow, pickedNow, ...shown].join()) return;
+    const moving = changed || scroll !== lastScroll || pointer.strength >= 0.01 || before !== [now, extraNow, deployedNow, pickedNow, ...shown].join();
     changed = false;
     lastScroll = scroll;
-    draw();
+    if (moving) draw();
+    running = moving || drifting;
+    if (running) requestAnimationFrame(frame);
   };
 
   function draw() {
@@ -451,7 +461,10 @@ export const homeScript = String.raw`(() => {
   const tip = one("#rule-tip");
   addEventListener("pointermove", (event) => {
     if (event.pointerType !== "mouse") return;
-    if (!still) Object.assign(pointer, { x: event.clientX, y: event.clientY, at: performance.now() });
+    if (!still && now < 0.6) {
+      Object.assign(pointer, { x: event.clientX, y: event.clientY, at: performance.now() });
+      wake();
+    }
     let nearest, distance = 13;
     for (const { x, y, w, turn, rule } of underPointer) {
       const dx = event.clientX - x, dy = event.clientY - y;
@@ -480,11 +493,12 @@ export const homeScript = String.raw`(() => {
     const neighbor = (offset) => {
       const text = document.createElement("p");
       text.classList.toggle("far", Math.abs(offset) > 1);
+      text.ariaHidden = "true";
       text.textContent = rules[listed[place + offset]]?.sentence ?? "\u00a0";
       return text;
     };
     pickedRule.replaceChildren(neighbor(-2), neighbor(-1), open, neighbor(1), neighbor(2));
-    changed = true;
+    redraw();
   };
   const PRODUCTION = 2;
   const filters = [
@@ -546,29 +560,31 @@ export const homeScript = String.raw`(() => {
     if (reached === stage) return;
     const justDone = reached > stage ? all(".marks > span", stageMarks[reached]).filter((mark, i) => mark.className === "current" && all(".marks > span", stageMarks[stage])[i].className !== "current") : [];
     all(".check", stageMarks[reached]).forEach((check) => check.classList.toggle("hops", justDone.includes(check.parentElement)));
-    [stageTexts, stageMarks].forEach((elements) => elements.forEach((element, i) => { element.hidden = i !== reached; }));
+    stageMarks.forEach((marks, i) => { marks.hidden = i !== reached; });
+    // Only out of sight: who listens to the page does not scroll through the stages.
+    stageTexts.forEach((text, i) => text.classList.toggle("out-of-sight", i !== reached));
     stage = reached;
     deployed = stage === 2;
     sections.change.classList.toggle("deployed", deployed);
     liveNumber.textContent = deployed ? "50" : "20";
+    redraw();
   };
   if (!still) onScrollAndResize(showStage);
 
-  const copy = one(".copy");
+  const copy = one(".copy"), copyOutcome = one(".copy + [role=status]");
   copy.addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(one("pre").textContent);
-      copy.textContent = "Copied. Paste it into your agent";
-    } catch {
-      copy.textContent = "Copy it from the box on this page";
-    }
+    const copied = await navigator.clipboard.writeText(one("pre").textContent).then(() => true, () => false);
+    copy.textContent = copyOutcome.textContent = copied ? "Copied. Paste it into your agent" : "Copy it from the box on this page";
   });
 
   const begin = () => {
+    ready = true;
     measure();
+    addEventListener("scroll", wake, { passive: true });
+    // The page also grows without a scroll, such as when the commands at its end open.
+    new ResizeObserver(redraw).observe(document.body);
     let waiting;
     addEventListener("resize", () => { clearTimeout(waiting); waiting = setTimeout(measure, 80); });
-    requestAnimationFrame(frame);
   };
   // Without its font the page still draws, in the next best one.
   const fontReady = document.fonts.load("500 40px 'Space Grotesk'", "20.Rulark?5");

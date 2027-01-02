@@ -1017,11 +1017,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
           scrollBy(0, top + (height - innerHeight) * to);
         }, part);
         await scrollInto(0.5);
-        await page.getByText("merged and tested, but not deployed").waitFor();
+        // The other stages stay in the page for who listens to it, out of sight.
+        const widthOf = async (text: string) => (await page.getByText(text).boundingBox())!.width;
+        await expect.poll(() => widthOf("merged and tested, but not deployed")).toBeGreaterThan(100);
         expect(await page.getByRole("img", { name: "Production: older version" }).count()).toBe(1);
         await scrollInto(0.95);
-        await page.getByText("50 is deployed, so your users get it.").waitFor();
-        expect(await page.getByText("merged and tested, but not deployed").isVisible()).toBe(false);
+        await expect.poll(() => widthOf("50 is deployed, so your users get it.")).toBeGreaterThan(100);
+        expect(await widthOf("merged and tested, but not deployed")).toBe(1);
+      }));
+
+    it("copies the prompt with the keyboard and says so", () =>
+      onRularkCloud(async (origin) => {
+        await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+        await page.goto(origin);
+        await tabTo(page.getByRole("button", { name: "Copy the prompt" }));
+        await page.keyboard.press("Enter");
+        await page.getByRole("status").filter({ hasText: "Copied. Paste it into your agent" }).waitFor();
+        expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await page.locator("pre").textContent());
       }));
 
     it("tells everything without the browser script", () =>

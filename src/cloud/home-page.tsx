@@ -263,7 +263,7 @@ function Change() {
             </div>
             <p>Agents build 50 because the product owner approved it.</p>
           </div>
-          <div class="half in-production">
+          <div class="half">
             <h3>In production</h3>
             <div class="slot">
               <span class="drawn">20</span>
@@ -303,7 +303,7 @@ function List() {
             <div class="slot"></div>
             <input type="range" min="0" value="0" aria-label="Rule" />
             <p class="key">
-              <span class="current">Yes</span>
+              <span>Yes</span>
               <span class="older">An older version of the rule</span>
               <span class="none">No proof yet</span>
             </p>
@@ -354,6 +354,7 @@ function YourCode() {
           <button type="button" class="button main copy">
             Copy the prompt
           </button>
+          <p role="status" class="out-of-sight"></p>
         </div>
         <pre>{prompt}</pre>
       </div>

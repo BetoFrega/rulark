@@ -15,7 +15,7 @@ a { color: inherit; text-underline-offset: 4px; }
 h1, h2, h3 { font: 500 1em/1 var(--title); letter-spacing: -.04em; text-wrap: balance; }
 ::selection { background: var(--blue); color: #fff; }
 :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
-:is(.ink, .blue, .asked) :focus-visible { outline-color: #fff; }
+:is(.ink, .blue) :focus-visible { outline-color: #fff; }
 html:not(.moving) * { transition: none !important; animation: none !important; }
 
 .ink { background: var(--ink); color: #fff; }
@@ -32,7 +32,7 @@ html:not(.moving) * { transition: none !important; animation: none !important; }
 .front, .pitch, .asked h2, .answer > *, .turn .slot { position: relative; z-index: 2; }
 .slot { display: block; position: relative; }
 .drawn { font: 500 clamp(110px, 14vw, 230px)/1 var(--title); letter-spacing: -.05em; }
-.scripted .drawn { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.scripted .drawn, .out-of-sight { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 html:not(.scripted) :is(.copy, .tabs, .picked, .map, .show-all .button) { display: none; }
 #rule-tip { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; background: #fff; color: var(--ink); font: 500 17px/1.3 var(--title); padding: 12px 16px; width: max-content; max-width: min(340px, 80vw); border-radius: 4px; opacity: 0; transition: opacity .15s; }
 #rule-tip.on { opacity: 1; }
@@ -169,7 +169,7 @@ html:not(.scripted) .list > .front { height: auto; min-height: 0; }
 .map .mark-names { font-size: 15px; padding-bottom: 12px; }
 .map .slot { cursor: crosshair; touch-action: pan-y; }
 .map:has(input:focus-visible) .slot { outline: 3px solid var(--blue); outline-offset: 8px; }
-.map input { accent-color: var(--blue); margin: 14px 0 0; position: absolute; opacity: 0; pointer-events: none; width: 1px; }
+.map input { accent-color: var(--blue); position: absolute; opacity: 0; pointer-events: none; width: 1px; }
 .key { display: flex; flex-wrap: wrap; gap: 6px 24px; margin-top: 18px; font-size: 16px; }
 .key span { display: inline-flex; gap: 10px; align-items: center; }
 .key span::before { content: ""; width: 34px; height: 10px; background: var(--blue); }
@@ -226,7 +226,6 @@ footer span { margin-right: auto; }
   .moving .agents { height: 190svh; }
   .keeps-going::after { transition-duration: 1.1s; }
   .moving .teams { height: auto; }
-  .moving .teams > div { position: static; }
   .teams > div { grid-template-rows: none; row-gap: 0; }
   .teams > div > div { grid-row: auto; min-height: 72svh; grid-template-rows: auto 1fr; gap: clamp(40px, 8svh, 90px); }
   .teams > div > :last-child { border-left: 0; border-top: 1.5px solid var(--dark-grid); }
@@ -254,6 +253,8 @@ footer span { margin-right: auto; }
   .list h2, .list .lead, .tabs { order: -1; }
   .list .lead, .tabs { margin-top: 0; }
   .tabs { flex-wrap: nowrap; overflow-x: auto; }
+  /* Inside, because the row that scrolls cuts off what is around its buttons. */
+  .tabs button:focus-visible { outline-offset: -3px; }
   .tabs button { white-space: nowrap; flex: none; }
   .picked { margin: 0; }
   .picked .far { display: none; }
