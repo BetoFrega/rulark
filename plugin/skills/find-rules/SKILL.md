@@ -7,13 +7,15 @@ description: Use when a person wants the rules their code already follows writte
 
 The product already follows rules that nobody wrote down. Store the ones worth a person's approval as pending Rules, and they decide each one on its page in the Rulark web app. A person reads every Rule you store, so ten they care about beat a hundred that are only true.
 
-When the person only asked what the rules are, answer and offer to store them.
+When the person only asked what the rules are, answer, offer to store them, and end with the last item of [Report](#report).
 
 ## Know what is already there
 
 Find the product with `list_products`, and ask when you cannot tell which one the repository is. Read its Rules with `list_rules` three times: active, and with `place` set to `icebox` and to `archived`. A Rule already there is not found again, and one set aside was already refused. Before you propose anything about a part, read its Rules with `get_rule`: their examples and reasons often settle what the sentence leaves out.
 
-Tell the person first where the code does something other than an approved Rule says, and store no Rule for what the code does there. Record it on that Rule too, as an open question with `question_version` that says where, unless a question on the Rule, answered or not, already says so. An approved Rule that the code has not started on is work still to build, not a disagreement; say so when you cannot tell which it is.
+Tell the person first where the code does something other than an approved Rule says, and store no Rule for what the code does there. When the Rule is active, also record it as an open question on its approved version with `question_version`, saying where, unless a question on the Rule, answered or not, already says so.
+
+Record no question when the code has not started on the approved version, as when it still does what the version before says (the Rule's page has it): that is work still to build, not a disagreement. Say so when you cannot tell which it is.
 
 ## Take one part at a time
 
