@@ -8,19 +8,26 @@
     "#space-tables": "./src/db/space-schema.ts",
     "#store": "./src/db/postgres-store.ts",
     "#members": "./src/db/postgres-members.ts",
-    "#shared-tables": "./src/db/schema.ts"
+    "#shared-tables": "./src/db/schema.ts",
+    "#cloud-tables": "./src/cloud/schema.ts"
   },
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "dev": "tsx watch src/entry/node-main.ts",
+    "local": "tsx scripts/local.ts",
     "start": "tsx src/entry/node-main.ts",
     "db:generate": "drizzle-kit generate && drizzle-kit generate --config drizzle.space.config.ts && drizzle-kit generate --config drizzle.sqlite.config.ts && drizzle-kit generate --config drizzle.d1.config.ts",
     "db:migrate": "tsx scripts/migrate.ts",
+    "docs:build": "tsx scripts/build-docs.ts",
     "block": "tsx scripts/block.ts block",
     "unblock": "tsx scripts/block.ts unblock",
+    "block:d1": "tsx scripts/block-d1.ts block",
+    "unblock:d1": "tsx scripts/block-d1.ts unblock",
     "delete-space": "tsx scripts/delete-space.ts",
+    "delete-space:d1": "tsx scripts/delete-space-d1.ts",
+    "move:d1": "tsx scripts/move-d1.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
@@ -37,6 +44,7 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^5.0.0",
     "jose": "^6.3.1",
+    "marked": "^18.4.5",
     "pg": "^8.23.1",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"

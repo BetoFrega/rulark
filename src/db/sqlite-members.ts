@@ -1,8 +1,10 @@
 // The members of a space in its own SQLite database, and their names and the directory in D1. It runs inside the space's
 // object, which runs one transaction at a time.
-import { and, desc, eq, gt, inArray, lte, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, sql, type SQL } from "drizzle-orm";
 import type { BaseSQLiteDatabase } from "drizzle-orm/sqlite-core";
 import { atomically, type Db, type Tx } from "./client";
+import { heldBy } from "./held-space";
+import { among } from "./sqlite-store";
 import { inviteTokens, spaceMembers as directory, users } from "./shared-sqlite-schema";
 import { spaceInvites, spaceMembers } from "./space-sqlite-schema";
 
@@ -17,14 +19,8 @@ export const spaceColumn = () => ({});
 
 export const loginOf = sql<string>`coalesce(${users.githubLogin}, ${users.name})`;
 
-// D1 binds at most 100 values in a statement.
-const AT_ONCE = 90;
-
 export async function peopleById(shared: Db | Tx, ids: string[]): Promise<{ userId: string; login: string }[]> {
-  const found: { userId: string; login: string }[] = [];
-  for (let i = 0; i < ids.length; i += AT_ONCE) {
-    found.push(...(await (shared as Db).select({ userId: users.id as never, login: loginOf }).from(users as never).where(inArray(users.id, ids.slice(i, i + AT_ONCE)))));
-  }
+  const found: { userId: string; login: string }[] = await (shared as Db).select({ userId: users.id as never, login: loginOf }).from(users as never).where(among(users.id, ids));
   return found.sort((a, b) => a.login.toLowerCase().localeCompare(b.login.toLowerCase()) || a.userId.localeCompare(b.userId));
 }
 
@@ -40,20 +36,12 @@ export interface Change {
   after: (step: () => Promise<void>) => void;
 }
 
-const objects = new WeakMap<object, { own: Db; space: number }>();
-
-// The object says which space it is and which database is its own, for the connection to D1 that it hands to the core.
-export function holdSpace(shared: object, own: Db, space: number): void {
-  if ((objects.get(shared)?.space ?? space) !== space) throw new Error("This connection holds another space.");
-  objects.set(shared, { own, space });
-}
-
-export const spaceTables = (db: Db): Db => objects.get(db)!.own;
-export const invitedSpace = (db: Db) => sql<number>`${objects.get(db)!.space}`.mapWith(Number);
+export const spaceTables = (db: Db): Db => heldBy(db).own;
+export const invitedSpace = (db: Db) => sql<number>`${heldBy(db).space}`.mapWith(Number);
 
 // space: the one the caller names, when it names one, which has to be the one this object holds.
 export async function changing<T>(db: Db, space: number | undefined, work: (change: Change) => Promise<T>): Promise<T> {
-  if (space !== undefined && space !== objects.get(db)!.space) throw new Error(`Space ${space} is not the one that this object holds.`);
+  if (space !== undefined && space !== heldBy(db).space) throw new Error(`Space ${space} is not the one that this object holds.`);
   const steps: (() => Promise<void>)[] = [];
   const result = await atomically(spaceTables(db), (tx) => work({ tx, shared: db, after: (step) => steps.push(step) }));
   for (const step of steps) await step();
@@ -92,8 +80,4 @@ export async function countInvite(shared: Db | Tx, { by, limit, tokenHash, space
     .offset(limit - 1)
     .limit(1);
   return oldest!.madeAt;
-}
-
-export async function forgetInviteTokens(shared: Db | Tx, days: number): Promise<void> {
-  await (shared as unknown as BaseSQLiteDatabase<"async", unknown>).delete(inviteTokens).where(lte(inviteTokens.madeAt, new Date(Date.now() - days * DAY)));
 }

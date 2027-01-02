@@ -1,7 +1,8 @@
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { createApp } from "../src/app";
-import { type Person, reachOf } from "../src/core/spaces";
+import type { Person } from "../src/core/reach";
+import { reachOf } from "../src/core/spaces";
 import type { Db } from "../src/db/client";
 import type { Log } from "../src/log";
 import { createMcpServer } from "../src/mcp/server";

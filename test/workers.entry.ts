@@ -4,6 +4,8 @@
 import "./rules.test";
 import "./questions-and-places.test";
 import "./deltas.test";
+import "./derived-rules.test";
+import "./docs.test";
 import "./mcp.test";
 import "./web.test";
 import "./example-diff.test";
@@ -25,3 +27,4 @@ import "./create-spaces.test";
 import "./product-access.test";
 import "./delete-space.test";
 import "./waitlist.test";
+import "./refusals.test";

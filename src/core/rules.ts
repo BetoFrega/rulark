@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNull, like, max, ne, or, type SQL, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
 import type { Tx } from "../db/client";
-import { lockRows, now, takeKeyTurn } from "#store";
+import { among, inChunks, lockRows, now, takeKeyTurn } from "#store";
 import { approvalWithdrawals, deltaTakes, origins, places, priorities, products, requests, ruleMoves, rules, ruleVersions, versionQuestions, type withdrawalOutcomes } from "#space-tables";
 import { type Evidence, isMerged, loadEvidence, type Marks, marksOf } from "./marks";
 import { findProduct, type Product } from "./products";
@@ -108,6 +108,8 @@ export interface Rule {
   id: string;
   product: Product;
   area: string;
+  // The id of the Rule this one derives from, or null.
+  derivedFrom: string | null;
   status: RuleStatus;
   place: Place;
   priority: Priority;
@@ -147,6 +149,8 @@ export interface NewRule {
   reason?: string;
   // A caller that retries passes the same key and gets the Rule the first call created.
   idempotencyKey?: string;
+  // The id of a Rule of the same product with an approved version, which the new one follows from.
+  derivedFrom?: string;
 }
 
 // Fields left out keep their value; an empty examples list clears the examples, and null clears the reason.
@@ -160,7 +164,7 @@ export interface RuleChange {
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
 // approvalWithdrawals: only how many there are counts, so a page loaded before one is refused though the text is the same.
-export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null };
+export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null; lastQuestion?: number };
 
 // What changed from one version to another; null where a field is unchanged. Examples are an
 // ordered list (ADR 0002), so a reorder is a change too.
@@ -188,6 +192,11 @@ export class RuleNotFound extends Error {
 export class PendingChanged extends Error {
   constructor(readonly ruleId: string) {
     super(`The pending version of ${ruleId} changed after it was reviewed`);
+  }
+}
+export class QuestionAsked extends Error {
+  constructor(readonly ruleId: string) {
+    super(`A question was asked on ${ruleId} after it was reviewed`);
   }
 }
 export class MarkedForRefinement extends Error {
@@ -232,6 +241,11 @@ function idIs(id: string): SQL {
   return and(eq(products.prefix, prefix), eq(rules.number, number))!;
 }
 
+function idsAre(ids: string[]): SQL {
+  const byPrefix = Map.groupBy(ids.map(parseRuleId), (id) => id.prefix);
+  return or(sql`false`, ...[...byPrefix].map(([prefix, named]) => and(eq(products.prefix, prefix), among(rules.number, named.map((id) => id.number)))))!;
+}
+
 export function required(value: string, field: string, hint = ""): string {
   const trimmed = value.trim();
   if (!trimmed) throw new InvalidRule(`${field} must not be blank${hint}`);
@@ -256,6 +270,8 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
     // Creations with the same key run one at a time, and so do creations and changes of sentence in the same product, so
     // the checks below see each other. The key's lock comes first in every caller.
     if (givenKey) await takeKeyTurn(tx, givenKey);
+    // Before the product's lock: a change of sentence locks its Rule, then the product.
+    const source = input.derivedFrom === undefined ? null : await load(tx, input.derivedFrom, { lock: true });
     const product = await findProduct(tx, input.product, { lock: true });
 
     if (givenKey) {
@@ -264,21 +280,34 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
         const [existing] = await loadAll(tx, eq(rules.id, used.id));
         if (!existing) throw new InvalidRule(`The idempotency key ${givenKey} is already used. Use a new key for a new Rule.`);
         const { rule, versions } = existing;
-        if (rule.product.prefix === product.prefix && rule.area === area && sameContent(versions[0]!, content)) return rule.id;
+        if (rule.product.prefix === product.prefix && rule.area === area && rule.derivedFrom === (source?.rule.id ?? null) && sameContent(versions[0]!, content)) return rule.id;
         throw new InvalidRule(
           `The idempotency key ${givenKey} already created ${rule.id}, in another product or Area or with different content. Use a new key for a new Rule.`,
         );
       }
     }
+    // After the key: a retry returns the Rule already created, whatever happened to its source since.
+    if (source) requireSource(source.rule, product.prefix);
     await refuseDuplicate(tx, product.prefix, area, content.sentence);
 
     const [last] = await tx.select({ number: max(rules.number) }).from(rules).where(eq(rules.productId, product.id));
     const number = (last?.number ?? 0) + 1;
-    const [created] = await tx.insert(rules).values({ productId: product.id, number, area, idempotencyKey: keys[0] }).returning({ id: rules.id });
+    const [created] = await tx.insert(rules).values({ productId: product.id, number, area, idempotencyKey: keys[0], derivedFrom: source?.row }).returning({ id: rules.id });
     await tx.insert(ruleVersions).values({ ruleId: created!.id, number: 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row: created!.id, number: 1 }, content)) });
     return formatRuleId(product.prefix, number);
   });
   return getRule(db, id);
+}
+
+// Refuses a Rule that a new one of this product cannot derive from.
+function requireSource({ id, product, approved }: Rule, prefix: string): void {
+  if (product.prefix !== prefix) throw new InvalidRule(`${id} is in another product. A Rule derives only from a Rule of its own product.`);
+  if (!approved) throw new InvalidRule(`${id} has no approved version, so no Rule can derive from it.`);
+}
+
+// A Rule may no longer follow from one whose approved version changed or ended, or that was archived.
+async function markDependents(tx: SpaceTx, sources: number[], { by, via }: Actor): Promise<void> {
+  await tx.update(rules).set({ refinementBy: by, refinementVia: via }).where(and(among(rules.derivedFrom, sources), isNull(rules.refinementBy)));
 }
 
 export type { Tx };
@@ -463,7 +492,7 @@ async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
 // In the order they were created. where can use the columns of rules and products.
 export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const rows = await q
-    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, derivedFrom: rules.derivedFrom, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(and(where, q.visible))
@@ -471,16 +500,20 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   if (rows.length === 0) return [];
   const ids = rows.map((r) => r.id);
   const { texts } = q;
+  // A source is in the same product, so its number is all its id needs.
+  const sourceIds = rows.flatMap((r) => r.derivedFrom ?? []);
+  const sources = sourceIds.length === 0 ? [] : await q.select({ id: rules.id, number: rules.number }).from(rules).where(among(rules.id, sourceIds));
+  const sourceNumbers = new Map(sources.map((r) => [r.id, r.number]));
   const storedVersions = await q
     .select({ ruleId: ruleVersions.ruleId, rowId: ruleVersions.id, version: versionColumns })
     .from(ruleVersions)
-    .where(inArray(ruleVersions.ruleId, ids))
+    .where(among(ruleVersions.ruleId, ids))
     .orderBy(asc(ruleVersions.number));
   const versions = await Promise.all(storedVersions.map(async (v) => ({ ...v, version: await openVersion(texts, v.ruleId, v.version) })));
   const storedQuestions = await q
     .select({ versionId: versionQuestions.versionId, question: questionColumns })
     .from(versionQuestions)
-    .where(inArray(versionQuestions.versionId, versions.map((v) => v.rowId)))
+    .where(among(versionQuestions.versionId, versions.map((v) => v.rowId)))
     .orderBy(asc(versionQuestions.id));
   const questions = await Promise.all(
     storedQuestions.map(async ({ versionId, question: { reason, answer, ...rest } }) => ({
@@ -491,7 +524,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const storedWithdrawals = await q
     .select()
     .from(approvalWithdrawals)
-    .where(inArray(approvalWithdrawals.versionId, versions.map((v) => v.rowId)))
+    .where(among(approvalWithdrawals.versionId, versions.map((v) => v.rowId)))
     .orderBy(asc(approvalWithdrawals.id));
   const withdrawals = await Promise.all(
     storedWithdrawals.map(async (w) => ({
@@ -500,9 +533,9 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       outcomeReason: w.outcomeReason === null ? null : await texts.open(w.outcomeReason, approvalOutcomePlace(w.versionId)),
     })),
   );
-  const storedMoves = await q.select({ ruleId: ruleMoves.ruleId, move: moveColumns }).from(ruleMoves).where(inArray(ruleMoves.ruleId, ids)).orderBy(asc(ruleMoves.id));
+  const storedMoves = await q.select({ ruleId: ruleMoves.ruleId, move: moveColumns }).from(ruleMoves).where(among(ruleMoves.ruleId, ids)).orderBy(asc(ruleMoves.id));
   const moves = await Promise.all(storedMoves.map(async ({ ruleId, move }) => ({ ruleId, move: { ...move, reason: await texts.open(move.reason, movePlace(ruleId)) } })));
-  const storedTakes = await q.select({ ruleId: deltaTakes.ruleId, take: takeColumns }).from(deltaTakes).where(inArray(deltaTakes.ruleId, ids)).orderBy(asc(deltaTakes.id));
+  const storedTakes = await q.select({ ruleId: deltaTakes.ruleId, take: takeColumns }).from(deltaTakes).where(among(deltaTakes.ruleId, ids)).orderBy(asc(deltaTakes.id));
   const takes = await Promise.all(
     storedTakes.map(async ({ ruleId, take }) => ({ ruleId, take: { ...take, releaseReason: take.releaseReason === null ? null : await texts.open(take.releaseReason, releasePlace(ruleId)) } })),
   );
@@ -526,6 +559,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       id: formatRuleId(row.product.prefix, row.number),
       product: row.product,
       area: row.area,
+      derivedFrom: row.derivedFrom === null ? null : formatRuleId(row.product.prefix, sourceNumbers.get(row.derivedFrom)!),
       status: pending ? "pending" : "approved",
       place,
       priority: row.priority,
@@ -698,6 +732,37 @@ function approvalMoved({ approved }: Rule, reviewed: ReviewedVersion): boolean {
   return reviewed.approved !== undefined && reviewed.approved !== (approved?.number ?? null);
 }
 
+// Question ids only grow, so a page that shows a lower one than this was loaded before a question.
+export function lastQuestion({ approved, pending }: Rule): number {
+  return Math.max(0, ...[approved, pending].flatMap((v) => v?.questions.map((q) => q.id) ?? []));
+}
+
+// A short mark of what a page showed, to tell that it changed since. It guards against accidents only: the person who
+// sends it could as well load the page again.
+function fingerprint(value: unknown): string {
+  let hash = 0x811c9dc5;
+  for (const char of JSON.stringify(value)) hash = Math.imul(hash ^ char.codePointAt(0)!, 0x01000193) >>> 0;
+  return hash.toString(36);
+}
+
+const written = (v: RuleVersion) => [v.number, v.sentence, v.examples, v.reason, v.changeReason];
+
+// What the form to ask a question says the page showed of each version it can ask about.
+export function questionSeen(rule: Rule): string {
+  return currentVersions(rule).map((v) => `${v.number}:${fingerprint(written(v))}`).join(",");
+}
+
+// What a form to archive says the page showed of a Rule: its text and its approval.
+export function archiveSeen({ id, approved, pending }: Rule): string {
+  return `${id}:${fingerprint([approved && [written(approved), approved.approvedAt], pending && written(pending)])}`;
+}
+
+export class OutdatedPage extends InvalidRule {
+  constructor(readonly ruleIds: string[]) {
+    super(`${ruleIds.join(", ")} changed after you opened this page. Read ${ruleIds.length === 1 ? "it" : "them"} again, then decide.`);
+  }
+}
+
 // Approval happens only in the web app; no MCP tool calls this. The approver passes the content
 // they reviewed, so a pending version replaced after they opened it is not approved in their name.
 export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { by: string; reviewed: ReviewedVersion | undefined }): Promise<Rule> {
@@ -707,9 +772,11 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     requireActive(rule);
     if (!rule.pending) throw new NothingToApprove(rule.id);
     if (!reviewed || approvalMoved(rule, reviewed) || !sameReviewed(rule.pending, reviewed)) throw new PendingChanged(rule.id);
+    if (reviewed.lastQuestion !== undefined && lastQuestion(rule) > reviewed.lastQuestion) throw new QuestionAsked(rule.id);
     if (rule.refinement) throw new MarkedForRefinement(rule.id);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
     else await updateVersion(tx, row, rule.pending, { approvedAt: now(), approvedBy: approver });
+    await markDependents(tx, [row], { by: approver, via: "web" });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -783,17 +850,21 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
         .set({ releasedAt: at, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
         .where(and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, version.number), isNull(deltaTakes.releasedAt)));
     }
+    await markDependents(tx, [row], input);
     return (await load(tx, rule.id)).rule;
   });
 }
 
 // Records a doubt about the pending version or the approved one in effect, without changing its status.
-export async function askQuestion(db: SpaceDb, id: string, input: Actor & { version: number; reason: string }): Promise<Rule> {
+// seen: questionSeen of the page they asked from.
+export async function askQuestion(db: SpaceDb, id: string, input: Actor & { version: number; reason: string; seen?: string }): Promise<Rule> {
   const reason = required(input.reason, "reason");
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
     const version = [rule.pending, rule.approved].find((v) => v?.number === input.version);
+    const shown = input.seen?.split(",").find((entry) => entry.startsWith(`${input.version}:`));
+    if (shown && !questionSeen(rule).split(",").includes(shown)) throw new OutdatedPage([rule.id]);
     if (!version) {
       const current = [rule.approved && `approved v${rule.approved.number}`, rule.pending && `pending v${rule.pending.number}`].filter(Boolean).join(" and ");
       throw new InvalidRule(`v${input.version} of ${rule.id} is neither pending nor in effect. ${rule.id} has ${current}.`);
@@ -880,6 +951,8 @@ export function moveRefusal(rule: Rule, kind: MoveKind): string | null {
 interface MoveInput extends Actor {
   reason: string;
   refuse?: (rule: Rule, kind: MoveKind) => string | null;
+  // archiveSeen of each Rule on the page the person archived from.
+  seen?: string[];
 }
 
 export async function moveRule(db: SpaceDb, id: string, kind: MoveKind, input: MoveInput): Promise<Rule> {
@@ -907,7 +980,7 @@ export async function archiveRules(db: SpaceDb, ids: string[], input: MoveInput)
     }
   });
   const unique = [...new Set(parsed)];
-  const named = or(sql`false`, ...unique.map(idIs))!;
+  const named = idsAre(unique);
   return transaction(db, async (tx) => {
     await lockRules(tx, named);
     const found = await loadAll(tx, named);
@@ -918,8 +991,11 @@ export async function archiveRules(db: SpaceDb, ids: string[], input: MoveInput)
 }
 
 // Moves all the Rules, or none when any of them cannot move. Callers hold their locks.
-async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, via, reason, refuse }: MoveInput, refusals: string[] = []): Promise<void> {
+async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, via, reason, refuse, seen = [] }: MoveInput, refusals: string[] = []): Promise<void> {
   const { to } = moveKinds[kind];
+  // Ahead of the other refusals, which would speak of a Rule the person has not read.
+  const changed = found.filter(({ rule }) => seen.some((entry) => entry.startsWith(`${rule.id}:`) && entry !== archiveSeen(rule)));
+  if (kind === "archive" && changed.length > 0) throw new OutdatedPage(changed.map(({ rule }) => rule.id));
   // The same move again, as a double click or a retry sends it, changes nothing.
   const moving = found.filter(({ rule }) => {
     const last = rule.moves.at(-1);
@@ -928,9 +1004,10 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   const all = [...refusals, ...moving.flatMap(({ rule }) => refuse?.(rule, kind) ?? moveRefusal(rule, kind) ?? [])];
   if (all.length > 0) throw new InvalidRule(all.join(" "));
   const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by, movedVia: via })));
-  if (moves.length > 0) await tx.insert(ruleMoves).values(moves);
+  for (const some of inChunks(moves)) await tx.insert(ruleMoves).values(some);
   // Bringing a Rule back removes a mark too, so that one stored while it was set aside does not reappear.
-  if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(inArray(rules.id, moving.map((m) => m.row)));
+  if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(among(rules.id, moving.map((m) => m.row)));
+  if (to === "archived" && moving.length > 0) await markDependents(tx, moving.map((m) => m.row), { by, via });
 }
 
 // product: the prefix of one. Left out, the call is refused with the products to choose from.

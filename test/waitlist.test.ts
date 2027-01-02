@@ -13,7 +13,8 @@ import { emails, waitlist } from "../src/cloud/schema";
 import { eraseStale, isLetIn, join, queue } from "../src/cloud/waitlist";
 import type { SpaceDb } from "../src/core/texts";
 import { personalData } from "../src/core/account";
-import { askAccountDeletion, deleteAccount } from "../src/core/account-deletion";
+import { reachOf } from "../src/core/spaces";
+import { accountsIn, askAccountDeletion } from "../src/core/account-deletion";
 import { createDb } from "../src/db/client";
 import { users } from "../src/db/schema";
 import type { Email } from "../src/web/invite-email";
@@ -149,13 +150,13 @@ describe("Rulark Cloud", () => {
     await joined("bruno", 3, await codeOf("2"));
     await db.insert(users).values({ id: "ana", name: "ana", email: "ana@github.test", githubId: "2", githubLogin: "ana" });
 
-    const data = await personalData(db, { login: "ana", userId: "ana" }, undefined, cloudData);
+    const data = await personalData(db, reachOf(db, { login: "ana", userId: "ana" }, "web"), { login: "ana", userId: "ana" }, cloudData);
     expect(data).toMatchObject({ email: { confirmed: "ana@example.com" }, waitlist: { githubLogin: "ana" } });
     expect(JSON.stringify(data)).not.toContain("bruno");
 
-    const { token, email } = await askAccountDeletion(db, "ana", cloudData);
+    const { token, email } = await askAccountDeletion(db, accountsIn(db).standingIn, "ana", cloudData);
     expect(email).toBe("ana@example.com");
-    await deleteAccount(db, token, "ana", cloudData);
+    await accountsIn(db).erase(token, "ana", cloudData);
 
     expect((await db.select().from(waitlist)).map((w) => [w.githubLogin, w.broughtBy])).toEqual([["bruno", null]]);
     expect((await db.select().from(emails)).map((e) => e.githubId)).toEqual(["3"]);

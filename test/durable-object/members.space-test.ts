@@ -12,11 +12,13 @@ import { SpaceBlocked } from "../../src/core/no-space";
 import { acceptInvite, cancelInvite, INVITES_A_DAY, listInvites, makeInvite, readInvitation } from "../../src/core/invites";
 import type { Db } from "../../src/db/client";
 import * as shared from "../../src/db/shared-sqlite-schema";
-import { holdSpace } from "../../src/db/sqlite-members";
+import { holdSpace } from "../../src/db/held-space";
 import { openSpaceDatabase } from "../../src/db/space-sqlite";
 import { products, spaceInvites, spaceMembers, spaceRoles } from "../../src/db/space-sqlite-schema";
 
 const { DB, MIGRATIONS, SPACE } = env as unknown as { DB: D1Database; MIGRATIONS: Parameters<typeof applyD1Migrations>[1]; SPACE: DurableObjectNamespace };
+
+const heldIn = (db: Db, own: unknown) => ({ space: 1, own: own as Db, shared: db, refuseChanges: () => {}, after: () => {}, dropRepository: async () => {} });
 
 test("members of a space change in its object, with their names and the directory in D1", async () => {
   await applyD1Migrations(DB, MIGRATIONS);
@@ -30,7 +32,7 @@ test("members of a space change in its object, with their names and the director
     const own = await openSpaceDatabase(state.storage);
     Object.assign(own, { transaction: (work: (tx: unknown) => Promise<unknown>) => state.storage.transaction(() => work(own)) });
     const db = d1 as unknown as Db;
-    holdSpace(db, own as unknown as Db, 1);
+    holdSpace(heldIn(db, own));
     await own.insert(products).values({ name: "Shop", prefix: "SHOP" });
     await own.insert(spaceMembers).values([{ userId: "bia" }, { userId: "ana" }]);
     await own.insert(spaceRoles).values({ userId: "ana", role: "administers" });
@@ -56,7 +58,7 @@ test("members of a space change in its object, with their names and the director
     const own = await openSpaceDatabase(state.storage);
     Object.assign(own, { transaction: (work: (tx: unknown) => Promise<unknown>) => state.storage.transaction(() => work(own)) });
     const db = drizzle(DB) as unknown as Db;
-    holdSpace(db, own as unknown as Db, 1);
+    holdSpace(heldIn(db, own));
     const { token } = await makeInvite(db, 1, { roles: ["builds"], products: null, email: null, by: "ana" });
     expect((await listInvites(own as unknown as Db, 1, db)).map((i) => [i.invitedBy, i.roles])).toEqual([["ana", ["builds"]]]);
     expect(await readInvitation(db, token, "caio")).toMatchObject({ space: "Acme", invitedBy: "ana", member: false, complete: false });

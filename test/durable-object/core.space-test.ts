@@ -1,24 +1,37 @@
 import { env } from "cloudflare:workers";
-import { runInDurableObject } from "cloudflare:test";
-import type { DurableObjectNamespace } from "@cloudflare/workers-types";
+import { applyD1Migrations, runInDurableObject } from "cloudflare:test";
+import { drizzle } from "drizzle-orm/d1";
+import type { D1Database, DurableObjectNamespace } from "@cloudflare/workers-types";
 import { expect, test } from "vitest";
 import { acceptEvidence, connectRepository, findProduct, registerProduct } from "../../src/core/products";
 import { listUntakenDeltas } from "../../src/core/deltas";
 import { getRule, listRules } from "../../src/core/rules";
 import { saveStatusReport } from "../../src/core/status-report";
 import { readableTexts, type SpaceDb, viewOf } from "../../src/core/texts";
+import { holdSpace } from "../../src/db/held-space";
+import { spaces } from "../../src/db/shared-sqlite-schema";
 import { openSpaceDatabase } from "../../src/db/space-sqlite";
-import { answerQuestion, askQuestion, changeRule, createRule, moveRule, recordPullRequest, setPriority, setRefinement, takeDelta, withdrawApproval, withdrawPending } from "../core";
+import { answerQuestion, archiveRules, askQuestion, changeRule, createRule, moveRule, recordPullRequest, setPriority, setRefinement, takeDelta, withdrawApproval, withdrawPending } from "../core";
 import { approvePending } from "../db";
 
-const { SPACE } = env as unknown as { SPACE: DurableObjectNamespace };
+const { DB, MIGRATIONS, SPACE } = env as unknown as { DB: D1Database; MIGRATIONS: Parameters<typeof applyD1Migrations>[1]; SPACE: DurableObjectNamespace };
 
-test("the core registers a product and writes, approves, changes and lists a Rule", async () => {
-  await runInDurableObject(SPACE.get(SPACE.idFromName("core")), async (_instance, state) => {
+// The core on the database of a space's object, as the object opens it.
+async function inSpace(name: string, work: (db: SpaceDb) => Promise<void>): Promise<void> {
+  const d1 = drizzle(DB);
+  await d1.insert(spaces).values({ id: 1, name: "Acme" }).onConflictDoNothing();
+  await runInDurableObject(SPACE.get(SPACE.idFromName(name)), async (_instance, state) => {
     const own = await openSpaceDatabase(state.storage);
     // As the object will: a transaction goes through its storage.
     Object.assign(own, { transaction: (work: (tx: unknown) => Promise<unknown>) => state.storage.transaction(() => work(own)) });
-    const db = viewOf(own as unknown as SpaceDb, { texts: readableTexts, visible: undefined });
+    holdSpace({ space: 1, own: own as never, shared: d1 as never, refuseChanges: () => {}, after: () => {}, dropRepository: async () => {} });
+    await work(viewOf(own as unknown as SpaceDb, { texts: readableTexts, visible: undefined }));
+  });
+}
+
+test("the core registers a product and writes, approves, changes and lists a Rule", async () => {
+  await applyD1Migrations(DB, MIGRATIONS);
+  await inSpace("core", async (db) => {
     await registerProduct(db, { name: "Shop", prefix: "SHOP" });
     await connectRepository(db, "SHOP", { repository: "acme/shop", by: "ana" });
     const rule = await createRule(db, { product: "SHOP", area: "Cart", sentence: "Paid once.", examples: ["a"], idempotencyKey: "k" });
@@ -66,5 +79,16 @@ test("the core registers a product and writes, approves, changes and lists a Rul
     await changeRule(db, late.id, { sentence: "Shipped once only.", changeReason: "Clearer." });
     await approvePending(db, late.id);
     expect((await listUntakenDeltas(db, "SHOP")).find((d) => d.ruleId === late.id)?.holder).toMatchObject({ takenBy: "ana", takenAt: expect.any(Date), pullRequest: null });
+  });
+});
+
+test("a space with more Rules than a statement binds values lists them and archives them at once", async () => {
+  await applyD1Migrations(DB, MIGRATIONS);
+  await inSpace("many", async (db) => {
+    await registerProduct(db, { name: "Desk", prefix: "DESK" });
+    const ids: string[] = [];
+    for (let n = 1; n <= 101; n++) ids.push((await createRule(db, { product: "DESK", area: "Cart", sentence: `Paid ${n} times.`, examples: ["a"] })).id);
+    expect((await listRules(db, { product: "DESK" })).map((r) => r.id)).toEqual(ids);
+    expect(await archiveRules(db, ids, { by: "ana", reason: "Old.", refuse: () => null })).toEqual(ids);
   });
 });

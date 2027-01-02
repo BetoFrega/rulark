@@ -5,16 +5,19 @@ import type { Db } from "../db/client";
 import { inChunks, together } from "#store";
 import { agentSpaces, oauthAccessTokens, oauthClients, oauthConsents, oauthRefreshTokens, spaces } from "#shared-tables";
 import { directory } from "#members";
-import type { SpaceRef } from "./spaces";
+import type { SpaceRef } from "./reach";
 
 const of = (userId: string, clientId: string) => and(eq(agentSpaces.userId, userId), eq(agentSpaces.clientId, clientId));
 
 // Whether the person allows this agent, and did so before the token was issued: an access token outlives a canceled
 // authorization. issuedAt: the token's iat, in seconds.
 export async function agentAllowed(db: Db, userId: string, clientId: string, issuedAt: number): Promise<boolean> {
-  const consents = await db.select({ since: oauthConsents.createdAt }).from(oauthConsents).where(and(eq(oauthConsents.userId, userId), eq(oauthConsents.clientId, clientId)));
-  return consents.some(({ since }) => since !== null && Math.floor(since.getTime() / 1000) <= issuedAt);
+  return allowedBefore(issuedAt, await consentsTo(db, userId, clientId));
 }
+
+export const consentsTo = (db: Db, userId: string, clientId: string) => db.select({ since: oauthConsents.createdAt }).from(oauthConsents).where(and(eq(oauthConsents.userId, userId), eq(oauthConsents.clientId, clientId)));
+
+export const allowedBefore = (issuedAt: number, consents: { since: Date | null }[]): boolean => consents.some(({ since }) => since !== null && Math.floor(since.getTime() / 1000) <= issuedAt);
 
 export async function reachedSpaces(db: Db, userId: string, clientId: string): Promise<number[]> {
   const rows = await db

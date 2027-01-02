@@ -1,7 +1,7 @@
 import { hashOf, newToken } from "./tokens";
-import { and, asc, eq, gt, isNull, not } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull, isNull, lte, not } from "drizzle-orm";
 import type { Db } from "../db/client";
-import { changing, countInvite, forgetInviteTokens, invitedSpace, joinDirectory, memberKey, ofSpace, peopleById, productMembers, productRoles, sameSpace, spaceColumn, spaceInvites, spaceMembers, spaceRoles, spaceTables } from "#members";
+import { changing, countInvite, invitedSpace, joinDirectory, memberKey, ofSpace, peopleById, productMembers, productRoles, sameSpace, spaceColumn, spaceInvites, spaceMembers, spaceRoles, spaceTables } from "#members";
 import { spaces } from "#shared-tables";
 import { fromNow, lockRows, now } from "#store";
 import { SpaceFrozen } from "./frozen";
@@ -38,7 +38,7 @@ export interface Invitation {
 export class InvalidInvite extends Error {}
 export class SpaceFull extends InvalidMember {}
 
-const NO_LONGER_VALID = "This invite is no longer valid. Ask the person who sent it for a new one.";
+export const NO_LONGER_VALID = "This invite is no longer valid. Ask the person who sent it for a new one.";
 export const INVITE_DAYS = 7;
 export const INVITES_A_DAY = 20;
 
@@ -69,7 +69,6 @@ export async function makeInvite(db: Db, space: number, input: { roles: Role[]; 
     }
     // Nobody can join with these, and the limit no longer counts them, so Rulark does not keep the emails.
     await tx.delete(spaceInvites).where(not(recent()));
-    await forgetInviteTokens(shared, INVITE_DAYS);
     await tx.insert(spaceInvites).values({ ...spaceColumn(space), tokenHash, roles: input.roles, productIds: input.products, email: input.email, invitedBy: input.by });
     return { token, space: name };
   });
@@ -162,6 +161,17 @@ async function hasAll(q: Db | Tx, userId: string, { spaceId, productIds, roles, 
     const own = rows.filter((r) => r.id === id);
     return own.length > 0 && roles.every((role) => own.some((r) => r.role === role));
   });
+}
+
+// Forgets the address of every invite made by then, also in a space that takes no changes: it has no more use (RULARK-222).
+export async function eraseInviteAddresses(db: Db, madeBy: Date): Promise<void> {
+  await spaceTables(db).update(spaceInvites).set({ email: null }).where(and(isNotNull(spaceInvites.email), lte(spaceInvites.madeAt, madeBy)));
+}
+
+// The same for a space with its own database, where the deletion of an account finds only the spaces with invites made since: the
+// whole invite goes, with who made it.
+export async function eraseInvites(db: Db, madeBy: Date): Promise<void> {
+  await spaceTables(db).delete(spaceInvites).where(lte(spaceInvites.madeAt, madeBy));
 }
 
 // Closes the open invites among these, and forgets the emails they went to. Says whether there was any.
