@@ -170,6 +170,7 @@ describe("spaces", () => {
         record_pull_request: byRule({ version: 1, pullRequest: "https://github.com/acme/shop/pull/1" }),
         release_delta: byRule({ version: 1, reason: "Why" }),
         get_rule: byRule(),
+        link_rules: (prefix) => ({ ids: [`${prefix}-001`] }),
         list_areas: byProduct(),
         get_repository_setup: (prefix) => ({ products: [prefix] }),
         list_open_questions: byProduct(),

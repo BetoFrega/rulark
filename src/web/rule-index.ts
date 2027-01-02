@@ -1,4 +1,4 @@
-import { mentions, openQuestions, type Priority, type Rule } from "../core/rules";
+import { mentions, normalizeRuleId, openQuestions, type Priority, type Rule } from "../core/rules";
 
 // What the person narrowed the list of Rules to. It travels in the URL, so it survives opening a Rule or acting on one.
 export interface Filter {
@@ -13,9 +13,11 @@ export interface Filter {
   everyProduct: string;
   // The only Area to show, by its exact name; empty for all of them.
   area: string;
+  // The only Rules to show, which a link chose (RULARK-307); empty for all of them.
+  chosen: string[];
 }
 
-export const noFilter: Filter = { text: "", openQuestions: false, agentWrote: false, markedForRefinement: false, product: "", everyProduct: "", area: "" };
+export const noFilter: Filter = { text: "", openQuestions: false, agentWrote: false, markedForRefinement: false, product: "", everyProduct: "", area: "", chosen: [] };
 
 export const groups = [
   { id: "waiting", name: "Waiting for approval", empty: "No Rule waits for approval.", holds: (r: Rule) => r.place === "active" && r.pending !== null },
@@ -29,7 +31,7 @@ export type Group = (typeof groups)[number];
 export const priorityNames: Record<Priority, string> = { high: "High", normal: "Normal", low: "Low" };
 
 export function isFiltering(filter: Filter): boolean {
-  return filter.text !== "" || filter.openQuestions || filter.agentWrote || filter.markedForRefinement || filter.product !== "" || filter.area !== "";
+  return filter.text !== "" || filter.openQuestions || filter.agentWrote || filter.markedForRefinement || filter.product !== "" || filter.area !== "" || filter.chosen.length > 0;
 }
 
 // Whether the Rule is of the product and Area the list is narrowed to, which is what its other filters count and search.
@@ -47,6 +49,7 @@ export function agentWrote(rule: Rule): boolean {
 export function matches(rule: Rule, filter: Filter): boolean {
   const { text, openQuestions: onlyOpen } = filter;
   if (!inScope(rule, filter)) return false;
+  if (filter.chosen.length > 0 && !filter.chosen.includes(rule.id)) return false;
   if (onlyOpen && openQuestions(rule).length === 0) return false;
   if (filter.agentWrote && !agentWrote(rule)) return false;
   if (filter.markedForRefinement && !rule.refinement) return false;
@@ -56,7 +59,8 @@ export function matches(rule: Rule, filter: Filter): boolean {
 // The list of a space with several products shows one of them: the one of the Rule the person named, or else the one
 // of the Rule it opens. An Area of the product left behind goes with it.
 export function oneProduct(rules: Rule[], filter: Filter, named: Rule | undefined): Filter {
-  if (filter.everyProduct || new Set(rules.map((r) => r.product.prefix)).size < 2) return filter;
+  // Chosen Rules can be of several products, so their list is not kept to one.
+  if (filter.everyProduct || filter.chosen.length > 0 || new Set(rules.map((r) => r.product.prefix)).size < 2) return filter;
   const product = (named ?? (filter.product ? undefined : firstListed(rules.filter((r) => matches(r, filter)))))?.product.prefix;
   if (product === undefined || product === filter.product) return filter;
   return { ...filter, product, area: filter.product ? "" : filter.area };
@@ -93,8 +97,8 @@ export function withQuery(path: string, filter: Filter, extra: Record<string, st
   return query ? `${path}?${query}` : path;
 }
 
-export function filterFields({ text, openQuestions: onlyOpen, agentWrote: onlyAgent, markedForRefinement, product, everyProduct, area }: Filter): Record<string, string> {
-  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(onlyAgent && { written: "agent" }), ...(markedForRefinement && { refinement: "marked" }), ...(product && { product }), ...(everyProduct && { all: everyProduct }), ...(area && { area }) };
+export function filterFields({ text, openQuestions: onlyOpen, agentWrote: onlyAgent, markedForRefinement, product, everyProduct, area, chosen }: Filter): Record<string, string> {
+  return { ...(text && { q: text }), ...(onlyOpen && { questions: "open" }), ...(onlyAgent && { written: "agent" }), ...(markedForRefinement && { refinement: "marked" }), ...(product && { product }), ...(everyProduct && { all: everyProduct }), ...(area && { area }), ...(chosen.length > 0 && { rules: chosen.join(",") }) };
 }
 
 // The filter in the query of a link. A repeated field counts once, by its first value.
@@ -105,5 +109,19 @@ export function filterInQuery(params: URLSearchParams): Filter {
 export function readFilter(fields: Record<string, unknown>): Filter {
   const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
   const everyProduct = text(fields.all).toUpperCase();
-  return { text: text(fields.q), openQuestions: fields.questions === "open", agentWrote: fields.written === "agent", markedForRefinement: fields.refinement === "marked", product: everyProduct ? "" : text(fields.product).toUpperCase(), everyProduct, area: text(fields.area) };
+  return { text: text(fields.q), openQuestions: fields.questions === "open", agentWrote: fields.written === "agent", markedForRefinement: fields.refinement === "marked", product: everyProduct ? "" : text(fields.product).toUpperCase(), everyProduct, area: text(fields.area), chosen: chosenRules(text(fields.rules)) };
+}
+
+// The ids in a link's list, each once. What is not an id stays, to be counted among the Rules not shown.
+function chosenRules(list: string): string[] {
+  const ids = list.split(",").map((id) => id.trim().toUpperCase()).filter(Boolean);
+  return [...new Set(ids.map(asWritten))];
+}
+
+function asWritten(id: string): string {
+  try {
+    return normalizeRuleId(id);
+  } catch {
+    return id;
+  }
 }

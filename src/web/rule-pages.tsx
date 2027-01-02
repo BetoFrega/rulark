@@ -138,12 +138,15 @@ export function RuleIndex(props: { rules: Rule[]; products: Product[]; filter: F
   // What the list leaves out: the matches of a search, or else the Rules that wait for approval.
   const elsewhere = filter.product === "" ? 0 : rules.filter((r) => (filter.text !== "" || groups[0].holds(r)) && matches(r, everyProduct) && r.product.prefix !== filter.product).length;
   const narrowed = isFiltering({ ...filter, product: "" });
+  // Chosen Rules that this space does not show the person, whatever the reason (RULARK-309).
+  const missing = filter.chosen.filter((id) => !rules.some((r) => r.id === id)).length;
   return (
     <nav id="index" class="index" aria-label="Rules">
       {/* The open Rule's sentence is the heading of the page; a narrow screen hides it while it shows the list. */}
       {!reading && !home && rules.length > 0 && <h1 class="hidden-text">Rules</h1>}
       <p class="message" data-unpicked hidden></p>
       {rules.length > 0 && <FilterBar rules={rules} products={products} filter={filter} />}
+      {missing > 0 && <p class="soft">{missing === 1 ? "1 chosen Rule is not shown." : `${missing} chosen Rules are not shown.`}</p>}
       {elsewhere > 0 && (
         <p class="soft" data-elsewhere>
           <a href={withQuery("/", everyProduct)}>{`${elsewhere} ${filter.text ? "found" : "waiting"} in other products`}</a>

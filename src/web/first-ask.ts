@@ -25,7 +25,7 @@ export function readSpace(field: unknown): number {
 }
 
 // The product that leads to the space of the list, or of the Rule open beside it.
-export const prefixAsked = (id: string | undefined, filter: Filter): string | undefined => (id === undefined ? filter.product || filter.everyProduct || undefined : prefixOf(id));
+export const prefixAsked = (id: string | undefined, filter: Filter): string | undefined => (id === undefined ? filter.product || filter.everyProduct || (filter.chosen[0] && prefixOf(filter.chosen[0])) || undefined : prefixOf(id));
 
 // A form runs no action first, because what it changes comes before.
 export function firstAskOf(request: Request): Ahead | undefined {

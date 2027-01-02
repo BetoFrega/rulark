@@ -44,6 +44,7 @@ describe("MCP", () => {
       "disconnect_repository",
       "get_repository_setup",
       "get_rule",
+      "link_rules",
       "list_areas",
       "list_deltas",
       "list_open_questions",
@@ -72,6 +73,7 @@ describe("MCP", () => {
     expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort()).toEqual([
       "get_repository_setup",
       "get_rule",
+      "link_rules",
       "list_areas",
       "list_deltas",
       "list_open_questions",
