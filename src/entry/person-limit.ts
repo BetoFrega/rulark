@@ -23,10 +23,12 @@ export class PersonLimit {
   // The answer is the number of seconds until the person may send a request again: 0 when this one is accepted.
   async fetch(request: Request | string): Promise<Response> {
     const caller = new URL(typeof request === "string" ? request : request.url).pathname.slice(1) as Caller;
+    // While a deploy rolls out, the caller may be of the version before, which names none: it counts as the web app.
+    const max = LIMITS[caller] ?? LIMITS.web;
     const now = Date.now();
     const recent = ((await this.state.storage.get<number[]>("accepted")) ?? []).filter((at) => at > now - WINDOW_MS);
     // A refused request takes no place, or an agent in a loop would never be accepted again.
-    if (recent.length >= LIMITS[caller]) return new Response(String(Math.ceil((recent[0]! + WINDOW_MS - now) / 1000)));
+    if (recent.length >= max) return new Response(String(Math.ceil((recent[0]! + WINDOW_MS - now) / 1000)));
     await this.state.storage.put("accepted", [...recent, now]);
     // A minute after the last accepted request nothing here counts, so nothing is kept about the person.
     await this.state.storage.setAlarm(now + WINDOW_MS);
