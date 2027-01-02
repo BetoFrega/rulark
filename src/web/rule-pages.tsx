@@ -397,6 +397,13 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
         <span>{areaName(rule, context.products)}</span> <State rule={rule} filter={context.filter} /> {!canPrioritize && <PriorityText rule={rule} />}
         {!canPrioritize && <PrioritySetter rule={rule} />}
       </p>
+      {rule.derivedFrom && (
+        <p class="meta">
+          <span>
+            Derived from <a href={rulePath(rule.derivedFrom, context.filter)}>{rule.derivedFrom}</a>
+          </span>
+        </p>
+      )}
       <MarksView rule={rule} />
       {changes ? (
         <ChangeViews approved={approved!} waiting={rule.waiting !== null} pending={pending!} changes={changes} open={context.changeView ?? "diff"} filter={context.filter} />
@@ -1045,7 +1052,7 @@ function Actions({ rule, approvalLocked, endsTake, next, context }: { rule: Rule
   ];
   const approves = context.rolesIn(rule.product.prefix).has("approves");
   const questions = openQuestions(rule).length;
-  const waitingHint = questions === 0 ? approves ? "Agents get this version once you approve it" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
+  const waitingHint = questions === 0 ? approves ? "Your approval puts this version in effect" : "Waits for a person with the Approves role" : questions === 1 ? "1 open question" : `${questions} open questions`;
   const blocked = blockedByMark(rule, context.rolesIn(rule.product.prefix));
   const waitsFor = place === "active" ? (context.preview?.waitsFor ?? []) : [];
   const hint = { active: pending && (blocked ? "Cannot be approved while marked for refinement" : approves && questions === 0 && waitsFor.length > 0 ? `Takes effect after ${waitsFor.join(", ")}` : waitingHint), icebox: "Worth it, but not now", archived: "Nobody wants it now" }[place];

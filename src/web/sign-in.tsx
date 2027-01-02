@@ -2,6 +2,7 @@ import { type Context, Hono, type HonoRequest, type MiddlewareHandler } from "ho
 import { setCookie } from "hono/cookie";
 import { csrf } from "hono/csrf";
 import { APIError } from "better-auth/api";
+import { type LimitPerson, type Refusal, refusalOf } from "../admission";
 import { allowedLogin, type Auth, LOGIN_NOT_ALLOWED, type SignInConfig } from "../auth";
 import { type InstanceData, personalData } from "../core/account";
 import { clientName, forgetAgent, grantSpaces, listAgents } from "../core/agents";
@@ -20,8 +21,8 @@ import { filterInQuery, readFilter, withQuery } from "./rule-index";
 import { DELETION_COOKIE, errorPage, INVITE_COOKIE, type WebEnv } from "./routes";
 import { AgentsPage, ConsentPage, NotAllowedPage, SignInPage } from "./sign-in-pages";
 
-// Pages anyone may open: they start GitHub sign-in (ADR 0003).
-export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hono {
+// Pages anyone may open: they start the sign-in, with GitHub (ADR 0003) or, on one's own machine, with the link of the terminal.
+export function createSignInApp(auth: Auth, log: Log, { refusedPath, github }: Pick<SignInConfig, "refusedPath" | "github">): Hono {
   const app = new Hono();
   app.use(csrf());
   app.onError(errorPage(log));
@@ -47,8 +48,17 @@ export function createSignInApp(auth: Auth, log: Log, refusedPath?: string): Hon
     const next = returnPath(c.req.query("next"));
     if (error === LOGIN_NOT_ALLOWED) return c.html(<NotAllowedPage next={next} waitlist={refusedPath} />, 403);
     const notice = error !== undefined ? "failed" : c.req.query("unsaved") ? "unsaved" : c.req.query("deleted") ? "deleted" : undefined;
-    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} />);
+    return c.html(<SignInPage oauthQuery={signedQuery(c.req.url)} next={next} notice={notice} link={!github} />);
   });
+
+  if (!github) {
+    app.get("/sign-in/link", async (c) => {
+      const { headers, response } = await auth.api.signInWithLink({ body: { token: c.req.query("token") ?? "" }, returnHeaders: true });
+      if (!response.signedIn) return c.html(<SignInPage oauthQuery={undefined} next="/" notice="used" link />, 403);
+      return new Response(null, { status: 303, headers: [...headers, ["location", "/"]] });
+    });
+    return app;
+  }
 
   app.post("/sign-in/github", async (c) => {
     const form = await c.req.parseBody();
@@ -210,6 +220,8 @@ export function createSignedInApp(auth: Auth, db: Db, log: Log, reachOf: (person
   return app;
 }
 
+export const tooManyOfPersonPage = (c: Context, { message, headers }: Refusal) => c.html(<RefusalPage title="Too many requests" message={message} sent={c.req.method === "POST"} />, 429, headers);
+
 export const blockedAccount = (c: Context) =>
   c.html(
     <RefusalPage title="Account blocked" message={PERSON_BLOCKED} sent={c.req.method === "POST"}>
@@ -227,12 +239,15 @@ export const blockedAccount = (c: Context) =>
 const OPEN_TO_BLOCKED = ["/sign-out", "/account", "/account/data.json", "/account/delete", "/account/delete/confirm"];
 
 // Every page behind it needs a session of a GitHub login this instance lets in, whose login then signs what the person does.
-export function requireSignIn(auth: Auth, isBlocked: (userId: string) => Promise<boolean>, config: SignInConfig): MiddlewareHandler<WebEnv> {
+export function requireSignIn(auth: Auth, isBlocked: (userId: string) => Promise<boolean>, config: SignInConfig, limitPerson?: LimitPerson): MiddlewareHandler<WebEnv> {
   return async (c, next) => {
     const session = await auth.api.getSession({ headers: c.req.raw.headers });
     if (!session) return c.redirect(await pathToSignIn(c.req), 303);
     const login = await allowedLogin(config, session.user);
     if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
+    // Signing out stays open to a refused person, who may be on a shared browser.
+    const refusal = c.req.path === "/sign-out" ? undefined : await refusalOf(limitPerson, session.user.id);
+    if (refusal) return tooManyOfPersonPage(c, refusal);
     const blocked = await isBlocked(session.user.id);
     if (blocked && !OPEN_TO_BLOCKED.includes(c.req.path)) return blockedAccount(c);
     c.set("blocked", blocked);

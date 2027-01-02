@@ -114,7 +114,7 @@ export function spaceActions(tx: SpaceTx, space: EnteredSpace, { login: by, via,
     exportSpace: only("administers", "download this space", () => undefined, async () => ({
       space: space.id,
       products: await listProducts(tx),
-      rules: (await listRuleRecords(tx)).map(({ rule, versions }) => ({ id: rule.id, area: rule.area, priority: rule.priority, priorityBy: rule.priorityBy, priorityVia: rule.priorityVia, refinement: rule.refinement, place: rule.place, versions, moves: rule.moves, takes: rule.takes, marks: rule.marks })),
+      rules: (await listRuleRecords(tx)).map(({ rule, versions }) => ({ id: rule.id, area: rule.area, derivedFrom: rule.derivedFrom, priority: rule.priority, priorityBy: rule.priorityBy, priorityVia: rule.priorityVia, refinement: rule.refinement, place: rule.place, versions, moves: rule.moves, takes: rule.takes, marks: rule.marks })),
     })),
     listRules: (filter: Parameters<typeof listRules>[1]) => listRules(tx, filter),
     listAreas: (product: string | undefined) => listAreas(tx, product),

@@ -109,6 +109,8 @@ export interface Rule {
   id: string;
   product: Product;
   area: string;
+  // The id of the Rule this one derives from, or null.
+  derivedFrom: string | null;
   status: RuleStatus;
   place: Place;
   priority: Priority;
@@ -155,6 +157,8 @@ export interface NewRule {
   reason?: string;
   // A caller that retries passes the same key and gets the Rule the first call created.
   idempotencyKey?: string;
+  // The id of a Rule of the same product with an approved version, which the new one follows from.
+  derivedFrom?: string;
 }
 
 // Fields left out keep their value; an empty examples list clears the examples, and null clears the reason.
@@ -275,6 +279,8 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
     // the checks below see each other. The key's lock comes first in every caller.
     if (givenKey) await takeKeyTurn(tx, givenKey);
     const product = await findProduct(tx, input.product, { lock: true });
+    // After the product's lock, as every write that needs both.
+    const source = input.derivedFrom === undefined ? null : await load(tx, input.derivedFrom, { lock: true });
 
     if (givenKey) {
       const [used] = await tx.select({ id: rules.id }).from(rules).where(inArray(rules.idempotencyKey, keys));
@@ -282,22 +288,35 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
         const [existing] = await loadAll(tx, eq(rules.id, used.id));
         if (!existing) throw new InvalidRule(`The idempotency key ${givenKey} is already used. Use a new key for a new Rule.`);
         const { rule, versions } = existing;
-        if (rule.product.prefix === product.prefix && rule.area === area && sameContent(versions[0]!, content)) return rule.id;
+        if (rule.product.prefix === product.prefix && rule.area === area && rule.derivedFrom === (source?.rule.id ?? null) && sameContent(versions[0]!, content)) return rule.id;
         throw new InvalidRule(
           `The idempotency key ${givenKey} already created ${rule.id}, in another product or Area or with different content. Use a new key for a new Rule.`,
         );
       }
     }
+    // After the key: a retry returns the Rule already created, whatever happened to its source since.
+    if (source) requireSource(source.rule, product.prefix);
     await refuseDuplicate(tx, product.prefix, area, content.sentence);
     await refuseCitations(tx, product.prefix, content.sentence);
 
     const [last] = await tx.select({ number: max(rules.number) }).from(rules).where(eq(rules.productId, product.id));
     const number = (last?.number ?? 0) + 1;
-    const [created] = await tx.insert(rules).values({ productId: product.id, number, area, idempotencyKey: keys[0] }).returning({ id: rules.id });
+    const [created] = await tx.insert(rules).values({ productId: product.id, number, area, idempotencyKey: keys[0], derivedFrom: source?.row }).returning({ id: rules.id });
     await tx.insert(ruleVersions).values({ ruleId: created!.id, number: 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row: created!.id, number: 1 }, content)) });
     return formatRuleId(product.prefix, number);
   });
   return getRule(db, id);
+}
+
+// Refuses a Rule that a new one of this product cannot derive from.
+function requireSource({ id, product, approved }: Rule, prefix: string): void {
+  if (product.prefix !== prefix) throw new InvalidRule(`${id} is in another product. A Rule derives only from a Rule of its own product.`);
+  if (!approved) throw new InvalidRule(`${id} has no approved version in effect, so no Rule can derive from it.`);
+}
+
+// A Rule may no longer follow from one that was archived.
+async function markDependents(tx: SpaceTx, sources: number[], { by, via }: Actor): Promise<void> {
+  await tx.update(rules).set({ refinementBy: by, refinementVia: via }).where(and(among(rules.derivedFrom, sources), isNull(rules.refinementBy)));
 }
 
 export type { Tx };
@@ -368,15 +387,16 @@ async function refuseCitations(tx: SpaceTx, prefix: string, sentence: string, se
   }
 }
 
-// What a cited Rule says changed, so whoever cites it has to look again (RULARK-285): marks the citers of each Rule whose
-// version in effect in before was replaced or withdrawn since. A mark already there stays.
-async function markCiters(tx: SpaceTx, prefix: string, before: RuleRecord[], by: string, via: Origin): Promise<void> {
-  // Nothing to mark, and no second read of the product, when no version there ever cited a Rule.
-  if (!before.some(({ versions }) => versions.some((v) => citedIds(v.sentence).length > 0))) return;
+// What a Rule says changed, so whoever cites it or derives from it has to look again (RULARK-285 and 265): marks the
+// citers and dependents of each Rule whose version in effect in before was replaced or withdrawn since. A mark already
+// there stays.
+async function markFollowers(tx: SpaceTx, prefix: string, before: RuleRecord[], by: string, via: Origin): Promise<void> {
+  // Nothing to mark, and no second read of the product, when no Rule there follows another.
+  if (!before.some(({ rule, versions }) => rule.derivedFrom !== null || versions.some((v) => citedIds(v.sentence).length > 0))) return;
   const after = await productRules(tx, prefix);
   const effective = new Map(after.map((r) => [r.row, r.rule.approved?.number]));
   const changed = before.filter(({ row, rule }) => rule.approved && effective.get(row) !== rule.approved.number);
-  const rows = [...new Set(changed.flatMap(({ rule }) => citersOf(after, rule.id).flatMap((r) => (r.rule.refinement ? [] : r.row))))];
+  const rows = [...new Set(changed.flatMap(({ rule }) => [...citersOf(after, rule.id), ...after.filter((r) => r.rule.place === "active" && r.rule.derivedFrom === rule.id)].flatMap((r) => (r.rule.refinement ? [] : r.row))))];
   for (const some of inChunks(rows)) await tx.update(rules).set({ refinementBy: by, refinementVia: via }).where(inArray(rules.id, some));
 }
 
@@ -626,7 +646,7 @@ function finish({ record, proof, withdrawUntil }: Read, live: Set<string>, appro
 
 async function readRules(q: SpaceDb, loadProof: () => Promise<Map<number, Evidence>>, where?: SQL): Promise<Read[]> {
   const rows = await q
-    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, derivedFrom: rules.derivedFrom, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(and(where, q.visible))
@@ -636,6 +656,10 @@ async function readRules(q: SpaceDb, loadProof: () => Promise<Map<number, Eviden
   const ids = q.select({ id: rules.id }).from(rules).innerJoin(products, eq(products.id, rules.productId)).where(and(where, q.visible));
   const versionIds = q.select({ id: ruleVersions.id }).from(ruleVersions).where(inArray(ruleVersions.ruleId, ids));
   const { texts } = q;
+  // A source is in the same product, so its number is all its id needs.
+  const sourceIds = rows.flatMap((r) => r.derivedFrom ?? []);
+  const sources = sourceIds.length === 0 ? [] : await q.select({ id: rules.id, number: rules.number }).from(rules).where(among(rules.id, sourceIds));
+  const sourceNumbers = new Map(sources.map((r) => [r.id, r.number]));
   const storedVersions = await q
     .select({ ruleId: ruleVersions.ruleId, rowId: ruleVersions.id, version: versionColumns })
     .from(ruleVersions)
@@ -691,6 +715,7 @@ async function readRules(q: SpaceDb, loadProof: () => Promise<Map<number, Eviden
       id: formatRuleId(row.product.prefix, row.number),
       product: row.product,
       area: row.area,
+      derivedFrom: row.derivedFrom === null ? null : formatRuleId(row.product.prefix, sourceNumbers.get(row.derivedFrom)!),
       status: pending ? "pending" : "approved",
       place,
       priority: row.priority,
@@ -908,7 +933,7 @@ export async function approveRule(db: SpaceDb, id: string, { by, reviewed }: { b
     const before = await productRules(tx, rule.product.prefix);
     if (wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "approved", by: approver });
     else await updateVersion(tx, row, rule.pending, { approvedAt: now(), approvedBy: approver });
-    await markCiters(tx, rule.product.prefix, before, approver, "web");
+    await markFollowers(tx, rule.product.prefix, before, approver, "web");
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -985,7 +1010,7 @@ export async function withdrawApproval(db: SpaceDb, id: string, input: Actor & {
         .set({ releasedAt: at, releasedBy: input.by, releasedVia: input.via, releaseReason: await tx.texts.seal(reason, releasePlace(row)) })
         .where(and(eq(deltaTakes.ruleId, row), eq(deltaTakes.toVersion, version.number), isNull(deltaTakes.releasedAt)));
     }
-    await markCiters(tx, rule.product.prefix, before, input.by, input.via);
+    await markFollowers(tx, rule.product.prefix, before, input.by, input.via);
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -1139,9 +1164,10 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   });
   const prefixes = [...new Set(moving.map((m) => m.rule.product.prefix))].sort();
   const cited: string[] = [];
+  // What was in effect before the move: a Rule that leaves or comes back can change which versions are.
+  const before = await Promise.all(prefixes.map(async (prefix) => ({ prefix, records: await productRules(tx, prefix) })));
   if (to !== "active") {
-    for (const prefix of prefixes) {
-      const records = await productRules(tx, prefix);
+    for (const { prefix, records } of before) {
       for (const { rule } of moving.filter((m) => m.rule.product.prefix === prefix)) {
         const citers = citersOf(records, rule.id).filter((c) => !found.some((f) => f.row === c.row));
         if (citers.length > 0) cited.push(`${rule.id} is cited by ${citers.map((c) => c.rule.id).join(", ")}.`);
@@ -1150,14 +1176,13 @@ async function moveAll(tx: SpaceTx, found: RuleRecord[], kind: MoveKind, { by, v
   }
   const all = [...refusals, ...moving.flatMap(({ rule }) => refuse?.(rule, kind) ?? moveRefusal(rule, kind) ?? []), ...cited];
   if (all.length > 0) throw new InvalidRule(all.join(" "));
-  // A Rule that comes back can put a waiting version into effect, in place of an earlier one.
-  const before = to === "active" ? await Promise.all(prefixes.map(async (prefix) => ({ prefix, records: await productRules(tx, prefix) }))) : [];
   const moves = await Promise.all(moving.map(async ({ row }) => ({ ruleId: row, to, reason: await tx.texts.seal(reason, movePlace(row)), movedBy: by, movedVia: via })));
   for (const some of inChunks(moves)) await tx.insert(ruleMoves).values(some);
   // Bringing a Rule back removes a mark too, so that one stored while it was set aside does not reappear.
   if (moving.length > 0) await tx.update(rules).set({ refinementBy: null, refinementVia: null }).where(among(rules.id, moving.map((m) => m.row)));
+  if (to === "archived" && moving.length > 0) await markDependents(tx, moving.map((m) => m.row), { by, via });
+  for (const { prefix, records } of before) await markFollowers(tx, prefix, records, by, via);
   if (to !== "active") return;
-  for (const { prefix, records } of before) await markCiters(tx, prefix, records, by, via);
   // A Rule that comes back citing one that was set aside meanwhile needs a look (RULARK-287).
   for (const { row, rule } of moving) {
     const targets = await loadCited(tx, citationsOf(rule));

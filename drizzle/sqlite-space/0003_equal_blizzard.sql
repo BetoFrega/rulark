@@ -1,0 +1,1 @@
+ALTER TABLE `rules` ADD `derived_from` integer REFERENCES rules(id);

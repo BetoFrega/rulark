@@ -1,9 +1,11 @@
 // Deletes an account of a Rulark on Cloudflare (RULARK-218). No transaction holds D1 and the objects of several spaces, so each
 // space forgets the person first and D1 goes last, with the link: a run that stops halfway is finished with the same link.
 import { and, eq, notExists } from "drizzle-orm";
+import type { BatchItem } from "drizzle-orm/batch";
 import { drizzle } from "drizzle-orm/d1";
+import { addressOf, type InstanceData } from "./core/account";
 import { type Accounts, checkDeletionLink, namesPerson, refuseHeldBack } from "./core/account-deletion";
-import type { Db } from "./db/client";
+import type { Db, Tx } from "./db/client";
 import { inviteTokens, spaceMembers as directory, users, verifications } from "./db/shared-sqlite-schema";
 import { inChunks } from "./db/sqlite-store";
 import type { SpaceEnv } from "./space-object";
@@ -15,12 +17,13 @@ export function d1Accounts(env: SpaceEnv, objectOf: (space: number) => SpaceStub
   const db = d1 as unknown as Db;
   const standingIn: Accounts["standingIn"] = (space, userId) => objectOf(space).standing(userId);
 
-  async function erased(token: string, userId: string): Promise<boolean> {
+  async function erased(token: string, userId: string, instance?: InstanceData): Promise<boolean> {
     await checkDeletionLink(db, token, userId);
     await refuseHeldBack(db, standingIn, userId);
-    const [person] = await d1.select({ email: users.email }).from(users).where(eq(users.id, userId));
+    const [person] = await d1.select({ email: users.email, githubId: users.githubId }).from(users).where(eq(users.id, userId));
     if (!person) return false;
-    const forget = (space: number) => objectOf(space).forget(userId, [person.email]);
+    const addresses = [...new Set([person.email, await addressOf(db, person, instance)])];
+    const forget = (space: number) => objectOf(space).forget(userId, addresses);
     // One at a time, and before the others: a space whose other administrator left meanwhile stops it here.
     const own = await d1.select({ id: directory.spaceId }).from(directory).where(eq(directory.userId, userId));
     for (const { id } of own) if (!(await forget(id))) return false;
@@ -33,6 +36,7 @@ export function d1Accounts(env: SpaceEnv, objectOf: (space: number) => SpaceStub
       d1.delete(verifications).where(and(namesPerson(userId), left)),
       // Sign-ins, sessions, agents and the invites they made go with the person.
       d1.delete(users).where(and(eq(users.id, userId), left)).returning({ id: users.id }),
+      ...((instance && person.githubId ? instance.erase(db as unknown as Tx, person.githubId, left) : []) as unknown as BatchItem<"sqlite">[]),
     ]);
     return gone.length > 0;
   }
@@ -40,9 +44,8 @@ export function d1Accounts(env: SpaceEnv, objectOf: (space: number) => SpaceStub
   return {
     standingIn,
     erase: async (token, userId, instance) => {
-      if (instance) throw new Error("What the instance keeps about a person is not on D1 yet.");
       // Each turn asks again whether the link holds and what holds the person back.
-      while (!(await erased(token, userId)));
+      while (!(await erased(token, userId, instance)));
     },
   };
 }

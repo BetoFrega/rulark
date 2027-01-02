@@ -9,6 +9,7 @@ import { type Encryption, moveSpaceKeys } from "../core/texts";
 import { createDb, type Db } from "../db/client";
 import { describeError, logToStderr } from "../log";
 import { githubActionsKeys } from "../status-evidence";
+import { limitByPerson, type PersonLimitNamespace } from "./person-limit";
 import { fontResponse } from "../web/font-response";
 import type { Email, SendEmail } from "../web/invite-email";
 
@@ -24,6 +25,8 @@ export interface Env {
   GITHUB_CLIENT_SECRET: string;
   // Per-IP limit on the routes anyone can call ("ratelimits" in the Wrangler configuration).
   RATE_LIMIT_OPEN_ROUTES: { limit(options: { key: string }): Promise<{ success: boolean }> };
+  // Counts the requests of each person ("durable_objects" in the Wrangler configuration).
+  PERSON_LIMIT: PersonLimitNamespace;
   // Encrypts the key of each space, and so its text (ADR 0006). Losing it loses the text.
   RULARK_MASTER_KEY?: string;
   // Set only while the master key is being replaced (README, "Replacing the master key").
@@ -157,13 +160,16 @@ export interface Database {
 }
 
 // request: the one to answer, when there is one.
-type Open = (env: Env, request?: Request) => Promise<Database>;
+export type Open = (env: Env, request?: Request) => Promise<Database>;
 
-async function openPostgres(env: Env): Promise<Database> {
+export async function openPostgres(env: Env): Promise<Database> {
   const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
   await client.connect();
   return { db: createDb(client), close: () => client.end() };
 }
+
+// The runtime takes the class of a Durable Object from the module of the Worker.
+export { PersonLimit } from "./person-limit";
 
 export interface Worker {
   fetch(request: Request, env: Env, ctx: { waitUntil(promise: Promise<unknown>): void }): Promise<Response>;
@@ -189,7 +195,7 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
     return handle(request, signIn, async () => {
       const { db, store, close } = await open(env, request);
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db, store, log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
+      const response = await createApp({ db, store, log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, limitPerson: limitByPerson(env.PERSON_LIMIT), encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
       ctx.waitUntil(close());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(moveKeys(env, encryption, open));

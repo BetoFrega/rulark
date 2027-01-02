@@ -707,6 +707,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       SignInPage({ oauthQuery: undefined, next: "/", notice: undefined }),
       SignInPage({ oauthQuery: "sig=x", next: "/", notice: "failed" }),
       NotAllowedPage({ next: "/" }),
+      RefusalPage({ sent: true, title: "Too many requests", message: "Nothing was changed. Try again in 12 seconds." }),
       RefusalPage({ sent: true, title: "Space blocked", message: "The operator of this Rulark blocked the space Acme. Nothing was deleted." }),
       ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x", spaces: [{ id: 1, name: "Acme" }, { id: 2, name: "Globex" }], unticked: true }),
       AgentsPage({ agents: [{ clientId: "a", name: "Claude Code", since: new Date(0), spaces: [{ id: 1, name: "Acme" }] }], canceled: "Claude Code" }),
@@ -734,6 +735,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
       BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
       GITHUB_CLIENT_ID: "test-github-client-id",
       GITHUB_CLIENT_SECRET: "test-github-client-secret",
@@ -852,6 +854,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
       BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
       RULARK_MASTER_KEY: "test-master-key-not-for-production",
       GITHUB_CLIENT_ID: "test",
@@ -1109,6 +1112,20 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.goto(base + path);
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
     }
+  });
+
+  it("opens a Rule from the list and goes back with the keyboard alone, announced (RULARK-294 v1)", async () => {
+    for (const sentence of ["First.", "Second."]) await createRule(db, { product: "SHOP", area: "Checkout", sentence });
+    await page.goto(`${base}/rules/SHOP-001`);
+    const row = page.locator("#index").getByRole("link", { name: /SHOP-002/ });
+    await tabTo(row);
+    await page.keyboard.press("Enter");
+    await page.locator("[aria-live]", { hasText: "SHOP-002 opened" }).waitFor();
+    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true);
+    await expectNoViolations();
+    await page.goBack();
+    await page.locator("[aria-live]", { hasText: "SHOP-001 opened" }).waitFor();
+    expect(await row.evaluate((element) => element === document.activeElement)).toBe(true);
   });
 
   it("approves Rule after Rule with the button in one place, and ignores the second click of a double click", async () => {
@@ -1511,6 +1528,14 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await expectNoViolations();
       await expectContrastInDark();
 
+      // Opening another Rule, which loads no page, says it too.
+      await giveAna("approves");
+      await pickBoth();
+      await db.execute(sql`delete from space_roles where role = 'approves'`);
+      await page.locator("#index a.row", { hasText: mine.id }).first().click();
+      await unpicked(`it: ${theirs.id}`);
+      await bar("1 selected Rule").waitFor();
+
       await db.execute(sql`delete from space_roles`);
       await page.getByRole("searchbox").fill("points");
       await unpicked(`it: ${mine.id}`);
@@ -1887,6 +1912,46 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await page.goBack();
       await expect.poll(() => page.getByRole("dialog").count()).toBe(0);
       expect(new URL(page.url()).pathname).toBe(`/rules/${a}`);
+    });
+
+    it("opens and closes a cited Rule on a Rule opened without a full load (RULARK-292 v1, RULARK-294 v1)", { timeout: 40_000 }, async () => {
+      const add = async (sentence: string) => {
+        const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence });
+        await approvePending(db, id, "Beto");
+        return id;
+      };
+      const b = await add("A refund goes to the card that paid.");
+      const a = await add(`A return is refunded as [the refund rule](${b}) says.`);
+      const d = await add(`An exchange follows [the refund rule](${b}).`);
+      await page.setViewportSize({ width: 1280, height: 844 });
+      await page.goto(`${base}/rules/${a}`);
+      await page.evaluate(() => Object.assign(window, { loadedOnce: true }));
+      const dialog = page.getByRole("dialog", { name: `Cited Rule ${b}` });
+      const citation = page.getByRole("heading", { level: 1 }).getByRole("link", { name: "the refund rule" });
+      const shows = async (id: string) => {
+        await expect.poll(() => page.locator("#rule").getAttribute("data-rule")).toBe(id);
+        expect([new URL(page.url()).pathname, await page.getByRole("dialog").count()]).toEqual([`/rules/${id}`, 0]);
+      };
+      await citation.click();
+      await dialog.waitFor();
+      await page.goBack();
+      await shows(a);
+
+      await page.locator(`#index a.row[href^="/rules/${d}"]`).first().click();
+      await shows(d);
+      await citation.click();
+      await dialog.waitFor();
+      await page.goBack();
+      await shows(d);
+
+      // Another Rule opened over an open cited Rule closes it, and Back returns to the Rule as it was.
+      await citation.click();
+      await dialog.waitFor();
+      await page.locator(`#index a.row[href^="/rules/${a}"]`).first().click();
+      await shows(a);
+      await page.goBack();
+      await shows(d);
+      expect(await page.evaluate(() => "loadedOnce" in window)).toBe(true);
     });
 
     it("says on the approval screen what waits and what takes effect (RULARK-284 v1)", async () => {

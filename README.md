@@ -32,6 +32,17 @@ codex mcp add rulark --url http://127.0.0.1:8787/mcp
 
 The server listens on 127.0.0.1 only, because the Node entries have no login.
 
+### Without PostgreSQL
+
+The Rulark that will replace this one on Cloudflare ([ADR 0010](docs/adr/0010-only-cloudflare.md)) also runs on your machine. It needs only Node 22, and no Cloudflare or GitHub account:
+
+```sh
+npm install
+npm run local                    # http://127.0.0.1:8787, MCP at /mcp
+```
+
+Open the link that the terminal shows to sign in. It works once; start Rulark again for a new one. An agent connects at `http://127.0.0.1:8787/mcp`, and you authorize it in the browser. The data, and the key that encrypts it, are in `.rulark-local`: whoever can read that folder can read the Rules. It does not share data with the one on PostgreSQL.
+
 ## Products
 
 One Rulark holds the Rules of several products. Register each one in **Settings** or through an agent, with a name and a prefix. The prefix starts the ids of its Rules, as in `SHOP-001`, and cannot change once the product has a Rule.
@@ -68,7 +79,7 @@ INSERT INTO space_roles (space_id, user_id, role, given_by)
 
 It answers `INSERT 0 4` for a person it added. `INSERT 0 0` means that no account has this login, or that the person already has every role.
 
-Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `/join`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration).
+Set a secret with `npx wrangler secret put <name>` (for your own Rulark, add `--config wrangler.hosted.jsonc`, here and below) or in the Worker's **Settings > Variables and Secrets**. While one that is not optional is missing, the Worker answers every request with an error. The routes anyone can call (`/.well-known/*`, `/api/auth/*`, `POST /sign-in/github`, `/join`, `POST /status-evidence`) allow 30 requests a minute per IP (per /64 for IPv6) in each Cloudflare location (`ratelimits` in the Wrangler configuration). Each person who signed in has 60 requests a minute, the web app and their agents together, counted by a Durable Object per person (`durable_objects` in the Wrangler configuration).
 
 ### Blocking a person or a space
 
