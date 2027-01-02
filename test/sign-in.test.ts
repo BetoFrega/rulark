@@ -751,7 +751,7 @@ describe("the limit of requests of each person", () => {
     return { ana: browser, agent: await allow(browser, page, provider, transport), provider };
   }
 
-  it("counts the web app and the agents of a person together, and refuses the rest without changing anything (RULARK-033 v2)", async () => {
+  it("counts the web app and the agents of a person together, and refuses the rest without changing anything (RULARK-033 v3)", async () => {
     config.allowedGithubIds = new Set(["1", "2"]);
     const { ana, agent } = await anaWithAgent();
     const bruno = await signedIn("Bruno", 2);
@@ -773,7 +773,7 @@ describe("the limit of requests of each person", () => {
     expect((await ana.open("/")).status).toBe(429);
   });
 
-  it("refuses a batch of MCP messages, which the limit would count as one (RULARK-306 v1)", async () => {
+  it("refuses a list of MCP messages, which the standard removed and the limit would count as one (RULARK-033 v3)", async () => {
     const { provider } = await anaWithAgent();
     limitPerson = personLimits();
     const message = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
@@ -892,7 +892,7 @@ describe("Workers entry configuration", () => {
   };
 
   // Node only: in the Workers runtime the connection to the database needs the socket of Hyperdrive.
-  it.runIf(!durableObjects)("counts the requests of each person on the Worker (RULARK-033 v2)", async () => {
+  it.runIf(!durableObjects)("counts the requests of each person on the Worker (RULARK-033 v3)", async () => {
     const browser = await signedIn("Ana");
     const headers = { cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ") };
     const full = { ...env, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: config.secret, ALLOWED_GITHUB_IDS: "1", HYPERDRIVE: clientConfig(), PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("30") }) } };

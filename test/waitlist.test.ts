@@ -150,7 +150,7 @@ describe("Rulark Cloud", () => {
     await close();
   });
 
-  it("counts the pages of the extension in the person's limit, before they do anything (RULARK-033 v2)", async () => {
+  it("counts the pages of the extension in the person's limit, before they do anything (RULARK-033 v3)", async () => {
     const beto = await operator();
     const before = sent.length;
     limitPerson = async () => 30;
