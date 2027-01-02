@@ -1945,6 +1945,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.goto(`${base}/rules/${far}`);
     // The next one, so the return is to the Rule that is open and not to the one picked in the list.
     await page.getByRole("link", { name: `Next Rule: ${after}` }).click();
+    await page.getByRole("heading", { level: 1, name: "Refunds take 14 days." }).waitFor();
     await tabTo(page.getByRole("link", { name: "All Rules", exact: true }));
     await page.keyboard.press("Enter");
     const row = page.locator(`#at-${after} .row`);
