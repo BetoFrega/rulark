@@ -61,6 +61,8 @@ export interface Store {
   // What was read for this request of what the instance keeps about this GitHub account. Undefined when nothing was.
   instanceRead?(githubId: string): Promise<InstanceRead | undefined>;
   preferences: PreferenceStore;
+  // Whether its daily run emails who has Rules to approve (RULARK-332).
+  notifiesApprovers?: boolean;
 }
 
 const postgresStore = (db: Db, encryption?: Encryption, extension?: Extension): Store => ({
@@ -186,7 +188,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       await next();
     });
   }
-  app.route("/", createWebApp({ reachOf: (person, preferred) => store.reachesOf(person, { preferred })("web"), log, canSignOut: signIn !== undefined, withGitHub: signIn?.github !== undefined, preferences: signIn && store.preferences, sendEmail }));
+  app.route("/", createWebApp({ reachOf: (person, preferred) => store.reachesOf(person, { preferred })("web"), log, canSignOut: signIn !== undefined, withGitHub: signIn?.github !== undefined, preferences: signIn && store.preferences, sendEmail, dailyEmail: Boolean(signIn && sendEmail && store.notifiesApprovers) }));
   app.notFound(notFoundPage);
   // For faults in the middleware above, such as the sign-in check reading a database that is down.
   app.onError(errorPage(log));

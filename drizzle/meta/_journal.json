@@ -169,6 +169,13 @@
       "when": 1798726450957,
       "tag": "0023_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1798894413302,
+      "tag": "0024_wealthy_sabra",
+      "breakpoints": true
     }
   ]
 }

@@ -11,14 +11,16 @@ const choices: { [Name in Choice]: { label: string; values: Record<NonNullable<P
   changeView: { label: "Pending changes open as", values: { last: "The last one I used", ...changeViewNames } },
   afterApproval: { label: "After approving a Rule", values: { next: "Open the next one that waits", stay: "Stay on the approved Rule" } },
   dateFormat: { label: "Dates and times", values: { english: "In English", browser: "As this browser writes them" } },
+  dailyEmail: { label: "Daily email about Rules that wait for your approval", values: { on: "Send it", off: "Do not send it" } },
 };
 
-export function PreferencesPage({ preferences, saved }: { preferences: Preferences; saved: boolean }) {
+// dailyEmail: whether this Rulark sends that email, so that there is something to choose.
+export function PreferencesPage({ preferences, saved, dailyEmail }: { preferences: Preferences; saved: boolean; dailyEmail: boolean }) {
   return (
     <SinglePage title="Preferences" preferences={preferences}>
       {saved && <Outcome notice={{ text: "Your preferences are saved." }} url="/preferences" />}
       <form class="fields" method="post" action="/preferences">
-        {(Object.keys(choices) as Choice[]).map((name) => (
+        {(Object.keys(choices) as Choice[]).filter((name) => name !== "dailyEmail" || dailyEmail).map((name) => (
           <label>
             {choices[name].label}
             <select name={name} autocomplete="off">

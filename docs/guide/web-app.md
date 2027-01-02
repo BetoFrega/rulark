@@ -21,3 +21,5 @@ Beside an action on a Rule, the app says whether a person did it in the web app 
 Members and invites, the space, and one page for each product: its repository, who sees it, and until when an approval can be withdrawn.
 
 In the account menu of a Rulark that requires sign-in, **Agents** lists the agents you authorized and disconnects any of them, and **Your data** downloads what Rulark keeps about you.
+
+Where Rulark sends email, it emails each person who can approve, once a day while Rules wait for them: how many in each product and Area, and for how long. **Preferences** turns the email off.

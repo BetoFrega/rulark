@@ -16,8 +16,8 @@ import type { MemberLimit } from "./core/limits";
 import { type Entered, type MemberRequest, memberRequests, type Person, type SpaceRow, type Visited, type VisitRequest, visitRequests } from "./core/reach";
 import { asRefusal, type Refusal } from "./core/refusals";
 import { type Role, roles } from "./core/roles";
-import type { Origin } from "./core/rules";
-import { type Encryption, textsOf } from "./core/texts";
+import { loadAll, type Origin } from "./core/rules";
+import { type Encryption, textsOf, viewOf } from "./core/texts";
 import type { Db, Tx } from "./db/client";
 import { holdSpace } from "./db/held-space";
 import * as shared from "./db/shared-sqlite-schema";
@@ -25,18 +25,26 @@ import { rowOf, spacesWhere } from "./d1-directory";
 import type { FirstAsk } from "./web/first-ask";
 import { joinDirectory, leaveDirectory, loginOf } from "./db/sqlite-members";
 import { openSpaceDatabase } from "./db/space-sqlite";
-import { productMembers, productRepositories, productRoles, spaceInvites, spaceMembers, spaceRoles } from "./db/space-sqlite-schema";
+import { productMembers, productRepositories, products, productRoles, spaceInvites, spaceMembers, spaceRoles } from "./db/space-sqlite-schema";
 import { withoutParameters } from "./log";
 
 export interface SpaceEnv {
   DB: D1Database;
-  SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "openPage" | "openAgent" | "enter" | "visit" | "create" | "erase" | "standing" | "forget" | "dropRepository"> };
+  SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "openPage" | "openAgent" | "enter" | "visit" | "create" | "erase" | "standing" | "forget" | "dropRepository" | "waitingFor"> };
 }
 
 export interface SpaceSettings {
   encryption?: Encryption;
   memberLimit?: MemberLimit;
   instance?: InstanceData;
+}
+
+// One version that waits for the approval of a person.
+export interface Waiting {
+  userId: string;
+  product: string;
+  area: string;
+  since: Date;
 }
 
 // absent: the person is not in the space, whatever the directory said.
@@ -145,6 +153,30 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     } catch (error) {
       throw withoutParameters(error);
     }
+  }
+
+  // What waits for each of these people who can approve Rules here, by product and Area (RULARK-332, 333).
+  async waitingFor(textKey: string | null, userIds: string[]): Promise<Waiting[]> {
+    const { own, visited } = await this.#open(null);
+    const tx = viewOf(own as unknown as Db, { texts: await textsOf(visited.db, this.#id, textKey, visited.encryption), visible: undefined });
+    const records = await loadAll(tx);
+    const byPrefix = new Map((await own.select({ id: products.id, prefix: products.prefix, restricted: products.restricted }).from(products)).map((p) => [p.prefix, p]));
+    const found: Waiting[] = [];
+    for (const userId of userIds) {
+      const access = await accessOf(own, userId);
+      if (!access) continue;
+      for (const { rule } of records) {
+        const { id, restricted } = byPrefix.get(rule.product.prefix)!;
+        const onProduct = access.products.get(id);
+        const sees = access.roles.has("administers") || onProduct !== undefined || (access.whole && !restricted);
+        const approves = access.roles.has("approves") || onProduct?.has("approves");
+        // A Rule marked for refinement cannot be approved, and one set aside does not wait.
+        if (!sees || !approves || !rule.pending || rule.place !== "active" || rule.refinement) continue;
+        const since = rule.pending.approvalWithdrawals.at(-1)?.withdrawnAt ?? rule.pending.createdAt;
+        found.push({ userId, product: rule.product.name, area: rule.area, since });
+      }
+    }
+    return found;
   }
 
   async visit(deletesAt: Date | null, name: VisitRequest, args: unknown[]): Promise<Outcome> {

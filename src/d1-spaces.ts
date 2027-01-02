@@ -208,6 +208,7 @@ export function d1Store(env: SpaceEnv, asked?: Ahead, changes = false): { db: Db
       reachesOf: (person, among) => d1ReachesOf(env, person, among, ahead, changes),
       saveEvidence: saveEvidenceInD1(env),
       accounts: d1Accounts(env, (space) => objectOf(env, space)),
+      notifiesApprovers: true,
       isBlocked: async (userId) => {
         const user = await ahead?.user(userId);
         return user ? user.blockedAt !== null : isPersonBlocked(db, userId);

@@ -19,6 +19,7 @@ export const users = sqliteTable("users", {
   theme: text("theme"),
   afterApproval: text("after_approval"),
   dateFormat: text("date_format"),
+  dailyEmail: text("daily_email"),
 });
 
 export const sessions = sqliteTable("sessions", {

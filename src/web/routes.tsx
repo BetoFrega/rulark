@@ -72,7 +72,7 @@ const LAST_PRODUCT = "last_product";
 const PREFERENCES_COOKIE = "preferences";
 
 // reachOf: the web app gets no other way to the data, so no route can forget the space.
-export function createWebApp({ reachOf, log, canSignOut, withGitHub = true, preferences: store, sendEmail }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; withGitHub?: boolean; preferences?: PreferenceStore; sendEmail?: SendEmail }): Hono<WebEnv> {
+export function createWebApp({ reachOf, log, canSignOut, withGitHub = true, preferences: store, sendEmail, dailyEmail = false }: { reachOf: (person: Person, preferred?: number) => Reach; log: Log; canSignOut: boolean; withGitHub?: boolean; preferences?: PreferenceStore; sendEmail?: SendEmail; dailyEmail?: boolean }): Hono<WebEnv> {
   const web = new Hono<WebEnv>();
   // A page on another site must not be able to submit these forms to this server.
   web.use(csrf());
@@ -99,7 +99,7 @@ export function createWebApp({ reachOf, log, canSignOut, withGitHub = true, pref
     return { login: c.get("person").login, canSignOut, spaces, preferences };
   };
 
-  web.get("/preferences", async (c) => c.html(<PreferencesPage preferences={await preferencesOf(c)} saved={c.req.query("saved") !== undefined} />));
+  web.get("/preferences", async (c) => c.html(<PreferencesPage preferences={await preferencesOf(c)} saved={c.req.query("saved") !== undefined} dailyEmail={dailyEmail} />));
   web.post("/preferences", async (c) => {
     const chosen = readPreferences(await c.req.parseBody());
     if (Object.keys(chosen).length === 0) return c.redirect("/preferences", 303);
