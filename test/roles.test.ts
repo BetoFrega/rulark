@@ -273,6 +273,18 @@ describe("roles", () => {
       expect((await save(beto, beto, "writes")).status).toBe(303);
     });
 
+    it("disables what would leave the space without an administrator, and says why (RULARK-336 v1)", async () => {
+      const why = "You are the only person with the Administers role. Give it to someone else first, or delete the space.";
+      const locked = async () => (await web(beto, "GET", "/settings/members")).html;
+      const html = await locked();
+      expect(html).toMatch(/value="administers" checked="" disabled=""/);
+      expect(html).toContain('<input type="hidden" name="role" value="administers"/>');
+      expect(html).toMatch(/<button type="submit" class="button main" disabled="" aria-describedby="cannot-leave">/);
+      expect(html.split(why)).toHaveLength(3);
+      await save(beto, ana, "administers");
+      expect(await locked()).not.toMatch(/ disabled=""|only person/);
+    });
+
     it("keeps one of two administrators who remove each other at once (RULARK-043 v1)", async () => {
       await give(ana, "administers");
       const other: pg.Client = await connectInFirstSpace();

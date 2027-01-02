@@ -178,7 +178,7 @@ function findMember(members: SpaceMember[], userId: string): SpaceMember {
 
 export const notAMember = () => new InvalidMember("This person is not a member of the space.");
 
-function isLastAdministrator(member: SpaceMember, members: SpaceMember[]): boolean {
+export function isLastAdministrator(member: Pick<SpaceMember, "roles">, members: Pick<SpaceMember, "roles">[]): boolean {
   return administers(member) && members.filter(administers).length === 1;
 }
 

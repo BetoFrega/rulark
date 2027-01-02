@@ -1,11 +1,14 @@
 import { peopleText } from "../core/limits";
 import { INVITE_DAYS } from "../core/invites";
-import type { GivenRole } from "../core/members";
+import { type GivenRole, isLastAdministrator } from "../core/members";
 import { type Product, productLabel } from "../core/products";
 import { type Role, roleNames, roles } from "../core/roles";
 import type { MemberList, SeenInvite, SeenMember } from "../core/reach";
 import { HiddenFields, Icon, Time } from "./layout";
 import { Outcome, SettingsLayout, settingsPath, type SettingsNotice, type SettingsViewer } from "./settings-layout";
+
+// Said where the page disables what RULARK-043 refuses.
+const onlyAdministrator = "You are the only person with the Administers role. Give it to someone else first, or delete the space.";
 
 const roleUses: Record<Role, string> = {
   writes: "Creates and changes Rules, and answers questions",
@@ -76,9 +79,9 @@ export function MembersPage({ viewer, id, space, products, members, invites, adm
                 <Roles roles={roles} />
               </>
             ))}
-            {administers && member.whole && <RolesForm spaceId={id} member={member} refused={refused?.member === member.userId && refused.product === undefined ? refused : undefined} />}
+            {administers && member.whole && <RolesForm spaceId={id} member={member} locked={isLastAdministrator(member, members)} refused={refused?.member === member.userId && refused.product === undefined ? refused : undefined} />}
             {administers && you !== null && member.userId !== you && <RemoveForm spaceId={id} member={member} />}
-            {!deletesAt && member.userId === you && <LeaveForm spaceId={id} space={space} />}
+            {!deletesAt && member.userId === you && <LeaveForm spaceId={id} space={space} locked={isLastAdministrator(member, members)} />}
           </li>
         ))}
       </ul>
@@ -218,14 +221,18 @@ function RemoveForm({ spaceId, member }: { spaceId: number; member: SeenMember }
   );
 }
 
-function LeaveForm({ spaceId, space }: { spaceId: number; space: string }) {
+function LeaveForm({ spaceId, space, locked }: { spaceId: number; space: string; locked: boolean }) {
   return (
     <details>
       <summary class="button small">Leave the space</summary>
       <form method="post" action="/members/leave">
         <HiddenFields fields={{ space: String(spaceId) }} />
-        <p>You and your agents stop seeing {space} at once. The open invites you made are cancelled, and to come back you need a new one.</p>
-        <button type="submit" class="button main">
+        {locked ? (
+          <p id="cannot-leave">{onlyAdministrator}</p>
+        ) : (
+          <p>You and your agents stop seeing {space} at once. The open invites you made are cancelled, and to come back you need a new one.</p>
+        )}
+        <button type="submit" class="button main" disabled={locked} aria-describedby={locked ? "cannot-leave" : undefined}>
           Leave {space}
         </button>
       </form>
@@ -241,23 +248,30 @@ export function Refusal({ text }: { text: string }) {
   );
 }
 
-export function RoleTicks({ legend, ticked }: { legend: string; ticked: Role[] }) {
+// locked: the Administers box stays ticked, and says why.
+export function RoleTicks({ legend, ticked, locked = false }: { legend: string; ticked: Role[]; locked?: boolean }) {
   return (
     <fieldset class="ticks">
       <legend class="hidden-text">{legend}</legend>
-      {roles.map((role) => (
-        <label>
-          <input type="checkbox" name="role" value={role} checked={ticked.includes(role)} />
-          <span>
-            {roleNames[role]} <span class="soft">{roleUses[role]}</span>
-          </span>
-        </label>
-      ))}
+      {roles.map((role) => {
+        const fixed = locked && role === "administers";
+        return (
+          <label>
+            <input type="checkbox" name="role" value={role} checked={fixed || ticked.includes(role)} disabled={fixed} />
+            <span>
+              {roleNames[role]} <span class="soft">{roleUses[role]}</span>
+              {fixed && <span class="soft">{onlyAdministrator}</span>}
+            </span>
+          </label>
+        );
+      })}
+      {/* A disabled box is not sent, and without this the save would take the role away. */}
+      {locked && <input type="hidden" name="role" value="administers" />}
     </fieldset>
   );
 }
 
-function RolesForm({ spaceId, member, refused }: { spaceId: number; member: SeenMember; refused: RefusedMembersForm | undefined }) {
+function RolesForm({ spaceId, member, locked, refused }: { spaceId: number; member: SeenMember; locked: boolean; refused: RefusedMembersForm | undefined }) {
   const own = member.roles.map((r) => r.role);
   return (
     <details open={refused !== undefined}>
@@ -270,7 +284,7 @@ function RolesForm({ spaceId, member, refused }: { spaceId: number; member: Seen
         {own.map((role) => (
           <input type="hidden" name="shown" value={role} />
         ))}
-        <RoleTicks legend={`Roles of ${member.login}`} ticked={refused?.ticked ?? own} />
+        <RoleTicks legend={`Roles of ${member.login}`} ticked={refused?.ticked ?? own} locked={locked} />
         <div class="send">
           <button type="submit" class="button main" aria-label={`Save roles of ${member.login}`}>
             Save
