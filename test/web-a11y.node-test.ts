@@ -1954,6 +1954,89 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       expect(await page.evaluate(() => "loadedOnce" in window)).toBe(true);
     });
 
+    it("leaves no history entry that changes nothing after a Rule or a search under an open cited Rule (RULARK-292 v1, RULARK-293 v1)", { timeout: 40_000 }, async () => {
+      const add = async (sentence: string) => {
+        const { id } = await createRule(db, { product: "SHOP", area: "Rules", sentence });
+        await approvePending(db, id, "Beto");
+        return id;
+      };
+      const c = await add("A refund goes to the card that paid.");
+      const b = await add(`A return is refunded as [the refund rule](${c}) says.`);
+      const a = await add(`An order comes back as [a return](${b}).`);
+      const d = await add("A gift card never expires.");
+      await page.setViewportSize({ width: 1280, height: 844 });
+      const cited = (id: string) => page.getByRole("dialog", { name: `Cited Rule ${id}` });
+      const citation = page.getByRole("heading", { level: 1 }).getByRole("link", { name: "a return" });
+      const row = (id: string) => page.locator(`#index a.row[href^="/rules/${id}"]`).first();
+      const shows = async (path: string, dialogs = 0) => {
+        await expect.poll(async () => [new URL(page.url()).pathname, await page.locator("#rule").getAttribute("data-rule"), await page.getByRole("dialog").count()]).toEqual([path, path.split("/")[2] ?? null, dialogs]);
+      };
+      const start = async () => {
+        await page.goto(`${base}/preferences`);
+        await page.goto(`${base}/rules/${a}`);
+        await citation.click();
+        await cited(b).getByRole("link", { name: "the refund rule" }).click();
+        await cited(c).waitFor();
+      };
+      const leaves = async () => {
+        await page.goBack();
+        await expect.poll(() => new URL(page.url()).pathname).toBe("/preferences");
+      };
+
+      // A page loaded again over a cited Rule shows none, and keeps the search.
+      await page.goto(`${base}/preferences`);
+      await page.goto(`${base}/rules/${a}`);
+      await citation.click();
+      await cited(b).waitFor();
+      await page.getByRole("searchbox").fill("gift");
+      await page.getByText("1 Rule found").waitFor({ state: "attached" });
+      await page.reload();
+      await shows(`/rules/${a}`);
+      await expect.poll(() => new URL(page.url()).search).toBe("?q=gift");
+      await leaves();
+
+      // Another Rule over two cited Rules: one Back for the Rule, the next leaves it.
+      await start();
+      await row(d).click();
+      await shows(`/rules/${d}`);
+      await page.goBack();
+      await shows(`/rules/${a}`);
+      await leaves();
+
+      // The open Rule's own row closes what is cited, and leaves nothing behind.
+      await start();
+      await row(a).click();
+      await shows(`/rules/${a}`);
+      await leaves();
+
+      // A search made over cited Rules stays as Back closes them, one at a time.
+      await start();
+      await page.getByRole("searchbox").fill("gift");
+      await page.getByText("1 Rule found").waitFor({ state: "attached" });
+      const searched = async () => {
+        expect([new URL(page.url()).search, await page.getByRole("searchbox").inputValue(), await page.locator("#index .row").count()]).toEqual(["?q=gift", "gift", 1]);
+      };
+      await page.goBack();
+      await cited(b).waitFor();
+      await shows(`/rules/${a}`, 1);
+      await searched();
+      await page.goBack();
+      await shows(`/rules/${a}`);
+      await searched();
+      await leaves();
+
+      // And it stays when another Rule is opened from under the cited one.
+      await start();
+      await page.getByRole("searchbox").fill("gift");
+      await page.getByText("1 Rule found").waitFor({ state: "attached" });
+      await row(d).click();
+      await shows(`/rules/${d}`);
+      await page.goBack();
+      await shows(`/rules/${a}`);
+      await searched();
+      await leaves();
+    });
+
     it("says on the approval screen what waits and what takes effect (RULARK-284 v1)", async () => {
       const add = async (sentence: string) => (await createRule(db, { product: "SHOP", area: "Rules", sentence })).id;
       const cited = await add("A refund goes to the card that paid.");

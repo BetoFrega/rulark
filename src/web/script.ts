@@ -167,8 +167,8 @@ export const pageScript = `(() => {
     document.fonts.ready.then(fitHint);
   }
 
-  // Set by the citations, and called before the Rule is replaced.
-  let closeCitations;
+  // Set by the citations, and called around the Rule's replacement.
+  let closeCitations, leaveCited, fromCited;
   // Citations. The one view of a cited Rule shows below the line of the citation or in a panel, as the person prefers.
   // What is open lives in the history entry, so the browser's back button returns to the Rule shown before, then closes.
   const links = () => all("main a.cite").filter((link) => !link.closest(".cited, .cite-preview"));
@@ -306,14 +306,32 @@ export const pageScript = `(() => {
     switching = { state, next };
     history.go(1 - openCard.ids.length);
   };
+  // Goes back to the entry the page had before a Rule was cited on it, showing nothing on the way, so that what opens
+  // next leaves no entry of a cited Rule behind.
+  let leaving, left;
+  leaveCited = () => leaving ??= new Promise((done) => {
+    left = done;
+    history.go(-history.state.cited.length);
+  });
   addEventListener("popstate", (event) => {
+    if (left) {
+      event.stopImmediatePropagation();
+      left();
+      leaving = left = undefined;
+      return;
+    }
+    fromCited = !!openCard;
     const target = switching;
     switching = undefined;
     if (!target) return render(event.state?.cited ? event.state : null);
     history.replaceState(target.state, "");
     arrive(target);
   });
-  if (history.state?.cited) history.replaceState(null, "");
+  // A page loaded again shows no cited Rule, so it goes back to the entry from before one, keeping its own address.
+  if (history.state?.cited) {
+    const here = location.href;
+    leaveCited().then(() => history.replaceState(history.state, "", here));
+  }
 
   // The Rule is about to be replaced, with the citation that holds what is open.
   closeCitations = () => {
@@ -560,6 +578,12 @@ export const pageScript = `(() => {
       const pane = $(".pane", page);
       // Another page, as when the session ended, or a refusal: the browser shows it as it is.
       if (!ok || !pane || !$("#index", page) || new URL(url).pathname !== path) return leave(href, push);
+      if (push && history.state?.cited) {
+        await leaveCited();
+        // A search made over the cited Rule changed only its entry.
+        history.replaceState(history.state, "", shown);
+        if (opening !== mine) return;
+      }
       opening = undefined;
       // The person may have typed while the Rule was on its way.
       stopSearch();
@@ -656,6 +680,8 @@ export const pageScript = `(() => {
     // An entry of an open cited Rule is the citations' to show. One of another page than the one shown is loaded first,
     // and its state is not one of this script's.
     const cited = event.state?.cited;
+    // The entries under a cited Rule's are of the same page, but do not have the search made since.
+    if (fromCited && location.pathname === shown.split("?")[0]) history.replaceState(history.state, "", shown);
     if (cited && location.pathname + location.search === shown) return;
     // A link within the page adds an entry with no state of this script's.
     if (event.state && !cited) {
