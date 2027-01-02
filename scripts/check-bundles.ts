@@ -26,6 +26,8 @@ function runtimeSettings(config: string) {
       compatibilityFlags: rawConfig.compatibility_flags,
       observability: rawConfig.observability,
       rateLimits: rawConfig.ratelimits?.map(({ name, simple }) => ({ name, simple })),
+      durableObjects: rawConfig.durable_objects,
+      durableObjectMigrations: rawConfig.migrations,
       databases: rawConfig.hyperdrive?.map(({ binding }) => binding),
       crons: rawConfig.triggers?.crons,
     },
@@ -55,9 +57,19 @@ if (!isDeepStrictEqual(hosted.shared, cloud.shared)) {
 const missing = hosted.vars.filter((name) => !cloud.vars.includes(name));
 if (missing.length) failures.push(`${CLOUD} lacks variables of ${HOSTED}: ${missing.join(", ")}`);
 
-// The configuration on D1 takes the place of the hosted one at the switch, so only the database may differ.
+// The configuration on D1 takes the place of the hosted one at the switch, so only the database may differ: it keeps every
+// Durable Object of the hosted one and adds the spaces. Cloudflare applies what follows the last migration tag a Worker has,
+// so the migrations of the hosted one come first.
 const d1 = runtimeSettings(D1);
-if (!isDeepStrictEqual({ ...hosted.shared, databases: undefined }, d1.shared) || !isDeepStrictEqual(hosted.vars, d1.vars)) {
+const apartFromData = (shared: typeof d1.shared) => ({ ...shared, databases: undefined, durableObjects: undefined, durableObjectMigrations: undefined });
+const bindings = (shared: typeof d1.shared) => shared.durableObjects?.bindings?.filter(({ name }) => name !== "SPACE");
+const migrations = hosted.shared.durableObjectMigrations ?? [];
+if (
+  !isDeepStrictEqual(apartFromData(hosted.shared), apartFromData(d1.shared)) ||
+  !isDeepStrictEqual(bindings(hosted.shared), bindings(d1.shared)) ||
+  !isDeepStrictEqual(migrations, d1.shared.durableObjectMigrations?.slice(0, migrations.length)) ||
+  !isDeepStrictEqual(hosted.vars, d1.vars)
+) {
   failures.push(`Runtime settings differ. ${HOSTED}: ${JSON.stringify(hosted)} ${D1}: ${JSON.stringify(d1)}`);
 }
 // The same for Rulark Cloud, whose values come over at the switch.
@@ -69,6 +81,12 @@ const named = ({ vars, send_email: email, ratelimits }: { vars?: object; send_em
 const cloudNow = named(experimental_readRawConfig({ config: CLOUD }).rawConfig);
 const cloudNext = named(experimental_readRawConfig({ config: D1 }).rawConfig.env?.cloud);
 if (!isDeepStrictEqual(cloudNow, cloudNext)) failures.push(`Settings differ. ${CLOUD}: ${JSON.stringify(cloudNow)} ${D1}, env.cloud: ${JSON.stringify(cloudNext)}`);
+// An environment does not inherit the bindings, so each one repeats the Durable Objects.
+for (const [name, env] of Object.entries(experimental_readRawConfig({ config: D1 }).rawConfig.env ?? {})) {
+  const bound = env.durable_objects?.bindings?.map((binding) => binding.name) ?? [];
+  const lacking = (bindings(hosted.shared) ?? []).filter((binding) => !bound.includes(binding.name));
+  if (lacking.length) failures.push(`${D1}, env.${name}, lacks the Durable Object ${lacking.map((binding) => binding.name).join(", ")}`);
+}
 // A seam without its alias would bundle the PostgreSQL side, which only fails when a query runs.
 const { imports } = JSON.parse(readFileSync("package.json", "utf8")) as { imports: Record<string, string> };
 const aliases = experimental_readRawConfig({ config: D1 }).rawConfig.alias ?? {};

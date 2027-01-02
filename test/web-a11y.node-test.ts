@@ -716,6 +716,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       SignInPage({ oauthQuery: undefined, next: "/", notice: undefined }),
       SignInPage({ oauthQuery: "sig=x", next: "/", notice: "failed" }),
       NotAllowedPage({ next: "/" }),
+      RefusalPage({ sent: true, title: "Too many requests", message: "Nothing was changed. Try again in 12 seconds." }),
       RefusalPage({ sent: true, title: "Space blocked", message: "The operator of this Rulark blocked the space Acme. Nothing was deleted." }),
       ConsentPage({ clientName: "Claude Code", redirectHost: "127.0.0.1:33418", login: "BetoFrega", oauthQuery: "sig=x", spaces: [{ id: 1, name: "Acme" }, { id: 2, name: "Globex" }], unticked: true }),
       AgentsPage({ agents: [{ clientId: "a", name: "Claude Code", since: new Date(0), spaces: [{ id: 1, name: "Acme" }] }], canceled: "Claude Code" }),
@@ -743,6 +744,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
       BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
       GITHUB_CLIENT_ID: "test-github-client-id",
       GITHUB_CLIENT_SECRET: "test-github-client-secret",
@@ -861,6 +863,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
       RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
+      PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
       BETTER_AUTH_SECRET: "test-secret-not-for-production-0123456789abcdef",
       RULARK_MASTER_KEY: "test-master-key-not-for-production",
       GITHUB_CLIENT_ID: "test",
