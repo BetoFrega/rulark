@@ -265,6 +265,8 @@ export function RoleTicks({ legend, ticked, locked = false }: { legend: string; 
           </label>
         );
       })}
+      {/* A disabled box is not sent, and without this the save would take the role away. */}
+      {locked && <input type="hidden" name="role" value="administers" />}
     </fieldset>
   );
 }
@@ -283,8 +285,6 @@ function RolesForm({ spaceId, member, locked, refused }: { spaceId: number; memb
           <input type="hidden" name="shown" value={role} />
         ))}
         <RoleTicks legend={`Roles of ${member.login}`} ticked={refused?.ticked ?? own} locked={locked} />
-        {/* A disabled box is not sent, and without this the save would take the role away. */}
-        {locked && <input type="hidden" name="role" value="administers" />}
         <div class="send">
           <button type="submit" class="button main" aria-label={`Save roles of ${member.login}`}>
             Save

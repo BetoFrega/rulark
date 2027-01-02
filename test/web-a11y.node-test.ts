@@ -307,6 +307,11 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await tabTo(page.getByRole("group", { name: "Roles of Beto" }).getByRole("checkbox", { name: "Writes" }));
     expect(await page.getByRole("group", { name: "Roles of Beto" }).getByRole("checkbox", { name: "Administers" }).isDisabled()).toBe(true);
     await expectNoViolations();
+    await page.keyboard.press("Space");
+    await tabTo(page.getByRole("button", { name: "Save roles of Beto" }));
+    await page.keyboard.press("Enter");
+    await expectOutcome("The roles of Beto are saved.");
+    expect((await db.execute(sql`select role from space_roles where user_id = 'Beto' order by role`)).rows).toEqual([{ role: "administers" }]);
     await page.setViewportSize({ width: 320, height: 740 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
