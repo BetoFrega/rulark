@@ -304,11 +304,8 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await expectOutcome("The roles of Ana are saved.");
     await tabTo(page.getByLabel("Change roles of Beto"));
     await page.keyboard.press("Enter");
-    await tabTo(page.getByRole("group", { name: "Roles of Beto" }).getByRole("checkbox", { name: "Administers" }));
-    await page.keyboard.press("Space");
-    await tabTo(page.getByRole("button", { name: "Save roles of Beto" }));
-    await page.keyboard.press("Enter");
-    await expectOutcome("Beto is the only person with the Administers role.");
+    await tabTo(page.getByRole("group", { name: "Roles of Beto" }).getByRole("checkbox", { name: "Writes" }));
+    expect(await page.getByRole("group", { name: "Roles of Beto" }).getByRole("checkbox", { name: "Administers" }).isDisabled()).toBe(true);
     await expectNoViolations();
     await page.setViewportSize({ width: 320, height: 740 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
@@ -460,8 +457,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       await press(page.getByRole("button", { name: "Remove Bruno" }));
       await expectOutcome("Bruno is no longer in this space.");
       await press(page.getByText("Leave the space"));
-      await press(page.getByRole("button", { name: "Leave Rulark" }));
-      await expectOutcome("You did not leave");
+      expect(await page.getByRole("button", { name: "Leave Rulark" }).isDisabled()).toBe(true);
       await expectNoViolations();
       await page.setViewportSize({ width: 320, height: 740 });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
