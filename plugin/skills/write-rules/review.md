@@ -14,6 +14,7 @@ A finding is one of these, with its counterexample written out. Without the coun
 - **Unintended implication:** a case where someone follows the words exactly and the person would object: an actor, state or place the examples do not cover, someone who gains or loses something nobody asked for, a user who turns the Rule against another. "Only if" says that nothing else matters, and a flat statement ("a taken key is refused") also covers what already exists and every retry.
 - **Conflict:** the approved or pending Rule, by id, and the case where both cannot hold, or where both say the same thing.
 - **Two readings:** a case where two people who see only this Rule would expect different results.
+- **Hard to follow:** the sentence, example or reason that a reader has to read twice, even with only one meaning: quote the words that cause it and give a plainer one that says the same.
 - **Example that does not fit:** the example whose Then does not follow from the sentence, or that states a behavior or exception the sentence lacks.
 - **Nobody asked:** the behavior that none of the person's words call for or decide, including how the code works inside, which nobody using the product can notice.
 - **Wrong impact:** a draft that touches money, personal data or permissions, or does something that cannot be undone, and whose reason does not say its impact is high.
