@@ -99,6 +99,9 @@ export class Space extends CloudSpace {
   }
 }
 
+// The Worker that this one stands in for has this class of objects, so Cloudflare refuses a Worker without it.
+export { PersonLimit } from "../entry/person-limit";
+
 export class Operator extends WorkerEntrypoint<D1Env> {
   // Keeps every row of PostgreSQL as it is and changes nothing there. After a failure, the same call goes on from where it stopped.
   async copy(): Promise<Report> {

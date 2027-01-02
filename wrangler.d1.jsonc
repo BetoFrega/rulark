@@ -50,7 +50,7 @@
       "workers_dev": false,
       "triggers": { "crons": [] },
       "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
-      "durable_objects": { "bindings": [{ "name": "SPACE", "class_name": "Space" }] },
+      "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] },
       "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id of your Hyperdrive>", "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_move" }]
     },
     // npm run local: on this machine only, with the secrets in .rulark-local/secrets.env.
