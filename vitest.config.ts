@@ -86,6 +86,12 @@ export default defineConfig({
         resolve: { alias: { ...testEnv("env.workers.ts"), ...sqliteSide } },
         test: { name: "d1-cloud", include: ["test/durable-object/*.cloud-test.ts"] },
       },
+      {
+        // The Worker that moves Rulark Cloud there, from the PostgreSQL that test/copy-seed.ts fills.
+        plugins: [sqlText, cloudflareTest(async () => ({ remoteBindings: false, wrangler: { configPath: "./wrangler.d1.jsonc", environment: "copy" }, miniflare: { bindings: { MIGRATIONS: await readD1Migrations("./drizzle/d1"), ...signInVars } } }))],
+        resolve: { alias: { ...testEnv("env.workers.ts"), ...sqliteSide } },
+        test: { name: "d1-copy", globalSetup: ["test/copy-setup.ts"], include: ["test/durable-object/*.copy-test.ts"] },
+      },
     ],
   },
 });

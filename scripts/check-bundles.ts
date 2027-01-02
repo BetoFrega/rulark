@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { experimental_readRawConfig } from "wrangler";
+import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 
 const HOSTED = "wrangler.hosted.jsonc";
 const CLOUD = "wrangler.jsonc";
@@ -42,6 +42,10 @@ if (leaked.length) failures.push(`A hosted Rulark must not contain code of Rular
 // Without this, a change in how the bundler writes paths would make the check above pass for any code.
 if (!cloudFilesIn(CLOUD, "dist/cloud").includes("src/cloud/worker.ts")) failures.push("The bundle of Rulark Cloud does not list src/cloud/worker.ts");
 cloudFilesIn(D1, "dist/d1-cloud", "--env", "cloud");
+cloudFilesIn(D1, "dist/d1-copy", "--env", "copy");
+// The Worker that copies stands in for the one of Rulark Cloud, so it has its name and addresses, or the former goes on writing.
+const addressOf = (env: string) => (({ name, workers_dev, routes }) => ({ name, workers_dev, routes }))(unstable_readConfig({ config: D1, env }));
+if (!isDeepStrictEqual(addressOf("copy"), addressOf("cloud"))) failures.push(`${D1}: env.copy has another name or address than env.cloud`);
 
 // The tests run with the hosted configuration, so Rulark Cloud has to run with the same runtime settings and have every
 // binding and variable of it. The name, address and ids belong to each instance.

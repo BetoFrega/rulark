@@ -1,0 +1,2 @@
+ALTER TABLE "rules" ADD COLUMN "derived_from" integer;--> statement-breakpoint
+ALTER TABLE "rules" ADD CONSTRAINT "rules_derived_from_rules_id_fk" FOREIGN KEY ("derived_from") REFERENCES "public"."rules"("id") ON DELETE no action ON UPDATE no action;
