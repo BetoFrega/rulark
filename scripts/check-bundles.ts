@@ -51,7 +51,9 @@ if (!isDeepStrictEqual(addressOf("copy"), addressOf("cloud"))) failures.push(`${
 // binding and variable of it. The name, address and ids belong to each instance.
 const hosted = runtimeSettings(HOSTED);
 const cloud = runtimeSettings(CLOUD);
-if (!isDeepStrictEqual(hosted.shared, cloud.shared)) {
+const migrations = hosted.shared.durableObjectMigrations ?? [];
+const firstMigrations = ({ durableObjectMigrations: all, ...shared }: typeof hosted.shared) => ({ ...shared, durableObjectMigrations: all?.slice(0, migrations.length) });
+if (!isDeepStrictEqual(hosted.shared, firstMigrations(cloud.shared))) {
   failures.push(`Runtime settings differ. ${HOSTED}: ${JSON.stringify(hosted.shared)} ${CLOUD}: ${JSON.stringify(cloud.shared)}`);
 }
 const missing = hosted.vars.filter((name) => !cloud.vars.includes(name));
@@ -63,15 +65,16 @@ if (missing.length) failures.push(`${CLOUD} lacks variables of ${HOSTED}: ${miss
 const d1 = runtimeSettings(D1);
 const apartFromData = (shared: typeof d1.shared) => ({ ...shared, databases: undefined, durableObjects: undefined, durableObjectMigrations: undefined });
 const bindings = (shared: typeof d1.shared) => shared.durableObjects?.bindings?.filter(({ name }) => name !== "SPACE");
-const migrations = hosted.shared.durableObjectMigrations ?? [];
 if (
   !isDeepStrictEqual(apartFromData(hosted.shared), apartFromData(d1.shared)) ||
   !isDeepStrictEqual(bindings(hosted.shared), bindings(d1.shared)) ||
-  !isDeepStrictEqual(migrations, d1.shared.durableObjectMigrations?.slice(0, migrations.length)) ||
+  !isDeepStrictEqual(migrations, firstMigrations(d1.shared).durableObjectMigrations) ||
   !isDeepStrictEqual(hosted.vars, d1.vars)
 ) {
   failures.push(`Runtime settings differ. ${HOSTED}: ${JSON.stringify(hosted)} ${D1}: ${JSON.stringify(d1)}`);
 }
+// Either Worker of Rulark Cloud can take the place of the other.
+if (!isDeepStrictEqual(cloud.shared.durableObjectMigrations, d1.shared.durableObjectMigrations)) failures.push(`${CLOUD} and ${D1} have different Durable Object migrations`);
 // The same for Rulark Cloud, whose values come over at the switch.
 const named = ({ vars, send_email: email, ratelimits }: { vars?: object; send_email?: { name: string }[]; ratelimits?: { name: string; simple: unknown }[] } = {}) => ({
   vars: Object.keys(vars ?? {}).sort(),
