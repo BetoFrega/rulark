@@ -773,6 +773,14 @@ describe("the limit of requests of each person", () => {
     expect((await ana.open("/")).status).toBe(429);
   });
 
+  it("does not count the calls of a canceled agent, whose token still lives (RULARK-033 v3)", async () => {
+    const { ana, agent } = await anaWithAgent();
+    await ana.submit(await ana.open("/agents"), undefined);
+    limitPerson = personLimits();
+    for (let call = 0; call < 61; call++) await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
+    expect((await ana.open("/")).status).toBe(200);
+  });
+
   it("refuses a list of MCP messages, which the standard removed and the limit would count as one (RULARK-033 v3)", async () => {
     const { provider } = await anaWithAgent();
     limitPerson = personLimits();
