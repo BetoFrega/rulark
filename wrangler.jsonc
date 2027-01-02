@@ -12,7 +12,12 @@
   "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
   // The limit of 60 requests a minute of each person (src/entry/person-limit.ts).
   "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }] },
-  "migrations": [{ "tag": "person-limit", "new_sqlite_classes": ["PersonLimit"] }],
+  // Space holds nothing here: it is the class of the Worker on D1 that will take this one's place. Cloudflare rolls back no
+  // change of classes, so with both classes on both sides the way back is the deploy of this configuration.
+  "migrations": [
+    { "tag": "person-limit", "new_sqlite_classes": ["PersonLimit"] },
+    { "tag": "v1", "new_sqlite_classes": ["Space"] }
+  ],
   // Sends the invites from the address in EMAIL_FROM (README, "Sending invites by email").
   "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@rulark.frega.dev"] }],
   // Without workers_dev, Wrangler turns the former URL off because routes is set.

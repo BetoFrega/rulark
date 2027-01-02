@@ -1,13 +1,16 @@
 import { env } from "cloudflare:workers";
 import { applyD1Migrations, runInDurableObject } from "cloudflare:test";
-import type { DurableObjectStub } from "@cloudflare/workers-types";
+import type { DurableObjectNamespace, DurableObjectStub } from "@cloudflare/workers-types";
 import { desc, eq, ne } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { d1Store } from "../../src/d1-spaces";
 import { blockSql } from "../../src/core/block-sql";
+import { calls } from "../../src/core/space-actions";
 import * as shared from "../../src/db/shared-sqlite-schema";
 import worker, { type D1Env } from "../../src/entry/d1-worker";
+import { limitByPerson, PERSON_LIMIT } from "../../src/entry/person-limit";
+import { firstAskOf } from "../../src/web/first-ask";
 import { allow, Browser, origin, startAuthorization, stubGitHub, TestOAuthClient } from "../sign-in-client";
 
 // Between the Worker, near the person, and D1 and the objects, in the United States, each call costs 120 to 150 ms (ADR 0010).
@@ -20,8 +23,14 @@ let account: { id: number; login: string };
 const traced: D1Env = {
   ...bindings,
   RATE_LIMIT_OPEN_ROUTES: { limit: async () => ({ success: true }) },
-  // The tests share one person, whose requests would add up past their limit of a minute.
-  PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("0") }) },
+  // Only the count that the Worker asks for itself, apart from the one of the page.
+  PERSON_LIMIT: {
+    idFromName: (name: string) => name,
+    get: () => {
+      trips.push("limit");
+      return { fetch: async () => new Response("0") };
+    },
+  },
   DB: new Proxy(bindings.DB, {
     get: (target, name) => {
       const value = Reflect.get(target, name) as unknown;
@@ -120,7 +129,7 @@ test("a form that changed something reads it again", async () => {
   const ana = await signedIn("ana", 1);
   const space = await withSpace(ana, "Before", "BEF");
   const [session] = await db.select({ token: shared.sessions.token, userId: shared.sessions.userId }).from(shared.sessions).orderBy(desc(shared.sessions.createdAt)).limit(1);
-  const { store } = d1Store(traced, { preferred: space }, true);
+  const { store } = d1Store(traced, { preferred: space, counted: false }, true);
   await store.auth({}).findOne({ model: "session", where: [{ field: "token", value: session!.token }], join: { user: true } } as never);
   const reach = store.reachesOf({ login: "ana", userId: session!.userId }, { preferred: space })("web");
   const nameNow = async () => (await reach.spaces.list()).find(({ id }) => id === space)?.name;
@@ -131,7 +140,7 @@ test("a form that changed something reads it again", async () => {
   expect(await nameNow()).toBe("After");
 });
 
-test("an agent's call takes two trips, and reaches only the spaces that were ticked", async () => {
+test("an agent's call takes two trips besides the count of its person, and reaches only the spaces that were ticked", async () => {
   const ana = await signedIn("ana", 1);
   const other = await withSpace(ana, "Closed", "CLO");
   const space = await withSpace(ana, "Open", "OPN");
@@ -148,7 +157,7 @@ test("an agent's call takes two trips, and reaches only the spaces that were tic
   const rule = { request: "asked", area: "Checkout", sentence: "Refunds take 5 days." };
   expect((await call("create_rule", { ...rule, product: "OPN" })).structuredContent).toMatchObject({ id: "OPN-001" });
   expect((await call("get_rule", { id: "OPN-001" })).structuredContent).toMatchObject({ id: "OPN-001" });
-  expect(trips).toEqual(["space door: openAgent", `space ${space}: enter`]);
+  expect(trips).toEqual(["space door: openAgent", "limit", `space ${space}: enter`]);
   expect((await call("create_rule", { ...rule, product: "CLO" })).isError).toBe(true);
   expect(trips).not.toContain(`space ${other}: enter`);
 
@@ -208,7 +217,7 @@ test("a session that ended, a blocked person and a blocked space are refused on 
   // An expired session gets nothing out of the object either.
   const [{ token } = { token: "" }] = await db.select({ token: shared.sessions.token }).from(shared.sessions).innerJoin(shared.users, eq(shared.users.id, shared.sessions.userId)).where(eq(shared.users.githubId, "2"));
   await db.update(shared.sessions).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(shared.sessions.token, token));
-  const nothing = await bindings.SPACE.getByName(String(space)).openPage(token, { preferred: space, act: { prefix: undefined, call: { name: "overview", args: [] } as never } });
+  const nothing = await bindings.SPACE.getByName(String(space)).openPage(token, { preferred: space, counted: false, act: { prefix: undefined, call: { name: "overview", args: [] } as never } });
   expect(nothing).toMatchObject({ spaces: [] });
   expect(nothing.outcome).toBeUndefined();
   await opened(bruno, "/");
@@ -229,4 +238,35 @@ test("a person taken out of the space they saw last gets the page of the one the
   expect(page.status).toBe(200);
   expect(page.text).not.toContain("Umbrella");
   expect(page.text).toContain("Kept");
+});
+
+test("RULARK-033 v3: a page past the limit of its person reads no Rule, and signing out still works", async () => {
+  const carla = await signedIn("carla", 4);
+  const space = await withSpace(carla, "Hidden", "HID");
+  const [user] = await db.select({ id: shared.users.id }).from(shared.users).where(eq(shared.users.githubId, "4"));
+  const [session] = await db.select({ token: shared.sessions.token }).from(shared.sessions).where(eq(shared.sessions.userId, user!.id));
+  const count = limitByPerson(bindings.PERSON_LIMIT);
+  const ask = { preferred: space, counted: true, act: { prefix: undefined, call: calls.overview() } };
+  const openPage = () => bindings.SPACE.getByName(String(space)).openPage(session!.token, ask);
+
+  const limit = (bindings.PERSON_LIMIT as unknown as DurableObjectNamespace).getByName(user!.id) as unknown as DurableObjectStub;
+  const accepted = () => runInDurableObject(limit, async (_object, state) => (await state.storage.get<number[]>("accepted"))!.length);
+
+  const before = await accepted();
+  expect((await opened(carla, "/")).trips).toEqual([`space ${space}: openPage`]);
+  expect(await accepted()).toBe(before + 1);
+  while ((await accepted()) < PERSON_LIMIT - 1) await count(user!.id);
+  expect(await openPage()).toMatchObject({ wait: 0, outcome: { answer: expect.anything() } });
+
+  const refused = await openPage();
+  expect(refused.wait).toBeGreaterThan(0);
+  expect(refused.outcome).toBeUndefined();
+  const page = await opened(carla, "/");
+  expect(page.status).toBe(429);
+  expect(page.trips).toEqual([`space ${space}: openPage`]);
+
+  expect(firstAskOf(new Request(`${origin}/sign-out`, { method: "POST" }))).toMatchObject({ counted: false });
+  await carla.open("/sign-out", form({}));
+  await opened(carla, "/");
+  expect(new URL(carla.url).pathname).toBe("/sign-in");
 });

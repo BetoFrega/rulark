@@ -1,6 +1,7 @@
 // The spaces of a Rulark on Cloudflare: D1 says where each one is, and its Durable Object answers (src/space-object.ts).
 import { and, asc, eq, inArray, lte, type SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { LimitPerson } from "./admission";
 import type { InstanceRead, Store } from "./app";
 import { d1Accounts } from "./d1-accounts";
 import { authDatabase } from "./auth";
@@ -16,6 +17,7 @@ import { hashOf } from "./core/tokens";
 import type { Db } from "./db/client";
 import * as shared from "./db/shared-sqlite-schema";
 import { among } from "./db/sqlite-store";
+import { limitByPerson } from "./entry/person-limit";
 import { describeError } from "./log";
 import { rowColumns, rowOf, spacesWhere } from "./d1-directory";
 import { isPersonBlocked } from "./core/blocks";
@@ -193,7 +195,7 @@ export const saveEvidenceInD1 =
   };
 
 // asked: what this request reads ahead. Without it, and for what it does not say, each read is a query of its own.
-export function d1Store(env: SpaceEnv, asked?: Ahead, changes = false): { db: Db; store: Store } {
+export function d1Store(env: SpaceEnv, asked?: Ahead, changes = false): { db: Db; store: Store; limitPerson: LimitPerson } {
   const d1 = drizzle(env.DB, { schema: shared });
   const db = d1 as unknown as Db;
   const agent = asked && "agent" in asked ? new Agent(env, asked.agent) : undefined;
@@ -203,6 +205,7 @@ export function d1Store(env: SpaceEnv, asked?: Ahead, changes = false): { db: Db
   const preferences = preferenceStore(db);
   return {
     db,
+    limitPerson: async (userId) => (await page?.of(userId))?.wait ?? limitByPerson(env.PERSON_LIMIT)(userId),
     store: {
       auth: page ? (options) => withSession(auth(options), page) : agent ? (options) => withAgent(auth(options), agent) : auth,
       reachesOf: (person, among) => d1ReachesOf(env, person, among, ahead, changes),

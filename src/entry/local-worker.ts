@@ -8,7 +8,6 @@ import { firstAskOf } from "../web/first-ask";
 import { fontResponse } from "../web/font-response";
 import d1Worker, { type D1Env } from "./d1-worker";
 import { FRONT_HEADER, NOT_LOCAL } from "./local-host";
-import { limitByPerson } from "./person-limit";
 
 export { PersonLimit, Space } from "./d1-worker";
 
@@ -24,6 +23,6 @@ export default {
     const font = fontResponse(pathname);
     if (font) return font;
     const signIn = { baseUrl: origin, secret: env.BETTER_AUTH_SECRET, allowedGithubIds: new Set([LOCAL_ACCOUNT.githubId]) };
-    return createApp({ ...d1Store(env, firstAskOf(request)), log: logToStderr, signIn, limitPerson: limitByPerson(env.PERSON_LIMIT) }).fetch(request);
+    return createApp({ ...d1Store(env, firstAskOf(request)), log: logToStderr, signIn }).fetch(request);
   },
 };

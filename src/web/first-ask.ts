@@ -11,6 +11,8 @@ export interface FirstAsk {
   preferred: number;
   // The space that has the product with this prefix, and the action a page runs there.
   act?: { prefix: string | undefined; call?: Call<unknown> };
+  // Whether the request counts in the limit of its person (RULARK-033).
+  counted: boolean;
 }
 
 // What a request brings that says what to read ahead. A page or a form: what it asks first. agent: whose token an agent sent, not
@@ -27,17 +29,21 @@ export function readSpace(field: unknown): number {
 // The product that leads to the space of the list, or of the Rule open beside it.
 export const prefixAsked = (id: string | undefined, filter: Filter): string | undefined => (id === undefined ? filter.product || filter.everyProduct || undefined : prefixOf(id));
 
+// What everyone signed in asks for, past requireSignIn. Signing out and the pages that open without signing in are not here.
+const COUNTED = /^\/(?:(?:rules|archive|settings|products|spaces|members|invites|agents|preferences|account|consent|join|delete-space)(?:\/|$)|$)/;
+
 // A form runs no action first, because what it changes comes before.
 export function firstAskOf(request: Request): Ahead | undefined {
   const { pathname, searchParams } = new URL(request.url);
   if (pathname === "/mcp") return agentOf(request.headers.get("authorization"));
   const preferred = readSpace(parse(request.headers.get("cookie") ?? "", SPACE_COOKIE)[SPACE_COOKIE]);
+  const counted = COUNTED.test(pathname);
   const changed = /^\/rules\/([^/]+)/.exec(pathname)?.[1];
-  if (request.method !== "GET") return { preferred, ...(changed && { act: { prefix: prefixOf(changed) } }) };
+  if (request.method !== "GET") return { preferred, counted, ...(changed && { act: { prefix: prefixOf(changed) } }) };
   const product = /^\/settings\/products\/([^/]+)$/.exec(pathname)?.[1];
-  if (product) return { preferred, act: { prefix: product.toUpperCase(), call: calls.listCountedProducts() } };
+  if (product) return { preferred, counted, act: { prefix: product.toUpperCase(), call: calls.listCountedProducts() } };
   const rules = /^\/(?:rules\/([^/]+))?$/.exec(pathname);
-  return { preferred, ...(rules && { act: { prefix: prefixAsked(rules[1], filterInQuery(searchParams)), call: calls.overview() } }) };
+  return { preferred, counted, ...(rules && { act: { prefix: prefixAsked(rules[1], filterInQuery(searchParams)), call: calls.overview() } }) };
 }
 
 function agentOf(authorization: string | null): Ahead | undefined {
