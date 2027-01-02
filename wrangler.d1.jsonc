@@ -50,7 +50,7 @@
         "OPERATOR_GITHUB_ID": "637874",
         "EMAIL_FROM": "no-reply@rulark.frega.dev"
       },
-      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "D1_ID", "migrations_dir": "drizzle/d1" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "eeac5963-6c65-4f74-a4ef-fd7a6f251045", "migrations_dir": "drizzle/d1" }],
       "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] }
     },
     // Moves the data of Rulark Cloud here from PostgreSQL, or back (src/cloud/copy-worker.ts). It has the name of the Worker
@@ -61,7 +61,7 @@
       "routes": [{ "pattern": "rulark.frega.dev", "custom_domain": true }],
       "workers_dev": true,
       "triggers": { "crons": [] },
-      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "D1_ID", "migrations_dir": "drizzle/d1" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "eeac5963-6c65-4f74-a4ef-fd7a6f251045", "migrations_dir": "drizzle/d1" }],
       "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] },
       "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "eeb81ff08b784b65b07f1b73d44e462a", "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_move" }]
     },
