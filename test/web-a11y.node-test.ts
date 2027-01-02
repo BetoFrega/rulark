@@ -848,6 +848,16 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
       }));
   });
 
+  it("tells added from removed words in forced colors, which drop backgrounds", async () => {
+    const rule = await createRule(db, { product: "SHOP", area: "Checkout", sentence: "Totals include tax." });
+    await approvePending(db, rule.id);
+    await changeRule(db, rule.id, { changeReason: "Because.", sentence: "Totals exclude tax." });
+    await page.emulateMedia({ forcedColors: "active" });
+    await page.goto(`${base}/rules/${rule.id}`);
+    const lines = (tag: string) => page.locator(tag).evaluateAll((all) => [...new Set(all.map((el) => getComputedStyle(el).textDecorationLine))]);
+    expect({ added: await lines("ins"), removed: await lines("del") }).toEqual({ added: ["underline"], removed: ["line-through"] });
+  });
+
   describe("home page of Rulark Cloud", () => {
     const env = {
       HYPERDRIVE: { connectionString: databaseUrl() },
@@ -954,11 +964,15 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
       }));
 
-    it("has no axe violations on a wide and on a narrow screen", () =>
+    it("has no axe violations on a wide and on a narrow screen, with and without motion", () =>
       onRularkCloud(async (origin) => {
-        await expectAccessible("/", origin);
-        await page.setViewportSize({ width: 375, height: 740 });
-        await expectAccessible("/", origin);
+        for (const reducedMotion of ["no-preference", "reduce"] as const) {
+          await page.emulateMedia({ reducedMotion });
+          await page.setViewportSize({ width: 1280, height: 800 });
+          await expectAccessible("/", origin);
+          await page.setViewportSize({ width: 375, height: 740 });
+          await expectAccessible("/", origin);
+        }
       }));
 
     it("reflows at 320 px without horizontal scrolling, in its own fonts", () =>
@@ -968,23 +982,68 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         expect(await page.evaluate(async () => (await document.fonts.ready).check("16px 'Space Grotesk'"))).toBe(true);
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
         // The page clips what overflows, so the header is measured on its own: the brand must not run into the links.
-        const brand = (await page.locator(".nav .brand").boundingBox())!;
-        const links = (await page.locator(".nav nav").boundingBox())!;
-        expect(links.x - (brand.x + brand.width)).toBeGreaterThanOrEqual(16);
+        const brand = (await page.locator("nav .brand").boundingBox())!;
+        const link = (await page.getByRole("link", { name: "Sign in" }).first().boundingBox())!;
+        expect(link.x - (brand.x + brand.width)).toBeGreaterThanOrEqual(16);
+        expect(link.x + link.width).toBeLessThanOrEqual(320);
       }));
 
-    it("tells added from removed words in forced colors, which drop backgrounds", () =>
+    it("picks, filters and opens the Rules of the list with the keyboard", () =>
       onRularkCloud(async (origin) => {
-        await page.emulateMedia({ forcedColors: "active" });
         await page.goto(origin);
-        const lines = (tag: string) => page.locator(`.change ${tag}`).evaluateAll((all) => [...new Set(all.map((el) => getComputedStyle(el).textDecorationLine))]);
-        expect({ added: await lines("ins"), removed: await lines("del") }).toEqual({ added: ["underline"], removed: ["line-through"] });
+        const open = page.locator(".picked > div p");
+        expect(await open.textContent()).toBe("A person can make at most 20 invites in 24 hours, counting all their spaces.");
+        await tabTo(page.getByRole("button", { name: "Older version live 4" }));
+        await page.keyboard.press("Enter");
+        const slider = page.getByRole("slider", { name: "Rule" });
+        await tabTo(slider);
+        const first = await open.textContent();
+        await page.keyboard.press("ArrowRight");
+        expect(await open.textContent()).not.toBe(first);
+        expect(await slider.getAttribute("aria-valuetext")).toBe(await open.textContent());
+        await page.keyboard.press("ArrowLeft");
+        expect(await open.textContent()).toBe(first);
+        await tabTo(page.getByRole("button", { name: "Show all 4" }));
+        await page.keyboard.press("Enter");
+        expect(await page.locator("#rows .row:visible").count()).toBe(4);
+        await expectNoViolations();
       }));
 
-    it("signs in with GitHub with the keyboard, past the sample screen", () =>
+    it("shows a change reach production as the page scrolls", () =>
       onRularkCloud(async (origin) => {
         await page.goto(origin);
-        await tabTo(page.getByRole("link", { name: "Start on Rulark Cloud" }));
+        const scrollInto = (part: number) => page.evaluate((to) => {
+          const { top, height } = document.getElementById("change")!.getBoundingClientRect();
+          scrollBy(0, top + (height - innerHeight) * to);
+        }, part);
+        await scrollInto(0.5);
+        await page.getByText("merged and tested, but not deployed").waitFor();
+        expect(await page.getByRole("img", { name: "Production: older version" }).count()).toBe(1);
+        await scrollInto(0.95);
+        await page.getByText("50 is deployed, so your users get it.").waitFor();
+        expect(await page.getByText("merged and tested, but not deployed").isVisible()).toBe(false);
+      }));
+
+    it("tells everything without the browser script", () =>
+      onRularkCloud(async (origin) => {
+        const context = await browser.newContext({ javaScriptEnabled: false });
+        const plain = await context.newPage();
+        await plain.goto(origin);
+        for (const text of ["50 is deployed, so your users get it.", "A Rule either has a reason with text or has no reason", "Find 5 business rules that exist only in this repository's code"]) expect(await plain.getByText(text).isVisible()).toBe(true);
+        expect(await plain.getByRole("button", { name: "Copy the prompt" }).isVisible()).toBe(false);
+        await context.close();
+      }));
+
+    it("reaches the waitlist and the sign-in page with the keyboard", () =>
+      onRularkCloud(async (origin) => {
+        await page.goto(origin);
+        await tabTo(page.getByRole("link", { name: "Join the waitlist" }).first());
+        await page.keyboard.press("Enter");
+        await tabTo(page.getByRole("link", { name: "Join the waitlist" }).last());
+        await page.keyboard.press("Enter");
+        await page.waitForURL(`${origin}/waitlist`);
+        await page.goto(origin);
+        await tabTo(page.getByRole("link", { name: "Sign in" }).first());
         await page.keyboard.press("Enter");
         await tabTo(page.getByRole("button", { name: "Sign in with GitHub" }));
         await page.keyboard.press("Enter");
@@ -998,7 +1057,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
         await page.getByText("You are signed in as Beto.").waitFor();
         await db.execute(sql`delete from sessions`);
         await page.goto(origin);
-        await page.getByRole("heading", { name: "What does your product do today?" }).waitFor();
+        await page.getByRole("heading", { name: "Rulark keeps your product’s rules" }).waitFor();
         await page.goto(`${origin}/?q=refund`);
         await page.getByRole("heading", { name: "Sign in to Rulark" }).waitFor();
       }));

@@ -487,7 +487,7 @@ describe("sign-in on the Workers entry", () => {
       const response = await visit(path);
       expect(response.status).toBe(200);
       const html = await response.text();
-      expect(html).toContain("<title>Rulark: what does your product do today?");
+      expect(html).toContain("<h1>Rulark keeps your product’s rules, their history and their status.</h1>");
       expect(html).toContain(`claude mcp add --transport http rulark ${origin}/mcp`);
       expect(html).toContain(`codex mcp add rulark --url ${origin}/mcp`);
     }
@@ -497,6 +497,14 @@ describe("sign-in on the Workers entry", () => {
     const html = await (await visit("/")).text();
     expect(html).toContain('<span class="stage">alpha</span>');
     expect(html).toContain("Rulark is in alpha: no version has been released yet, and how it works can still change.");
+  });
+
+  it("CLOUD-015 v1: says that a person approves, what changed, what production runs and what an agent builds", async () => {
+    const html = await (await visit("/")).text();
+    expect(html).toContain("An agent can suggest a change, but the rule stays the same until a person approves it.");
+    expect(html).toContain("The history shows what changed from 20 to 50, and why.");
+    expect(html).toContain("The code for 50 is merged and tested, but not deployed, so your users still get 20.");
+    expect(html).toContain("Agents build 50 because the product owner approved it.");
   });
 
   it("CLOUD-001 v1: shows a signed-in person the list of Rules at the same address", async () => {
@@ -526,13 +534,6 @@ describe("sign-in on the Workers entry", () => {
   it("CLOUD-001 v1: asks a visitor of a user's own instance to sign in", async () => {
     await expect(visit("/", {}, worker)).rejects.toThrow(DATABASE_ASKED);
     expect((await hosted(new Request(`${origin}/`))).headers.get("location")).toBe("/sign-in");
-  });
-
-  it("starts GitHub sign-in from the home page, and leads to the list of Rules", async () => {
-    const browser = new Browser(hosted);
-    const page = await browser.submit(await visit("/"));
-    expect(browser.url).toBe(`${origin}/`);
-    expect(await page.text()).toContain('action="/sign-out"');
   });
 
   it("logs a database fault in the sign-in check once and shows the error page (OBSERVABILITY.md §3)", async () => {
