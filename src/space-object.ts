@@ -22,6 +22,7 @@ import type { Db, Tx } from "./db/client";
 import { holdSpace } from "./db/held-space";
 import * as shared from "./db/shared-sqlite-schema";
 import { rowOf, spacesWhere } from "./d1-directory";
+import { limitByPerson, type PersonLimitNamespace } from "./entry/person-limit";
 import type { FirstAsk } from "./web/first-ask";
 import { joinDirectory, leaveDirectory, loginOf } from "./db/sqlite-members";
 import { openSpaceDatabase } from "./db/space-sqlite";
@@ -30,6 +31,7 @@ import { withoutParameters } from "./log";
 
 export interface SpaceEnv {
   DB: D1Database;
+  PERSON_LIMIT: PersonLimitNamespace;
   SPACE: { getByName(space: string, options?: { locationHint: "enam" }): Pick<SpaceObject, "openPage" | "openAgent" | "enter" | "visit" | "create" | "erase" | "standing" | "forget" | "dropRepository"> };
 }
 
@@ -49,7 +51,9 @@ export interface OpenedPage {
   instance?: InstanceRead;
   // In the order of spacesWhere. Undefined when the directory listed a space that the person is not in, which it no longer does.
   spaces?: (SpaceRow & { byPrefix: boolean })[];
-  // Of the first of those spaces.
+  // The seconds until the person may ask again, or 0. Undefined when this request was not counted.
+  wait?: number;
+  // Of the first of those spaces. None when the person has to wait.
   outcome?: Exclude<Outcome, { absent: true }>;
 }
 
@@ -95,7 +99,7 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
 
   // Reads in D1 what a page starts from, and asks the space it leads to, which may be another one: from here both are near, and
   // from the Worker each would be a trip across the ocean (ADR 0010).
-  async openPage(token: string, { preferred, act }: FirstAsk): Promise<OpenedPage> {
+  async openPage(token: string, { preferred, act, counted }: FirstAsk): Promise<OpenedPage> {
     const d1 = drizzleD1(this.env.DB);
     const whose = (session: SQL | undefined) => d1.select({ id: shared.sessions.userId }).from(shared.sessions).where(session);
     const byToken = eq(shared.sessions.token, token);
@@ -109,13 +113,15 @@ export abstract class SpaceObject extends DurableObject<SpaceEnv> {
     const spaces = found.map((space) => ({ ...rowOf(space), byPrefix: space.prefix !== null }));
     const [first] = spaces;
     const kept = signedIn?.user.githubId ? this.#instanceOf(signedIn.user.githubId) : undefined;
-    if (!signedIn || !act?.call || !first || first.blocked || signedIn.user.blockedAt) return { signedIn, instance: await kept, spaces };
+    // A fault is left out too, and the Worker then counts the request itself.
+    const wait = counted && signedIn && session.expiresAt > new Date() ? await limitByPerson(this.env.PERSON_LIMIT)(user.id).catch(() => undefined) : undefined;
+    if (wait || !signedIn || !act?.call || !first || first.blocked || signedIn.user.blockedAt) return { signedIn, instance: await kept, spaces, wait };
     const { byPrefix, ...space } = first;
     const at = space.id === this.#id ? this : this.env.SPACE.getByName(String(space.id), { locationHint: "enam" });
     // A fault is left out: the page then asks the space itself, and reports it as its own rather than as one of the sign-in.
     const answering: Promise<Outcome | undefined> = at.enter(space, { login: signedIn.user.githubLogin!, userId: signedIn.user.id }, "web", "act", [byPrefix ? act.prefix : undefined, act.call]).catch(() => undefined);
     const [instance, outcome] = await Promise.all([kept, answering]);
-    return outcome && "absent" in outcome ? { signedIn, instance } : { signedIn, instance, spaces, outcome };
+    return outcome && "absent" in outcome ? { signedIn, instance, wait } : { signedIn, instance, spaces, wait, outcome };
   }
 
   // The same for an agent's request. Its token is not verified yet, so this only says what to read.

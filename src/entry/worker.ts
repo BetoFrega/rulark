@@ -1,4 +1,5 @@
 import pg from "pg";
+import type { LimitPerson } from "../admission";
 import { createApp, type Store } from "../app";
 import type { SignInConfig } from "../auth";
 import { eraseDueSpaces } from "../core/deletion";
@@ -154,6 +155,8 @@ export interface Database {
   db: Db;
   // Where the spaces are, and what erases them and the addresses of their old invites, when that is not in db.
   store?: Store;
+  // Counts a request of a person, when the store may have counted it while it read the page.
+  limitPerson?: LimitPerson;
   eraseSpace?: (space: number) => Promise<void>;
   eraseAddresses?: (madeBy: Date) => Promise<void>;
   close(): Promise<void>;
@@ -193,9 +196,9 @@ export const createWorker = (handle: Handler = (_request, _signIn, answer) => an
     const signIn = atRequestedUrl(request, configured, env.FORMER_URL);
     if (signIn instanceof Response) return signIn;
     return handle(request, signIn, async () => {
-      const { db, store, close } = await open(env, request);
+      const { db, store, limitPerson = limitByPerson(env.PERSON_LIMIT), close } = await open(env, request);
       const limitOpenRoutes = async (r: Request) => (await env.RATE_LIMIT_OPEN_ROUTES.limit({ key: rateLimitKey(r.headers.get("cf-connecting-ip")) })).success;
-      const response = await createApp({ db, store, log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, limitPerson: limitByPerson(env.PERSON_LIMIT), encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
+      const response = await createApp({ db, store, log: logToStderr, signIn, webOrigin: configured.baseUrl, githubActionsKeys: githubActionsKeys(), limitOpenRoutes, limitPerson, encryption, sendEmail: emailSender(env), extension: extend?.(env) }).fetch(request);
       ctx.waitUntil(close());
       // A request that the rate limit refuses must not write to the database (ADR 0003).
       if (response.status !== 429) ctx.waitUntil(moveKeys(env, encryption, open));
