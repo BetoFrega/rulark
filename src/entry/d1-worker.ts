@@ -1,5 +1,5 @@
-// The Worker of a Rulark that keeps everything on Cloudflare: D1 and one Durable Object per space (ADR 0010). No Rulark runs it
-// before the switch (docs/slices/cloudflare-migration.md).
+// The Worker of a Rulark that keeps everything on Cloudflare: D1 and one Durable Object per space (ADR 0010). Rulark Cloud adds to it
+// (src/cloud/d1-worker.ts), and a hosted Rulark still runs on src/entry/worker.ts.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { d1Store, eraseAddressesInObjects, eraseInItsObject, eraseNow } from "../d1-spaces";
 import { firstAskOf } from "../web/first-ask";

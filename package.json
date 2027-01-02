@@ -31,7 +31,8 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "deploy": "npm run db:migrate && wrangler deploy",
+    "deploy": "wrangler d1 migrations apply DB --remote --config wrangler.d1.jsonc --env cloud && wrangler deploy --config wrangler.d1.jsonc --env cloud",
+    "deploy:postgres": "npm run db:migrate && wrangler deploy",
     "deploy:hosted": "npm run db:migrate && wrangler deploy --config wrangler.hosted.jsonc",
     "build:worker": "tsx scripts/check-bundles.ts",
     "check": "npm run lint && npm run typecheck && npm test && npm run build:worker"
