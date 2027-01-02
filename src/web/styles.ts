@@ -1,9 +1,11 @@
 import { fonts } from "./fonts";
 
+export const fontFaces = fonts.map((f) => `@font-face { font-family: "${f.family}"; src: url(/fonts/${f.file}) format("woff2"); font-weight: ${f.weight}; font-display: swap; }`).join("\n");
+
 // The colors and fonts come from the brand strategy. Its green, amber and red are reserved for test results, so
 // approvals, changes and warnings do not use them.
 export const css = `
-${fonts.map((f) => `@font-face { font-family: "${f.family}"; src: url(/fonts/${f.file}) format("woff2"); font-weight: ${f.weight}; font-display: swap; }`).join("\n")}
+${fontFaces}
 :root {
   color-scheme: light dark;
   --canvas: light-dark(#fff, #0d0f14); --surface: light-dark(#f8fafc, #161a22); --line: light-dark(#e2e8f0, #262c38); --edge: light-dark(#7b8494, #6b7485);
