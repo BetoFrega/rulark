@@ -43,7 +43,7 @@ The sentence says what the code does, or what is promised when no code does it, 
 
 ## Reasons
 
-Give a reason only when the repository states one, in a comment, a commit message, a decision record or a document, or the person does. Otherwise the Rule has none: a plausible reason that you wrote would be approved as the product's own.
+Give a reason only when the repository states one, in a comment, a commit message, a decision record or a document, or the person does. Otherwise write no reason: a plausible one that you wrote would be approved as the product's own. The impact that write-rules asks for is not a reason of yours, so a high-impact Rule still says `Impact: high.`, which is then all its reason field holds, and a low-impact Rule without a stated reason has an empty one.
 
 ## Store them
 
