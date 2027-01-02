@@ -1,6 +1,6 @@
 {
-  // A hosted Rulark that keeps everything on Cloudflare (ADR 0010). No command publishes it before the switch
-  // (docs/slices/cloudflare-migration.md), when it replaces the other two configurations.
+  // A hosted Rulark that keeps everything on Cloudflare (ADR 0010). No command publishes it yet: a user's Rulark still runs on
+  // wrangler.hosted.jsonc. Rulark Cloud is env.cloud, below.
   "name": "rulark-d1",
   "main": "src/entry/d1-worker.ts",
   "compatibility_date": "2026-12-01",
@@ -32,26 +32,38 @@
     "#cloud-tables": "./src/cloud/sqlite-schema.ts"
   },
   "env": {
-    // Rulark Cloud, which adds src/cloud. wrangler.jsonc has its name, routes and values, which come here at the switch.
+    // Rulark Cloud, which adds src/cloud and which `npm run deploy` publishes (README, "Deployment of Rulark Cloud").
     "cloud": {
       "main": "src/cloud/d1-worker.ts",
-      "workers_dev": false,
-      "send_email": [{ "name": "EMAIL" }],
-      "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1302", "simple": { "limit": 30, "period": 60 } }],
-      "vars": { "BETTER_AUTH_URL": "", "GITHUB_CLIENT_ID": "", "ALLOWED_GITHUB_IDS": "", "FORMER_URL": "", "OPERATOR_GITHUB_ID": "", "EMAIL_FROM": "" },
-      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
+      "name": "rulark",
+      "routes": [{ "pattern": "rulark.frega.dev", "custom_domain": true }],
+      "workers_dev": true,
+      // Sends the invites from the address in EMAIL_FROM (README, "Sending invites by email").
+      "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["no-reply@rulark.frega.dev"] }],
+      "ratelimits": [{ "name": "RATE_LIMIT_OPEN_ROUTES", "namespace_id": "1301", "simple": { "limit": 30, "period": 60 } }],
+      // Sign-in settings that are not secrets. 637874 is BetoFrega's GitHub account, which also opens /operator.
+      "vars": {
+        "BETTER_AUTH_URL": "https://rulark.frega.dev",
+        "FORMER_URL": "https://rulark.frega.workers.dev",
+        "GITHUB_CLIENT_ID": "Ov23limZNsULOBRuHqd5",
+        "ALLOWED_GITHUB_IDS": "637874",
+        "OPERATOR_GITHUB_ID": "637874",
+        "EMAIL_FROM": "no-reply@rulark.frega.dev"
+      },
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "D1_ID", "migrations_dir": "drizzle/d1" }],
       "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] }
     },
-    // Moves the data of Rulark Cloud here from PostgreSQL (src/cloud/copy-worker.ts). It has the name of the Worker
+    // Moves the data of Rulark Cloud here from PostgreSQL, or back (src/cloud/copy-worker.ts). It has the name of the Worker
     // of env.cloud, which it stands in for during the copy, because the objects belong to the Worker of that name.
     "copy": {
-      "name": "rulark-d1-cloud",
       "main": "src/cloud/copy-worker.ts",
-      "workers_dev": false,
+      "name": "rulark",
+      "routes": [{ "pattern": "rulark.frega.dev", "custom_domain": true }],
+      "workers_dev": true,
       "triggers": { "crons": [] },
-      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "<id of your D1 database>", "migrations_dir": "drizzle/d1" }],
+      "d1_databases": [{ "binding": "DB", "database_name": "rulark", "database_id": "D1_ID", "migrations_dir": "drizzle/d1" }],
       "durable_objects": { "bindings": [{ "name": "PERSON_LIMIT", "class_name": "PersonLimit" }, { "name": "SPACE", "class_name": "Space" }] },
-      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "<id of your Hyperdrive>", "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_move" }]
+      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "eeb81ff08b784b65b07f1b73d44e462a", "localConnectionString": "postgres://postgres:postgres@127.0.0.1:5432/rulark_test_move" }]
     },
     // npm run local: on this machine only, with the secrets in .rulark-local/secrets.env.
     "local": {

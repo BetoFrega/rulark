@@ -1,5 +1,4 @@
-// The Worker of Rulark Cloud on D1 and one Durable Object per space (ADR 0010). Nothing publishes it before the switch
-// (docs/slices/cloudflare-migration.md).
+// The Worker of Rulark Cloud on D1 and one Durable Object per space (ADR 0010). `npm run deploy` publishes it.
 import { encryptionConfig } from "../entry/worker";
 import { type D1Env, openD1 } from "../entry/d1-worker";
 import { SpaceObject, type SpaceSettings } from "../space-object";

@@ -6,7 +6,7 @@ Rulark runs in three places, all for one maintainer, with no alerts, dashboards 
 
 - Locally, as a Node process with PostgreSQL (slice 1).
 - Locally, in Wrangler's runtime with D1 (`npm run local`). Its logs are in the terminal; a sign-in link that was already used answers 403 on the page and logs nothing.
-- As Rulark's own Rulark on Cloudflare Workers, with PostgreSQL on Neon through Hyperdrive and sign-in on every route except Rulark Cloud's home page ([ADR 0003](docs/adr/0003-hosted-rulark-for-rulark.md)).
+- As Rulark's own Rulark on Cloudflare Workers, with D1, one Durable Object per space and sign-in on every route except Rulark Cloud's home page ([ADR 0010](docs/adr/0010-only-cloudflare.md)).
 
 This baseline covers what the maintainer needs to diagnose a failure in any. Revisit it when other teams use Rulark Cloud.
 

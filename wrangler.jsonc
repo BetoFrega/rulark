@@ -1,5 +1,6 @@
 {
-  // Rulark Cloud, which `npm run deploy` publishes (ADR 0003, ADR 0008). The settings that every hosted Rulark needs
+  // The former Worker of Rulark Cloud, on PostgreSQL. `npm run deploy:postgres` publishes it only as the way back
+  // (docs/slices/cloudflare-migration.md); `npm run deploy` publishes env.cloud of wrangler.d1.jsonc. The settings that every hosted Rulark needs
   // have to match wrangler.hosted.jsonc, which the tests run with; scripts/check-bundles.ts compares them.
   "name": "rulark",
   "main": "src/cloud/worker.ts",
