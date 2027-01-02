@@ -29,6 +29,13 @@
       "when": 1798735421940,
       "tag": "0003_equal_blizzard",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798892025518,
+      "tag": "0004_panoramic_mister_sinister",
+      "breakpoints": true
     }
   ]
 }

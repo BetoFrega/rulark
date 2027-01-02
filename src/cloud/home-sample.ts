@@ -7,7 +7,7 @@ const product = { name: "Bookshop", prefix: "SHOP" };
 const proofs = "https://github.com/acme/bookshop";
 
 function approved(number: number, day: string, text: { sentence: string; examples: string[]; reason: string; changeReason?: string }): RuleVersion {
-  const version = { ...text, changeReason: text.changeReason ?? null, number, createdAt: new Date(`${day}T13:05Z`), createdBy: "theo", createdVia: "asked" as const, approvedAt: new Date(`${day}T15:32Z`), approvedBy: "marina", approvalWithdrawals: [] };
+  const version = { ...text, changeReason: text.changeReason ?? null, lowImpactBecause: null, lowImpactVia: null, number, createdAt: new Date(`${day}T13:05Z`), createdBy: "theo", createdVia: "asked" as const, approvedAt: new Date(`${day}T15:32Z`), approvedBy: "marina", approvalWithdrawals: [] };
   return { ...version, withdrawnAt: null, withdrawnBy: null, withdrawnVia: null, withdrawnReason: null, replacedAt: null, questions: [] };
 }
 
@@ -23,7 +23,7 @@ const live: Marks = {
 
 function inEffect(id: string, area: string, sentence: string): Rule {
   const version = approved(1, "2026-11-02", { sentence, examples: [], reason: "" });
-  return { id, product, area, priority: "normal", priorityBy: null, priorityVia: null, refinement: null, derivedFrom: null, status: "approved", place: "active", approved: version, pending: null, wasApproved: true, moves: [], takes: [taken(1, "2026-11-03")], marks: live };
+  return { id, product, area, priority: "normal", priorityBy: null, priorityVia: null, refinement: null, impactRaised: false, derivedFrom: null, status: "approved", place: "active", approved: version, pending: null, wasApproved: true, moves: [], takes: [taken(1, "2026-11-03")], marks: live };
 }
 
 const reason = "Customers buy more when they know they can return a book.";

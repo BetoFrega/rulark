@@ -72,10 +72,10 @@ async function expectAccessible(path: string, origin = base) {
   await expectNoViolations();
 }
 
-async function expectNoViolations() {
+async function expectNoViolations(...except: string[]) {
   // A Rule still fading in would be measured at a contrast it only passes through.
   await page.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
-  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
+  const { violations } = await except.reduce((axe, selector) => axe.exclude(selector), new AxeBuilder({ page })).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"]).analyze();
   expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
 }
 
@@ -1836,21 +1836,23 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await createRule(db, { product: "LONG", area: "Gift cards and refunds by email", sentence: "Refunds are free." });
     for (const [width, height] of [[1280, 800], [320, 640], [667, 375]] as const) {
       await page.setViewportSize({ width, height });
-      await page.goto(`${base}/?product=LONG&area=Gift+cards+and+refunds+by+email&questions=open&written=agent&refinement=marked`);
+      await page.goto(`${base}/?product=LONG&area=Gift+cards+and+refunds+by+email&questions=open&written=agent&refinement=marked&impact=low`);
       const chips = page.locator(".filterbar .chip");
-      expect(await chips.count()).toBe(6);
+      expect(await chips.count()).toBe(7);
       // Each one is what a click at its end, where the X or the arrow is, would reach.
       const reached = await chips.evaluateAll((all) => all.map((chip) => {
         const box = chip.getBoundingClientRect();
         return box.right <= innerWidth && chip.contains(document.elementFromPoint(box.right - 12, box.top + box.height / 2));
       }));
-      expect({ width, reached }).toEqual({ width, reached: Array(6).fill(true) });
+      expect({ width, reached }).toEqual({ width, reached: Array(7).fill(true) });
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      await expectNoViolations();
       await page.locator(".picker summary", { hasText: "Filter" }).click();
       const list = (await page.locator(".picker[open] > ul").boundingBox())!;
       const button = (await page.locator(".picker[open] > summary").boundingBox())!;
       expect(list.y).toBeGreaterThanOrEqual(button.y + button.height);
-      await expectNoViolations();
+      // The open menu covers chips behind it, which are not targets until it closes.
+      await expectNoViolations(".filterbar > a.chip");
     }
   });
 
@@ -1862,7 +1864,7 @@ describe("web app accessibility", { timeout: 15_000 }, () => {
     await page.keyboard.press("Escape");
     expect(await open.count()).toBe(0);
     await page.keyboard.press("Enter");
-    for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
+    for (let i = 0; i < 5; i++) await page.keyboard.press("Tab");
     expect(await open.count()).toBe(0);
   });
 

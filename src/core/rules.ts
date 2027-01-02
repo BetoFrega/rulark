@@ -91,6 +91,10 @@ export interface RuleVersion {
   approvedBy: string | null;
   // Why this version changes the approved one; the reason above says why the Rule exists.
   changeReason: string | null;
+  // Why the impact of this version is low. Null: it is high.
+  lowImpactBecause: string | null;
+  // Null when it is high.
+  lowImpactVia: Origin | null;
   // A withdrawn version was pending and nobody approved it, or its approval was withdrawn before. It stays in the history.
   withdrawnAt: Date | null;
   withdrawnBy: string | null;
@@ -118,6 +122,8 @@ export interface Rule {
   priorityVia: Origin | null;
   // Who marked the Rule for refinement, or null while it is not marked.
   refinement: { by: string; via: Origin | null } | null;
+  // Somebody raised the impact to high, so only a person lowers it.
+  impactRaised: boolean;
   approved: RuleVersion | null;
   pending: RuleVersion | null;
   // True once any version was approved, also when every approval is withdrawn now.
@@ -129,6 +135,8 @@ export interface Rule {
 }
 
 export interface RuleSummary {
+  // Only when the list asks for the low-impact Rules: their low versions.
+  lowImpact?: { version: number; approved: boolean; sentence: string; because: string; via: Origin | null }[];
   id: string;
   area: string;
   sentence: string;
@@ -151,6 +159,8 @@ export interface NewRule {
   idempotencyKey?: string;
   // The id of a Rule of the same product with an approved version, which the new one follows from.
   derivedFrom?: string;
+  // Why the impact is low. Left out, it is high.
+  lowImpactBecause?: string;
 }
 
 // Fields left out keep their value; an empty examples list clears the examples, and null clears the reason.
@@ -160,11 +170,13 @@ export interface RuleChange {
   reason?: string | null;
   // Required on an approved Rule.
   changeReason?: string;
+  // Why the new version is low impact, when the one it changes is. A change left without it is high.
+  lowImpactBecause?: string | null;
 }
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
 // approvalWithdrawals: only how many there are counts, so a page loaded before one is refused though the text is the same.
-export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null; lastQuestion?: number };
+export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null; lastQuestion?: number; lowImpactBecause?: string | null };
 
 // What changed from one version to another; null where a field is unchanged. Examples are an
 // ordered list (ADR 0002), so a reorder is a change too.
@@ -263,6 +275,7 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
     examples: requiredExamples(input.examples ?? []),
     reason: input.reason === undefined ? null : required(input.reason, "reason"),
   };
+  const lowImpactBecause = input.lowImpactBecause === undefined ? null : required(input.lowImpactBecause, "why the impact is low");
   const givenKey = input.idempotencyKey === undefined ? null : required(input.idempotencyKey, "idempotency key");
   const keys = givenKey === null ? [] : await db.texts.keyForms(givenKey);
 
@@ -293,7 +306,7 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
     const [last] = await tx.select({ number: max(rules.number) }).from(rules).where(eq(rules.productId, product.id));
     const number = (last?.number ?? 0) + 1;
     const [created] = await tx.insert(rules).values({ productId: product.id, number, area, idempotencyKey: keys[0], derivedFrom: source?.row }).returning({ id: rules.id });
-    await tx.insert(ruleVersions).values({ ruleId: created!.id, number: 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row: created!.id, number: 1 }, content)) });
+    await tx.insert(ruleVersions).values({ ruleId: created!.id, number: 1, createdBy: by, createdVia: via, lowImpactVia: lowImpactBecause === null ? null : via, ...(await sealVersion(tx.texts, { row: created!.id, number: 1 }, { ...content, lowImpactBecause })) });
     return formatRuleId(product.prefix, number);
   });
   return getRule(db, id);
@@ -356,7 +369,7 @@ export function wasApproved(version: RuleVersion): boolean {
 }
 
 // The columns of a version with text that people write.
-type VersionTexts = Pick<RuleVersion, "sentence" | "reason" | "changeReason" | "withdrawnReason" | "examples">;
+type VersionTexts = Pick<RuleVersion, "sentence" | "reason" | "changeReason" | "withdrawnReason" | "lowImpactBecause" | "examples">;
 // examples is stored as a list of readable texts, or as one string with the encrypted list.
 type Stored<T> = { [K in keyof T]: K extends "examples" ? T[K] | string : T[K] };
 
@@ -373,7 +386,7 @@ export const releasePlace = (row: number) => `delta_takes.release_reason ${row}`
 
 async function sealVersion<T extends Partial<VersionTexts>>(texts: Texts, version: { row: number; number: number }, values: T): Promise<Stored<T>> {
   const sealed: Partial<Stored<VersionTexts>> = {};
-  for (const column of ["sentence", "reason", "changeReason", "withdrawnReason"] as const) {
+  for (const column of ["sentence", "reason", "changeReason", "withdrawnReason", "lowImpactBecause"] as const) {
     const text = values[column];
     if (typeof text === "string") sealed[column] = await texts.seal(text, versionPlace(version, column));
   }
@@ -389,16 +402,17 @@ type VersionRow = Omit<RuleVersion, "questions" | "approvalWithdrawals">;
 
 async function openVersion(texts: Texts, row: number, version: Stored<VersionRow>): Promise<VersionRow> {
   const place = (column: string) => versionPlace({ row, number: version.number }, column);
-  const open = async (column: "reason" | "changeReason" | "withdrawnReason") => (version[column] === null ? null : texts.open(version[column], place(column)));
+  const open = async (column: "reason" | "changeReason" | "withdrawnReason" | "lowImpactBecause") => (version[column] === null ? null : texts.open(version[column], place(column)));
   const { examples: stored } = version;
-  const [sentence, reason, changeReason, withdrawnReason, examples] = await Promise.all([
+  const [sentence, reason, changeReason, withdrawnReason, lowImpactBecause, examples] = await Promise.all([
     texts.open(version.sentence, place("sentence")),
     open("reason"),
     open("changeReason"),
     open("withdrawnReason"),
+    open("lowImpactBecause"),
     typeof stored === "string" ? texts.open(stored, place("examples")).then((json) => JSON.parse(json) as string[]) : stored,
   ]);
-  return { ...version, sentence, reason, changeReason, withdrawnReason, examples };
+  return { ...version, sentence, reason, changeReason, withdrawnReason, lowImpactBecause, examples };
 }
 
 const versionColumns = {
@@ -412,6 +426,8 @@ const versionColumns = {
   approvedAt: ruleVersions.approvedAt,
   approvedBy: ruleVersions.approvedBy,
   changeReason: ruleVersions.changeReason,
+  lowImpactBecause: ruleVersions.lowImpactBecause,
+  lowImpactVia: ruleVersions.lowImpactVia,
   withdrawnAt: ruleVersions.withdrawnAt,
   withdrawnBy: ruleVersions.withdrawnBy,
   withdrawnVia: ruleVersions.withdrawnVia,
@@ -492,7 +508,7 @@ async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
 // In the order they were created. where can use the columns of rules and products.
 export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const rows = await q
-    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, derivedFrom: rules.derivedFrom, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, derivedFrom: rules.derivedFrom, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, impactRaisedBy: rules.impactRaisedBy, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(and(where, q.visible))
@@ -564,6 +580,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       place,
       priority: row.priority,
       // Only an active Rule asks for refinement. A Rule set aside may still store a mark from before moving removed it.
+      impactRaised: row.impactRaisedBy !== null,
       refinement: row.refinementBy === null || place !== "active" ? null : { by: row.refinementBy, via: row.refinementVia },
       priorityBy: row.priorityBy,
       priorityVia: row.priorityVia,
@@ -636,7 +653,7 @@ function sameWritten(a: Written, b: Written): boolean {
 }
 
 function sameReviewed(pending: RuleVersion, reviewed: ReviewedVersion): boolean {
-  return sameWritten(pending, reviewed) && pending.approvalWithdrawals.length === reviewed.approvalWithdrawals.length;
+  return sameWritten(pending, reviewed) && (reviewed.lowImpactBecause === undefined || reviewed.lowImpactBecause === pending.lowImpactBecause) && pending.approvalWithdrawals.length === reviewed.approvalWithdrawals.length;
 }
 
 // See RuleChange for how fields are kept or cleared. On an approved Rule this creates a pending version and
@@ -647,6 +664,25 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     const { row, rule, versions } = await load(tx, id, { lock: true });
     requireActive(rule);
     const current = (rule.pending ?? rule.approved)!;
+    const why = typeof change.lowImpactBecause === "string" ? required(change.lowImpactBecause, "why the impact is low") : change.lowImpactBecause;
+    // An agent lowers only a Rule that was never approved and that nobody raised.
+    if (why && current.lowImpactBecause === null && (rule.wasApproved || rule.impactRaised)) {
+      throw new InvalidRule(`${rule.id} is high impact and was approved or raised before, so only a person lowers it, on its page in the Rulark web app.`);
+    }
+    if (why === null) await tx.update(rules).set({ impactRaisedBy: by }).where(eq(rules.id, row));
+    // Another level for the same text changes the latest version where it is, approved or not.
+    const levelOnly =
+      why !== undefined &&
+      change.changeReason === undefined &&
+      sameContent(current, {
+        sentence: change.sentence?.trim() ?? current.sentence,
+        examples: change.examples?.map((e) => e.trim()) ?? current.examples,
+        reason: change.reason === undefined ? current.reason : (change.reason?.trim() ?? null),
+      });
+    if (levelOnly) {
+      if (why !== current.lowImpactBecause) await updateVersion(tx, row, current, { lowImpactBecause: why, lowImpactVia: why === null ? null : via });
+      return (await load(tx, rule.id)).rule;
+    }
     const next = {
       sentence: change.sentence === undefined ? current.sentence : required(change.sentence, "sentence"),
       examples: change.examples === undefined ? current.examples : requiredExamples(change.examples),
@@ -657,7 +693,14 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
           ? current.changeReason
           : required(change.changeReason ?? "", "the reason for the change", `: ${rule.id} is approved, so say why it changes`),
     };
-    if (rule.approved && sameContent(rule.approved, next)) {
+    // A change is high unless it says why it is low. A call that leaves the text as it is, as a retry does, changes no impact
+    // unless it says so.
+    const unchanged = sameContent(current, next);
+    const lowImpactBecause = why === undefined ? (unchanged ? current.lowImpactBecause : null) : why;
+    const lowImpactVia = lowImpactBecause === null ? null : unchanged && lowImpactBecause === current.lowImpactBecause ? current.lowImpactVia : via;
+    const same = (version: RuleVersion) => sameContent(version, next) && version.lowImpactBecause === lowImpactBecause;
+
+    if (rule.approved && same(rule.approved)) {
       throw new InvalidRule(
         rule.pending
           ? `This change matches the approved version of ${rule.id}. The pending v${rule.pending.number} stays until a person approves it in the Rulark web app; change it again to replace it.`
@@ -668,7 +711,7 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     // A pending version stays in the history when someone questioned it, or once approved it, so its number keeps its text.
     const questioned = rule.pending !== null && rule.pending.questions.length > 0;
     const kept = rule.pending !== null && (questioned || wasApproved(rule.pending));
-    if (kept && sameContent(rule.pending!, next)) {
+    if (kept && same(rule.pending!)) {
       const instead = questioned ? "To keep its wording, answer its question instead." : "It already waits for approval.";
       throw new InvalidRule(`This change matches the pending v${rule.pending!.number} of ${rule.id}. ${instead}`);
     }
@@ -679,16 +722,43 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     }
     if (rule.pending && !kept) {
       // A call that leaves the version as it is, as a retry does, does not change who wrote it.
-      await updateVersion(tx, row, rule.pending, sameWritten(rule.pending, next) ? next : { ...next, createdBy: by, createdVia: via });
+      const written = sameWritten(rule.pending, next) && rule.pending.lowImpactBecause === lowImpactBecause;
+      await updateVersion(tx, row, rule.pending, { ...next, lowImpactBecause, lowImpactVia, ...(!written && { createdBy: by, createdVia: via }) });
     } else {
       // Before the insert: a Rule has at most one pending version.
       if (rule.pending && wasApproved(rule.pending)) await settleWithdrawal(tx, row, rule.pending, { outcome: "replaced" });
       else if (rule.pending) await updateVersion(tx, row, rule.pending, { replacedAt: now() });
       const latest = Math.max(...versions.map((v) => v.number));
-      await tx.insert(ruleVersions).values({ ruleId: row, number: latest + 1, createdBy: by, createdVia: via, ...(await sealVersion(tx.texts, { row, number: latest + 1 }, next)) });
+      await tx.insert(ruleVersions).values({ ruleId: row, number: latest + 1, createdBy: by, createdVia: via, lowImpactVia, ...(await sealVersion(tx.texts, { row, number: latest + 1 }, { ...next, lowImpactBecause })) });
     }
     // A new text is what a refinement produces. A retry, or a new reason for the change alone, leaves the text as it was.
     if (!sameContent(current, next)) await unmarkRefinement(tx, row);
+    return (await load(tx, rule.id)).rule;
+  });
+}
+
+// A person lowers an impact on the web, whatever happened to the Rule before. version: the latest one, which they read, and
+// seen: questionSeen of their page.
+export async function lowerImpact(db: SpaceDb, id: string, input: { version: number; because: string; seen?: string }): Promise<Rule> {
+  const because = required(input.because, "why the impact is low");
+  return setImpact(db, id, input, because, "web");
+}
+
+// raisedBy: the person, who on the web needs no reason to call a Rule high.
+export async function raiseImpact(db: SpaceDb, id: string, input: { version: number; seen?: string }, raisedBy: string): Promise<Rule> {
+  return setImpact(db, id, input, null, "web", raisedBy);
+}
+
+async function setImpact(db: SpaceDb, id: string, input: { version: number; seen?: string }, lowImpactBecause: string | null, via: Origin, raisedBy?: string): Promise<Rule> {
+  return transaction(db, async (tx) => {
+    const { row, rule } = await load(tx, id, { lock: true });
+    requireActive(rule);
+    const version = (rule.pending ?? rule.approved)!;
+    if (version.number === input.version && version.lowImpactBecause === lowImpactBecause) return rule;
+    if (version.number !== input.version || (input.seen !== undefined && input.seen !== questionSeen(rule))) throw new OutdatedPage([rule.id]);
+    if (lowImpactBecause !== null && version.lowImpactBecause !== null) throw new InvalidRule(`v${version.number} of ${rule.id} is already low impact.`);
+    if (raisedBy) await tx.update(rules).set({ impactRaisedBy: raisedBy }).where(eq(rules.id, row));
+    await updateVersion(tx, row, version, { lowImpactBecause, lowImpactVia: lowImpactBecause === null ? null : via });
     return (await load(tx, rule.id)).rule;
   });
 }
@@ -1027,12 +1097,17 @@ export async function listRuleRecords(db: SpaceDb): Promise<RuleRecord[]> {
   });
 }
 
+// The approved and the pending version that are low impact.
+export function lowVersions(rule: Rule): RuleVersion[] {
+  return [rule.approved, rule.pending].filter((v): v is RuleVersion => !!v && v.lowImpactBecause !== null);
+}
+
 // The Rules of a product in one place, by id, with the sentence in effect: the approved one, or the pending one of a Rule never approved.
-export async function listRules(db: SpaceDb, { product, area, place = "active", text = "", markedForRefinement = false }: { product: string | undefined; area?: string; place?: Place; text?: string; markedForRefinement?: boolean }): Promise<RuleSummary[]> {
+export async function listRules(db: SpaceDb, { product, area, place = "active", text = "", markedForRefinement = false, lowImpact = false }: { product: string | undefined; area?: string; place?: Place; text?: string; markedForRefinement?: boolean; lowImpact?: boolean }): Promise<RuleSummary[]> {
   const { id } = await findProduct(db, product);
   const records = await loadAll(db, and(eq(rules.productId, id), area ? eq(rules.area, area) : undefined));
   return records
-    .filter(({ rule }) => rule.place === place && (!markedForRefinement || rule.refinement !== null) && mentions(rule, text))
+    .filter(({ rule }) => rule.place === place && (!markedForRefinement || rule.refinement !== null) && (!lowImpact || lowVersions(rule).length > 0) && mentions(rule, text))
     .map(({ rule }) => ({
       id: rule.id,
       area: rule.area,
@@ -1043,6 +1118,9 @@ export async function listRules(db: SpaceDb, { product, area, place = "active", 
       markedForRefinement: rule.refinement !== null,
       lastMove: rule.moves.at(-1) ?? null,
       marks: rule.marks,
+      ...(lowImpact && {
+        lowImpact: lowVersions(rule).map((v) => ({ version: v.number, approved: v === rule.approved, sentence: v.sentence, because: v.lowImpactBecause!, via: v.lowImpactVia })),
+      }),
     }));
 }
 

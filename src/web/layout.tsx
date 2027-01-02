@@ -284,6 +284,7 @@ const iconPaths = {
   outdated: <path d="M8 4.5V8l2.5 1.5M8 2.5a5.5 5.5 0 1 1-5.2 3.7M2.5 2.8v3.4h3.4" />,
   refused: <path d="M8 2 14.5 13.5h-13zM8 6.5v3M8 11.6v.1" />,
   build: <path d="M5.5 4 2 8l3.5 4M10.5 4 14 8l-3.5 4" />,
+  "low-impact": <path d="M8 3v10M3.5 8.5 8 13l4.5-4.5" />,
 };
 export type IconName = keyof typeof iconPaths;
 

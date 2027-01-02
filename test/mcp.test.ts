@@ -122,7 +122,7 @@ describe("MCP", () => {
       expect(block).toContain("Do not deploy to production");
       expect(block).toContain("Name every Rule version you build");
       expect(block).toContain("does something that cannot be undone");
-      expect(block).toContain("say whether its impact is high or low");
+      expect(block).toContain("say why in `lowImpactBecause`");
       expect(block).toContain("decide it, store it as a pending Rule");
     });
   });
@@ -205,6 +205,7 @@ describe("MCP", () => {
       product: { name: "Bookshop", prefix: "SHOP" },
       area: "Rules",
       derivedFrom: null,
+      impactRaised: false,
       url: `http://rulark.test/rules/${id}`,
       wasApproved: true,
       status: "approved",

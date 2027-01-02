@@ -69,6 +69,8 @@ export const rules = pgTable(
     // Who marked the Rule for refinement; null while it is not marked.
     refinementBy: text("refinement_by"),
     refinementVia: origin("refinement_via"),
+    // Who raised the impact to high; only a person lowers it after that. Null while nobody did.
+    impactRaisedBy: text("impact_raised_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number), check("rules_priority_known", sql`${t.priority} in ('high', 'normal', 'low')`)],
@@ -89,6 +91,10 @@ export const ruleVersions = pgTable(
     approvedAt: timestamp("approved_at", { withTimezone: true }),
     approvedBy: text("approved_by"),
     changeReason: text("change_reason"),
+    // Why the impact of this version is low. Null: it is high.
+    lowImpactBecause: text("low_impact_because"),
+    // How the low impact was set: "web" when a person lowered it, or what the agent that declared it said of its call.
+    lowImpactVia: origin("low_impact_via"),
     withdrawnAt: timestamp("withdrawn_at", { withTimezone: true }),
     withdrawnBy: text("withdrawn_by"),
     withdrawnReason: text("withdrawn_reason"),

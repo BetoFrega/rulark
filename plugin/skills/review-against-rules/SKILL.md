@@ -7,7 +7,7 @@ description: Use when reviewing a pull request, a branch or a diff of a product 
 
 Compare what the change does with what a person approved. This is one part of a review, beside whatever else the repository asks of a reviewer.
 
-Do not approve a Rule, change its sentence, examples or reason (except to [raise a derived Rule's impact](#4-check-derived-rules)), take or release a Delta, or record a pull request: those belong to people and to whoever builds. When the code and a Rule disagree, report it; never fit the Rule to the code.
+Do not approve a Rule, change its sentence, examples or reason (except to [raise a Rule's impact](#4-check-low-impact-and-derived-rules)), take or release a Delta, or record a pull request: those belong to people and to whoever builds. When the code and a Rule disagree, report it; never fit the Rule to the code.
 
 ## 1. Collect the Rules
 
@@ -39,14 +39,16 @@ For each Rule, find the code that does it, and check each example, not only the 
 
 The repository's instructions say which of these block a merge. When they do not say, report each finding and let the person decide.
 
-## 4. Check derived Rules
+## 4. Check low-impact and derived Rules
 
-A Rule with `derivedFrom` was derived by whoever built it from another Rule, and its reason says its impact. For each pending one the change builds, `get_rule` the Rule it names and check:
+Impact is high when the behavior touches money, personal data or permissions, or does something that cannot be undone. For each pending Rule the change builds:
 
-- **Impact.** It is high when the behavior touches money, personal data or permissions, or does something that cannot be undone. When it is high and the reason says low, call `change_rule` with `reason`, keeping what it says and stating that the impact is high, with `request: step` (on a Rule with an approved version, send the pending version's `changeReason` too). This needs no draft review or go-ahead. The change removes a `refinement` mark: mark the Rule again if it had one. An open question stays on the replaced version: ask it again on the new one with `question_version`. Report it. Never lower an impact.
-- **Source.** It must follow from the approved version of the Rule it names, and contradict no Rule. When it does not, call `set_refinement` with `marked: true` and `request: step`, and report why. Do this after any change to the reason.
+- **Low impact** (the pending version has `lowImpactBecause`). Check the behavior and the reason against the change. `lowImpactVia` says who set it:
+  - `web`, a person lowered it: never raise it. When the reason is false or the behavior calls for high, report it.
+  - Otherwise an agent declared it: when the behavior calls for high, call `change_rule` with `lowImpactBecause: null` and `request: step` (on a Rule with an approved version, send the pending version's `changeReason` too). This needs no draft review or go-ahead. Report it. An open question can stay on a replaced version: ask it again on the new one with `question_version`.
+- **Source** (the Rule has `derivedFrom`). It must follow from the approved version of the Rule it names, and contradict no Rule: `get_rule` that Rule. When it does not, call `set_refinement` with `marked: true` and `request: step`, and report why.
 
-A Rule that passes both gets no write and no finding. When Rulark refuses a call for a missing role, report which role is needed and what you would have changed.
+Never lower an impact. A Rule that passes gets no write and no finding. When Rulark refuses a call for a missing role, report which role is needed and what you would have changed.
 
 ## 5. Report
 

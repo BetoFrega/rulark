@@ -42,7 +42,7 @@ describe("the text of a space", () => {
     await space.changeRule(id, { reason: null, changeReason: `${secret} 11` });
     await space.takeDelta(id, 1);
     await space.releaseDelta(id, { version: 1, reason: `${secret} 12` });
-    const other = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13` });
+    const other = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 13`, lowImpactBecause: `${secret} 22` });
     await space.moveRule(other.id, "put_in_icebox", `${secret} 14`);
     // Both reasons of a withdrawn approval: its own, and the one that withdraws the version that waits again.
     const third = await space.createRule({ product: "MAIL", area: "Sending", sentence: `${secret} 16`, reason: `${secret} 21` });
@@ -73,7 +73,7 @@ describe("the text of a space", () => {
   const readable = new Set([
     "approval_withdrawals.outcome", "approval_withdrawals.outcome_by", "approval_withdrawals.withdrawn_by",
     "delta_takes.pull_request", "delta_takes.released_by", "delta_takes.taken_by", "former_prefixes.prefix", "product_repositories.connected_by", "product_repositories.name",
-    "products.name", "products.prefix", "products.withdraw_until", "rule_moves.moved_by", "rule_moves.to", "rule_versions.approved_by", "rule_versions.withdrawn_by", "rules.area", "rules.priority",
+    "products.name", "products.prefix", "products.withdraw_until", "rule_moves.moved_by", "rule_moves.to", "rule_versions.approved_by", "rule_versions.low_impact_via", "rule_versions.withdrawn_by", "rules.area", "rules.impact_raised_by", "rules.priority",
     "status_evidence.content", "status_evidence.kind", "status_evidence.repository", "version_questions.answered_by", "version_questions.asked_by",
     // Who did each action and how it came (RULARK-102): logins and a fixed list of words.
     "approval_withdrawals.outcome_via", "delta_takes.pull_request_by", "delta_takes.pull_request_via", "delta_takes.released_via", "delta_takes.taken_via", "rule_moves.moved_via", "rule_versions.created_by",

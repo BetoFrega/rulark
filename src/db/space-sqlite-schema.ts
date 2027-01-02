@@ -56,6 +56,8 @@ export const rules = sqliteTable(
     derivedFrom: integer("derived_from").references((): AnySQLiteColumn => rules.id),
     refinementBy: text("refinement_by"),
     refinementVia: origin("refinement_via"),
+    // Who raised the impact to high; only a person lowers it after that. Null while nobody did.
+    impactRaisedBy: text("impact_raised_by"),
     createdAt: now("created_at"),
   },
   (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number), check("rules_priority_known", sql`${t.priority} in ('high', 'normal', 'low')`)],
@@ -75,6 +77,10 @@ export const ruleVersions = sqliteTable(
     approvedAt: time("approved_at"),
     approvedBy: text("approved_by"),
     changeReason: text("change_reason"),
+    // Why the impact of this version is low. Null: it is high.
+    lowImpactBecause: text("low_impact_because"),
+    // How the low impact was set: "web" when a person lowered it, or what the agent that declared it said of its call.
+    lowImpactVia: origin("low_impact_via"),
     withdrawnAt: time("withdrawn_at"),
     withdrawnBy: text("withdrawn_by"),
     withdrawnReason: text("withdrawn_reason"),
