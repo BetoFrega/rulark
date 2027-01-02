@@ -37,7 +37,11 @@ export class PersonLimit {
   }
 }
 
-// The object stays where its first request puts it, and the pages on D1 count from the eastern United States (src/space-object.ts).
+// The object of a person is in the eastern United States, next to D1, as every space is: only the first call to an
+// object places it, and it stays there.
 export function limitByPerson(namespace: PersonLimitNamespace) {
-  return async (userId: string) => Number(await (await namespace.get(namespace.idFromName(userId) as never, { locationHint: "enam" }).fetch("https://person-limit/")).text());
+  return async (userId: string) => {
+    const person = namespace.get(namespace.idFromName(userId) as never, { locationHint: "enam" });
+    return Number(await (await person.fetch("https://person-limit/")).text());
+  };
 }

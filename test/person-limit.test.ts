@@ -5,7 +5,7 @@ import { limitByPerson, PersonLimit } from "../src/entry/person-limit";
 describe("the limit of requests of a person", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("accepts 60 in any minute, and a refused one takes no place (RULARK-033 v2)", async () => {
+  it("accepts 60 in any minute, and a refused one takes no place (RULARK-033 v3)", async () => {
     vi.useFakeTimers({ toFake: ["Date"], now: 0 });
     const stored = new Map<string, unknown>();
     let alarm = 0;

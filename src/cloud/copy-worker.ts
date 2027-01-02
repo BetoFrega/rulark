@@ -18,9 +18,6 @@ import { check, type Checked, digestsOf, readTables, refuseUsed, sharedTables, t
 import { cloudTables } from "./copy";
 import { Space as CloudSpace } from "./d1-worker";
 
-// The Worker it takes the place of has this class too, and Cloudflare refuses a Worker that leaves out a class with objects.
-export { PersonLimit } from "./d1-worker";
-
 export interface Report extends Checked {
   spaces: number;
   // How many Rules opened, with every text in their history.
@@ -101,6 +98,9 @@ export class Space extends CloudSpace {
     await this.ctx.storage.deleteAll();
   }
 }
+
+// The Worker that this one stands in for has this class of objects, so Cloudflare refuses a Worker without it.
+export { PersonLimit } from "../entry/person-limit";
 
 export class Operator extends WorkerEntrypoint<D1Env> {
   // Keeps every row of PostgreSQL as it is and changes nothing there. After a failure, the same call goes on from where it stopped.
