@@ -1,4 +1,4 @@
-// The limit of requests of a person who signed in, asked before anything the request wants from the database.
+// The limit of requests of a person who signed in, asked after the checks of who asks and before the rest of what the request wants from the database.
 
 // Counts this request of the person and answers the seconds they have to wait, or 0 to accept it; the entry provides it.
 export type LimitPerson = (userId: string) => Promise<number>;
