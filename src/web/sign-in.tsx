@@ -246,7 +246,7 @@ export function requireSignIn(auth: Auth, isBlocked: (userId: string) => Promise
     const login = await allowedLogin(config, session.user);
     if (!login) return c.html(<NotAllowedPage next="/" waitlist={config.refusedPath} />, 403);
     // Signing out stays open to a refused person, who may be on a shared browser.
-    const refusal = c.req.path === "/sign-out" ? undefined : await refusalOf(limitPerson, session.user.id);
+    const refusal = c.req.path === "/sign-out" ? undefined : await refusalOf(limitPerson, session.user.id, "web");
     if (refusal) return tooManyOfPersonPage(c, refusal);
     const blocked = await isBlocked(session.user.id);
     if (blocked && !OPEN_TO_BLOCKED.includes(c.req.path)) return blockedAccount(c);

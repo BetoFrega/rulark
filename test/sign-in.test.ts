@@ -9,7 +9,7 @@ import type { Email } from "../src/web/invite-email";
 import { agentAllowed, reachedSpaces } from "../src/core/agents";
 import { removeMember } from "../src/core/members";
 import type { GitHubSignIn } from "../src/auth";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { createLocalJWKSet } from "jose";
 import pg from "pg";
 import { clientConfig, personLimits as durableObjects } from "#test-env";
@@ -751,37 +751,38 @@ describe("the limit of requests of each person", () => {
     return { ana: browser, agent: await allow(browser, page, provider, transport), provider };
   }
 
-  it("counts the web app and the agents of a person together, and refuses the rest without changing anything (RULARK-033 v3)", async () => {
+  it("counts the web app of a person apart from their agents, and refuses the rest without changing anything (RULARK-033 v4)", async () => {
     config.allowedGithubIds = new Set(["1", "2"]);
     const { ana, agent } = await anaWithAgent();
     const bruno = await signedIn("Bruno", 2);
     limitPerson = personLimits();
-    await tool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." });
     let accepted = 0;
     while ((await ana.open("/")).status === 200) accepted++;
-    // The agent's call above took at least one of the 60.
-    expect(accepted).toBeLessThan(60);
+    expect(accepted).toBe(60);
     const refused = await ana.open("/");
     expect({ status: refused.status, waits: Number(refused.headers.get("retry-after")) > 0 }).toEqual({ status: 429, waits: true });
     expect(await refused.text()).toMatch(/Nothing was changed\. Try again in \d+ seconds?\./);
-    await expect(agent.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Checkout", sentence: "Refunds take 6 days." } })).rejects.toThrow(/Try again in \d+ seconds?/);
-    const counted = limitPerson;
     expect((await bruno.open("/")).status).toBe(200);
+    // Ana's agent still writes, and then uses up its own count.
+    await tool(agent, "create_rule", { product: "SHOP", area: "Checkout", sentence: "Refunds take 5 days." });
+    const counted = limitPerson;
+    const [user] = await db.select({ id: users.id }).from(users).where(eq(users.githubId, "1"));
+    while ((await counted(user!.id, "agents")) === 0);
+    await expect(agent.callTool({ name: "create_rule", arguments: { product: "SHOP", area: "Checkout", sentence: "Refunds take 6 days." } })).rejects.toThrow(/Try again in \d+ seconds?/);
     limitPerson = undefined;
     expect(JSON.stringify(await tool(agent, "list_rules", { product: "SHOP" }))).not.toContain("6 days");
-    limitPerson = counted;
-    expect((await ana.open("/")).status).toBe(429);
   });
 
-  it("does not count the calls of a canceled agent, whose token still lives (RULARK-033 v3)", async () => {
+  it("does not count the calls of a canceled agent, whose token still lives (RULARK-033 v4)", async () => {
     const { ana, agent } = await anaWithAgent();
     await ana.submit(await ana.open("/agents"), undefined);
-    limitPerson = personLimits();
-    for (let call = 0; call < 61; call++) await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
-    expect((await ana.open("/")).status).toBe(200);
+    let counted = 0;
+    limitPerson = async () => (counted++, 0);
+    await expect(agent.callTool({ name: "list_products", arguments: {} })).rejects.toThrow();
+    expect(counted).toBe(0);
   });
 
-  it("refuses a list of MCP messages, which the standard removed and the limit would count as one (RULARK-033 v3)", async () => {
+  it("refuses a list of MCP messages, which the standard removed and the limit would count as one (RULARK-033 v4)", async () => {
     const { provider } = await anaWithAgent();
     limitPerson = personLimits();
     const message = { jsonrpc: "2.0", id: 1, method: "tools/list", params: {} };
@@ -900,7 +901,7 @@ describe("Workers entry configuration", () => {
   };
 
   // Node only: in the Workers runtime the connection to the database needs the socket of Hyperdrive.
-  it.runIf(!durableObjects)("counts the requests of each person on the Worker (RULARK-033 v3)", async () => {
+  it.runIf(!durableObjects)("counts the requests of each person on the Worker (RULARK-033 v4)", async () => {
     const browser = await signedIn("Ana");
     const headers = { cookie: [...browser.cookies].map(([k, v]) => `${k}=${v}`).join("; ") };
     const full = { ...env, BETTER_AUTH_URL: origin, BETTER_AUTH_SECRET: config.secret, ALLOWED_GITHUB_IDS: "1", HYPERDRIVE: clientConfig(), PERSON_LIMIT: { idFromName: (name: string) => name, get: () => ({ fetch: async () => new Response("30") }) } };

@@ -1,7 +1,7 @@
-// The limit of requests of each person on Workers: one Durable Object per person, so that the requests count together
-// whatever the Cloudflare location they reach, which the rate limit binding does not do.
+// The limit of requests of each person on Workers: one Durable Object for a person's web app and one for their agents, so
+// that the requests count together whatever the Cloudflare location they reach, which the rate limit binding does not do.
+import { type Caller, LIMITS, type LimitPerson } from "../admission";
 
-export const PERSON_LIMIT = 60;
 const WINDOW_MS = 60_000;
 
 interface Storage {
@@ -21,11 +21,12 @@ export class PersonLimit {
   constructor(private readonly state: { storage: Storage }) {}
 
   // The answer is the number of seconds until the person may send a request again: 0 when this one is accepted.
-  async fetch(): Promise<Response> {
+  async fetch(request: Request | string): Promise<Response> {
+    const caller = new URL(typeof request === "string" ? request : request.url).pathname.slice(1) as Caller;
     const now = Date.now();
     const recent = ((await this.state.storage.get<number[]>("accepted")) ?? []).filter((at) => at > now - WINDOW_MS);
     // A refused request takes no place, or an agent in a loop would never be accepted again.
-    if (recent.length >= PERSON_LIMIT) return new Response(String(Math.ceil((recent[0]! + WINDOW_MS - now) / 1000)));
+    if (recent.length >= LIMITS[caller]) return new Response(String(Math.ceil((recent[0]! + WINDOW_MS - now) / 1000)));
     await this.state.storage.put("accepted", [...recent, now]);
     // A minute after the last accepted request nothing here counts, so nothing is kept about the person.
     await this.state.storage.setAlarm(now + WINDOW_MS);
@@ -39,9 +40,11 @@ export class PersonLimit {
 
 // The object of a person is in the eastern United States, next to D1, as every space is: only the first call to an
 // object places it, and it stays there.
-export function limitByPerson(namespace: PersonLimitNamespace) {
-  return async (userId: string) => {
-    const person = namespace.get(namespace.idFromName(userId) as never, { locationHint: "enam" });
-    return Number(await (await person.fetch("https://person-limit/")).text());
+export function limitByPerson(namespace: PersonLimitNamespace): LimitPerson {
+  return async (userId, caller) => {
+    // The web app keeps the object named by the person alone.
+    const name = caller === "web" ? userId : `${caller}:${userId}`;
+    const person = namespace.get(namespace.idFromName(name) as never, { locationHint: "enam" });
+    return Number(await (await person.fetch(`https://person-limit/${caller}`)).text());
   };
 }

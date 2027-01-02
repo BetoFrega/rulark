@@ -128,7 +128,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
         const refused = (message: string) => new Response(message, { status: 401, headers: { "www-authenticate": `Bearer error="invalid_token", resource_metadata="${signIn.baseUrl}/.well-known/oauth-protected-resource/mcp"` } });
         if (!(await store.agentAllowed(user.id, agent, claims.iat ?? 0))) return refused("This agent's access was canceled. Authorize it again.");
         // After the check above, so that a canceled agent, whose token still lives, cannot use up the person's limit.
-        const refusal = await refusalOf(limitPerson, user.id);
+        const refusal = await refusalOf(limitPerson, user.id, "agents");
         if (refusal) return new Response(refusal.message, { status: 429, headers: refusal.headers });
         // Lists of messages are refused because batching is out of the MCP standard: 2025-03-26 added it, 2025-06-18
         // removed it (https://modelcontextprotocol.io/specification/2025-06-18/changelog). The limit of the person would
@@ -161,7 +161,7 @@ export function createApp(options: { db: Db; store?: Store; log: Log; signIn?: S
       for (const path of extension.limitedPaths) {
         app.use(path, async (c, next) => {
           const user = await context.session(c.req.raw.headers);
-          const refusal = user && (await refusalOf(limitPerson, user.id));
+          const refusal = user && (await refusalOf(limitPerson, user.id, "web"));
           if (refusal) return tooManyOfPersonPage(c, refusal);
           if (user && (await store.isBlocked(user.id))) return blockedAccount(c);
           await next();
