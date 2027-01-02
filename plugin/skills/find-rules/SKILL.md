@@ -13,7 +13,7 @@ When the person only asked what the rules are, answer and offer to store them.
 
 Find the product with `list_products`, and ask when you cannot tell which one the repository is. Read its Rules with `list_rules` three times: active, and with `place` set to `icebox` and to `archived`. A Rule already there is not found again, and one set aside was already refused. Before you propose anything about a part, read its Rules with `get_rule`: their examples and reasons often settle what the sentence leaves out.
 
-Tell the person first where the code does something other than an approved Rule says, and store no Rule for what the code does there. An approved Rule that the code has not started on is work still to build, not a disagreement; say so when you cannot tell which it is.
+Tell the person first where the code does something other than an approved Rule says, and store no Rule for what the code does there. Record it on that Rule too, as an open question with `question_version` that says where, unless a question on the Rule, answered or not, already says so. An approved Rule that the code has not started on is work still to build, not a disagreement; say so when you cannot tell which it is.
 
 ## Take one part at a time
 
