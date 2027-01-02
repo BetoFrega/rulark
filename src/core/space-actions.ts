@@ -18,6 +18,7 @@ import {
   lowerImpact,
   type MoveKind,
   moveRule,
+  raiseImpact,
   type NewRule,
   prefixOf,
   type Priority,
@@ -122,6 +123,7 @@ export function spaceActions(tx: SpaceTx, space: EnteredSpace, { login: by, via,
 
     approveRule: only("approves", "approve a version", ofRule, (id: string, reviewed: ReviewedVersion | undefined) => approveRule(tx, id, { by, reviewed })),
     lowerImpact: only(["writes", "approves"], "lower the impact of a Rule", ofRule, (id: string, input: { version: number; because: string; seen?: string }) => lowerImpact(tx, id, input)),
+    raiseImpact: only(["writes", "approves"], "raise the impact of a Rule", ofRule, (id: string, input: { version: number; seen?: string }) => raiseImpact(tx, id, input, by)),
     withdrawApproval: only("approves", "withdraw an approval", ofRule, (id: string, input: { version: number; reason: string; seen?: string }) => withdrawApproval(tx, id, { ...input, ...actor })),
     // Everybody, as a question: marking says that a Rule needs another look.
     setRefinement: (id: string, marked: boolean) => setRefinement(tx, id, marked, actor),

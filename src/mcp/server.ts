@@ -125,6 +125,7 @@ const ruleShape = z.object({
   approved: versionShape.nullable(),
   pending: versionShape.nullable(),
   wasApproved: z.boolean().describe("True once any version was approved, also when every approval is withdrawn now."),
+  impactRaised: z.boolean().describe("True once somebody raised the impact to high: only a person lowers it after that."),
   marks: marksField,
   moves: z.array(moveShape).describe("Every time the Rule was set aside or brought back, oldest first."),
   takes: z
@@ -385,7 +386,7 @@ export function createMcpServer({ reachAs, log, webOrigin }: { reachAs: (via: Or
           .string()
           .nullable()
           .optional()
-          .describe("Why the new version is low impact. Only on a low-impact Rule; a change of its text left without it is high impact. null raises the Rule to high impact."),
+          .describe("Why the new version is low impact. A change of the text left without it is high impact. It lowers a high Rule only while the Rule was never approved and nobody raised it. null raises the Rule to high impact. With no other field, the level changes without a new version."),
       }),
       outputSchema: ruleShape,
     },

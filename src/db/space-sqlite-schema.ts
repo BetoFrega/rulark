@@ -56,6 +56,8 @@ export const rules = sqliteTable(
     derivedFrom: integer("derived_from").references((): AnySQLiteColumn => rules.id),
     refinementBy: text("refinement_by"),
     refinementVia: origin("refinement_via"),
+    // Who raised the impact to high; only a person lowers it after that. Null while nobody did.
+    impactRaisedBy: text("impact_raised_by"),
     createdAt: now("created_at"),
   },
   (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number), check("rules_priority_known", sql`${t.priority} in ('high', 'normal', 'low')`)],

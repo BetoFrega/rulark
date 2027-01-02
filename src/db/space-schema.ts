@@ -69,6 +69,8 @@ export const rules = pgTable(
     // Who marked the Rule for refinement; null while it is not marked.
     refinementBy: text("refinement_by"),
     refinementVia: origin("refinement_via"),
+    // Who raised the impact to high; only a person lowers it after that. Null while nobody did.
+    impactRaisedBy: text("impact_raised_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("rules_product_number").on(t.productId, t.number), check("rules_priority_known", sql`${t.priority} in ('high', 'normal', 'low')`)],

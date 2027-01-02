@@ -122,6 +122,8 @@ export interface Rule {
   priorityVia: Origin | null;
   // Who marked the Rule for refinement, or null while it is not marked.
   refinement: { by: string; via: Origin | null } | null;
+  // Somebody raised the impact to high, so only a person lowers it.
+  impactRaised: boolean;
   approved: RuleVersion | null;
   pending: RuleVersion | null;
   // True once any version was approved, also when every approval is withdrawn now.
@@ -174,7 +176,7 @@ export interface RuleChange {
 
 export type VersionContent = Pick<RuleVersion, "sentence" | "examples" | "reason">;
 // approvalWithdrawals: only how many there are counts, so a page loaded before one is refused though the text is the same.
-export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null; lastQuestion?: number };
+export type ReviewedVersion = VersionContent & Pick<RuleVersion, "changeReason"> & { approvalWithdrawals: readonly unknown[]; approved?: number | null; lastQuestion?: number; lowImpactBecause?: string | null };
 
 // What changed from one version to another; null where a field is unchanged. Examples are an
 // ordered list (ADR 0002), so a reorder is a change too.
@@ -291,7 +293,7 @@ export async function createRule(db: SpaceDb, input: NewRule, { by, via }: Actor
         const [existing] = await loadAll(tx, eq(rules.id, used.id));
         if (!existing) throw new InvalidRule(`The idempotency key ${givenKey} is already used. Use a new key for a new Rule.`);
         const { rule, versions } = existing;
-        if (rule.product.prefix === product.prefix && rule.area === area && rule.derivedFrom === (source?.rule.id ?? null) && sameContent(versions[0]!, content) && versions[0]!.lowImpactBecause === lowImpactBecause) return rule.id;
+        if (rule.product.prefix === product.prefix && rule.area === area && rule.derivedFrom === (source?.rule.id ?? null) && sameContent(versions[0]!, content)) return rule.id;
         throw new InvalidRule(
           `The idempotency key ${givenKey} already created ${rule.id}, in another product or Area or with different content. Use a new key for a new Rule.`,
         );
@@ -506,7 +508,7 @@ async function lockRules(q: SpaceDb, where: SQL): Promise<void> {
 // In the order they were created. where can use the columns of rules and products.
 export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
   const rows = await q
-    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, derivedFrom: rules.derivedFrom, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
+    .select({ id: rules.id, productId: rules.productId, number: rules.number, area: rules.area, derivedFrom: rules.derivedFrom, priority: rules.priority, refinementBy: rules.refinementBy, refinementVia: rules.refinementVia, impactRaisedBy: rules.impactRaisedBy, priorityBy: rules.priorityBy, priorityVia: rules.priorityVia, withdrawUntil: products.withdrawUntil, product: { name: products.name, prefix: products.prefix } })
     .from(rules)
     .innerJoin(products, eq(products.id, rules.productId))
     .where(and(where, q.visible))
@@ -578,6 +580,7 @@ export async function loadAll(q: SpaceDb, where?: SQL): Promise<RuleRecord[]> {
       place,
       priority: row.priority,
       // Only an active Rule asks for refinement. A Rule set aside may still store a mark from before moving removed it.
+      impactRaised: row.impactRaisedBy !== null,
       refinement: row.refinementBy === null || place !== "active" ? null : { by: row.refinementBy, via: row.refinementVia },
       priorityBy: row.priorityBy,
       priorityVia: row.priorityVia,
@@ -650,7 +653,7 @@ function sameWritten(a: Written, b: Written): boolean {
 }
 
 function sameReviewed(pending: RuleVersion, reviewed: ReviewedVersion): boolean {
-  return sameWritten(pending, reviewed) && pending.approvalWithdrawals.length === reviewed.approvalWithdrawals.length;
+  return sameWritten(pending, reviewed) && (reviewed.lowImpactBecause === undefined || reviewed.lowImpactBecause === pending.lowImpactBecause) && pending.approvalWithdrawals.length === reviewed.approvalWithdrawals.length;
 }
 
 // See RuleChange for how fields are kept or cleared. On an approved Rule this creates a pending version and
@@ -662,8 +665,23 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
     requireActive(rule);
     const current = (rule.pending ?? rule.approved)!;
     const why = typeof change.lowImpactBecause === "string" ? required(change.lowImpactBecause, "why the impact is low") : change.lowImpactBecause;
-    if (why && current.lowImpactBecause === null) {
-      throw new InvalidRule(`${rule.id} is high impact, and only a person lowers it, on its page in the Rulark web app.`);
+    // An agent lowers only a Rule that was never approved and that nobody raised.
+    if (why && current.lowImpactBecause === null && (rule.wasApproved || rule.impactRaised)) {
+      throw new InvalidRule(`${rule.id} is high impact and was approved or raised before, so only a person lowers it, on its page in the Rulark web app.`);
+    }
+    if (why === null) await tx.update(rules).set({ impactRaisedBy: by }).where(eq(rules.id, row));
+    // Another level for the same text changes the latest version where it is, approved or not.
+    const levelOnly =
+      why !== undefined &&
+      change.changeReason === undefined &&
+      sameContent(current, {
+        sentence: change.sentence?.trim() ?? current.sentence,
+        examples: change.examples?.map((e) => e.trim()) ?? current.examples,
+        reason: change.reason === undefined ? current.reason : (change.reason?.trim() ?? null),
+      });
+    if (levelOnly) {
+      if (why !== current.lowImpactBecause) await updateVersion(tx, row, current, { lowImpactBecause: why, lowImpactVia: why === null ? null : via });
+      return (await load(tx, rule.id)).rule;
     }
     const next = {
       sentence: change.sentence === undefined ? current.sentence : required(change.sentence, "sentence"),
@@ -719,17 +737,28 @@ export async function changeRule(db: SpaceDb, id: string, change: RuleChange, { 
   });
 }
 
-// Only a person lowers an impact, so no MCP tool calls this. version: the one they read, and seen: questionSeen of their page.
+// A person lowers an impact on the web, whatever happened to the Rule before. version: the latest one, which they read, and
+// seen: questionSeen of their page.
 export async function lowerImpact(db: SpaceDb, id: string, input: { version: number; because: string; seen?: string }): Promise<Rule> {
-  const lowImpactBecause = required(input.because, "why the impact is low");
+  const because = required(input.because, "why the impact is low");
+  return setImpact(db, id, input, because, "web");
+}
+
+// raisedBy: the person, who on the web needs no reason to call a Rule high.
+export async function raiseImpact(db: SpaceDb, id: string, input: { version: number; seen?: string }, raisedBy: string): Promise<Rule> {
+  return setImpact(db, id, input, null, "web", raisedBy);
+}
+
+async function setImpact(db: SpaceDb, id: string, input: { version: number; seen?: string }, lowImpactBecause: string | null, via: Origin, raisedBy?: string): Promise<Rule> {
   return transaction(db, async (tx) => {
     const { row, rule } = await load(tx, id, { lock: true });
     requireActive(rule);
-    const version = currentVersions(rule).find((v) => v.number === input.version);
-    if (version?.lowImpactBecause === lowImpactBecause) return rule;
-    if (!version || (input.seen !== undefined && input.seen !== questionSeen(rule))) throw new OutdatedPage([rule.id]);
-    if (version.lowImpactBecause !== null) throw new InvalidRule(`v${version.number} of ${rule.id} is already low impact.`);
-    await updateVersion(tx, row, version, { lowImpactBecause, lowImpactVia: "web" });
+    const version = (rule.pending ?? rule.approved)!;
+    if (version.number === input.version && version.lowImpactBecause === lowImpactBecause) return rule;
+    if (version.number !== input.version || (input.seen !== undefined && input.seen !== questionSeen(rule))) throw new OutdatedPage([rule.id]);
+    if (lowImpactBecause !== null && version.lowImpactBecause !== null) throw new InvalidRule(`v${version.number} of ${rule.id} is already low impact.`);
+    if (raisedBy) await tx.update(rules).set({ impactRaisedBy: raisedBy }).where(eq(rules.id, row));
+    await updateVersion(tx, row, version, { lowImpactBecause, lowImpactVia: lowImpactBecause === null ? null : via });
     return (await load(tx, rule.id)).rule;
   });
 }

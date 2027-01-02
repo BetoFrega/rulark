@@ -78,7 +78,7 @@ describe("moving the products to the first space", () => {
     await client.query("alter table products add column restricted boolean not null default false, add column withdraw_until text not null default 'merged'");
     // And these, which record how each action came.
     const added = {
-      rules: ["priority_by", "priority_via", "refinement_by", "refinement_via"],
+      rules: ["priority_by", "priority_via", "refinement_by", "refinement_via", "impact_raised_by"],
       rule_versions: ["created_by", "created_via", "withdrawn_via", "low_impact_because", "low_impact_via"],
       version_questions: ["asked_via", "answered_via"],
       rule_moves: ["moved_via"],
@@ -130,6 +130,7 @@ describe("moving the products to the first space", () => {
     // The core reads this column, which a migration after that last one adds.
     await client.query("alter table space_1.rules add column derived_from integer");
     await client.query("alter table space_1.rule_versions add column low_impact_because text, add column low_impact_via text");
+    await client.query("alter table space_1.rules add column impact_raised_by text");
     const { rows } = await client.query<{ name: string }>("select relname as name from pg_class where relnamespace = 'space_1'::regnamespace and relkind = 'r'");
     // approval_withdrawals is newer than the spaces, so the move has nothing to bring to it.
     for (const { name } of rows.filter((r) => r.name !== "approval_withdrawals")) expect({ name, rows: (await client.query(`select 1 from space_1.${name} limit 1`)).rowCount }).toEqual({ name, rows: 1 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createRule as createAs, getRule, listRules, lowerImpact, questionSeen } from "../src/core/rules";
+import { createRule as createAs, getRule, listRules, lowerImpact, questionSeen, raiseImpact } from "../src/core/rules";
 import type { SpaceDb } from "../src/core/texts";
 import { createApp } from "../src/app";
 import { approvePending, withTestDb } from "./db";
@@ -45,9 +45,24 @@ describe("the impact of a Rule", () => {
     expect(kept.pending!.lowImpactBecause).toBe("Still only an order.");
   });
 
-  it("is not lowered by a change to a high Rule (RULARK-266 v1)", async () => {
+  it("is lowered by an agent only before any approval or raise (RULARK-267 v1, RULARK-320 v1)", async () => {
     const { id } = await rule();
-    await expect(changeRule(db, id, { sentence: "Refunds are listed oldest first.", lowImpactBecause: "Only an order." })).rejects.toThrow("only a person lowers it");
+    const lowered = await changeRule(db, id, { lowImpactBecause: "Only an order." });
+    expect([lowered.pending!.number, lowered.pending!.lowImpactBecause]).toEqual([1, "Only an order."]);
+    await changeRule(db, id, { lowImpactBecause: null });
+    await expect(changeRule(db, id, { lowImpactBecause: "Only an order." })).rejects.toThrow("only a person lowers it");
+    const other = await createRule(db, { product: "SHOP", area: "Refunds", sentence: "Refunds show their date." });
+    await approvePending(db, other.id);
+    await expect(changeRule(db, other.id, { sentence: "Refunds show the time.", changeReason: "Asked.", lowImpactBecause: "A column." })).rejects.toThrow("only a person lowers it");
+  });
+
+  it("changes on an approved version with no new version, and it stays approved (RULARK-320 v1, RULARK-319 v1)", async () => {
+    const { id } = await rule();
+    await approvePending(db, id);
+    const lowered = await lowerImpact(db, id, { version: 1, because: "Only an order." });
+    expect([lowered.approved!.number, lowered.approved!.lowImpactBecause, lowered.pending]).toEqual([1, "Only an order.", null]);
+    const raised = await raiseImpact(db, id, { version: 1 }, "Beto");
+    expect([raised.approved!.number, raised.approved!.lowImpactBecause, raised.impactRaised]).toEqual([1, null, true]);
   });
 
   it("is lowered by a person who says why, and read on the page they saw (RULARK-266 v1)", async () => {
@@ -71,8 +86,8 @@ describe("the impact of a Rule", () => {
     const retried = await changeRule(db, agent.id, { lowImpactBecause: "A column." });
     expect(retried.pending!.lowImpactVia).toBe("web");
     await approvePending(db, agent.id);
-    const higher = await changeRule(db, agent.id, { lowImpactBecause: null, changeReason: "It also deletes." });
-    expect([higher.approved!.lowImpactBecause, higher.pending!.number, higher.pending!.lowImpactBecause]).toEqual(["A column.", 2, null]);
+    const higher = await changeRule(db, agent.id, { lowImpactBecause: null });
+    expect([higher.approved!.number, higher.approved!.lowImpactBecause, higher.pending]).toEqual([1, null, null]);
   });
 
   it("lists only the low ones, each with why and which version (RULARK-315 v1, RULARK-316 v1)", async () => {

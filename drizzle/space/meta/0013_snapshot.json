@@ -1,5 +1,5 @@
 {
-  "id": "ad570eb2-db93-4564-830a-9da7ac39c5fe",
+  "id": "85a06d46-4e29-479a-a809-30683d3632be",
   "prevId": "8513dc8a-4927-4ccf-beb6-5dfad2de2671",
   "version": "7",
   "dialect": "postgresql",
@@ -809,6 +809,12 @@
         },
         "refinement_via": {
           "name": "refinement_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "impact_raised_by": {
+          "name": "impact_raised_by",
           "type": "text",
           "primaryKey": false,
           "notNull": false

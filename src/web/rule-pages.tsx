@@ -17,7 +17,7 @@ import { wordDiff } from "./word-diff";
 const formActionNames = ["lower_impact", "withdraw", "withdraw_approval", "question", "answer", "archive", "unarchive", "put_in_icebox", "take_out_of_icebox"] as const;
 export type FormAction = (typeof formActionNames)[number];
 
-export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "question-asked", "priority", "refinement", "marked", ...formActionNames] as const;
+export const actionResults = ["approved", "nothing-to-approve", "pending-changed", "question-asked", "priority", "refinement", "marked", "impact", ...formActionNames] as const;
 export type ActionResult = (typeof actionResults)[number];
 
 // A form Rulark refused, with what the person typed, so they can send it again.
@@ -406,8 +406,16 @@ export function RuleView({ rule, versions, history, position, context }: { rule:
         </p>
       )}
       <p class="meta">
-        <span>{impactText(version)}</span>
+        {approved && pending && approved.lowImpactBecause !== pending.lowImpactBecause ? <LowImpact rule={rule} /> : <span>{impactText(version)}</span>}
       </p>
+      {rule.place === "active" && version.lowImpactBecause !== null && hasAny(context.rolesIn(rule.product.prefix), ["writes", "approves"]) && (
+        <form method="post" action={`/rules/${rule.id}/raise-impact`}>
+          <HiddenFields fields={{ ...filterFields(context.filter), target: String(version.number), textSeen: questionSeen(rule) }} />
+          <button type="submit" class="button small">
+            Raise to high impact
+          </button>
+        </form>
+      )}
       <MarksView rule={rule} />
       {changes ? (
         <ChangeViews approved={approved!} pending={pending!} changes={changes} open={context.changeView ?? "diff"} />
@@ -1051,7 +1059,7 @@ function TextAction(props: {
 // What the person saw, so the server can refuse when the version changed meanwhile.
 function Reviewed({ rule }: { rule: Rule }) {
   const { sentence, examples, reason, changeReason, approvalWithdrawals } = rule.pending!;
-  const reviewed = { sentence, examples, reason, changeReason, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt), approved: rule.approved?.number ?? null, lastQuestion: lastQuestion(rule) };
+  const reviewed = { sentence, examples, reason, changeReason, lowImpactBecause: rule.pending!.lowImpactBecause, approvalWithdrawals: approvalWithdrawals.map((w) => w.withdrawnAt), approved: rule.approved?.number ?? null, lastQuestion: lastQuestion(rule) };
   return <input type="hidden" name="reviewed" value={JSON.stringify(reviewed)} />;
 }
 
@@ -1088,6 +1096,8 @@ export function outcomeText({ rule, versions }: RuleRecord, result: ActionResult
       return `${id} has ${priorityNames[rule.priority]} priority.`;
     case "marked":
       return rule.refinement ? `Nothing was approved: ${id} is marked for refinement. Remove the mark to approve it.` : undefined;
+    case "impact":
+      return `${id} is ${(pending ?? approved)!.lowImpactBecause === null ? "high" : "low"} impact.`;
     case "refinement":
       return rule.refinement ? `${id} is marked for refinement.` : `${id} is not marked for refinement.`;
     case "withdraw":

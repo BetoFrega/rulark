@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "983cbc79-e99d-4dba-941f-ac4705ffa15a",
+  "id": "d2136374-4d13-4f8d-bef2-7ed78c710e98",
   "prevId": "3583097a-f516-4e0d-8870-4edc5329605c",
   "tables": {
     "approval_withdrawals": {
@@ -916,6 +916,13 @@
         },
         "refinement_via": {
           "name": "refinement_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "impact_raised_by": {
+          "name": "impact_raised_by",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
